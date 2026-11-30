@@ -29,7 +29,11 @@ import Field, { inputClass } from "@/components/ui/Field";
 import Alert from "@/components/ui/Alert";
 import { intakeErrorItems } from "./intake-form-errors";
 import WarehouseLocationSelect from "@/components/WarehouseLocationSelect";
-import { areaDiscrepancyPct, areaM2FromCm } from "@/lib/dimensions";
+import {
+  areaDiscrepancyPct,
+  areaM2FromCm,
+  autoAreaM2Text,
+} from "@/lib/dimensions";
 import { MAX_BATCH_PHOTOS } from "@/lib/photos";
 
 /** W7-A2 — mint client mutationId (crypto.randomUUID when available). */
@@ -86,6 +90,12 @@ interface PatValues {
   widthMm: string;
   slabs: string;
   areaM2: string;
+  /**
+   * ТЗ №22 — "1" = м² введены руками (авто-расчёт не трогает). "" = м²
+   * считаются сами из длина × ширина × плит. Нет поля (старый черновик) —
+   * ручным считается непустое areaM2.
+   */
+  areaManual?: string;
 }
 const emptyPat = (): PatValues => ({
   description: "",
@@ -94,7 +104,20 @@ const emptyPat = (): PatValues => ({
   widthMm: "",
   slabs: "",
   areaM2: "",
+  areaManual: "",
 });
+
+/** ТЗ №22 — м² узора: ручные, если складчик их правил, иначе L×W×плит. */
+function patAreaManual(p: PatValues): boolean {
+  return p.areaManual === undefined
+    ? (p.areaM2 ?? "").trim() !== ""
+    : p.areaManual === "1";
+}
+function patAreaOf(p: PatValues): string {
+  return patAreaManual(p)
+    ? (p.areaM2 ?? "")
+    : autoAreaM2Text(p.lengthMm, p.widthMm, p.slabs);
+}
 
 // Ошибка-ключ локации → id DOM-элемента строки (для перевода фокуса).
 const LOC_FIELD_ID: Record<keyof LocValues, (i: number) => string> = {
@@ -152,6 +175,8 @@ export default function IntakeForm({
     newBasePrice: "",
     slabsTotal: "",
     areaTotalM2: "",
+    // ТЗ №22 — "1" = площадь партии введена руками; "" = считается сама.
+    areaManual: "",
     lengthMm: "",
     widthMm: "",
     thicknessMm: "",
@@ -260,7 +285,17 @@ export default function IntakeForm({
         // превратились бы в НЕконтролируемые, и ответ submitIntake с { errors }
         // авто-сбросил бы введённое складчиком. Явный arrivedAt из черновика
         // по-прежнему побеждает; отсутствующий — остаётся defaultDate.
-        if (d.values) setValues((v) => ({ ...v, ...d.values }));
+        if (d.values) {
+          // ТЗ №22 — черновик до авто-площади: введённая площадь = ручная.
+          const legacyManual =
+            d.values.areaManual === undefined &&
+            (d.values.areaTotalM2 ?? "").trim() !== "";
+          setValues((v) => ({
+            ...v,
+            ...d.values,
+            ...(legacyManual ? { areaManual: "1" } : {}),
+          }));
+        }
         // W3-T6 — восстанавливаем режим «Новый вид». Старый черновик без поля:
         // если заполнено название нового вида (а каталожный вид не выбран) —
         // это явно был режим «Новый вид», включаем его, чтобы поля были видны.
@@ -370,6 +405,16 @@ export default function IntakeForm({
     (id: number, key: keyof PatValues) =>
     (ev: React.ChangeEvent<HTMLInputElement>) =>
       setPats((m) => ({ ...m, [id]: { ...m[id], [key]: ev.target.value } }));
+  /** ТЗ №22 — правка м² узора руками отключает авто-расчёт этой строки. */
+  const setPatArea = (id: number) => (ev: React.ChangeEvent<HTMLInputElement>) =>
+    setPats((m) => ({
+      ...m,
+      [id]: { ...m[id], areaM2: ev.target.value, areaManual: "1" },
+    }));
+  /** «Пересчитать» — вернуть м² узора к L×W×плит. */
+  const resetPatArea = (id: number) =>
+    setPats((m) => ({ ...m, [id]: { ...m[id], areaM2: "", areaManual: "" } }));
+
   const addPat = () => {
     const id = nextPatId.current++;
     setPatRowIds((ids) => [...ids, id]);
@@ -390,7 +435,7 @@ export default function IntakeForm({
     (acc, id) => {
       const p = pats[id] ?? emptyPat();
       const s = Number.parseInt(p.slabs, 10);
-      const a = Number.parseFloat(p.areaM2.replace(",", "."));
+      const a = Number.parseFloat(patAreaOf(p).replace(",", "."));
       return {
         slabs: acc.slabs + (Number.isFinite(s) ? s : 0),
         area: acc.area + (Number.isFinite(a) ? a : 0),
@@ -408,11 +453,17 @@ export default function IntakeForm({
       ? String(patTotals.slabs)
       : ""
     : values.slabsTotal;
+  // ТЗ №22 — без узоров площадь считается сама (длина × ширина × плит), но
+  // только когда все три заполнены; ручная правка побеждает до «Пересчитать».
+  const autoArea = autoAreaM2Text(values.lengthMm, values.widthMm, values.slabsTotal);
+  const areaManual = values.areaManual === "1";
   const effAreaTotal = patternsEnabled
     ? patTotalArea > 0
       ? String(patTotalArea).replace(".", ",")
       : ""
-    : values.areaTotalM2;
+    : areaManual
+      ? values.areaTotalM2
+      : autoArea;
 
   // ТЗ №19 A2 — «Плит здесь» из узора: узор выбран ровно в одной строке →
   // весь узор лежит здесь. Ключ строки — id строки узора (patRowIds).
@@ -495,7 +546,12 @@ export default function IntakeForm({
       return { ...loc, pattern: pIdx >= 0 ? String(pIdx) : "" };
     }),
     patternsEnabled,
-    patterns: patternsEnabled ? patRowIds.map((id) => pats[id] ?? emptyPat()) : [],
+    patterns: patternsEnabled
+      ? patRowIds.map((id) => {
+          const p = pats[id] ?? emptyPat();
+          return { ...p, areaM2: patAreaOf(p) };
+        })
+      : [],
   });
 
   // Первое проблемное поле (в порядке формы) → id DOM-элемента для фокуса.
@@ -506,10 +562,11 @@ export default function IntakeForm({
       "newRockType",
       "newDescription",
       "newBasePrice",
-      "slabsTotal",
+      // ТЗ №22 — без узоров размер стоит ДО количества (порядок формы).
       "lengthMm",
       "widthMm",
       "thicknessMm",
+      "slabsTotal",
       "areaTotalM2",
     ];
     for (const k of simple) if (errs[k]) return k;
@@ -599,7 +656,7 @@ export default function IntakeForm({
             ? pats[Number(loc.pattern)]
             : null;
         if (patRow) {
-          const pa = Number.parseFloat(patRow.areaM2.replace(",", "."));
+          const pa = Number.parseFloat(patAreaOf(patRow).replace(",", "."));
           const ps = Number.parseInt(patRow.slabs, 10);
           const n = effectiveLocSlabs(loc, idx);
           return pa > 0 && ps > 0 && n > 0 ? (pa * n) / ps : 0;
@@ -808,75 +865,12 @@ export default function IntakeForm({
         )}
       </Card>
 
-      {/* ── Количество ── */}
-      <Card>
-        <h2 className="mb-1 text-base font-semibold text-ink"><Step n={2} />Количество</h2>
-        <p className="mb-4 text-sm text-ink-2">
-          {patternsEnabled
-            ? "Считается из узоров ниже — вводить не нужно."
-            : "Плиты и/или площадь — минимум одно."}
-        </p>
-        {patternsEnabled ? (
-          // ТЗ №19 A1 — только чтение: = ИТОГО по узорам (складчик не
-          // вводит одно и то же дважды и не ловит «не сходится»).
-          <div className="grid grid-cols-2 gap-3">
-            <Field id="slabsTotal" label="Плит (из узоров)">
-              <input
-                id="slabsTotal"
-                name="slabsTotal"
-                value={effSlabsTotal}
-                placeholder="—"
-                readOnly
-                tabIndex={-1}
-                className={inputClass + " tnum bg-stone-100 text-ink-2"}
-              />
-            </Field>
-            <Field id="areaTotalM2" label="Площадь, м² (из узоров)">
-              <input
-                id="areaTotalM2"
-                name="areaTotalM2"
-                value={effAreaTotal}
-                placeholder="—"
-                readOnly
-                tabIndex={-1}
-                className={inputClass + " tnum bg-stone-100 text-ink-2"}
-              />
-            </Field>
-          </div>
-        ) : (
-          <div className="grid grid-cols-2 gap-3">
-            <Field
-              id="slabsTotal"
-              name="slabsTotal"
-              inputMode="numeric"
-              label="Плит"
-              placeholder="40"
-              value={values.slabsTotal}
-              onChange={setField("slabsTotal")}
-              error={e.slabsTotal}
-            />
-            <Field
-              id="areaTotalM2"
-              name="areaTotalM2"
-              inputMode="decimal"
-              label="Площадь" suffix="м²"
-              placeholder="220 или 12,5"
-              value={values.areaTotalM2}
-              onChange={setField("areaTotalM2")}
-              error={e.areaTotalM2}
-            />
-          </div>
-        )}
-        <div className="mt-1.5">
-          <CrossError msg={e.quantity} />
-        </div>
-      </Card>
-
-      {/* ── ТЗ №12: размер плиты (см) ── */}
+      {/* ── ТЗ №12: размер плиты (см). ТЗ №22 — размер ДО количества: площадь
+          считается из него, когда введены плиты. ── */}
       {!patternsEnabled && (
         <Card>
           <h2 className="mb-1 text-base font-semibold text-ink">
-            <Step n={3} />Размер плиты <span className="text-carnelian">*</span>
+            <Step n={2} />Размер плиты <span className="text-carnelian">*</span>
           </h2>
           <p className="mb-4 text-sm text-ink-2">
             Длина, ширина и толщина обязательны (см). Без них партию не
@@ -914,34 +908,126 @@ export default function IntakeForm({
               error={e.thicknessMm}
             />
           </div>
-          {(() => {
-            const L = Number.parseInt(values.lengthMm, 10);
-            const W = Number.parseInt(values.widthMm, 10);
-            const N = Number.parseInt(values.slabsTotal, 10);
-            const A = Number.parseFloat(values.areaTotalM2.replace(",", "."));
-            if (!(L > 0 && W > 0 && N > 0 && A > 0)) return null;
-            const expected = areaM2FromCm(L, W) * N;
-            const pct = areaDiscrepancyPct(L, W, N, A);
-            if (pct == null) return null;
-            const soft = pct >= 10;
-            return (
-              <p
-                className={
-                  "mt-3 text-sm " +
-                  (soft ? "font-medium text-amber" : "text-ink-2")
-                }
-              >
-                По размеру: {L}×{W} см × {N} ≈ {expected.toFixed(1)} м²
-                (введено {A} м²
-                {soft
-                  ? ` — расхождение ~${pct.toFixed(0)}%, проверьте ввод`
-                  : ""}
-                ).
-              </p>
-            );
-          })()}
         </Card>
       )}
+
+      {/* ── Количество ── */}
+      <Card>
+        <h2 className="mb-1 text-base font-semibold text-ink">
+          <Step n={patternsEnabled ? 2 : 3} />Количество
+        </h2>
+        <p className="mb-4 text-sm text-ink-2">
+          {patternsEnabled
+            ? "Считается из узоров ниже — вводить не нужно."
+            : "Введите плиты — площадь посчитается по размеру. Её можно поправить вручную."}
+        </p>
+        {patternsEnabled ? (
+          // ТЗ №19 A1 — только чтение: = ИТОГО по узорам (складчик не
+          // вводит одно и то же дважды и не ловит «не сходится»).
+          <div className="grid grid-cols-2 gap-3">
+            <Field id="slabsTotal" label="Плит (из узоров)">
+              <input
+                id="slabsTotal"
+                name="slabsTotal"
+                value={effSlabsTotal}
+                placeholder="—"
+                readOnly
+                tabIndex={-1}
+                className={inputClass + " tnum bg-stone-100 text-ink-2"}
+              />
+            </Field>
+            <Field id="areaTotalM2" label="Площадь, м² (из узоров)">
+              <input
+                id="areaTotalM2"
+                name="areaTotalM2"
+                value={effAreaTotal}
+                placeholder="—"
+                readOnly
+                tabIndex={-1}
+                className={inputClass + " tnum bg-stone-100 text-ink-2"}
+              />
+            </Field>
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <Field
+                id="slabsTotal"
+                name="slabsTotal"
+                inputMode="numeric"
+                label="Плит"
+                placeholder="40"
+                value={values.slabsTotal}
+                onChange={setField("slabsTotal")}
+                error={e.slabsTotal}
+              />
+              <Field
+                id="areaTotalM2"
+                name="areaTotalM2"
+                inputMode="decimal"
+                label="Площадь" suffix="м²"
+                placeholder={areaManual ? "220 или 12,5" : "посчитается"}
+                value={effAreaTotal}
+                onChange={(ev) => {
+                  // ТЗ №22 — любая правка руками = ручная площадь (авто её
+                  // больше не перезаписывает, пока не нажать «Пересчитать»).
+                  const v = ev.target.value;
+                  setValues((x) => ({ ...x, areaTotalM2: v, areaManual: "1" }));
+                }}
+                error={e.areaTotalM2}
+              />
+            </div>
+            {(() => {
+              const L = Number.parseInt(values.lengthMm, 10);
+              const W = Number.parseInt(values.widthMm, 10);
+              const N = Number.parseInt(values.slabsTotal, 10);
+              if (autoArea === "") {
+                return areaManual ? null : (
+                  <p className="mt-2 text-xs text-ink-2">
+                    Площадь посчитается сама, когда заполнены длина, ширина и плиты.
+                  </p>
+                );
+              }
+              if (!areaManual) {
+                return (
+                  <p className="tnum mt-2 text-xs text-ink-2">
+                    По размеру: {L}×{W} см × {N} = {autoArea} м²
+                  </p>
+                );
+              }
+              const A = Number.parseFloat(values.areaTotalM2.replace(",", "."));
+              const pct = A > 0 ? areaDiscrepancyPct(L, W, N, A) : null;
+              const soft = pct != null && pct >= 10;
+              const expected = areaM2FromCm(L, W) * N;
+              return (
+                <p
+                  className={
+                    "mt-2 flex flex-wrap items-center gap-x-2 text-xs " +
+                    (soft ? "font-medium text-amber" : "text-ink-2")
+                  }
+                >
+                  <span className="tnum">
+                    По размеру: {L}×{W} см × {N} ≈ {expected.toFixed(1)} м²
+                    {soft ? ` — расхождение ~${pct.toFixed(0)}%, проверьте ввод` : ""}
+                  </span>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() =>
+                      setValues((x) => ({ ...x, areaTotalM2: "", areaManual: "" }))
+                    }
+                  >
+                    Пересчитать
+                  </Button>
+                </p>
+              );
+            })()}
+          </>
+        )}
+        <div className="mt-1.5">
+          <CrossError msg={e.quantity} />
+        </div>
+      </Card>
 
       {/* ── Узоры в партии (ТЗ №3) ── */}
       <Card>
@@ -1045,11 +1131,27 @@ export default function IntakeForm({
                       inputMode="decimal"
                       label={<>м² <Req /></>}
                       placeholder="30"
-                      value={p.areaM2}
-                      onChange={setPat(id, "areaM2")}
+                      value={patAreaOf(p)}
+                      onChange={setPatArea(id)}
                       error={e[`pattern-${idx}-area`]}
                     />
                   </div>
+                  {(() => {
+                    // ТЗ №22 — ручные м² расходятся с размером: показываем
+                    // расчёт и даём вернуть авто одной кнопкой.
+                    const auto = autoAreaM2Text(p.lengthMm, p.widthMm, p.slabs);
+                    if (!patAreaManual(p) || auto === "" || auto === (p.areaM2 ?? "").trim()) {
+                      return null;
+                    }
+                    return (
+                      <p className="mt-2 flex flex-wrap items-center gap-x-2 text-xs text-ink-2">
+                        <span className="tnum">По размеру: {auto} м²</span>
+                        <Button variant="ghost" size="sm" onClick={() => resetPatArea(id)}>
+                          Пересчитать
+                        </Button>
+                      </p>
+                    );
+                  })()}
 
                   {/* ТЗ №7 §3 (BUG-02) — фото узора прямо в приёмке: менеджер
                       покажет готовое фото B2C-клиенту без нового фотозапроса.

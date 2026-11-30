@@ -111,3 +111,24 @@ export function areaDiscrepancyPct(
   if (expected <= 0) return null;
   return (Math.abs(expected - enteredAreaM2) / expected) * 100;
 }
+
+/**
+ * ТЗ №22 — авто-площадь приёмки: длина × ширина (см) × плит → м² (до 3 знаков,
+ * запятая). Пусто, пока ВСЕ три не введены целыми положительными числами —
+ * площадь не «бежит» за полем «Плит», пока размер ещё не заполнен.
+ */
+export function autoAreaM2Text(
+  lengthCm: string | undefined,
+  widthCm: string | undefined,
+  slabs: string | undefined,
+): string {
+  // undefined — поле из старого офлайн-черновика, которого тогда не было.
+  const nums = [lengthCm, widthCm, slabs].map((raw) => {
+    const s = (raw ?? "").trim();
+    return /^\d+$/.test(s) ? Number(s) : 0;
+  });
+  if (nums.some((n) => !(n > 0) || !Number.isSafeInteger(n))) return "";
+  const [L, W, N] = nums;
+  const area = Math.round(areaM2FromCm(L, W) * N * 1000) / 1000;
+  return area > 0 ? String(area).replace(".", ",") : "";
+}
