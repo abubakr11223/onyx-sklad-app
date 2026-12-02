@@ -10,7 +10,7 @@
 // (par.: src/tests/poisk-search.test.ts).
 import type { Prisma } from "@prisma/client";
 // ТЗ №19: чистые модули (без Prisma-клиента) — тестируется без БД.
-import { formatGabarit, thicknessToNumber } from "./dimensions";
+import { THICKNESS_UNKNOWN_LABEL, formatGabarit, thicknessToNumber } from "./dimensions";
 import { pieceFitsRequest } from "./inventory";
 import { formatLocationsShort, locationsForPattern } from "./pattern-stock";
 import { normalizeStoneCode } from "./stone-code";
@@ -391,6 +391,8 @@ export function formatSizeHitLine(
   if (includeStone) parts.push(hit.stoneName);
   if (hit.description) parts.push(hit.description);
   parts.push(formatGabarit(hit.lengthMm, hit.widthMm, hit.thicknessMm));
+  // ТЗ №22 B4 — узор без толщины: говорим прямо.
+  if (hit.description && hit.thicknessMm == null) parts.push(THICKNESS_UNKNOWN_LABEL);
   if (exact) {
     const qty = formatHitQty(hit.free);
     if (qty) parts.push(qty);

@@ -132,6 +132,17 @@ export async function submitBatchEdit(
       areaManual = true;
     }
   }
+  // ТЗ №22 — ручная площадь хранится с 2 знаками. Только НОВОЕ значение:
+  // старую партию с 3 знаками правка даты/поставщика не меняет.
+  if (
+    canEditQuantity &&
+    typeof areaTotalM2 === "number" &&
+    areaManual !== false &&
+    (expArea == null || Math.abs(areaTotalM2 - expArea) > 1e-9)
+  ) {
+    areaTotalM2 = roundArea2(areaTotalM2);
+    if (areaTotalM2 <= 0) errors.areaTotalM2 = "Площадь — не меньше 0,01 м²";
+  }
 
   const arrivedAt = parseDateOnly(str("arrivedAt"));
   if (!arrivedAt) errors.arrivedAt = "Дата прихода — ГГГГ-ММ-ДД";

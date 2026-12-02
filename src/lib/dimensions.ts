@@ -81,6 +81,9 @@ export function thicknessToNumber(
   return Number.isFinite(n) ? n : null;
 }
 
+/** ТЗ №22 B4 — пометка для узора/партии, принятых без толщины. */
+export const THICKNESS_UNKNOWN_LABEL = "толщина не указана";
+
 /** «118×64 см» или «118×64×1,8 см». */
 export function formatGabarit(
   length: number | null | undefined,

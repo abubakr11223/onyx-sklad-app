@@ -367,6 +367,10 @@ export function validateIntake(input: IntakeInput): IntakeResult {
       areaTotalM2 = roundArea2(auto);
       areaManual = false;
       delete errors.areaTotalM2;
+    } else if (typeof areaTotalM2 === "number") {
+      // ТЗ №22 — ручная площадь тоже хранится с 2 знаками.
+      areaTotalM2 = roundArea2(areaTotalM2);
+      if (areaTotalM2 <= 0) errors.areaTotalM2 = "Площадь — не меньше 0,01 м²";
     }
   }
 
@@ -428,6 +432,13 @@ export function validateIntake(input: IntakeInput): IntakeResult {
         area = parsePositiveDecimal(rawArea);
         if (typeof area !== "number") {
           errors[`pattern-${i}-area`] = "Площадь — положительное число, например 12,5";
+        } else {
+          // ТЗ №22 — ручные м² тоже хранятся с 2 знаками.
+          area = roundArea2(area);
+          if (area <= 0) {
+            errors[`pattern-${i}-area`] = "Площадь — не меньше 0,01 м²";
+            area = undefined;
+          }
         }
       }
       if (

@@ -5,7 +5,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
 import { isWarehouseRole } from "@/lib/permissions";
-import { formatGabarit, thicknessToNumber } from "@/lib/dimensions";
+import { THICKNESS_UNKNOWN_LABEL, formatGabarit, thicknessToNumber } from "@/lib/dimensions";
 import {
   parseTashkentDayEnd,
   parseTashkentDayStart,
@@ -986,7 +986,9 @@ function volumeLineGabarit(l: { batchPattern: GabaritSrc; batch: GabaritSrc }): 
   const thick =
     thicknessToNumber(l.batchPattern?.thicknessMm ?? null) ??
     thicknessToNumber(l.batch?.thicknessMm ?? null);
-  return formatGabarit(src.lengthMm, src.widthMm, thick);
+  const g = formatGabarit(src.lengthMm, src.widthMm, thick);
+  // ТЗ №22 B4 — узор приняли без толщины.
+  return thick == null && l.batchPattern ? `${g} · ${THICKNESS_UNKNOWN_LABEL}` : g;
 }
 
 /**

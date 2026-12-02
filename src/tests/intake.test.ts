@@ -869,3 +869,26 @@ describe("ТЗ №19 A2 — «Плит здесь» из узора", () => {
     expect(r.data.locations.map((l) => l.slabsHere)).toEqual([2, 1]);
   });
 });
+
+describe("ТЗ №22 — ручная площадь хранится с 2 знаками", () => {
+  it("партия: 175,456 → 175,46", () => {
+    const r = validateIntake(
+      baseInput({ slabsTotal: "", areaTotalM2: "175,456", locations: [{ block: "А", landmark: "2", slabsHere: "", areaHereM2: "" }] }),
+    );
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    expect(r.data.areaTotalM2).toBe(175.46);
+    expect(r.data.areaManual).toBe(true);
+  });
+
+  it("узор: ручные 14,999 → 15", () => {
+    const r = validateIntake(
+      baseInput({
+        patternsEnabled: true,
+        patterns: [{ description: "a", lengthMm: "280", widthMm: "160", thicknessMm: "", slabs: "100", areaM2: "14,999" }],
+        locations: [{ block: "А", landmark: "", slabsHere: "", areaHereM2: "", pattern: "" }],
+      }),
+    );
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    expect(r.data.patterns[0].areaM2).toBe(15);
+  });
+});

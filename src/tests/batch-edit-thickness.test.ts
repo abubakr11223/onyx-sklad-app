@@ -156,3 +156,25 @@ describe("submitBatchEdit — ТЗ №22 авто/ручная площадь", 
     expect([p.areaM2, p.areaManual]).toEqual([44.8, false]);
   });
 });
+
+describe("submitBatchEdit — ТЗ №22 округление ручной площади", () => {
+  it("старая площадь с 3 знаками не меняется, если её не правили", async () => {
+    await expect(
+      submitBatchEdit(
+        { errors: {} },
+        form({ ...base, thicknessMm: "2", expectedAreaTotalM2: "50.125", areaTotalM2: "50,125", areaManual: "1" }),
+      ),
+    ).rejects.toMatchObject({ message: "NEXT_REDIRECT" });
+    expect(M.applyBatchEdit.mock.calls[0][0].areaTotalM2).toBe(50.125);
+  });
+
+  it("новая ручная площадь сохраняется с 2 знаками", async () => {
+    await expect(
+      submitBatchEdit(
+        { errors: {} },
+        form({ ...base, thicknessMm: "2", areaTotalM2: "51,456", areaManual: "1" }),
+      ),
+    ).rejects.toMatchObject({ message: "NEXT_REDIRECT" });
+    expect(M.applyBatchEdit.mock.calls[0][0].areaTotalM2).toBe(51.46);
+  });
+});

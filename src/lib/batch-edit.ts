@@ -406,6 +406,19 @@ export async function applyBatchEdit(
     // Кто не может менять количество — оставляем текущий итог партии: узоры он
     // тоже не меняет (проверка ниже), а legacy-расхождение не должно блокировать
     // ему правку размеров/локаций.
+    // ТЗ №22 — изменённые м² узора хранятся с 2 знаками; не тронутые
+    // (старые, с 3 знаками) остаются как были.
+    const oldPatArea = new Map(batch.patterns.map((p) => [p.id, Number(p.areaM2)]));
+    input = {
+      ...input,
+      patterns: input.patterns.map((p) => {
+        const o = oldPatArea.get(p.id);
+        if (o !== undefined && Math.abs(o - p.areaM2) <= 1e-9) return p;
+        const r = Math.round(p.areaM2 * 100) / 100;
+        return r > 0 ? { ...p, areaM2: r } : p;
+      }),
+    };
+
     const derived = patternDerivedTotals(
       batch.patterns.map((p) => ({
         id: p.id,

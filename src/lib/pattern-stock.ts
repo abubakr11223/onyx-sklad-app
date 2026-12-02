@@ -26,7 +26,7 @@
 // взяли плиту, возврат — увеличивает обратно (карта и карточка сходятся сами).
 
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { formatGabarit, thicknessToNumber } from "./dimensions";
+import { THICKNESS_UNKNOWN_LABEL, formatGabarit, thicknessToNumber } from "./dimensions";
 import { formatLocation } from "./locations";
 
 const AREA_EPS = 0.001;
@@ -253,7 +253,7 @@ export function formatSourceLine(args: {
     parts.push(formatGabarit(args.lengthMm, args.widthMm, args.thicknessMm));
   }
   // ТЗ №22 B4 — узор приняли без толщины: говорим прямо, а не молчим.
-  if (args.description && args.thicknessMm == null) parts.push("толщина не указана");
+  if (args.description && args.thicknessMm == null) parts.push(THICKNESS_UNKNOWN_LABEL);
   const qty: string[] = [];
   if (args.slabsFree !== null) qty.push(`${Math.max(0, args.slabsFree)} пл.`);
   if (args.areaFreeM2 !== null) qty.push(`${m2Fmt.format(Math.max(0, args.areaFreeM2))} м²`);
