@@ -19,13 +19,19 @@ import { C, fontFamily, type Box, type Segment, type VideoData } from "./theme";
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 export const Guide: React.FC<{ data: VideoData }> = ({ data }) => {
-  let from = 0;
+  // Har segment boshlanadigan kadr — render'dan oldin hisoblanadi
+  // (map callback ichida tashqi o'zgaruvchini o'zgartirmaymiz).
+  const starts: number[] = [];
+  let acc = 0;
+  for (const seg of data.segments) {
+    starts.push(acc);
+    acc += seg.frames;
+  }
   return (
     <AbsoluteFill style={{ backgroundColor: C.travertine, fontFamily }}>
       <FloatingStones stones={data.stones} />
       {data.segments.map((seg, i) => {
-        const start = from;
-        from += seg.frames;
+        const start = starts[i];
         return (
           <Sequence key={i} from={start} durationInFrames={seg.frames} name={seg.type === "step" ? seg.key : seg.type}>
             <SegmentView seg={seg} data={data} />
@@ -454,7 +460,7 @@ const SceneCard: React.FC<{ seg: Extract<Segment, { type: "scene" }>; data: Vide
     >
       <div style={{ transform: `translateY(${interpolate(s, [0, 1], [50, 0])}px)`, opacity: s }}>
         <div style={{ color: C.honey, fontSize: portrait ? 34 : 28, fontWeight: 600, letterSpacing: "0.28em", textTransform: "uppercase" }}>
-          {seg.n}-bo'lim · {seg.total} tadan
+          {seg.n}-bo&apos;lim · {seg.total} tadan
         </div>
         <div style={{ marginTop: 26, color: "#fff", fontSize: portrait ? 80 : 84, lineHeight: 1.1, fontWeight: 700, letterSpacing: "-0.015em" }}>
           {seg.title.split(/(«[^»]+»)/g).map((t, i) => (

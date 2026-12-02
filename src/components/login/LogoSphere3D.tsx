@@ -111,7 +111,11 @@ export default function LogoSphere3D({ onLowFps, size = 320 }: LogoSphere3DProps
   // Hover tilt — faqat desktopda; rAF ichida o'qiladi, shuning uchun ref.
   const tilt = useRef({ x: 0, y: 0 });
   const onLowFpsRef = useRef(onLowFps);
-  onLowFpsRef.current = onLowFps;
+  // Ref'ni render paytida emas, effektda yangilaymiz (react-hooks/refs).
+  // WebGL effektidan OLDIN e'lon qilingan — mount'da birinchi ishlaydi.
+  useEffect(() => {
+    onLowFpsRef.current = onLowFps;
+  }, [onLowFps]);
 
   // TZ §7.4 — hover tilt FAQAT desktop'da (hover + fine pointer). Touch'da
   // umuman ulanmaydi (mobil qurilma o'z gestlarini erkin qilsin).

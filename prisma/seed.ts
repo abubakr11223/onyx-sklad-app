@@ -410,6 +410,179 @@ async function main() {
     },
   });
 
+  // ── ТЗ №20: to'lovlar, qaytarish, QR-skan, podborka, tekstura, belgilar,
+  // ИИ-qidiruv jurnali. Tiklash mashqi bo'sh jadvalda qizaradi — shuning
+  // uchun har biriga kamida bitta, ilovaning o'zi yozadigan shakldagi yozuv.
+
+  // To'lov sotuvda: 1200 − 800 = 400 → yuqoridagi qarz bilan izchil.
+  await prisma.payment.create({
+    data: {
+      saleRecordId: sale.id,
+      kind: "PAYMENT",
+      amount: "800.00",
+      currency: "USD",
+      method: "CASH",
+      paidAt: sale.soldAt,
+      receivedById: manager.id,
+      comment: "Предоплата при продаже",
+    },
+  });
+
+  // Hajmdan sotuv (BATCH_VOLUME) va uning qisman qaytarilishi (ТЗ №20 F):
+  // 2 plita sotildi, to'liq to'landi, 1 tasi qaytdi — pul kartaga qaytarildi.
+  // Otgruzka qatori yo'q → hammasi «отгружено» deb hisoblanadi, qaytgan plita
+  // ombor qabulini kutadi (pending). sale-returns.ts aynan shunday yozadi.
+  const volumeSoldAt = new Date(Date.now() - 5 * DAY_MS);
+  const volumeSale = await prisma.saleRecord.create({
+    data: {
+      managerId: manager.id,
+      customerName: client.name,
+      clientId: client.id,
+      targetType: "BATCH_VOLUME",
+      batchId: batch2.id,
+      qtySlabs: 2,
+      qtyAreaM2: "10.400",
+      price: "4368.00", // 10,4 m² × 420
+      currency: "USD",
+      paymentMethod: "CARD",
+      soldAt: volumeSoldAt,
+      returnedSlabs: 1,
+      returnedAreaM2: "5.200",
+      returnedAmount: "2184.00",
+    },
+  });
+  await prisma.payment.create({
+    data: {
+      saleRecordId: volumeSale.id,
+      kind: "PAYMENT",
+      amount: "4368.00",
+      currency: "USD",
+      method: "CARD",
+      paidAt: volumeSoldAt,
+      receivedById: manager.id,
+    },
+  });
+  await prisma.saleReturn.create({
+    data: {
+      saleRecordId: volumeSale.id,
+      qtySlabs: 1,
+      qtyAreaM2: "5.200",
+      refundAmount: "2184.00",
+      debtReduction: "0.00",
+      cashRefund: "2184.00",
+      method: "CARD",
+      destination: "SAME_PATTERN",
+      reason: "Клиенту не подошёл оттенок",
+      isFull: false,
+      immediateSlabs: 0,
+      immediateAreaM2: "0.000",
+      pendingSlabs: 1,
+      pendingAreaM2: "5.200",
+      parts: [
+        {
+          lineId: null,
+          batchPatternId: null,
+          batchLocationId: null,
+          slabs: 1,
+          areaM2: 5.2,
+          shipped: true,
+        },
+      ],
+      createdById: manager.id,
+    },
+  });
+  await prisma.payment.create({
+    data: {
+      saleRecordId: volumeSale.id,
+      kind: "REFUND",
+      amount: "2184.00",
+      currency: "USD",
+      method: "CARD",
+      paidAt: new Date(Date.now() - 2 * DAY_MS),
+      receivedById: manager.id,
+      comment: "Возврат 1 плиты",
+    },
+  });
+
+  // QR-skan hisoblagichi: /k/<kod> ochilishlari, Toshkent kuni bo'yicha.
+  const tashkentDay = new Date(
+    new Date(Date.now() + 5 * 60 * 60 * 1000).toISOString().slice(0, 10) + "T00:00:00Z",
+  );
+  await prisma.stoneCodeScan.create({
+    data: { code: travertin.code, day: tashkentDay, stoneTypeId: travertin.id, count: 3 },
+  });
+
+  // Mijoz uchun podborka (kod — STONE_CODE_ALPHABET dan 10 belgi).
+  const collection = await prisma.collection.create({
+    data: {
+      code: "SEED7K2PQA",
+      title: "Лобби — варианты мрамора",
+      clientId: client.id,
+      managerId: manager.id,
+    },
+  });
+  await prisma.collectionItem.create({
+    data: {
+      collectionId: collection.id,
+      stoneTypeId: calacatta.id,
+      stoneCode: calacatta.code,
+      comment: "Основной вариант",
+      likedAt: new Date(),
+    },
+  });
+
+  // 3D tekstura — faqat metadata, fayllar xotirada (photo kabi).
+  await prisma.stoneTexture.create({
+    data: {
+      stoneTypeId: travertin.id,
+      batchPatternId: pattern.id,
+      originalKey: "local:demo/texture-travertin-original.jpg",
+      previewKey: "local:demo/texture-travertin-preview.jpg",
+      widthPx: 5600,
+      heightPx: 3800,
+      previewWidthPx: 2048,
+      previewHeightPx: 1390,
+      sizeBytes: 6_400_000,
+      uploadedById: warehouse.id,
+    },
+  });
+
+  // Tosh belgilari (ИИ qidiruvi uchun) — qo'lda tasdiqlangan.
+  await prisma.stoneTraits.create({
+    data: {
+      stoneTypeId: calacatta.id,
+      batchId: batch2.id,
+      color: "белый",
+      tone: "LIGHT",
+      pattern: "BOLD_VEINS",
+      veinColor: "золотистый",
+      source: "MANUAL",
+      editedById: owner.id,
+    },
+  });
+
+  // ИИ-qidiruv jurnali (ai-search.ts yozadigan shaklda).
+  await prisma.aiSearchLog.create({
+    data: {
+      channel: "STAFF",
+      kind: "TEXT",
+      query: "белый мрамор с золотыми прожилками",
+      filters: {
+        rock: "мрамор",
+        color: null,
+        tone: "LIGHT",
+        pattern: "BOLD_VEINS",
+        veinColor: "золотистый",
+        lengthCm: null,
+        widthCm: null,
+        thicknessCm: null,
+      },
+      aiOk: true,
+      resultCount: 1,
+      inStockCount: 1,
+    },
+  });
+
   // ── Sozlamalar (ADR-003; data-model.md §1.11) ──
   await prisma.appConfig.createMany({
     data: [
@@ -439,6 +612,14 @@ async function main() {
     sales: await prisma.saleRecord.count(),
     shipments: await prisma.shipment.count(),
     debts: await prisma.debt.count(),
+    payments: await prisma.payment.count(),
+    saleReturns: await prisma.saleReturn.count(),
+    stoneCodeScans: await prisma.stoneCodeScan.count(),
+    collections: await prisma.collection.count(),
+    collectionItems: await prisma.collectionItem.count(),
+    stoneTextures: await prisma.stoneTexture.count(),
+    stoneTraits: await prisma.stoneTraits.count(),
+    aiSearchLog: await prisma.aiSearchLog.count(),
     photoRequests: await prisma.photoRequest.count(),
     auditLog: await prisma.auditLog.count(),
     appConfig: await prisma.appConfig.count(),

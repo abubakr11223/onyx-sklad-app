@@ -9,7 +9,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { logoutSession } from "@/app/login/actions";
 import { bottomTabItems, groupedNavItems, type NavItem } from "@/components/nav-items";
 import { roleLabel } from "@/lib/role-labels";
@@ -27,10 +27,14 @@ export default function BottomTabBar({
   const groups = groupedNavItems(caps);
   const [moreOpen, setMoreOpen] = useState(false);
 
-  // Переход на другую страницу закрывает лист «Ещё».
-  useEffect(() => {
+  // Переход на другую страницу закрывает лист «Ещё». Состояние подстраиваем
+  // прямо в рендере (а не в useEffect) — без лишнего каскадного рендера
+  // (react-hooks/set-state-in-effect), как в razbit/BreakForm.
+  const [prevPathname, setPrevPathname] = useState(pathname);
+  if (pathname !== prevPathname) {
+    setPrevPathname(pathname);
     setMoreOpen(false);
-  }, [pathname]);
+  }
 
   const isActive = (href: string) => !!pathname?.startsWith(href);
   const inBar = new Set(items.map((i) => i.href));
