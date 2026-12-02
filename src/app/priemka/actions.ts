@@ -78,6 +78,8 @@ function readInput(formData: FormData): IntakeInput {
   const patWid = all("patWidth");
   const patSlabs = all("patSlabs");
   const patArea = all("patArea");
+  // ТЗ №22 — "0" = м² посчитаны формой (авто), "1" = введены руками.
+  const patAreaManual = all("patAreaManual");
   return {
     stoneTypeId: str("stoneTypeId"),
     newStoneType: formData.get("newStoneType") === "1",
@@ -88,6 +90,8 @@ function readInput(formData: FormData): IntakeInput {
     newBasePrice: str("newBasePrice"),
     slabsTotal: str("slabsTotal"),
     areaTotalM2: str("areaTotalM2"),
+    // Нет поля (старый клиент) → ручная: сервер не перезапишет введённое.
+    areaManual: formData.get("areaManual") !== "0",
     lengthMm: str("lengthMm"),
     widthMm: str("widthMm"),
     thicknessMm: str("thicknessMm"),
@@ -108,6 +112,7 @@ function readInput(formData: FormData): IntakeInput {
       widthMm: patWid[i] ?? "",
       slabs: patSlabs[i] ?? "",
       areaM2: patArea[i] ?? "",
+      areaManual: patAreaManual[i] !== "0",
     })),
   };
 }

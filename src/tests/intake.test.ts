@@ -346,12 +346,13 @@ describe("validateIntake — количество (минимум одно из 
     if (!r.ok) expect(r.errors.quantity).toMatch(/минимум одно/);
   });
 
-  it("достаточно только плит", () => {
+  it("достаточно только плит — ТЗ №22: площадь считается из плит × размера", () => {
     const r = validateIntake(baseInput({ slabsTotal: "12", areaTotalM2: "", locations: [{ block: "А", landmark: "2", slabsHere: "12", areaHereM2: "" }] }));
     expect(r.ok).toBe(true);
     if (r.ok) {
       expect(r.data.slabsTotal).toBe(12);
-      expect(r.data.areaTotalM2).toBeNull();
+      expect(r.data.areaTotalM2).toBe(53.76);
+      expect(r.data.areaManual).toBe(false);
     }
   });
 
@@ -379,7 +380,8 @@ describe("validateIntake — количество (минимум одно из 
     expect(r.ok).toBe(true);
     if (r.ok) {
       expect(r.data.slabsTotal).toBe(40);
-      expect(r.data.areaTotalM2).toBeNull();
+      // ТЗ №22 — пустая площадь посчитана: 40 × 280 × 160 / 10 000.
+      expect(r.data.areaTotalM2).toBe(179.2);
     }
   });
 
@@ -655,6 +657,7 @@ describe("validateIntake — узоры в партии (ТЗ №3)", () => {
         thicknessMm: 2,
         slabs: 50,
         areaM2: 30,
+        areaManual: true,
       });
     }
   });
@@ -702,19 +705,22 @@ describe("validateIntake — узоры в партии (ТЗ №3)", () => {
     expect(r.errors.quantity).toBeUndefined();
   });
 
-  it("ТЗ №19 A3 — толщина обязательна в каждом узоре", () => {
+  it("ТЗ №22 B4 — толщина узора необязательна (пусто → null), кривая — ошибка", () => {
     const r = validateIntake(
       withPatterns([
         { description: "a", lengthMm: "280", widthMm: "160", thicknessMm: "2", slabs: "50", areaM2: "30" },
         { description: "b", lengthMm: "280", widthMm: "160", thicknessMm: "", slabs: "50", areaM2: "30" },
       ]),
     );
-    expect(r.ok).toBe(false);
-    if (r.ok) return;
-    expect(r.errors["pattern-1-thickness"]).toBe(THICKNESS_REQUIRED_MSG);
-    expect(r.errors["pattern-0-thickness"]).toBeUndefined();
-    // Толщина партии с узорами не требуется — она в узорах.
-    expect(r.errors.thicknessMm).toBeUndefined();
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.data.patterns[1].thicknessMm).toBeNull();
+    const bad = validateIntake(
+      withPatterns([
+        { description: "a", lengthMm: "280", widthMm: "160", thicknessMm: "abc", slabs: "50", areaM2: "30" },
+      ]),
+    );
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) expect(bad.errors["pattern-0-thickness"]).toBeDefined();
   });
 
   it("ТЗ №19 A3 — с узорами пустая толщина партии не мешает", () => {
@@ -727,15 +733,44 @@ describe("validateIntake — узоры в партии (ТЗ №3)", () => {
     expect(r.ok).toBe(true);
   });
 
-  it("пустое описание узора → pattern-0-description", () => {
+  it("ТЗ №22 B3 — пустое описание узора → «Узор N»", () => {
     const r = validateIntake(
       withPatterns([
-        { description: "  ", lengthMm: "280", widthMm: "160", thicknessMm: "2", slabs: "50", areaM2: "30" },
         { description: "b", lengthMm: "280", widthMm: "160", thicknessMm: "2", slabs: "50", areaM2: "30" },
+        { description: "  ", lengthMm: "280", widthMm: "160", thicknessMm: "2", slabs: "50", areaM2: "30" },
       ]),
     );
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.errors["pattern-0-description"]).toBeDefined();
+    expect(r.ok).toBe(true);
+    if (r.ok) expect(r.data.patterns[1].description).toBe("Узор 2");
+  });
+
+  it("ТЗ №22 B2 — пустые м² узора считаются из плит × размера; авто пересчитывается", () => {
+    const r = validateIntake(
+      baseInput({
+        patternsEnabled: true,
+        patterns: [
+          { description: "a", lengthMm: "280", widthMm: "160", thicknessMm: "", slabs: "30", areaM2: "" },
+          { description: "b", lengthMm: "250", widthMm: "150", thicknessMm: "", slabs: "30", areaM2: "99", areaManual: false },
+          { description: "c", lengthMm: "250", widthMm: "150", thicknessMm: "", slabs: "40", areaM2: "14" },
+        ],
+        locations: [{ block: "А", landmark: "", slabsHere: "", areaHereM2: "", pattern: "" }],
+      }),
+    );
+    if (!r.ok) throw new Error(JSON.stringify(r.errors));
+    expect(r.data.patterns.map((p) => [p.areaM2, p.areaManual])).toEqual([
+      [134.4, false],
+      [112.5, false],
+      [14, true],
+    ]);
+  });
+
+  it("ТЗ №22 A — «авто» с формы пересчитывается сервером, ручная остаётся", () => {
+    const auto = validateIntake(baseInput({ slabsTotal: "40", areaTotalM2: "1", areaManual: false }));
+    if (!auto.ok) throw new Error(JSON.stringify(auto.errors));
+    expect([auto.data.areaTotalM2, auto.data.areaManual]).toEqual([179.2, false]);
+    const manual = validateIntake(baseInput({ slabsTotal: "40", areaTotalM2: "175", areaManual: true }));
+    if (!manual.ok) throw new Error(JSON.stringify(manual.errors));
+    expect([manual.data.areaTotalM2, manual.data.areaManual]).toEqual([175, true]);
   });
 
   it("галочка стоит, но узоров нет → patterns", () => {

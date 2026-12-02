@@ -29,11 +29,8 @@ import Field, { inputClass } from "@/components/ui/Field";
 import Alert from "@/components/ui/Alert";
 import { intakeErrorItems } from "./intake-form-errors";
 import WarehouseLocationSelect from "@/components/WarehouseLocationSelect";
-import {
-  areaDiscrepancyPct,
-  areaM2FromCm,
-  autoAreaM2Text,
-} from "@/lib/dimensions";
+import { autoAreaM2Text, formatArea2 } from "@/lib/dimensions";
+import AreaHint from "./AreaHint";
 import { MAX_BATCH_PHOTOS } from "@/lib/photos";
 
 /** W7-A2 — mint client mutationId (crypto.randomUUID when available). */
@@ -409,7 +406,12 @@ export default function IntakeForm({
   const setPatArea = (id: number) => (ev: React.ChangeEvent<HTMLInputElement>) =>
     setPats((m) => ({
       ...m,
-      [id]: { ...m[id], areaM2: ev.target.value, areaManual: "1" },
+      // ТЗ №22 A3 — очистили поле → снова «Авто».
+      [id]: {
+        ...m[id],
+        areaM2: ev.target.value,
+        areaManual: ev.target.value.trim() === "" ? "" : "1",
+      },
     }));
   /** «Пересчитать» — вернуть м² узора к L×W×плит. */
   const resetPatArea = (id: number) =>
@@ -459,7 +461,7 @@ export default function IntakeForm({
   const areaManual = values.areaManual === "1";
   const effAreaTotal = patternsEnabled
     ? patTotalArea > 0
-      ? String(patTotalArea).replace(".", ",")
+      ? formatArea2(patTotalArea)
       : ""
     : areaManual
       ? values.areaTotalM2
@@ -549,7 +551,7 @@ export default function IntakeForm({
     patterns: patternsEnabled
       ? patRowIds.map((id) => {
           const p = pats[id] ?? emptyPat();
-          return { ...p, areaM2: patAreaOf(p) };
+          return { ...p, areaM2: patAreaOf(p), areaManual: patAreaManual(p) };
         })
       : [],
   });
@@ -966,62 +968,30 @@ export default function IntakeForm({
                 name="areaTotalM2"
                 inputMode="decimal"
                 label="Площадь" suffix="м²"
-                placeholder={areaManual ? "220 или 12,5" : "посчитается"}
+                placeholder="посчитается автоматически"
                 value={effAreaTotal}
                 onChange={(ev) => {
-                  // ТЗ №22 — любая правка руками = ручная площадь (авто её
-                  // больше не перезаписывает, пока не нажать «Пересчитать»).
+                  // ТЗ №22 A3 — ввели число руками → «Вручную» (расчёт его
+                  // не перезаписывает); очистили поле → снова «Авто».
                   const v = ev.target.value;
-                  setValues((x) => ({ ...x, areaTotalM2: v, areaManual: "1" }));
+                  setValues((x) => ({
+                    ...x,
+                    areaTotalM2: v,
+                    areaManual: v.trim() === "" ? "" : "1",
+                  }));
                 }}
                 error={e.areaTotalM2}
               />
             </div>
-            {(() => {
-              const L = Number.parseInt(values.lengthMm, 10);
-              const W = Number.parseInt(values.widthMm, 10);
-              const N = Number.parseInt(values.slabsTotal, 10);
-              if (autoArea === "") {
-                return areaManual ? null : (
-                  <p className="mt-2 text-xs text-ink-2">
-                    Площадь посчитается сама, когда заполнены длина, ширина и плиты.
-                  </p>
-                );
-              }
-              if (!areaManual) {
-                return (
-                  <p className="tnum mt-2 text-xs text-ink-2">
-                    По размеру: {L}×{W} см × {N} = {autoArea} м²
-                  </p>
-                );
-              }
-              const A = Number.parseFloat(values.areaTotalM2.replace(",", "."));
-              const pct = A > 0 ? areaDiscrepancyPct(L, W, N, A) : null;
-              const soft = pct != null && pct >= 10;
-              const expected = areaM2FromCm(L, W) * N;
-              return (
-                <p
-                  className={
-                    "mt-2 flex flex-wrap items-center gap-x-2 text-xs " +
-                    (soft ? "font-medium text-amber" : "text-ink-2")
-                  }
-                >
-                  <span className="tnum">
-                    По размеру: {L}×{W} см × {N} ≈ {expected.toFixed(1)} м²
-                    {soft ? ` — расхождение ~${pct.toFixed(0)}%, проверьте ввод` : ""}
-                  </span>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() =>
-                      setValues((x) => ({ ...x, areaTotalM2: "", areaManual: "" }))
-                    }
-                  >
-                    Пересчитать
-                  </Button>
-                </p>
-              );
-            })()}
+            <input type="hidden" name="areaManual" value={areaManual ? "1" : "0"} />
+            <AreaHint
+              slabs={values.slabsTotal}
+              lengthCm={values.lengthMm}
+              widthCm={values.widthMm}
+              manual={areaManual}
+              value={values.areaTotalM2}
+              onRecalc={() => setValues((x) => ({ ...x, areaTotalM2: "", areaManual: "" }))}
+            />
           </>
         )}
         <div className="mt-1.5">
@@ -1078,8 +1048,8 @@ export default function IntakeForm({
                   <Field
                     id={`patDescription-${idx}`}
                     name="patDescription"
-                    label={<>Описание узора <Req /></>}
-                    placeholder="светлый с прожилками"
+                    label="Описание узора"
+                    placeholder={`светлый с прожилками (иначе «Узор ${idx + 1}»)`}
                     value={p.description}
                     onChange={setPat(id, "description")}
                     error={e[`pattern-${idx}-description`]}
@@ -1109,7 +1079,7 @@ export default function IntakeForm({
                       id={`patThickness-${idx}`}
                       name="patThickness"
                       inputMode="decimal"
-                      label={<>Толщина <Req /></>} suffix="см"
+                      label="Толщина" suffix="см"
                       placeholder="2 или 1,8"
                       value={p.thicknessMm}
                       onChange={setPat(id, "thicknessMm")}
@@ -1125,33 +1095,33 @@ export default function IntakeForm({
                       onChange={setPat(id, "slabs")}
                       error={e[`pattern-${idx}-slabs`]}
                     />
-                    <Field
-                      id={`patArea-${idx}`}
-                      name="patArea"
-                      inputMode="decimal"
-                      label={<>м² <Req /></>}
-                      placeholder="30"
-                      value={patAreaOf(p)}
-                      onChange={setPatArea(id)}
-                      error={e[`pattern-${idx}-area`]}
-                    />
+                    <div className="flex flex-col gap-1">
+                      <Field
+                        id={`patArea-${idx}`}
+                        name="patArea"
+                        inputMode="decimal"
+                        label="м²"
+                        placeholder="авто"
+                        value={patAreaOf(p)}
+                        onChange={setPatArea(id)}
+                        error={e[`pattern-${idx}-area`]}
+                      />
+                      <input
+                        type="hidden"
+                        name="patAreaManual"
+                        value={patAreaManual(p) ? "1" : "0"}
+                      />
+                      <AreaHint
+                        compact
+                        slabs={p.slabs}
+                        lengthCm={p.lengthMm}
+                        widthCm={p.widthMm}
+                        manual={patAreaManual(p)}
+                        value={p.areaM2 ?? ""}
+                        onRecalc={() => resetPatArea(id)}
+                      />
+                    </div>
                   </div>
-                  {(() => {
-                    // ТЗ №22 — ручные м² расходятся с размером: показываем
-                    // расчёт и даём вернуть авто одной кнопкой.
-                    const auto = autoAreaM2Text(p.lengthMm, p.widthMm, p.slabs);
-                    if (!patAreaManual(p) || auto === "" || auto === (p.areaM2 ?? "").trim()) {
-                      return null;
-                    }
-                    return (
-                      <p className="mt-2 flex flex-wrap items-center gap-x-2 text-xs text-ink-2">
-                        <span className="tnum">По размеру: {auto} м²</span>
-                        <Button variant="ghost" size="sm" onClick={() => resetPatArea(id)}>
-                          Пересчитать
-                        </Button>
-                      </p>
-                    );
-                  })()}
 
                   {/* ТЗ №7 §3 (BUG-02) — фото узора прямо в приёмке: менеджер
                       покажет готовое фото B2C-клиенту без нового фотозапроса.
@@ -1264,7 +1234,7 @@ export default function IntakeForm({
                             const desc = (pats[pid]?.description ?? "").trim();
                             return (
                               <option key={pid} value={String(pid)}>
-                                {`Узор ${pidx + 1}${desc ? ` — ${desc}` : " — сначала заполните описание"}`}
+                                {`Узор ${pidx + 1}${desc ? ` — ${desc}` : ""}`}
                               </option>
                             );
                           })}

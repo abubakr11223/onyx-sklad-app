@@ -252,6 +252,8 @@ export function formatSourceLine(args: {
   if (args.lengthMm != null && args.widthMm != null) {
     parts.push(formatGabarit(args.lengthMm, args.widthMm, args.thicknessMm));
   }
+  // ТЗ №22 B4 — узор приняли без толщины: говорим прямо, а не молчим.
+  if (args.description && args.thicknessMm == null) parts.push("толщина не указана");
   const qty: string[] = [];
   if (args.slabsFree !== null) qty.push(`${Math.max(0, args.slabsFree)} пл.`);
   if (args.areaFreeM2 !== null) qty.push(`${m2Fmt.format(Math.max(0, args.areaFreeM2))} м²`);

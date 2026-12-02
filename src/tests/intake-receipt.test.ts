@@ -20,6 +20,7 @@ function validData(overrides: Partial<ValidIntake> = {}): ValidIntake {
     stoneType: { kind: "existing", id: "st1" },
     slabsTotal: 10,
     areaTotalM2: 50,
+    areaManual: true,
     lengthMm: 280,
     widthMm: 160,
     thicknessMm: 2,
@@ -258,8 +259,8 @@ describe("ТЗ №19 A4 — фотозапрос узора наследует �
         widthMm: null,
         thicknessMm: null,
         patterns: [
-          { description: "светлый", thicknessMm: 2, lengthMm: 280, widthMm: 160, slabs: 3, areaM2: 13.44 },
-          { description: "тёмный", thicknessMm: 3, lengthMm: 250, widthMm: 150, slabs: 3, areaM2: 11.25 },
+          { description: "светлый", thicknessMm: 2, lengthMm: 280, widthMm: 160, slabs: 3, areaM2: 13.44, areaManual: true },
+          { description: "тёмный", thicknessMm: 3, lengthMm: 250, widthMm: 150, slabs: 3, areaM2: 11.25, areaManual: true },
         ],
         locations: [
           { block: "A1", landmark: "", slabsHere: 3, areaHereM2: 13.44, patternIdx: 0 },

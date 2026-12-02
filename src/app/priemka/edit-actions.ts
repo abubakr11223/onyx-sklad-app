@@ -19,7 +19,7 @@ import {
   THICKNESS_REQUIRED_MSG,
 } from "@/lib/validators/intake";
 import { getCapabilities, currentActorId } from "@/lib/session";
-import { parseThicknessCm } from "@/lib/dimensions";
+import { computeAreaM2, parseThicknessCm, roundArea2 } from "@/lib/dimensions";
 import { strOf, allOf } from "@/lib/form";
 import { MAX_BATCH_PHOTOS } from "@/lib/photos";
 import { ensureFormError } from "@/lib/form-errors";
@@ -91,10 +91,15 @@ export async function submitBatchEdit(
   if (slabsTotal === undefined) {
     errors.slabsTotal = "Плиты — целое число или пусто";
   }
-  const areaTotalM2 = parseQuantityField(str("areaTotalM2"), "decimal");
+  let areaTotalM2 = parseQuantityField(str("areaTotalM2"), "decimal");
   if (areaTotalM2 === undefined) {
     errors.areaTotalM2 = "Площадь — число или пусто";
   }
+  // ТЗ №22 — "0" = «Авто» (площадь = плит × размер, пересчитываем здесь),
+  // "1" = «Вручную». Нет поля (старая форма) — признак не трогаем.
+  const rawAreaManual = formData.get("areaManual");
+  let areaManual: boolean | undefined =
+    rawAreaManual === "0" ? false : rawAreaManual === "1" ? true : undefined;
 
   const lengthMm = parseOptionalCm(str("lengthMm"));
   if (lengthMm === undefined) errors.lengthMm = "Длина, см — целое > 0 или пусто";
@@ -110,6 +115,22 @@ export async function submitBatchEdit(
     errors.thicknessMm = "Толщина, см — число > 0, например 2 или 1,8";
   } else if (thicknessMm === null && !hasPatterns) {
     errors.thicknessMm = THICKNESS_REQUIRED_MSG;
+  }
+
+  // ТЗ №22 A — авто или пустая площадь при известных плитах и размере → считаем.
+  if (!hasPatterns && canEditQuantity && (areaManual === false || areaTotalM2 === null)) {
+    const auto =
+      typeof slabsTotal === "number" && typeof lengthMm === "number" && typeof widthMm === "number"
+        ? computeAreaM2(lengthMm, widthMm, slabsTotal)
+        : null;
+    if (auto !== null) {
+      areaTotalM2 = roundArea2(auto);
+      areaManual = false;
+      delete errors.areaTotalM2;
+    } else if (areaTotalM2 !== null) {
+      // Посчитать не из чего — значит, введено руками.
+      areaManual = true;
+    }
   }
 
   const arrivedAt = parseDateOnly(str("arrivedAt"));
@@ -156,6 +177,7 @@ export async function submitBatchEdit(
   const pWid = all("patWidth");
   const pSlabs = all("patSlabs");
   const pArea = all("patArea");
+  const pAreaManual = all("patAreaManual");
   const patPhotoFiles = formData.getAll("patPhoto");
   const patterns: BatchEditInput["patterns"] = [];
   type PhotoOp = NonNullable<BatchEditInput["patternPhotoOps"]>[number];
@@ -164,17 +186,12 @@ export async function submitBatchEdit(
   for (let i = 0; i < pIds.length; i++) {
     const id = (pIds[i] ?? "").trim();
     if (!id) continue;
-    const description = (pDesc[i] ?? "").trim();
-    if (!description) {
-      errors[`pat-${i}-desc`] = "Описание узора обязательно";
-    }
-    // Толщина узор-подгруппы — тоже дробная (ТЗ №12).
-    // ТЗ №19 A3 — толщина узора обязательна.
+    // ТЗ №22 B3 — пустое описание → «Узор N» (N — номер строки в партии).
+    const description = (pDesc[i] ?? "").trim() || `Узор ${i + 1}`;
+    // Толщина узор-подгруппы — дробная (ТЗ №12); ТЗ №22 B4 — необязательна.
     const th = parseThicknessCm(pTh[i] ?? "");
     if (th === undefined) {
       errors[`pat-${i}-th`] = "Толщина узора, см — число > 0, например 2 или 1,8";
-    } else if (th === null) {
-      errors[`pat-${i}-th`] = THICKNESS_REQUIRED_MSG;
     }
     const len = parseOptionalCm(pLen[i] ?? "");
     if (len === undefined) errors[`pat-${i}-len`] = "Длина узора — см или пусто";
@@ -184,7 +201,22 @@ export async function submitBatchEdit(
     if (sc === null || sc === undefined) {
       errors[`pat-${i}-slabs`] = "Плиты узора — целое > 0";
     }
-    const ar = parsePositiveDecimal(pArea[i] ?? "");
+    // ТЗ №22 B2 — м² узора: «Авто» ("0") или пусто → плит × длина × ширина.
+    let patManual: boolean | undefined =
+      pAreaManual[i] === "0" ? false : pAreaManual[i] === "1" ? true : undefined;
+    let ar = parsePositiveDecimal(pArea[i] ?? "");
+    if (canEditQuantity && (patManual === false || ar === null)) {
+      const auto =
+        typeof sc === "number" && typeof len === "number" && typeof wid === "number"
+          ? computeAreaM2(len, wid, sc)
+          : null;
+      if (auto !== null) {
+        ar = roundArea2(auto);
+        patManual = false;
+      } else if (ar !== null && ar !== undefined) {
+        patManual = true;
+      }
+    }
     if (ar === null || ar === undefined) {
       errors[`pat-${i}-area`] = "Площадь узора — число > 0";
     }
@@ -206,6 +238,7 @@ export async function submitBatchEdit(
         widthMm: wid,
         slabsCount: sc,
         areaM2: ar,
+        areaManual: patManual,
       });
     }
 
@@ -285,6 +318,7 @@ export async function submitBatchEdit(
       },
       slabsTotal: slabsTotal ?? null,
       areaTotalM2: areaTotalM2 ?? null,
+      areaManual,
       lengthMm,
       widthMm,
       thicknessMm,

@@ -218,6 +218,8 @@ export type BatchEditInput = {
   /** Proposed totals (cm fields for dims). */
   slabsTotal: number | null;
   areaTotalM2: number | null;
+  /** ТЗ №22 — площадь партии ручная (true) / из плит × размера (false). Нет — не меняем. */
+  areaManual?: boolean;
   lengthMm: number | null;
   widthMm: number | null;
   thicknessMm: number | null;
@@ -246,6 +248,8 @@ export type BatchEditInput = {
     widthMm: number | null;
     slabsCount: number;
     areaM2: number;
+    /** ТЗ №22 — м² узора ручные / авто. Нет — не меняем. */
+    areaManual?: boolean;
   }[];
   /**
    * ТЗ №14 §3 pattern photo (reuses Photo SAMPLE + batchPatternId).
@@ -325,6 +329,7 @@ export async function applyBatchEdit(
         stoneTypeId: true,
         slabsTotal: true,
         areaTotalM2: true,
+        areaManual: true,
         slabsAdjusted: true,
         areaAdjustedM2: true,
         slabsSoldDirect: true,
@@ -344,6 +349,7 @@ export async function applyBatchEdit(
             widthMm: true,
             slabsCount: true,
             areaM2: true,
+            areaManual: true,
             slabsSold: true,
             areaSoldM2: true,
             photos: {
@@ -591,6 +597,11 @@ export async function applyBatchEdit(
 
     push("slabsTotal", batch.slabsTotal, qty.slabsTotal);
     push("areaTotalM2", curArea, qty.areaTotalM2);
+    // ТЗ №22 — «Авто ↔ Вручную» тоже изменение (только кто правит количество).
+    const newAreaManual = input.canEditQuantity ? input.areaManual : undefined;
+    if (newAreaManual !== undefined) {
+      push("areaManual", batch.areaManual ? 1 : 0, newAreaManual ? 1 : 0);
+    }
     push("lengthMm", batch.lengthMm, input.lengthMm);
     push("widthMm", batch.widthMm, input.widthMm);
     push("thicknessMm", thicknessToNumber(batch.thicknessMm), input.thicknessMm);
@@ -615,6 +626,9 @@ export async function applyBatchEdit(
       push(`pattern.${p.id}.widthMm`, old.widthMm, p.widthMm);
       push(`pattern.${p.id}.slabsCount`, old.slabsCount, p.slabsCount);
       push(`pattern.${p.id}.areaM2`, Number(old.areaM2), p.areaM2);
+      if (input.canEditQuantity && p.areaManual !== undefined) {
+        push(`pattern.${p.id}.areaManual`, old.areaManual ? 1 : 0, p.areaManual ? 1 : 0);
+      }
     }
 
     // Pattern photos — audit old photo id → new id | null (unlink).
@@ -692,6 +706,7 @@ export async function applyBatchEdit(
         thicknessMm: input.thicknessMm,
         supplierNote: input.supplierNote?.trim() || null,
         arrivedAt: input.arrivedAt,
+        ...(newAreaManual !== undefined ? { areaManual: newAreaManual } : {}),
       },
     });
     if (updated.count === 0) {
@@ -718,6 +733,9 @@ export async function applyBatchEdit(
           widthMm: p.widthMm,
           slabsCount: p.slabsCount,
           areaM2: p.areaM2.toFixed(3),
+          ...(input.canEditQuantity && p.areaManual !== undefined
+            ? { areaManual: p.areaManual }
+            : {}),
         },
       });
       if (patUp.count === 0) {

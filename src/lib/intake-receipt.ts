@@ -203,6 +203,7 @@ export async function createIntakeWithReceipt(
       supplierNote: data.supplierNote,
       slabsTotal: data.slabsTotal,
       areaTotalM2: data.areaTotalM2 === null ? null : String(data.areaTotalM2),
+      areaManual: data.areaManual,
       lengthMm: data.lengthMm,
       widthMm: data.widthMm,
       thicknessMm: data.thicknessMm,
@@ -220,6 +221,7 @@ export async function createIntakeWithReceipt(
         widthMm: p.widthMm,
         slabsCount: p.slabs,
         areaM2: String(p.areaM2),
+        areaManual: p.areaManual,
       },
       select: { id: true },
     });

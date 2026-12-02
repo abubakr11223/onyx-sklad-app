@@ -52,6 +52,7 @@ export default async function PriemkaEditBatchPage({
       supplierNote: true,
       slabsTotal: true,
       areaTotalM2: true,
+      areaManual: true,
       slabsAdjusted: true,
       areaAdjustedM2: true,
       slabsSoldDirect: true,
@@ -77,6 +78,7 @@ export default async function PriemkaEditBatchPage({
           widthMm: true,
           slabsCount: true,
           areaM2: true,
+          areaManual: true,
           slabsSold: true,
           areaSoldM2: true,
           photos: {
@@ -170,6 +172,7 @@ export default async function PriemkaEditBatchPage({
         areaTotalM2={
           batch.areaTotalM2 === null ? null : Number(batch.areaTotalM2)
         }
+        areaManual={batch.areaManual}
         slabsSoldDirect={batch.slabsSoldDirect}
         areaSoldDirectM2={Number(batch.areaSoldDirectM2)}
         lengthMm={batch.lengthMm}
@@ -185,6 +188,7 @@ export default async function PriemkaEditBatchPage({
           widthMm: p.widthMm,
           slabsCount: p.slabsCount,
           areaM2: Number(p.areaM2),
+          areaManual: p.areaManual,
           slabsSold: p.slabsSold,
           areaSoldM2: Number(p.areaSoldM2),
           photoId: p.photos[0]?.id ?? null,

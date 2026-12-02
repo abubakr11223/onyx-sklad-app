@@ -113,22 +113,52 @@ export function areaDiscrepancyPct(
 }
 
 /**
- * ТЗ №22 — авто-площадь приёмки: длина × ширина (см) × плит → м² (до 3 знаков,
- * запятая). Пусто, пока ВСЕ три не введены целыми положительными числами —
- * площадь не «бежит» за полем «Плит», пока размер ещё не заполнен.
+ * ТЗ №22 A1 — площадь из размеров: плит × длина × ширина (см) / 10 000, м².
+ * null — пока ВСЕ три не заданы положительными числами (поле площади пустое).
+ * Внутри не округляет (округление — только при показе и сохранении, roundArea2).
+ * Принимает и запятую, и точку.
+ */
+export function computeAreaM2(
+  lengthCm: string | number | null | undefined,
+  widthCm: string | number | null | undefined,
+  slabs: string | number | null | undefined,
+): number | null {
+  const nums = [lengthCm, widthCm, slabs].map((raw) => {
+    if (typeof raw === "number") return raw;
+    const s = (raw ?? "").trim().replace(",", ".");
+    return /^\d+(\.\d+)?$/.test(s) ? Number(s) : 0;
+  });
+  if (nums.some((n) => !Number.isFinite(n) || !(n > 0))) return null;
+  const [L, W, N] = nums;
+  return areaM2FromCm(L, W) * N;
+}
+
+/** ТЗ №22 — округление площади до 2 знаков (показ и сохранение). */
+export function roundArea2(v: number): number {
+  return Math.round(v * 100) / 100;
+}
+
+/** Площадь для поля/подсказки: «179,20» (2 знака, запятая). */
+export function formatArea2(v: number): string {
+  return roundArea2(v).toFixed(2).replace(".", ",");
+}
+
+/**
+ * ТЗ №22 — авто-площадь для поля формы: «179,20» или "" (не всё введено).
+ * undefined — поле из старого офлайн-черновика, которого тогда не было.
  */
 export function autoAreaM2Text(
   lengthCm: string | undefined,
   widthCm: string | undefined,
   slabs: string | undefined,
 ): string {
-  // undefined — поле из старого офлайн-черновика, которого тогда не было.
-  const nums = [lengthCm, widthCm, slabs].map((raw) => {
-    const s = (raw ?? "").trim();
-    return /^\d+$/.test(s) ? Number(s) : 0;
-  });
-  if (nums.some((n) => !(n > 0) || !Number.isSafeInteger(n))) return "";
-  const [L, W, N] = nums;
-  const area = Math.round(areaM2FromCm(L, W) * N * 1000) / 1000;
-  return area > 0 ? String(area).replace(".", ",") : "";
+  const a = computeAreaM2(lengthCm, widthCm, slabs);
+  return a === null ? "" : formatArea2(a);
+}
+
+/** Одинаковые ли две записи площади («179,2» = «179.20»). */
+export function sameAreaText(a: string, b: string): boolean {
+  const x = Number(a.trim().replace(",", "."));
+  const y = Number(b.trim().replace(",", "."));
+  return a.trim() !== "" && b.trim() !== "" && Number.isFinite(x) && Math.abs(x - y) < 0.005;
 }

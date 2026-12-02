@@ -352,6 +352,9 @@ model Batch {
   supplierNote     String?
   slabsTotal       Int?
   areaTotalM2      Decimal? @db.Decimal(12, 3)
+  /// ТЗ №22 — площадь введена руками (true) или посчитана из плит × размера
+  /// (false). Старые партии — true: их площадь не пересчитывается.
+  areaManual       Boolean  @default(true)
   slabsSoldDirect  Int      @default(0)
   areaSoldDirectM2 Decimal  @default(0) @db.Decimal(12, 3)
   slabsAdjusted    Int      @default(0)
@@ -406,6 +409,8 @@ model BatchPattern {
   widthMm     Int?
   slabsCount  Int // плиты в подгруппе (при приёмке)
   areaM2      Decimal  @db.Decimal(12, 3) // площадь подгруппы, м² (при приёмке)
+  /// ТЗ №22 — м² узора введены руками (true) или посчитаны (false).
+  areaManual  Boolean  @default(true)
   // ТЗ №3 фаза 4 — продано из подгруппы (как batch.slabsSoldDirect, но по узору).
   // Остаток узора = slabsCount − slabsSold / areaM2 − areaSoldM2. Продажа из узора
   // синхронно инкрементит И эти счётчики, И batch.slabsSoldDirect (единый остаток).

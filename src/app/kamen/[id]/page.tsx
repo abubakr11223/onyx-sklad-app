@@ -2004,6 +2004,8 @@ export default async function KamenPage({
                                   ? `×${formatThickness(thicknessToNumber(pat.thicknessMm))}`
                                   : ""}{" "}
                                 см
+                                {/* ТЗ №22 B4 — узор приняли без толщины. */}
+                                {pat.thicknessMm == null ? " · толщина не указана" : ""}
                               </span>
                             )}
                             {/* ТЗ №3 §2 — статус подгруппы (из остатка): узор
@@ -2052,8 +2054,10 @@ export default async function KamenPage({
                             return (
                               <>
                                 <p className="tnum text-xs text-ink-2">
-                                  {pat.thicknessMm !== null && (
+                                  {pat.thicknessMm !== null ? (
                                     <>{formatThickness(thicknessToNumber(pat.thicknessMm))} см · </>
+                                  ) : (
+                                    <>толщина не указана · </>
                                   )}
                                   свободно {clamped.slabsRemaining} плит ·{" "}
                                   {m2Fmt.format(clamped.areaRemainingM2)} м²

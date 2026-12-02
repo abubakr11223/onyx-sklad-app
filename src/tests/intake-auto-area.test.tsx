@@ -41,12 +41,13 @@ describe("autoAreaM2Text", () => {
     expect(autoAreaM2Text("280", "", "40")).toBe("");
     expect(autoAreaM2Text("280", "160", "")).toBe("");
     expect(autoAreaM2Text("280", "160", "0")).toBe("");
-    expect(autoAreaM2Text("280", "16,5", "4")).toBe("");
+    expect(autoAreaM2Text(undefined, "160", "4")).toBe("");
   });
-  it("L×W×N в м², запятая, до 3 знаков", () => {
-    expect(autoAreaM2Text("280", "160", "40")).toBe("179,2");
-    expect(autoAreaM2Text("300", "200", "10")).toBe("60");
-    expect(autoAreaM2Text("123", "77", "3")).toBe("2,841");
+  it("плит × L × W / 10 000, 2 знака, запятая; точка и запятая равны", () => {
+    expect(autoAreaM2Text("280", "160", "40")).toBe("179,20");
+    expect(autoAreaM2Text("280", "160", "50")).toBe("224,00");
+    expect(autoAreaM2Text("123", "77", "3")).toBe("2,84");
+    expect(autoAreaM2Text("280,5", "100", "1")).toBe(autoAreaM2Text("280.5", "100", "1"));
   });
 });
 
@@ -58,34 +59,42 @@ describe("IntakeForm — ТЗ №22 авто-площадь", () => {
     expect(ids.indexOf("lengthMm")).toBeLessThan(ids.indexOf("slabsTotal"));
   });
 
-  it("площадь не появляется по одному «Плит» — только после длины и ширины", async () => {
-    const { container } = renderForm();
+  it("чек-лист A: 40 → 179,20; 50 → 224,00; без размера — подсказка", async () => {
+    const { container, getByText } = renderForm();
     await flush();
     const area = container.querySelector<HTMLInputElement>("#areaTotalM2")!;
+    expect(area.placeholder).toBe("посчитается автоматически");
     type(container.querySelector("#slabsTotal")!, "40");
     expect(area.value).toBe("");
+    getByText("Укажите количество и размер — площадь посчитается сама");
     type(container.querySelector("#lengthMm")!, "280");
     expect(area.value).toBe("");
     type(container.querySelector("#widthMm")!, "160");
-    expect(area.value).toBe("179,2");
-    // Плиты поменяли — площадь пересчиталась.
-    type(container.querySelector("#slabsTotal")!, "10");
-    expect(area.value).toBe("44,8");
+    expect(area.value).toBe("179,20");
+    getByText("Посчитано: 40 × 280 × 160 см = 179,20 м²");
+    type(container.querySelector("#slabsTotal")!, "50");
+    expect(area.value).toBe("224,00");
+    expect(container.querySelector<HTMLInputElement>('input[name="areaManual"]')!.value).toBe("0");
   });
 
-  it("ручная правка не затирается; «Пересчитать» возвращает расчёт", async () => {
+  it("ручная правка держится; «Пересчитать» и очистка возвращают авто", async () => {
     const { container, getByText } = renderForm();
     await flush();
     const area = container.querySelector<HTMLInputElement>("#areaTotalM2")!;
     type(container.querySelector("#lengthMm")!, "280");
     type(container.querySelector("#widthMm")!, "160");
-    type(container.querySelector("#slabsTotal")!, "40");
+    type(container.querySelector("#slabsTotal")!, "50");
     type(area, "175");
+    getByText(/Изменено вручную\. По размерам выходит 224,00 м²/);
+    expect(container.querySelector<HTMLInputElement>('input[name="areaManual"]')!.value).toBe("1");
+    type(container.querySelector("#widthMm")!, "150");
     expect(area.value).toBe("175");
-    type(container.querySelector("#slabsTotal")!, "41");
-    expect(area.value).toBe("175");
+    getByText(/По размерам выходит 210,00 м²/);
     fireEvent.click(getByText("Пересчитать"));
-    expect(area.value).toBe("183,68");
+    expect(area.value).toBe("210,00");
+    type(area, "100");
+    type(area, "");
+    expect(area.value).toBe("210,00");
   });
 
   it("старый черновик с введённой площадью остаётся ручным", async () => {
@@ -106,21 +115,33 @@ describe("IntakeForm — ТЗ №22 авто-площадь", () => {
     expect(container.querySelector<HTMLInputElement>("#areaTotalM2")!.value).toBe("170");
   });
 
-  it("узор: м² считаются после длины, ширины и плит; ручная правка держится", async () => {
+  it("узоры: описание/толщина/м² без звёздочки; м² по строкам независимо; итог с ручными", async () => {
     const { container, getByText } = renderForm();
     await flush();
     fireEvent.click(container.querySelector('input[type="checkbox"]')!);
+    for (const id of ["patDescription-0", "patThickness-0", "patArea-0"]) {
+      const label = container.querySelector(`label[for="${id}"]`)!;
+      expect(label.querySelector(".text-carnelian")).toBeNull();
+    }
     const patArea = container.querySelector<HTMLInputElement>("#patArea-0")!;
     type(container.querySelector("#patSlabs-0")!, "3");
     expect(patArea.value).toBe("");
     type(container.querySelector("#patLength-0")!, "280");
     type(container.querySelector("#patWidth-0")!, "160");
     expect(patArea.value).toBe("13,44");
-    expect(container.querySelector<HTMLInputElement>("#areaTotalM2")!.value).toBe("13,44");
+    getByText("авто");
+    fireEvent.click(getByText("+ Добавить узор"));
+    const patArea1 = container.querySelector<HTMLInputElement>("#patArea-1")!;
+    type(container.querySelector("#patSlabs-1")!, "2");
+    type(container.querySelector("#patLength-1")!, "100");
+    type(container.querySelector("#patWidth-1")!, "100");
+    expect(patArea1.value).toBe("2,00");
     type(patArea, "13");
     type(container.querySelector("#patSlabs-0")!, "4");
     expect(patArea.value).toBe("13");
-    fireEvent.click(getByText("Пересчитать"));
+    expect(patArea1.value).toBe("2,00");
+    expect(container.querySelector<HTMLInputElement>("#areaTotalM2")!.value).toBe("15,00");
+    fireEvent.click(getByText("пересчитать"));
     expect(patArea.value).toBe("17,92");
   });
 });

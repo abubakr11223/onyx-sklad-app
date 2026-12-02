@@ -20,6 +20,8 @@ import Field, { inputClass } from "@/components/ui/Field";
 import Alert from "@/components/ui/Alert";
 import { batchEditErrorItems } from "./intake-form-errors";
 import WarehouseLocationSelect from "@/components/WarehouseLocationSelect";
+import { autoAreaM2Text, formatArea2 } from "@/lib/dimensions";
+import AreaHint from "./AreaHint";
 
 export type EditPattern = {
   id: string;
@@ -29,6 +31,8 @@ export type EditPattern = {
   widthMm: number | null;
   slabsCount: number;
   areaM2: number;
+  /** ТЗ №22 — м² узора введены руками (иначе считаются из размера). */
+  areaManual: boolean;
   slabsSold: number;
   areaSoldM2: number;
   /** Latest SAMPLE photo id (proxy /api/photo/[id]), if any. */
@@ -60,6 +64,8 @@ export type EditBatchProps = {
   reservedArea: number;
   slabsTotal: number | null;
   areaTotalM2: number | null;
+  /** ТЗ №22 — площадь партии ручная (true) или из плит × размера (false). */
+  areaManual: boolean;
   slabsSoldDirect: number;
   areaSoldDirectM2: number;
   lengthMm: number | null;
@@ -106,6 +112,8 @@ type PatRow = {
   widthMm: string;
   slabsCount: string;
   areaM2: string;
+  /** ТЗ №22 — "1" вручную, "" авто. */
+  areaManual: string;
 };
 
 export default function BatchEditForm(props: EditBatchProps) {
@@ -115,6 +123,7 @@ export default function BatchEditForm(props: EditBatchProps) {
   const [vals, setVals] = useState(() => ({
     slabsTotal: n(props.slabsTotal),
     areaTotalM2: nArea(props.areaTotalM2),
+    areaManual: props.areaManual ? "1" : "",
     lengthMm: n(props.lengthMm),
     widthMm: n(props.widthMm),
     thicknessMm: n(props.thicknessMm),
@@ -134,15 +143,23 @@ export default function BatchEditForm(props: EditBatchProps) {
       widthMm: n(p.widthMm),
       slabsCount: n(p.slabsCount),
       areaM2: nArea(p.areaM2),
+      areaManual: p.areaManual ? "1" : "",
     })),
   );
+  // ТЗ №22 — «Авто»: м² = плит × длина × ширина (пока все три заданы); правит
+  // количество только владелец — у остальных площадь показывается как есть.
+  const autoOn = props.canEditQuantity;
+  const patAreaOf = (r: PatRow): string => {
+    if (!autoOn || r.areaManual === "1") return r.areaM2;
+    return autoAreaM2Text(r.lengthMm, r.widthMm, r.slabsCount);
+  };
   // ТЗ №19 §D — у партии с узорами «Плиты / Площадь» = Σ узоров (только
   // чтение; сервер считает итог сам — applyBatchEdit). Без узоров — как было.
   const hasPatterns = props.patterns.length > 0;
   const patSum = patRows.reduce(
     (acc, r) => {
       const sc = Number.parseInt(r.slabsCount, 10);
-      const ar = Number.parseFloat(r.areaM2.replace(",", "."));
+      const ar = Number.parseFloat(patAreaOf(r).replace(",", "."));
       return {
         slabs: acc.slabs + (Number.isFinite(sc) ? sc : 0),
         area: acc.area + (Number.isFinite(ar) ? ar : 0),
@@ -151,9 +168,26 @@ export default function BatchEditForm(props: EditBatchProps) {
     { slabs: 0, area: 0 },
   );
   const shownSlabsTotal = hasPatterns ? String(patSum.slabs) : vals.slabsTotal;
+  const batchAreaManual = !autoOn || vals.areaManual === "1";
   const shownAreaTotal = hasPatterns
-    ? nArea(Math.round(patSum.area * 1000) / 1000)
-    : vals.areaTotalM2;
+    ? patSum.area > 0
+      ? formatArea2(patSum.area)
+      : ""
+    : batchAreaManual
+      ? vals.areaTotalM2
+      : autoAreaM2Text(vals.lengthMm, vals.widthMm, vals.slabsTotal);
+  const setPatArea = (idx: number) => (ev: React.ChangeEvent<HTMLInputElement>) => {
+    const v = ev.target.value;
+    setPatRows((rows) =>
+      rows.map((r, i) =>
+        i === idx ? { ...r, areaM2: v, areaManual: v.trim() === "" ? "" : "1" } : r,
+      ),
+    );
+  };
+  const resetPatArea = (idx: number) =>
+    setPatRows((rows) =>
+      rows.map((r, i) => (i === idx ? { ...r, areaM2: "", areaManual: "" } : r)),
+    );
 
   const setPat =
     (idx: number, key: keyof Omit<PatRow, "id">) =>
@@ -279,46 +313,7 @@ export default function BatchEditForm(props: EditBatchProps) {
         )}
       </Alert>
 
-      <Card>
-        <h2 className="mb-3 text-base font-semibold text-ink">Количество</h2>
-        {hasPatterns && (
-          <p className="-mt-2 mb-3 text-sm text-ink-2">
-            Партия с узорами: плиты и площадь — сумма узоров. Правьте узоры ниже.
-          </p>
-        )}
-        <div className="grid grid-cols-2 gap-3">
-          <Field
-            id="slabsTotal"
-            name="slabsTotal"
-            label={hasPatterns ? "Плиты (из узоров)" : "Плиты"}
-            inputMode="numeric"
-            value={shownSlabsTotal}
-            onChange={setVal("slabsTotal")}
-            readOnly={hasPatterns || !props.canEditQuantity}
-            tabIndex={hasPatterns ? -1 : undefined}
-            className={hasPatterns ? "tnum bg-stone-100 text-ink-2" : undefined}
-            error={e.slabsTotal}
-            hint={
-              props.minSlabsHint !== null
-                ? `Не меньше ${props.minSlabsHint}`
-                : undefined
-            }
-          />
-          <Field
-            id="areaTotalM2"
-            name="areaTotalM2"
-            label={hasPatterns ? "Площадь, м² (из узоров)" : "Площадь, м²"}
-            inputMode="decimal"
-            value={shownAreaTotal}
-            onChange={setVal("areaTotalM2")}
-            readOnly={hasPatterns || !props.canEditQuantity}
-            tabIndex={hasPatterns ? -1 : undefined}
-            className={hasPatterns ? "tnum bg-stone-100 text-ink-2" : undefined}
-            error={e.areaTotalM2}
-          />
-        </div>
-      </Card>
-
+      {/* ТЗ №22 A4 — размер до количества: площадь считается из него. */}
       <Card>
         <h2 className="mb-3 text-base font-semibold text-ink">Размеры плиты, см</h2>
         <div className="grid grid-cols-3 gap-3">
@@ -360,6 +355,64 @@ export default function BatchEditForm(props: EditBatchProps) {
             error={e.thicknessMm}
           />
         </div>
+      </Card>
+
+      <Card>
+        <h2 className="mb-3 text-base font-semibold text-ink">Количество</h2>
+        {hasPatterns && (
+          <p className="-mt-2 mb-3 text-sm text-ink-2">
+            Партия с узорами: плиты и площадь — сумма узоров. Правьте узоры ниже.
+          </p>
+        )}
+        <div className="grid grid-cols-2 gap-3">
+          <Field
+            id="slabsTotal"
+            name="slabsTotal"
+            label={hasPatterns ? "Плиты (из узоров)" : "Плиты"}
+            inputMode="numeric"
+            value={shownSlabsTotal}
+            onChange={setVal("slabsTotal")}
+            readOnly={hasPatterns || !props.canEditQuantity}
+            tabIndex={hasPatterns ? -1 : undefined}
+            className={hasPatterns ? "tnum bg-stone-100 text-ink-2" : undefined}
+            error={e.slabsTotal}
+            hint={
+              props.minSlabsHint !== null
+                ? `Не меньше ${props.minSlabsHint}`
+                : undefined
+            }
+          />
+          <Field
+            id="areaTotalM2"
+            name="areaTotalM2"
+            label={hasPatterns ? "Площадь, м² (из узоров)" : "Площадь, м²"}
+            inputMode="decimal"
+            value={shownAreaTotal}
+            placeholder={hasPatterns ? undefined : "посчитается автоматически"}
+            onChange={(ev) => {
+              // ТЗ №22 A3 — ввели руками → «Вручную»; очистили → «Авто».
+              const v = ev.target.value;
+              setVals((x) => ({ ...x, areaTotalM2: v, areaManual: v.trim() === "" ? "" : "1" }));
+            }}
+            readOnly={hasPatterns || !props.canEditQuantity}
+            tabIndex={hasPatterns ? -1 : undefined}
+            className={hasPatterns ? "tnum bg-stone-100 text-ink-2" : undefined}
+            error={e.areaTotalM2}
+          />
+        </div>
+        {!hasPatterns && autoOn && (
+          <>
+            <input type="hidden" name="areaManual" value={batchAreaManual ? "1" : "0"} />
+            <AreaHint
+              slabs={vals.slabsTotal}
+              lengthCm={vals.lengthMm}
+              widthCm={vals.widthMm}
+              manual={batchAreaManual}
+              value={vals.areaTotalM2}
+              onRecalc={() => setVals((x) => ({ ...x, areaTotalM2: "", areaManual: "" }))}
+            />
+          </>
+        )}
       </Card>
 
       <Card>
@@ -444,6 +497,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                   id={`patDesc-${i}`}
                   name="patDesc"
                   label="Описание"
+                  placeholder={`Узор ${i + 1}`}
                   value={patRows[i]?.description ?? ""}
                   onChange={setPat(i, "description")}
                   error={e[`pat-${i}-desc`]}
@@ -452,11 +506,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                   <Field
                     id={`patTh-${i}`}
                     name="patThickness"
-                    label={
-                      <>
-                        Толщ., см <span className="text-carnelian">*</span>
-                      </>
-                    }
+                    label="Толщ., см"
                     inputMode="decimal"
                     value={patRows[i]?.thicknessMm ?? ""}
                     onChange={setPat(i, "thicknessMm")}
@@ -490,16 +540,37 @@ export default function BatchEditForm(props: EditBatchProps) {
                     readOnly={!props.canEditQuantity}
                     error={e[`pat-${i}-slabs`]}
                   />
-                  <Field
-                    id={`patArea-${i}`}
-                    name="patArea"
-                    label={`м² (продано ${p.areaSoldM2})`}
-                    inputMode="decimal"
-                    value={patRows[i]?.areaM2 ?? ""}
-                    onChange={setPat(i, "areaM2")}
-                    readOnly={!props.canEditQuantity}
-                    error={e[`pat-${i}-area`]}
-                  />
+                  <div className="flex flex-col gap-1">
+                    <Field
+                      id={`patArea-${i}`}
+                      name="patArea"
+                      label={`м² (продано ${p.areaSoldM2})`}
+                      inputMode="decimal"
+                      placeholder="авто"
+                      value={patRows[i] ? patAreaOf(patRows[i]) : ""}
+                      onChange={setPatArea(i)}
+                      readOnly={!props.canEditQuantity}
+                      error={e[`pat-${i}-area`]}
+                    />
+                    {autoOn && patRows[i] && (
+                      <>
+                        <input
+                          type="hidden"
+                          name="patAreaManual"
+                          value={patRows[i].areaManual === "1" ? "1" : "0"}
+                        />
+                        <AreaHint
+                          compact
+                          slabs={patRows[i].slabsCount}
+                          lengthCm={patRows[i].lengthMm}
+                          widthCm={patRows[i].widthMm}
+                          manual={patRows[i].areaManual === "1"}
+                          value={patRows[i].areaM2}
+                          onRecalc={() => resetPatArea(i)}
+                        />
+                      </>
+                    )}
+                  </div>
                 </div>
                 {/* ТЗ №14 §3 — фото узора: тот же SAMPLE+batchPatternId путь, что приёмка. */}
                 <div className="mt-3 flex flex-col gap-1.5">

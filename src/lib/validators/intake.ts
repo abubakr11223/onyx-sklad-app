@@ -5,7 +5,7 @@
 import { normalizeBlockLetter } from "@/lib/block-letter";
 import { MAX_DECIMAL_12_3, parseBoundedDecimal } from "@/lib/decimal";
 import { parseMoneyField } from "@/lib/stone-edit";
-import { parseThicknessCm } from "@/lib/dimensions";
+import { computeAreaM2, parseThicknessCm, roundArea2 } from "@/lib/dimensions";
 
 export interface IntakeLocationInput {
   block: string;
@@ -34,6 +34,12 @@ export interface IntakePatternInput {
   widthMm: string;
   slabs: string;
   areaM2: string;
+  /**
+   * ТЗ №22 — false: м² посчитаны формой (сервер пересчитает из L×W×плит);
+   * true / нет поля: введены руками — сохраняем как есть. Пустые м² всегда
+   * считаются из размера.
+   */
+  areaManual?: boolean;
 }
 
 export interface IntakeInput {
@@ -56,6 +62,8 @@ export interface IntakeInput {
   slabsTotal: string;
   /** Площадь м², сырая строка («220» или «12,5»); пусто = не указано */
   areaTotalM2: string;
+  /** ТЗ №22 — как у узора: false = авто (пересчёт), true/нет = ручная. */
+  areaManual?: boolean;
   supplierNote: string;
   /** «ГГГГ-ММ-ДД»; пусто = сегодня */
   arrivedAt: string;
@@ -94,6 +102,8 @@ export interface ValidIntakePattern {
   widthMm: number | null;
   slabs: number;
   areaM2: number;
+  /** ТЗ №22 — м² введены руками (не из размера). */
+  areaManual: boolean;
 }
 
 export interface ValidIntake {
@@ -109,6 +119,8 @@ export interface ValidIntake {
       };
   slabsTotal: number | null;
   areaTotalM2: number | null;
+  /** ТЗ №22 — площадь партии введена руками (false = из плит × размера). */
+  areaManual: boolean;
   /** ТЗ №12: см (ТЗ №19 A5 — суффикс `Mm` исторический, не миллиметры). */
   lengthMm: number | null;
   widthMm: number | null;
@@ -341,6 +353,23 @@ export function validateIntake(input: IntakeInput): IntakeResult {
     widthMm = null;
   }
 
+  // ── ТЗ №22 A — площадь однородной партии из плит × длина × ширина ──
+  // Пусто (или форма прислала «авто») и все три известны → считаем сами и
+  // сохраняем с 2 знаками; иначе — что ввели (ручная).
+  let areaManual = true;
+  if (!input.patternsEnabled) {
+    const wantsAuto = areaTotalM2 === null || input.areaManual === false;
+    const auto =
+      wantsAuto && typeof slabsTotal === "number" && lengthMm !== null && widthMm !== null
+        ? computeAreaM2(lengthMm, widthMm, slabsTotal)
+        : null;
+    if (auto !== null) {
+      areaTotalM2 = roundArea2(auto);
+      areaManual = false;
+      delete errors.areaTotalM2;
+    }
+  }
+
   // ── Дата прихода: пусто = сегодня ──
   let arrivedAt: Date;
   const rawDate = input.arrivedAt.trim();
@@ -363,22 +392,17 @@ export function validateIntake(input: IntakeInput): IntakeResult {
       errors.patterns = "Добавьте хотя бы один узор или снимите галочку";
     }
     input.patterns.forEach((p, i) => {
-      const description = p.description.trim();
-      if (!description) errors[`pattern-${i}-description`] = "Опишите узор";
+      // ТЗ №22 B3 — описание необязательно: пусто → «Узор N» (N — номер
+      // строки), чтобы узоры различались в «Что здесь», продаже, брони…
+      const description = (p.description ?? "").trim() || `Узор ${i + 1}`;
       const slabs = parsePositiveInt(p.slabs);
       if (typeof slabs !== "number") {
         errors[`pattern-${i}-slabs`] = "Плиты — целое положительное число";
       }
-      const area = parsePositiveDecimal(p.areaM2);
-      if (typeof area !== "number") {
-        errors[`pattern-${i}-area`] = "Площадь — положительное число, например 12,5";
-      }
-      // ТЗ №19 A3 — толщина обязательна в КАЖДОМ узоре.
+      // ТЗ №22 B4 — толщина необязательна (пусто → null); кривая — ошибка.
       const thickness =
-        p.thicknessMm.trim() === "" ? null : parseThicknessCm(p.thicknessMm);
-      if (thickness === null) {
-        errors[`pattern-${i}-thickness`] = THICKNESS_REQUIRED_MSG;
-      } else if (thickness === undefined) {
+        (p.thicknessMm ?? "").trim() === "" ? null : parseThicknessCm(p.thicknessMm);
+      if (thickness === undefined) {
         errors[`pattern-${i}-thickness`] =
           "Толщина, см — положительное число, например 2 или 1,8";
       }
@@ -390,11 +414,26 @@ export function validateIntake(input: IntakeInput): IntakeResult {
       if (pWid === null || pWid === undefined) {
         errors[`pattern-${i}-width`] = "Ширина, см — целое положительное число";
       }
+      // ТЗ №22 B1/B2 — м² необязательны: пусто или «авто» → плит × L × W.
+      const auto =
+        typeof slabs === "number" && typeof pLen === "number" && typeof pWid === "number"
+          ? computeAreaM2(pLen, pWid, slabs)
+          : null;
+      const rawArea = (p.areaM2 ?? "").trim();
+      const useAuto = rawArea === "" || p.areaManual === false;
+      let area: number | null | undefined;
+      if (useAuto) {
+        area = auto === null ? null : roundArea2(auto);
+      } else {
+        area = parsePositiveDecimal(rawArea);
+        if (typeof area !== "number") {
+          errors[`pattern-${i}-area`] = "Площадь — положительное число, например 12,5";
+        }
+      }
       if (
-        description &&
         typeof slabs === "number" &&
         typeof area === "number" &&
-        typeof thickness === "number" &&
+        thickness !== undefined &&
         typeof pLen === "number" &&
         typeof pWid === "number"
       ) {
@@ -405,6 +444,7 @@ export function validateIntake(input: IntakeInput): IntakeResult {
           widthMm: pWid,
           slabs,
           areaM2: area,
+          areaManual: !useAuto,
         });
       }
     });
@@ -417,6 +457,8 @@ export function validateIntake(input: IntakeInput): IntakeResult {
       const totals = patternTotals(patterns);
       slabsTotal = totals.slabs;
       areaTotalM2 = totals.areaM2;
+      // ТЗ №22 — площадь партии = сумма узоров; ручная, если правили хоть один.
+      areaManual = patterns.some((p) => p.areaManual);
     }
   }
 
@@ -604,6 +646,7 @@ export function validateIntake(input: IntakeInput): IntakeResult {
       stoneType: stoneType as ValidIntake["stoneType"],
       slabsTotal: slabsTotal as number | null,
       areaTotalM2: areaTotalM2 as number | null,
+      areaManual,
       lengthMm,
       widthMm,
       thicknessMm,
