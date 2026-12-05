@@ -16,6 +16,11 @@ import { strOf } from "@/lib/form";
 import type { IssueSampleFormState } from "./issue-sample-state";
 import { validateSellSampleFields } from "./sell-sample-state";
 import type { SellSampleFormState } from "./sell-sample-state";
+import { getLocale } from "@/lib/i18n/server";
+import type { Locale } from "@/lib/i18n/locale";
+import obraztsyDict from "@/i18n/obraztsy";
+import common from "@/i18n/common";
+import salesLabels from "@/i18n/sales-labels";
 
 function revalidateSamples() {
   revalidatePath("/obraztsy");
@@ -32,8 +37,9 @@ function revalidateSamples() {
  */
 function failFields(
   fieldErrors: Record<string, string>,
+  locale: Locale = "ru",
 ): IssueSampleFormState {
-  const first = Object.values(fieldErrors)[0] ?? "Проверьте поля формы";
+  const first = Object.values(fieldErrors)[0] ?? salesLabels[locale].formCheck;
   return {
     errors: { ...fieldErrors, form: fieldErrors.form ?? first },
     conflict: null,
@@ -41,12 +47,14 @@ function failFields(
 }
 
 export async function returnSampleAction(formData: FormData): Promise<void> {
+  const locale = await getLocale();
+  const t = obraztsyDict[locale];
   const caps = await getCapabilities();
-  if (!caps.canSell) redirect("/obraztsy?err=" + encodeURIComponent("Нет доступа"));
+  if (!caps.canSell) redirect("/obraztsy?err=" + encodeURIComponent(common[locale].noAccess));
   const managerId = await currentActorId();
-  if (!managerId) redirect("/obraztsy?err=" + encodeURIComponent("Нет менеджера — войдите снова"));
+  if (!managerId) redirect("/obraztsy?err=" + encodeURIComponent(t.errNoManager));
   const sampleId = String(formData.get("sampleId") ?? "").trim();
-  const res = await returnSample({ sampleId, managerId });
+  const res = await returnSample({ sampleId, managerId, locale });
   if (!res.ok) redirect("/obraztsy?err=" + encodeURIComponent(res.error.message));
   // ТЗ №20 C — образец вернулся: пересчитать порог (снять «мало»).
   await checkMinStockSafe({ sampleIds: [sampleId] });
@@ -55,14 +63,16 @@ export async function returnSampleAction(formData: FormData): Promise<void> {
 }
 
 export async function extendSampleAction(formData: FormData): Promise<void> {
+  const locale = await getLocale();
+  const t = obraztsyDict[locale];
   const caps = await getCapabilities();
-  if (!caps.canSell) redirect("/obraztsy?err=" + encodeURIComponent("Нет доступа"));
+  if (!caps.canSell) redirect("/obraztsy?err=" + encodeURIComponent(common[locale].noAccess));
   const managerId = await currentActorId();
-  if (!managerId) redirect("/obraztsy?err=" + encodeURIComponent("Нет менеджера — войдите снова"));
+  if (!managerId) redirect("/obraztsy?err=" + encodeURIComponent(t.errNoManager));
   const sampleId = String(formData.get("sampleId") ?? "").trim();
   const raw = String(formData.get("returnDueDate") ?? "").trim();
   const returnDueDate = new Date(`${raw}T23:59:59.999+05:00`);
-  const res = await extendSampleDueDate({ sampleId, managerId, returnDueDate });
+  const res = await extendSampleDueDate({ sampleId, managerId, returnDueDate, locale });
   if (!res.ok) redirect("/obraztsy?err=" + encodeURIComponent(res.error.message));
   revalidateSamples();
   redirect("/obraztsy?ok=extended");
@@ -82,26 +92,28 @@ export async function sellSampleAction(
   _prev: SellSampleFormState,
   formData: FormData,
 ): Promise<SellSampleFormState> {
+  const locale = await getLocale();
+  const t = obraztsyDict[locale];
   const caps = await getCapabilities();
   if (!caps.canSell) {
-    return failFields({ form: "Нет доступа: продажу оформляет менеджер" });
+    return failFields({ form: t.errSellNoAccess }, locale);
   }
   const managerId = await currentActorId();
   if (!managerId) {
-    return failFields({ form: "Нет менеджера — войдите снова" });
+    return failFields({ form: t.errNoManager }, locale);
   }
   const str = strOf(formData);
   const sampleId = str("sampleId");
   if (!sampleId) {
-    return failFields({ form: "Образец не найден — обновите страницу" });
+    return failFields({ form: t.errNotFoundRefresh }, locale);
   }
   const v = validateSellSampleFields({
     price: str("price"),
     currency: str("currency"),
     paymentMethod: str("paymentMethod"),
-  });
+  }, locale);
   if (!v.ok) {
-    return failFields(v.errors);
+    return failFields(v.errors, locale);
   }
   const res = await sellSample({
     sampleId,
@@ -109,12 +121,14 @@ export async function sellSampleAction(
     price: v.data.price,
     paymentMethod: v.data.paymentMethod,
     currency: v.data.currency,
+    // ru — прежний набор аргументов (sell-sample-action.test сверяет его точно).
+    ...(locale === "ru" ? {} : { locale }),
   });
   if (!res.ok) {
     if (res.error.code === "CONFLICT" || res.error.code === "NOT_ACTIVE") {
       return { errors: {}, conflict: res.error.message };
     }
-    return failFields({ form: res.error.message });
+    return failFields({ form: res.error.message }, locale);
   }
   // ТЗ №20 C — продажа образца: проверить порог вида.
   await checkMinStockSafe({ sampleIds: [sampleId] });
@@ -131,13 +145,16 @@ export async function issueSampleAction(
   _prev: IssueSampleFormState,
   formData: FormData,
 ): Promise<IssueSampleFormState> {
+  const locale = await getLocale();
+  const t = obraztsyDict[locale];
+  const ts = salesLabels[locale].sample;
   const caps = await getCapabilities();
   if (!caps.canSell) {
-    return failFields({ form: "Нет доступа: образцы оформляет менеджер" });
+    return failFields({ form: t.errIssueNoAccess }, locale);
   }
   const managerId = await currentActorId();
   if (!managerId) {
-    return failFields({ form: "Нет менеджера — войдите снова" });
+    return failFields({ form: t.errNoManager }, locale);
   }
   const str = strOf(formData);
   const mode = str("mode");
@@ -145,17 +162,17 @@ export async function issueSampleAction(
 
   const clientId = str("clientId");
   if (!clientId) {
-    fieldErrors.clientId = "Выберите клиента";
+    fieldErrors.clientId = ts.pickClient;
   }
   const dueRaw = str("returnDueDate");
   if (!dueRaw) {
-    fieldErrors.returnDueDate = "Укажите срок возврата образца";
+    fieldErrors.returnDueDate = ts.dueRequired;
   }
   let returnDueDate: Date | null = null;
   if (dueRaw) {
     returnDueDate = new Date(`${dueRaw}T23:59:59.999+05:00`);
     if (Number.isNaN(returnDueDate.getTime())) {
-      fieldErrors.returnDueDate = "Некорректная дата возврата образца";
+      fieldErrors.returnDueDate = t.errBadDue;
       returnDueDate = null;
     }
   }
@@ -166,7 +183,7 @@ export async function issueSampleAction(
   if (depositRaw) {
     depositAmount = Number(depositRaw.replace(/\s/g, "").replace(",", "."));
     if (!Number.isFinite(depositAmount) || depositAmount <= 0) {
-      fieldErrors.depositAmount = "Залог — положительное число (или пусто)";
+      fieldErrors.depositAmount = t.errDeposit;
       depositAmount = null;
     } else {
       const cur = str("depositCurrency");
@@ -185,7 +202,7 @@ export async function issueSampleAction(
   ) {
     targetType = "BATCH_VOLUME";
   } else {
-    fieldErrors.form = "Неизвестный тип — обновите страницу";
+    fieldErrors.form = t.errUnknownType;
   }
 
   const unitId = str("unitId") || undefined;
@@ -195,27 +212,27 @@ export async function issueSampleAction(
 
   if (mode === "SLAB" || mode === "PIECE") {
     if (!unitId) {
-      fieldErrors.unitId = "Не выбран камень";
+      fieldErrors.unitId = ts.noStone;
     }
   } else if (mode === "PATTERN_VOLUME") {
     // Form sends batchPatternId (pattern row), not batchId. Resolve batch FK.
     const patternId = str("batchPatternId");
     if (!patternId) {
-      fieldErrors.batchId = "Не выбран узор партии";
+      fieldErrors.batchId = t.errNoPattern;
     } else {
       const pat = await db.batchPattern.findUnique({
         where: { id: patternId },
         select: { batchId: true },
       });
       if (!pat) {
-        fieldErrors.batchId = "Узор партии не найден — обновите страницу";
+        fieldErrors.batchId = t.errPatternGone;
       } else {
         batchId = pat.batchId;
       }
     }
   } else if (mode === "BATCH_VOLUME" || mode === "WHOLE_BATCH") {
     if (!batchId) {
-      fieldErrors.batchId = "Не выбрана партия";
+      fieldErrors.batchId = ts.noBatch;
     }
   }
 
@@ -227,27 +244,26 @@ export async function issueSampleAction(
     ? Number(str("qtyAreaM2").replace(/\s/g, "").replace(",", "."))
     : null;
   if (qtySlabs != null && (!Number.isFinite(qtySlabs) || qtySlabs <= 0)) {
-    fieldErrors.qtySlabs = "Плит — целое положительное число";
+    fieldErrors.qtySlabs = t.errSlabsInt;
     qtySlabs = null;
   }
   if (qtyAreaM2 != null && (!Number.isFinite(qtyAreaM2) || qtyAreaM2 <= 0)) {
-    fieldErrors.qtyAreaM2 = "Площадь — положительное число";
+    fieldErrors.qtyAreaM2 = t.errAreaPos;
     qtyAreaM2 = null;
   }
   if (targetType === "BATCH_VOLUME") {
     if (mode === "WHOLE_BATCH") {
-      fieldErrors.form =
-        "Образец на всю партию не выдаётся — укажите объём в плитах или м²";
+      fieldErrors.form = t.errWholeBatch;
     } else if (
       (qtySlabs == null || qtySlabs <= 0) &&
       (qtyAreaM2 == null || qtyAreaM2 <= 0)
     ) {
-      fieldErrors.qty = "Укажите объём образца (плиты или м²)";
+      fieldErrors.qty = ts.volumeRequired;
     }
   }
 
   if (Object.keys(fieldErrors).length > 0) {
-    return failFields(fieldErrors);
+    return failFields(fieldErrors, locale);
   }
 
   const res = await issueSample({
@@ -264,6 +280,7 @@ export async function issueSampleAction(
     depositCurrency,
     comment: str("sampleComment") || null,
     locationNote: str("locationNote") || null,
+    locale,
   });
 
   if (!res.ok) {
@@ -276,7 +293,7 @@ export async function issueSampleAction(
       return { errors: {}, conflict: res.error.message };
     }
     // INVALID_INPUT / NOT_FOUND / FORBIDDEN_ROLE — form + never silent
-    return failFields({ form: res.error.message });
+    return failFields({ form: res.error.message }, locale);
   }
 
   // ТЗ №15 §8.2 + §4 — образец идёт той же цепочкой отгрузки, с пометкой

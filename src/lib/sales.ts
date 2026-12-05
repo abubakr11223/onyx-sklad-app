@@ -27,6 +27,8 @@ import {
 } from "./showroom";
 import type { Currency, PaymentMethod, Prisma } from "@prisma/client";
 import { formatLocation } from "@/lib/locations";
+import type { Locale } from "./i18n/locale";
+import salesLabels from "@/i18n/sales-labels";
 import {
   checkSalePayments,
   debtRemainingCents,
@@ -79,6 +81,9 @@ export type SaleErrorCode =
   | "CANNOT_RETURN" // TZ §4.3: единица не в статусе «продан» — реверс невозможен
   | "NOT_RETURNED"; // TZ §4.3: подтверждать «в наличии» можно только из «возврата»
 
+/** Язык сообщений об ошибках (по умолчанию русский). */
+const T = (locale: Locale | null | undefined) => salesLabels[locale ?? "ru"].sale;
+
 export interface SaleError {
   code: SaleErrorCode;
   /** Русское сообщение для UI (TZ §8: язык интерфейса — русский). */
@@ -130,6 +135,8 @@ export interface UnitSaleDecisionInput {
   expiredReservationPresent?: boolean;
   actingManagerId: string;
   actingRole: ActorRole;
+  /** Язык сообщения об отказе (по умолчанию русский). */
+  locale?: Locale;
 }
 
 export type UnitSaleDecision =
@@ -154,13 +161,14 @@ export function roleCanSell(role: ActorRole): boolean {
  * RETURNED — только через проверку).
  */
 export function decideUnitSale(input: UnitSaleDecisionInput): UnitSaleDecision {
+  const t = T(input.locale);
   if (!roleCanSell(input.actingRole)) {
-    return fail("FORBIDDEN_ROLE", "Продажа доступна только менеджеру или владельцу");
+    return fail("FORBIDDEN_ROLE", t.forbiddenRole);
   }
   if (input.needsCheck) {
     return fail(
       "NEEDS_CHECK",
-      "Камень помечен «проверить» (пересорт) — продажа заблокирована до выяснения",
+      t.needsCheck,
     );
   }
   switch (input.unitStatus) {
@@ -176,7 +184,7 @@ export function decideUnitSale(input: UnitSaleDecisionInput): UnitSaleDecision {
         }
         // Статус RESERVED, а активной брони нет — состояние меняется параллельно
         // (снятие брони). Пусть пользователь обновит данные.
-        return fail("CONFLICT", "Состояние брони изменилось — обновите страницу и повторите");
+        return fail("CONFLICT", t.reservationChanged);
       }
       const isOwnerOverride = input.actingRole === "OWNER";
       const isReservationOwner =
@@ -184,27 +192,27 @@ export function decideUnitSale(input: UnitSaleDecisionInput): UnitSaleDecision {
       if (!isOwnerOverride && !isReservationOwner) {
         return fail(
           "RESERVED_BY_OTHER",
-          "Камень забронирован другим менеджером — продажа из-под чужой брони запрещена",
+          t.reservedByOther,
         );
       }
       return { ok: true, expectedStatus: "RESERVED", viaReservation: true };
     }
     case "SOLD":
-      return fail("ALREADY_SOLD", "Камень уже продан");
+      return fail("ALREADY_SOLD", t.alreadySold);
     case "BROKEN_OFFCUT":
       return fail(
         "INVALID_STATUS",
-        "Плита переведена в бой/остаток — продаются связанные куски, а не плита целиком",
+        t.brokenOffcut,
       );
     case "RETURNED":
       return fail(
         "INVALID_STATUS",
-        "Камень в статусе «возврат» — сначала проверка и возврат в наличие",
+        t.returnedStatus,
       );
     case "SAMPLE":
       return fail(
         "INVALID_STATUS",
-        "Камень выдан как образец — оформите через раздел «Образцы»",
+        t.sampleStatus,
       );
     case "SHOWROOM":
       // TZ №15 Slice 3 — sell from showroom (SHOWROOM → SOLD, conditional).
@@ -234,6 +242,8 @@ export interface VolumeSaleGuardInput {
    * («бронь Азиз → Иван: 10 м²; в образцах: 2 плит»). null/пусто → без неё.
    */
   holdsDetail?: string | null;
+  /** Язык сообщения об отказе (по умолчанию русский). */
+  locale?: Locale;
 }
 
 /**
@@ -246,24 +256,25 @@ export interface VolumeSaleGuardInput {
 export function checkVolumeSaleGuard(
   input: VolumeSaleGuardInput,
 ): { ok: true } | SaleFail {
+  const t = T(input.locale);
   const { free, qtySlabs, qtyAreaM2 } = input;
   if (qtySlabs === null && qtyAreaM2 === null) {
-    return fail("INVALID_INPUT", "Укажите объём: число плит и/или площадь (м²)");
+    return fail("INVALID_INPUT", t.volumeRequired);
   }
   if (qtySlabs !== null && (!Number.isSafeInteger(qtySlabs) || qtySlabs <= 0)) {
-    return fail("INVALID_INPUT", "Число плит — целое положительное число");
+    return fail("INVALID_INPUT", t.slabsPositiveInt);
   }
   if (qtyAreaM2 !== null && (!Number.isFinite(qtyAreaM2) || qtyAreaM2 <= 0)) {
-    return fail("INVALID_INPUT", "Площадь — положительное число, например 12,5");
+    return fail("INVALID_INPUT", t.areaPositive);
   }
   // A1-b: верхний предел ДО инкремента slabsSoldDirect/areaSoldDirectM2 —
   // для m²-only партий (slabsFree = null) slab-проверка ниже пропускается, и
   // огромный qtySlabs иначе переполнил бы Int4. Обычная ошибка, не 500.
   if (qtySlabs !== null && qtySlabs > MAX_INT_FIELD) {
-    return fail("INVALID_INPUT", "Слишком большое число плит");
+    return fail("INVALID_INPUT", t.tooManySlabs);
   }
   if (qtyAreaM2 !== null && qtyAreaM2 > MAX_DECIMAL_FIELD) {
-    return fail("INVALID_INPUT", "Слишком большая площадь");
+    return fail("INVALID_INPUT", t.tooLargeArea);
   }
   const detail = input.holdsDetail?.trim()
     ? ` (${input.holdsDetail.trim()})`
@@ -272,10 +283,7 @@ export function checkVolumeSaleGuard(
     if (qtySlabs + input.othersReservedSlabs > free.slabsFree) {
       return fail(
         "INSUFFICIENT_REMAINDER",
-        `В партии столько нет: свободно ${free.slabsFree} плит` +
-          (input.othersReservedSlabs > 0
-            ? `, из них ${input.othersReservedSlabs} в брони/образцах${detail}`
-            : ""),
+        t.batchShortSlabs(free.slabsFree, input.othersReservedSlabs, detail),
       );
     }
   }
@@ -284,10 +292,7 @@ export function checkVolumeSaleGuard(
       const freeTxt = free.areaFreeM2.toFixed(3).replace(/\.?0+$/, "");
       return fail(
         "INSUFFICIENT_REMAINDER",
-        `В партии столько нет: свободно ≈${freeTxt} м²` +
-          (input.othersReservedAreaM2 > 0
-            ? `, из них ${input.othersReservedAreaM2} м² в брони/образцах${detail}`
-            : ""),
+        t.batchShortArea(freeTxt, input.othersReservedAreaM2, detail),
       );
     }
   }
@@ -305,16 +310,18 @@ export function checkPatternSaleGuard(input: {
   remainingArea: number;
   qtySlabs: number | null;
   qtyAreaM2: number | null;
+  locale?: Locale;
 }): { ok: true } | SaleFail {
+  const t = T(input.locale);
   if (input.qtySlabs !== null && input.qtySlabs > input.remainingSlabs) {
     return fail(
       "INSUFFICIENT_REMAINDER",
-      `В узоре столько нет: осталось ${input.remainingSlabs} плит`,
+      t.patternShortSlabs(input.remainingSlabs),
     );
   }
   if (input.qtyAreaM2 !== null && input.qtyAreaM2 > input.remainingArea + AREA_EPS) {
     const remTxt = input.remainingArea.toFixed(3).replace(/\.?0+$/, "");
-    return fail("INSUFFICIENT_REMAINDER", `В узоре столько нет: осталось ≈${remTxt} м²`);
+    return fail("INSUFFICIENT_REMAINDER", t.patternShortArea(remTxt));
   }
   return { ok: true };
 }
@@ -336,13 +343,15 @@ export function checkPatternSaleGuard(input: {
  */
 export function computeWholeBatchSale(
   free: FreeRemainder,
+  locale: Locale = "ru",
 ): { ok: true; qtySlabs: number | null; qtyAreaM2: number | null } | SaleFail {
+  const t = T(locale);
   const qtySlabs = free.slabsFree !== null && free.slabsFree > 0 ? free.slabsFree : null;
   const areaTruncated =
     free.areaFreeM2 !== null ? Math.floor(free.areaFreeM2 * 1000) / 1000 : null;
   const qtyAreaM2 = areaTruncated !== null && areaTruncated > 0 ? areaTruncated : null;
   if (qtySlabs === null && qtyAreaM2 === null) {
-    return fail("INSUFFICIENT_REMAINDER", "Свободного остатка в партии нет — продавать нечего");
+    return fail("INSUFFICIENT_REMAINDER", t.nothingFree);
   }
   return { ok: true, qtySlabs, qtyAreaM2 };
 }
@@ -357,12 +366,14 @@ export function computeWholeBatchSale(
 export function decideReturn(input: {
   actingRole: ActorRole;
   alreadyReturned: boolean;
+  locale?: Locale;
 }): { ok: true } | SaleFail {
+  const t = T(input.locale);
   if (!roleCanSell(input.actingRole)) {
-    return fail("FORBIDDEN_ROLE", "Возврат оформляет менеджер или владелец");
+    return fail("FORBIDDEN_ROLE", t.returnForbidden);
   }
   if (input.alreadyReturned) {
-    return fail("ALREADY_RETURNED", "По этой продаже возврат уже оформлен");
+    return fail("ALREADY_RETURNED", t.alreadyReturned);
   }
   return { ok: true };
 }
@@ -375,12 +386,14 @@ export function decideReturn(input: {
 export function decideConfirmReturn(input: {
   actingRole: ActorRole;
   unitStatus: SellableUnitStatus;
+  locale?: Locale;
 }): { ok: true } | SaleFail {
+  const t = T(input.locale);
   if (!roleCanSell(input.actingRole)) {
-    return fail("FORBIDDEN_ROLE", "Проверку подтверждает менеджер или владелец");
+    return fail("FORBIDDEN_ROLE", t.confirmForbidden);
   }
   if (input.unitStatus !== "RETURNED") {
-    return fail("NOT_RETURNED", "Камень не в статусе «возврат» — подтверждать нечего");
+    return fail("NOT_RETURNED", t.notReturned);
   }
   return { ok: true };
 }
@@ -440,7 +453,10 @@ export function resolveVolumeSaleHolds(args: {
   actorId: string;
   consumeReservationId: string | null;
   now: Date;
+  locale?: Locale;
 }): ResolvedVolumeHolds {
+  const locale = args.locale ?? "ru";
+  const t = T(locale);
   const active = args.reservations.filter((r) =>
     isHoldEffective(r.expiresAt, args.now),
   );
@@ -453,13 +469,13 @@ export function resolveVolumeSaleHolds(args: {
       throw new SaleLogicError({
         code: "CONFLICT",
         message:
-          "Бронь, которую вы хотели закрыть, уже не активна — обновите страницу и повторите",
+          t.consumeInactive,
       });
     }
     if (target.managerId !== args.actorId) {
       throw new SaleLogicError({
         code: "RESERVED_BY_OTHER",
-        message: `Эту бронь держит другой менеджер (${target.managerName}, клиент: ${target.customerName}) — закрыть её своей продажей нельзя`,
+        message: t.consumeOther(target.managerName, target.customerName),
       });
     }
     consumed = target;
@@ -474,14 +490,15 @@ export function resolveVolumeSaleHolds(args: {
 
   const detailParts = blocking.map(
     (r) =>
-      `бронь ${r.managerName} → ${r.customerName}: ${formatHoldQty(
-        r.qtySlabs ?? 0,
-        r.qtyAreaM2 ?? 0,
-      )}`,
+      t.holdReservation(
+        r.managerName,
+        r.customerName,
+        formatHoldQty(r.qtySlabs ?? 0, r.qtyAreaM2 ?? 0, locale),
+      ),
   );
   if (holds.sampleSlabs > 0 || holds.sampleAreaM2 > 0) {
     detailParts.push(
-      `в образцах: ${formatHoldQty(holds.sampleSlabs, holds.sampleAreaM2)}`,
+      t.holdSamples(formatHoldQty(holds.sampleSlabs, holds.sampleAreaM2, locale)),
     );
   }
 
@@ -507,7 +524,9 @@ interface ActorRow {
 async function loadActor(
   tx: Prisma.TransactionClient,
   managerId: string,
+  locale: Locale = "ru",
 ): Promise<ActorRow> {
+  const t = T(locale);
   const actor = await tx.user.findUnique({
     where: { id: managerId },
     select: { id: true, role: true, isActive: true },
@@ -515,24 +534,25 @@ async function loadActor(
   if (!actor || !actor.isActive) {
     throw new SaleLogicError({
       code: "NOT_FOUND",
-      message: "Пользователь не найден или заблокирован",
+      message: t.userNotFound,
     });
   }
   if (!roleCanSell(actor.role)) {
     throw new SaleLogicError({
       code: "FORBIDDEN_ROLE",
-      message: "Продажа доступна только менеджеру или владельцу",
+      message: t.forbiddenRole,
     });
   }
   return { id: actor.id, role: actor.role };
 }
 
-function validateCustomer(customerName: string): string {
+function validateCustomer(customerName: string, locale: Locale = "ru"): string {
+  const t = T(locale);
   const name = customerName.trim();
   if (!name) {
     throw new SaleLogicError({
       code: "INVALID_INPUT",
-      message: "Укажите клиента — история «кому ушло» обязательна (TZ §5.4)",
+      message: t.customerRequired,
     });
   }
   return name;
@@ -545,19 +565,23 @@ function validateCustomer(customerName: string): string {
  * which always requires price — but any direct sell* call without paymentMethod
  * can still write SaleRecord.price = null (QA flag / dual-validator risk).
  */
-function validatePrice(price: number | null | undefined): number | null {
+function validatePrice(
+  price: number | null | undefined,
+  locale: Locale = "ru",
+): number | null {
+  const t = T(locale);
   if (price === null || price === undefined) return null;
   if (!Number.isFinite(price) || price <= 0) {
     throw new SaleLogicError({
       code: "INVALID_INPUT",
-      message: "Цена — положительное число",
+      message: t.pricePositive,
     });
   }
   // Sale total — Decimal(14,2), not area MAX_DECIMAL_FIELD (12,3).
   if (price > MAX_DECIMAL_14_2) {
     throw new SaleLogicError({
       code: "INVALID_INPUT",
-      message: "Цена слишком велика",
+      message: t.priceTooLarge,
     });
   }
   return price;
@@ -576,6 +600,8 @@ export interface SalePaymentFields {
   /** Due date for CREDIT debts (optional). */
   debtDueDate?: Date | null;
   debtComment?: string | null;
+  /** Язык сообщений об ошибках продажи (по умолчанию русский). */
+  locale?: Locale;
 }
 
 /** TZ №10+11 — optional directory links (nullable for legacy / pre-directory rows). */
@@ -605,6 +631,7 @@ export function validateSalePayment(
   price: number | null,
   customerContact: string | null,
 ): ValidatedSalePayment {
+  const t = T(fields.locale);
   // ТЗ №20 A — список платежей задаёт способ сам (долг = остаток).
   const explicitRows = fields.payments ?? null;
   const method =
@@ -629,25 +656,25 @@ export function validateSalePayment(
   ) {
     throw new SaleLogicError({
       code: "INVALID_INPUT",
-      message: "Способ оплаты: наличные, карта, перечисление или в долг",
+      message: t.payMethodInvalid,
     });
   }
   if (price === null) {
     throw new SaleLogicError({
       code: "INVALID_INPUT",
-      message: "Укажите цену продажи",
+      message: t.priceRequired,
     });
   }
   const currency = fields.currency ?? null;
   if (currency !== "UZS" && currency !== "USD") {
     throw new SaleLogicError({
       code: "INVALID_INPUT",
-      message: "Укажите валюту: сум (UZS) или доллар (USD)",
+      message: t.currencyRequired,
     });
   }
   const rows: PaymentRowInput[] =
     explicitRows ?? (method === "CREDIT" ? [] : [{ amount: price, method }]);
-  const check = checkSalePayments(price, rows);
+  const check = checkSalePayments(price, rows, fields.locale ?? "ru");
   if (!check.ok) {
     throw new SaleLogicError({ code: "INVALID_INPUT", message: check.message });
   }
@@ -656,7 +683,7 @@ export function validateSalePayment(
     if (!phone) {
       throw new SaleLogicError({
         code: "INVALID_INPUT",
-        message: "Для продажи в долг укажите телефон клиента",
+        message: t.creditPhone,
       });
     }
   }
@@ -682,13 +709,15 @@ async function maybeCreateDebtForCreditSale(
     clientId?: string | null;
     receivedById: string;
     paidAt: Date;
+    locale?: Locale;
   },
 ): Promise<void> {
+  const t = T(args.locale);
   if (args.payment.paymentMethod == null) return;
   if (args.price === null || args.payment.currency == null) {
     throw new SaleLogicError({
       code: "INVALID_INPUT",
-      message: "Продажа требует цену и валюту",
+      message: t.priceAndCurrency,
     });
   }
   const rows =
@@ -707,6 +736,7 @@ async function maybeCreateDebtForCreditSale(
       debtDueDate: args.payment.debtDueDate,
       debtComment: args.payment.debtComment,
       clientId: args.clientId ?? null,
+      locale: args.locale,
     });
   } catch (e) {
     if (e instanceof PaymentError) {
@@ -753,11 +783,12 @@ export interface SellUnitOk {
  * типизированная ошибка «уже продан» (TZ §7.1).
  */
 export async function sellUnit(input: SellUnitInput): Promise<SellUnitOk | SaleFail> {
+  const t = T(input.locale);
   try {
     return await db.$transaction(async (tx) => {
-      const actor = await loadActor(tx, input.managerId);
-      const customerName = validateCustomer(input.customerName);
-      const price = validatePrice(input.price);
+      const actor = await loadActor(tx, input.managerId, input.locale);
+      const customerName = validateCustomer(input.customerName, input.locale);
+      const price = validatePrice(input.price, input.locale);
       const customerContact = input.customerContact?.trim() || null;
       const payment = validateSalePayment(input, price, customerContact);
 
@@ -778,7 +809,7 @@ export async function sellUnit(input: SellUnitInput): Promise<SellUnitOk | SaleF
           ? await tx.slab.findUnique({ where: { id: input.unitId }, select: unitSelect })
           : await tx.piece.findUnique({ where: { id: input.unitId }, select: unitSelect });
       if (!unit) {
-        throw new SaleLogicError({ code: "NOT_FOUND", message: "Камень не найден" });
+        throw new SaleLogicError({ code: "NOT_FOUND", message: t.stoneNotFound });
       }
 
       // A2: истёкшая ACTIVE-бронь (sweep ещё не прошёл) фактически свободна —
@@ -796,6 +827,7 @@ export async function sellUnit(input: SellUnitInput): Promise<SellUnitOk | SaleF
         expiredReservationPresent: expiredReservations.length > 0,
         actingManagerId: actor.id,
         actingRole: actor.role,
+        locale: input.locale,
       });
       if (!decision.ok) throw new SaleLogicError(decision.error);
 
@@ -813,7 +845,7 @@ export async function sellUnit(input: SellUnitInput): Promise<SellUnitOk | SaleF
       if (updated.count === 0) {
         throw new SaleLogicError({
           code: "ALREADY_SOLD",
-          message: "Уже продан — другой менеджер закрыл продажу первым (TZ §7.1)",
+          message: t.soldFirst,
         });
       }
 
@@ -841,7 +873,7 @@ export async function sellUnit(input: SellUnitInput): Promise<SellUnitOk | SaleF
         if (res.count === 0) {
           throw new SaleLogicError({
             code: "CONFLICT",
-            message: "Бронь изменилась параллельно — обновите страницу и повторите",
+            message: t.reservationRace,
           });
         }
         completedReservationId = effectiveReservation.id;
@@ -889,6 +921,7 @@ export async function sellUnit(input: SellUnitInput): Promise<SellUnitOk | SaleF
         clientId,
         receivedById: actor.id,
         paidAt: now,
+        locale: input.locale,
       });
 
       await tx.auditLog.create({
@@ -1008,7 +1041,9 @@ interface BatchForVolume {
 async function loadBatchForVolume(
   tx: Prisma.TransactionClient,
   batchId: string,
+  locale: Locale = "ru",
 ): Promise<BatchForVolume> {
+  const t = T(locale);
   const batch = await tx.batch.findUnique({
     where: { id: batchId },
     select: {
@@ -1051,24 +1086,28 @@ async function loadBatchForVolume(
     },
   });
   if (!batch) {
-    throw new SaleLogicError({ code: "NOT_FOUND", message: "Партия не найдена" });
+    throw new SaleLogicError({ code: "NOT_FOUND", message: t.batchNotFound });
   }
   if (batch.needsCheck) {
     throw new SaleLogicError({
       code: "NEEDS_CHECK",
-      message: "Партия помечена «проверить» (пересорт) — продажа заблокирована до выяснения",
+      message: t.batchNeedsCheck,
     });
   }
   return batch;
 }
 
 /** W1-T1: брони партии → строки для resolveVolumeSaleHolds (Decimal → number). */
-function mapReservationRows(batch: BatchForVolume): ResolvedVolumeHoldRow[] {
+function mapReservationRows(
+  batch: BatchForVolume,
+  locale: Locale = "ru",
+): ResolvedVolumeHoldRow[] {
+  const t = T(locale);
   return batch.reservations.map((r) => ({
     id: r.id,
     managerId: r.managerId,
-    customerName: r.customerName ?? "клиент не указан",
-    managerName: r.manager?.name ?? "другой менеджер",
+    customerName: r.customerName ?? t.noCustomer,
+    managerName: r.manager?.name ?? t.otherManager,
     qtySlabs: r.qtySlabs,
     qtyAreaM2: toNum(r.qtyAreaM2),
     expiresAt: r.expiresAt,
@@ -1143,9 +1182,13 @@ export async function executeVolumeSale(
      * закрыть этой продажей (чекбокс). null/нет → все брони остаются hold'ами.
      */
     consumeReservationId?: string | null;
+    /** Язык сообщений об ошибках (по умолчанию русский). */
+    locale?: Locale;
   },
 ): Promise<SellVolumeOk> {
   const { actor, batch, free, qtySlabs, qtyAreaM2, now } = params;
+  const locale = params.locale ?? "ru";
+  const t = T(locale);
   const payment: ValidatedSalePayment = params.payment ?? {
     paymentMethod: null,
     currency: null,
@@ -1157,7 +1200,7 @@ export async function executeVolumeSale(
   // погашаемой) + активные образцы. Авто-погашение отменено: без галочки
   // «закрыть мою бронь» продажа НИКОГДА не трогает бронь молча.
   const { consumed, holds, holdsDetail } = resolveVolumeSaleHolds({
-    reservations: mapReservationRows(batch),
+    reservations: mapReservationRows(batch, locale),
     samples: batch.samples.map((s) => ({
       qtySlabs: s.qtySlabs,
       qtyAreaM2: toNum(s.qtyAreaM2),
@@ -1165,6 +1208,7 @@ export async function executeVolumeSale(
     actorId: actor.id,
     consumeReservationId: params.consumeReservationId ?? null,
     now,
+    locale,
   });
   const guard = checkVolumeSaleGuard({
     free,
@@ -1173,6 +1217,7 @@ export async function executeVolumeSale(
     qtySlabs,
     qtyAreaM2,
     holdsDetail,
+    locale,
   });
   if (!guard.ok) throw new SaleLogicError(guard.error);
 
@@ -1183,6 +1228,7 @@ export async function executeVolumeSale(
       remainingArea: params.pattern.areaM2 - params.pattern.areaSoldM2,
       qtySlabs,
       qtyAreaM2,
+      locale,
     });
     if (!pg.ok) throw new SaleLogicError(pg.error);
   }
@@ -1207,7 +1253,7 @@ export async function executeVolumeSale(
   if (updated.count === 0) {
     throw new SaleLogicError({
       code: "CONFLICT",
-      message: "Партию только что изменили параллельно — обновите страницу и повторите",
+      message: t.batchRace,
     });
   }
 
@@ -1235,7 +1281,7 @@ export async function executeVolumeSale(
     if (patUpdated.count === 0) {
       throw new SaleLogicError({
         code: "CONFLICT",
-        message: "Узор только что изменили параллельно — обновите страницу и повторите",
+        message: t.patternRace,
       });
     }
   }
@@ -1257,7 +1303,7 @@ export async function executeVolumeSale(
     if (res.count === 0) {
       throw new SaleLogicError({
         code: "CONFLICT",
-        message: "Бронь изменилась параллельно — обновите страницу и повторите",
+        message: t.reservationRace,
       });
     }
     completedReservationIds.push(consumed.id);
@@ -1294,6 +1340,7 @@ export async function executeVolumeSale(
     clientId,
     receivedById: actor.id,
     paidAt: now,
+    locale,
   });
 
   await tx.auditLog.create({
@@ -1525,6 +1572,7 @@ function patternCounters(ps: PatternStock): PatternForSale {
 export async function sellBatchVolume(
   input: SellBatchVolumeInput,
 ): Promise<SellVolumeOk | SaleFail> {
+  const t = T(input.locale);
   try {
     return await db.$transaction(async (tx) => {
       // S2-conc: пессимистический замок на строку партии ДО чтения счётчиков —
@@ -1532,12 +1580,12 @@ export async function sellBatchVolume(
       // межоперационный oversell (продажа vs выделение/прямой бой).
       await lockBatchForUpdate(tx, input.batchId);
       const now = new Date();
-      const actor = await loadActor(tx, input.managerId);
-      const customerName = validateCustomer(input.customerName);
-      const price = validatePrice(input.price);
+      const actor = await loadActor(tx, input.managerId, input.locale);
+      const customerName = validateCustomer(input.customerName, input.locale);
+      const price = validatePrice(input.price, input.locale);
       const customerContact = input.customerContact?.trim() || null;
       const payment = validateSalePayment(input, price, customerContact);
-      const batch = await loadBatchForVolume(tx, input.batchId);
+      const batch = await loadBatchForVolume(tx, input.batchId, input.locale);
       const free = batchFreeRemainder(batch);
       // ТЗ №19 B1 — у смешанной партии путь «объём из партии» закрыт: продажа
       // не может обойти узор (иначе остатки узоров снова разойдутся с партией).
@@ -1546,7 +1594,7 @@ export async function sellBatchVolume(
         throw new SaleLogicError({
           code: "INVALID_INPUT",
           message:
-            "В партии несколько узоров — выберите узор (или «Выкупить целиком»)",
+            t.pickPattern,
         });
       }
       const qtySlabs = input.qtySlabs ?? null;
@@ -1584,6 +1632,7 @@ export async function sellBatchVolume(
         siteId: input.siteId,
         shipmentPlan: input.shipmentPlan ?? null,
         consumeReservationId: input.consumeReservationId ?? null,
+        locale: input.locale,
         shipmentLines: plan.lines,
         locationTakes: [{ allocations: plan.allocations, unitAreaM2 }],
       });
@@ -1617,6 +1666,7 @@ export interface SellPatternVolumeInput extends SalePaymentFields, SaleClientFie
 export async function sellPatternVolume(
   input: SellPatternVolumeInput,
 ): Promise<SellVolumeOk | SaleFail> {
+  const t = T(input.locale);
   try {
     return await db.$transaction(async (tx) => {
       // Узор грузим ПЕРВЫМ — узнаём его batchId, затем лочим партию (как batch-volume).
@@ -1634,17 +1684,17 @@ export async function sellPatternVolume(
       if (!pat) {
         throw new SaleLogicError({
           code: "NOT_FOUND",
-          message: "Узор не найден — обновите страницу и повторите",
+          message: t.patternNotFound,
         });
       }
       await lockBatchForUpdate(tx, pat.batchId);
       const now = new Date();
-      const actor = await loadActor(tx, input.managerId);
-      const customerName = validateCustomer(input.customerName);
-      const price = validatePrice(input.price);
+      const actor = await loadActor(tx, input.managerId, input.locale);
+      const customerName = validateCustomer(input.customerName, input.locale);
+      const price = validatePrice(input.price, input.locale);
       const customerContact = input.customerContact?.trim() || null;
       const payment = validateSalePayment(input, price, customerContact);
-      const batch = await loadBatchForVolume(tx, pat.batchId);
+      const batch = await loadBatchForVolume(tx, pat.batchId, input.locale);
       const free = batchFreeRemainder(batch);
       // ТЗ №19 §D — единый остаток узора (продажи + выделенные плиты + бой +
       // брони/образцы узора) — то же число, что видят карточка, бронь, разбить.
@@ -1652,7 +1702,7 @@ export async function sellPatternVolume(
       if (!ps) {
         throw new SaleLogicError({
           code: "NOT_FOUND",
-          message: "Узор не найден — обновите страницу и повторите",
+          message: t.patternNotFound,
         });
       }
       const qtySlabs = input.qtySlabs ?? null;
@@ -1696,6 +1746,7 @@ export async function sellPatternVolume(
         siteId: input.siteId,
         shipmentPlan: input.shipmentPlan ?? null,
         consumeReservationId: input.consumeReservationId ?? null,
+        locale: input.locale,
         pattern: patternCounters(ps),
         shipmentLines: plan.lines,
         locationTakes: [{ allocations: plan.allocations, unitAreaM2: ps.unitAreaM2 }],
@@ -1730,18 +1781,18 @@ export async function sellWholeBatch(
       // S2-conc: замок на строку партии ДО чтения счётчиков (см. sellBatchVolume).
       await lockBatchForUpdate(tx, input.batchId);
       const now = new Date();
-      const actor = await loadActor(tx, input.managerId);
-      const customerName = validateCustomer(input.customerName);
-      const price = validatePrice(input.price);
+      const actor = await loadActor(tx, input.managerId, input.locale);
+      const customerName = validateCustomer(input.customerName, input.locale);
+      const price = validatePrice(input.price, input.locale);
       const customerContact = input.customerContact?.trim() || null;
       const payment = validateSalePayment(input, price, customerContact);
-      const batch = await loadBatchForVolume(tx, input.batchId);
+      const batch = await loadBatchForVolume(tx, input.batchId, input.locale);
       const free = batchFreeRemainder(batch);
       // W1-T1: «целиком» = весь остаток БЕЗ занятого бронями/образцами.
       // Раньше qty = весь free, а свои брони молча гасились; теперь hold'ы
       // (кроме явно погашаемой своей) остаются в силе и в выкуп не входят.
       const { holds } = resolveVolumeSaleHolds({
-        reservations: mapReservationRows(batch),
+        reservations: mapReservationRows(batch, input.locale),
         samples: batch.samples.map((s) => ({
           qtySlabs: s.qtySlabs,
           qtyAreaM2: toNum(s.qtyAreaM2),
@@ -1749,6 +1800,7 @@ export async function sellWholeBatch(
         actorId: actor.id,
         consumeReservationId: input.consumeReservationId ?? null,
         now,
+        locale: input.locale,
       });
       const whole = computeWholeBatchSale({
         slabsFree:
@@ -1757,9 +1809,16 @@ export async function sellWholeBatch(
           free.areaFreeM2 === null
             ? null
             : free.areaFreeM2 - holds.totalAreaM2,
-      });
+      }, input.locale);
       if (!whole.ok) throw new SaleLogicError(whole.error);
-      const split = await planWholeBatchSplit(tx, batch, whole, input.consumeReservationId, now);
+      const split = await planWholeBatchSplit(
+        tx,
+        batch,
+        whole,
+        input.consumeReservationId,
+        now,
+        input.locale,
+      );
       return executeVolumeSale(tx, {
         actor,
         batch,
@@ -1776,6 +1835,7 @@ export async function sellWholeBatch(
         siteId: input.siteId,
         shipmentPlan: input.shipmentPlan ?? null,
         consumeReservationId: input.consumeReservationId ?? null,
+        locale: input.locale,
         ...split,
       });
     });
@@ -1796,11 +1856,13 @@ async function planWholeBatchSplit(
   whole: { qtySlabs: number | null; qtyAreaM2: number | null },
   consumeReservationId: string | null | undefined,
   now: Date,
+  locale: Locale = "ru",
 ): Promise<{
   patternParts?: { pattern: PatternForSale; qtySlabs: number | null; qtyAreaM2: number | null }[];
   shipmentLines: VolumeShipmentLine[];
   locationTakes: { allocations: LocationAllocation[]; unitAreaM2: number }[];
 }> {
+  const t = T(locale);
   const stock = patternsOfBatch(await loadPatternStock(tx, [batch.id], now), batch.id);
   if (stock.length === 0) {
     const unitAreaM2 = homogeneousUnitAreaM2(batch);
@@ -1851,7 +1913,7 @@ async function planWholeBatchSplit(
     throw new SaleLogicError({
       code: "CONFLICT",
       message:
-        "Остатки узоров не сходятся с остатком партии — проверьте партию в карточке камня",
+        t.patternsMismatch,
     });
   }
   if (extraSlabs > 0 || extraArea > 0.0005) {
@@ -1876,6 +1938,8 @@ export interface ReturnSaleInput {
   /** ТЗ №20 F — куда камень (объёмная продажа). */
   destination?: ReturnDestination;
   reason?: string | null;
+  /** Язык сообщений об ошибках (по умолчанию русский). */
+  locale?: Locale;
 }
 
 export interface ReturnSaleOk {
@@ -1911,9 +1975,10 @@ export interface ReturnSaleOk {
 export async function returnSale(
   input: ReturnSaleInput,
 ): Promise<ReturnSaleOk | SaleFail> {
+  const t = T(input.locale);
   try {
     return await db.$transaction(async (tx) => {
-      const actor = await loadActor(tx, input.managerId);
+      const actor = await loadActor(tx, input.managerId, input.locale);
       const now = new Date();
 
       const sale = await tx.saleRecord.findUnique({
@@ -1935,18 +2000,20 @@ export async function returnSale(
         },
       });
       if (!sale) {
-        throw new SaleLogicError({ code: "NOT_FOUND", message: "Продажа не найдена" });
+        throw new SaleLogicError({ code: "NOT_FOUND", message: t.saleNotFound });
       }
 
       const decision = decideReturn({
         actingRole: actor.role,
         alreadyReturned: sale.returnedAt !== null,
+        locale: input.locale,
       });
       if (!decision.ok) throw new SaleLogicError(decision.error);
       const access = decideReturnAccess({
         actingRole: actor.role,
         actingUserId: actor.id,
         saleManagerId: sale.managerId,
+        locale: input.locale,
       });
       if (!access.ok) throw new SaleLogicError(access.error);
 
@@ -1965,6 +2032,7 @@ export async function returnSale(
             full: true,
           },
           now,
+          locale: input.locale,
         });
         return {
           ok: true as const,
@@ -1991,7 +2059,7 @@ export async function returnSale(
       if (marked.count === 0) {
         throw new SaleLogicError({
           code: "ALREADY_RETURNED",
-          message: "Возврат уже оформлен параллельно — обновите страницу",
+          message: t.returnRace,
         });
       }
 
@@ -2046,7 +2114,7 @@ export async function returnSale(
         const unitId = sale.targetType === "SLAB" ? sale.slabId : sale.pieceId;
         if (!unitId) {
           // CHECK-constraint гарантирует наличие FK; защита от рассинхрона.
-          throw new SaleLogicError({ code: "NOT_FOUND", message: "Камень продажи не найден" });
+          throw new SaleLogicError({ code: "NOT_FOUND", message: t.saleStoneNotFound });
         }
         // Условный реверс SOLD → RETURNED (§2, обратный переход). 0 строк ⇒
         // единица уже не «продан» (разбита/возвращена) — реверс невозможен.
@@ -2060,7 +2128,7 @@ export async function returnSale(
           throw new SaleLogicError({
             code: "CANNOT_RETURN",
             message:
-              "Камень не в статусе «продан» (возможно, разбит или уже возвращён) — возврат невозможен",
+              t.cannotReturn,
           });
         }
       }
@@ -2117,6 +2185,8 @@ export interface ConfirmReturnedUnitInput {
   targetType: "SLAB" | "PIECE";
   unitId: string;
   managerId: string;
+  /** Язык сообщений об ошибках (по умолчанию русский). */
+  locale?: Locale;
 }
 
 export interface ConfirmReturnedUnitOk {
@@ -2137,9 +2207,10 @@ export interface ConfirmReturnedUnitOk {
 export async function confirmReturnedUnit(
   input: ConfirmReturnedUnitInput,
 ): Promise<ConfirmReturnedUnitOk | SaleFail> {
+  const t = T(input.locale);
   try {
     return await db.$transaction(async (tx) => {
-      const actor = await loadActor(tx, input.managerId);
+      const actor = await loadActor(tx, input.managerId, input.locale);
 
       const unit =
         input.targetType === "SLAB"
@@ -2152,12 +2223,13 @@ export async function confirmReturnedUnit(
               select: { id: true, status: true },
             });
       if (!unit) {
-        throw new SaleLogicError({ code: "NOT_FOUND", message: "Камень не найден" });
+        throw new SaleLogicError({ code: "NOT_FOUND", message: t.stoneNotFound });
       }
 
       const decision = decideConfirmReturn({
         actingRole: actor.role,
         unitStatus: unit.status,
+        locale: input.locale,
       });
       if (!decision.ok) throw new SaleLogicError(decision.error);
 
@@ -2170,7 +2242,7 @@ export async function confirmReturnedUnit(
       if (updated.count === 0) {
         throw new SaleLogicError({
           code: "NOT_RETURNED",
-          message: "Камень уже не в статусе «возврат» — обновите страницу",
+          message: t.notReturnedRace,
         });
       }
 

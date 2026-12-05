@@ -24,6 +24,8 @@ import {
   closeOpenShowroomPlacement,
 } from "@/lib/showroom";
 import { formatLocation } from "@/lib/locations";
+import type { Locale } from "@/lib/i18n/locale";
+import salesLabels from "@/i18n/sales-labels";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -78,22 +80,20 @@ export function checkSampleVolumeAgainstFree(args: {
   holdAreaM2: number;
   qtySlabs: number | null;
   qtyAreaM2: number | null;
+  locale?: Locale;
 }): { ok: true } | { ok: false; message: string } {
+  const t = salesLabels[args.locale ?? "ru"].sample;
   const qs = args.qtySlabs;
   const qa = args.qtyAreaM2;
   if ((qs == null || qs <= 0) && (qa == null || qa <= 0)) {
-    return { ok: false, message: "Укажите объём образца (плиты или м²)" };
+    return { ok: false, message: t.volumeRequired };
   }
   if (qs != null && qs > 0 && args.freeSlabs != null) {
     const avail = args.freeSlabs - args.holdSlabs;
     if (qs > avail) {
       return {
         ok: false,
-        message:
-          `В партии столько нет для образца: свободно ${Math.max(0, avail)} плит` +
-          (args.holdSlabs > 0
-            ? ` (ещё ${args.holdSlabs} в брони/других образцах)`
-            : ""),
+        message: t.shortSlabs(Math.max(0, avail), args.holdSlabs),
       };
     }
   }
@@ -103,11 +103,7 @@ export function checkSampleVolumeAgainstFree(args: {
       const freeTxt = Math.max(0, avail).toFixed(3).replace(/\.?0+$/, "");
       return {
         ok: false,
-        message:
-          `В партии столько нет для образца: свободно ≈${freeTxt} м²` +
-          (args.holdAreaM2 > 0
-            ? ` (часть в брони/других образцах)`
-            : ""),
+        message: t.shortArea(freeTxt, args.holdAreaM2 > 0),
       };
     }
   }
@@ -172,7 +168,8 @@ export function sumDepositsByCurrency(
   return out;
 }
 
-async function loadActor(tx: Db, managerId: string) {
+async function loadActor(tx: Db, managerId: string, locale: Locale = "ru") {
+  const t = salesLabels[locale].sample;
   const u = await tx.user.findUnique({
     where: { id: managerId },
     select: { id: true, role: true, isActive: true },
@@ -180,13 +177,13 @@ async function loadActor(tx: Db, managerId: string) {
   if (!u || !u.isActive) {
     throw new SampleLogicError({
       code: "NOT_FOUND",
-      message: "Менеджер не найден",
+      message: t.managerNotFound,
     });
   }
   if (u.role !== "OWNER" && u.role !== "MANAGER") {
     throw new SampleLogicError({
       code: "FORBIDDEN_ROLE",
-      message: "Образцы оформляет менеджер или владелец",
+      message: t.forbiddenRole,
     });
   }
   return u;
@@ -209,19 +206,23 @@ export interface IssueSampleInput {
   photoUrl?: string | null;
   locationNote?: string | null;
   linkedRequestId?: string | null;
+  locale?: Locale;
 }
 
 export async function issueSample(
   input: IssueSampleInput,
 ): Promise<{ ok: true; sampleId: string; shipmentId: string } | SampleFail> {
+  const t = salesLabels[input.locale ?? "ru"].sample;
+  const ts = salesLabels[input.locale ?? "ru"].sale;
+  const tres = salesLabels[input.locale ?? "ru"].res;
   try {
     return await db.$transaction(async (tx) => {
-      const actor = await loadActor(tx, input.managerId);
+      const actor = await loadActor(tx, input.managerId, input.locale);
       const clientId = input.clientId?.trim();
       if (!clientId) {
         throw new SampleLogicError({
           code: "INVALID_INPUT",
-          message: "Выберите клиента",
+          message: t.pickClient,
         });
       }
       const client = await tx.client.findUnique({
@@ -231,7 +232,7 @@ export async function issueSample(
       if (!client) {
         throw new SampleLogicError({
           code: "NOT_FOUND",
-          message: "Клиент не найден",
+          message: tres.clientNotFound,
         });
       }
       if (
@@ -240,7 +241,7 @@ export async function issueSample(
       ) {
         throw new SampleLogicError({
           code: "INVALID_INPUT",
-          message: "Укажите срок возврата образца",
+          message: t.dueRequired,
         });
       }
 
@@ -254,7 +255,7 @@ export async function issueSample(
         ) {
           throw new SampleLogicError({
             code: "INVALID_INPUT",
-            message: "Залог — положительная сумма",
+            message: t.depositPositive,
           });
         }
         if (
@@ -263,7 +264,7 @@ export async function issueSample(
         ) {
           throw new SampleLogicError({
             code: "INVALID_INPUT",
-            message: "Валюта залога: UZS или USD",
+            message: t.depositCurrency,
           });
         }
         depositAmount = input.depositAmount.toFixed(2);
@@ -282,7 +283,7 @@ export async function issueSample(
         if (!unitId) {
           throw new SampleLogicError({
             code: "INVALID_INPUT",
-            message: "Не выбран камень",
+            message: t.noStone,
           });
         }
         // Conditional AVAILABLE→SAMPLE; or SHOWROOM→SAMPLE (issue from showroom).
@@ -325,19 +326,19 @@ export async function issueSample(
           if (!unit) {
             throw new SampleLogicError({
               code: "NOT_FOUND",
-              message: "Камень не найден",
+              message: ts.stoneNotFound,
             });
           }
           if (unit.status === "SAMPLE") {
             throw new SampleLogicError({
               code: "ALREADY_ISSUED",
-              message: "Камень уже выдан как образец",
+              message: t.alreadyIssued,
             });
           }
           throw new SampleLogicError({
             code: "UNIT_UNAVAILABLE",
             message:
-              "Камень недоступен для образца (продан, в брони или на проверке)",
+              t.unitUnavailable,
           });
         }
         if (fromShowroom) {
@@ -361,7 +362,7 @@ export async function issueSample(
         if (!bid) {
           throw new SampleLogicError({
             code: "INVALID_INPUT",
-            message: "Не выбрана партия",
+            message: t.noBatch,
           });
         }
         const qs = input.qtySlabs ?? null;
@@ -369,7 +370,7 @@ export async function issueSample(
         if ((qs == null || qs <= 0) && (qa == null || qa <= 0)) {
           throw new SampleLogicError({
             code: "INVALID_INPUT",
-            message: "Укажите объём образца (плиты или м²)",
+            message: t.volumeRequired,
           });
         }
 
@@ -395,13 +396,13 @@ export async function issueSample(
         if (!batch) {
           throw new SampleLogicError({
             code: "NOT_FOUND",
-            message: "Партия не найдена",
+            message: ts.batchNotFound,
           });
         }
         if (batch.needsCheck) {
           throw new SampleLogicError({
             code: "UNIT_UNAVAILABLE",
-            message: "Партия помечена «проверить» — образец заблокирован",
+            message: t.batchNeedsCheck,
           });
         }
 
@@ -461,6 +462,7 @@ export async function issueSample(
           holdAreaM2: holdArea,
           qtySlabs: qs != null && qs > 0 ? qs : null,
           qtyAreaM2: qa != null && qa > 0 ? qa : null,
+          locale: input.locale,
         });
         if (!guard.ok) {
           throw new SampleLogicError({
@@ -476,6 +478,7 @@ export async function issueSample(
           othersReservedAreaM2: holdArea,
           qtySlabs: qs != null && qs > 0 ? qs : null,
           qtyAreaM2: qa != null && qa > 0 ? qa : null,
+          locale: input.locale,
         });
         if (!saleGuard.ok) {
           throw new SampleLogicError({
@@ -490,13 +493,13 @@ export async function issueSample(
         if (stock.length > 0 && !patternId) {
           throw new SampleLogicError({
             code: "INVALID_INPUT",
-            message: "В партии несколько узоров — выберите узор",
+            message: tres.pickPattern,
           });
         }
         if (patternId) {
           const ps = stock.find((p) => p.id === patternId);
           if (!ps) {
-            throw new SampleLogicError({ code: "NOT_FOUND", message: "Узор не найден" });
+            throw new SampleLogicError({ code: "NOT_FOUND", message: tres.patternNotFound });
           }
           const err = checkPatternAvailable(
             ps,
@@ -611,7 +614,7 @@ export async function issueSample(
           throw new SampleLogicError({
             code: "ALREADY_ISSUED",
             message:
-              "Этот камень уже выдан как образец (параллельная выдача)",
+              t.issuedRace,
           });
         }
         throw e;
@@ -626,10 +629,12 @@ export async function issueSample(
 export async function returnSample(args: {
   sampleId: string;
   managerId: string;
+  locale?: Locale;
 }): Promise<{ ok: true } | SampleFail> {
+  const t = salesLabels[args.locale ?? "ru"].sample;
   try {
     return await db.$transaction(async (tx) => {
-      const actor = await loadActor(tx, args.managerId);
+      const actor = await loadActor(tx, args.managerId, args.locale);
       const sample = await tx.sample.findUnique({
         where: { id: args.sampleId },
         select: {
@@ -644,13 +649,13 @@ export async function returnSample(args: {
       if (!sample) {
         throw new SampleLogicError({
           code: "NOT_FOUND",
-          message: "Образец не найден",
+          message: t.notFound,
         });
       }
       if (sample.status !== "ACTIVE") {
         throw new SampleLogicError({
           code: "NOT_ACTIVE",
-          message: "Образец уже закрыт",
+          message: t.closed,
         });
       }
 
@@ -665,7 +670,7 @@ export async function returnSample(args: {
       if (upd.count === 0) {
         throw new SampleLogicError({
           code: "CONFLICT",
-          message: "Образец изменился — обновите страницу",
+          message: t.changed,
         });
       }
 
@@ -706,17 +711,19 @@ export async function extendSampleDueDate(args: {
   sampleId: string;
   managerId: string;
   returnDueDate: Date;
+  locale?: Locale;
 }): Promise<{ ok: true } | SampleFail> {
+  const t = salesLabels[args.locale ?? "ru"].sample;
   try {
     return await db.$transaction(async (tx) => {
-      const actor = await loadActor(tx, args.managerId);
+      const actor = await loadActor(tx, args.managerId, args.locale);
       if (
         !(args.returnDueDate instanceof Date) ||
         Number.isNaN(args.returnDueDate.getTime())
       ) {
         throw new SampleLogicError({
           code: "INVALID_INPUT",
-          message: "Неверная дата возврата",
+          message: t.badDate,
         });
       }
       const upd = await tx.sample.updateMany({
@@ -726,7 +733,7 @@ export async function extendSampleDueDate(args: {
       if (upd.count === 0) {
         throw new SampleLogicError({
           code: "NOT_ACTIVE",
-          message: "Продлить можно только активный образец",
+          message: t.extendActiveOnly,
         });
       }
       await tx.auditLog.create({
@@ -754,6 +761,7 @@ export interface SellSampleInput {
   currency: MoneyCurrency;
   debtDueDate?: Date | null;
   debtComment?: string | null;
+  locale?: Locale;
 }
 
 /**
@@ -763,9 +771,11 @@ export interface SellSampleInput {
 export async function sellSample(
   input: SellSampleInput,
 ): Promise<{ ok: true; saleId: string } | SampleFail> {
+  const t = salesLabels[input.locale ?? "ru"].sample;
+  const ts = salesLabels[input.locale ?? "ru"].sale;
   try {
     return await db.$transaction(async (tx) => {
-      const actor = await loadActor(tx, input.managerId);
+      const actor = await loadActor(tx, input.managerId, input.locale);
       if (
         !Number.isFinite(input.price) ||
         input.price <= 0 ||
@@ -773,7 +783,7 @@ export async function sellSample(
       ) {
         throw new SampleLogicError({
           code: "INVALID_INPUT",
-          message: "Укажите цену продажи",
+          message: ts.priceRequired,
         });
       }
       const sample = await tx.sample.findUnique({
@@ -796,19 +806,19 @@ export async function sellSample(
       if (!sample) {
         throw new SampleLogicError({
           code: "NOT_FOUND",
-          message: "Образец не найден",
+          message: t.notFound,
         });
       }
       if (sample.status !== "ACTIVE") {
         throw new SampleLogicError({
           code: "NOT_ACTIVE",
-          message: "Образец уже закрыт",
+          message: t.closed,
         });
       }
       if (input.paymentMethod === "CREDIT" && !sample.client.phone?.trim()) {
         throw new SampleLogicError({
           code: "INVALID_INPUT",
-          message: "Для продажи в долг у клиента должен быть телефон",
+          message: t.creditPhone,
         });
       }
 
@@ -824,7 +834,7 @@ export async function sellSample(
         if (u.count === 0) {
           throw new SampleLogicError({
             code: "CONFLICT",
-            message: "Статус камня изменился",
+            message: t.statusChanged,
           });
         }
       }
@@ -836,7 +846,7 @@ export async function sellSample(
         if (u.count === 0) {
           throw new SampleLogicError({
             code: "CONFLICT",
-            message: "Статус камня изменился",
+            message: t.statusChanged,
           });
         }
       }
@@ -855,7 +865,7 @@ export async function sellSample(
         if (!batch || batch.needsCheck) {
           throw new SampleLogicError({
             code: "UNIT_UNAVAILABLE",
-            message: "Партия недоступна",
+            message: t.batchUnavailable,
           });
         }
         const data: Prisma.BatchUpdateManyMutationInput = {};
@@ -879,7 +889,7 @@ export async function sellSample(
           throw new SampleLogicError({
             code: "CONFLICT",
             message:
-              "Остаток партии изменился параллельно — обновите и повторите",
+              t.remainderRace,
           });
         }
       }
@@ -919,6 +929,7 @@ export async function sellSample(
           debtDueDate: input.debtDueDate ?? null,
           debtComment: input.debtComment ?? null,
           clientId: sample.clientId,
+          locale: input.locale,
         });
       } catch (e) {
         if (e instanceof DebtLogicError || e instanceof PaymentError) {
@@ -940,7 +951,7 @@ export async function sellSample(
       if (sUpd.count === 0) {
         throw new SampleLogicError({
           code: "CONFLICT",
-          message: "Образец уже закрыт",
+          message: t.closed,
         });
       }
 
@@ -1026,8 +1037,10 @@ export async function listSamples(
     clientId?: string;
     now?: Date;
     take?: number;
+    locale?: Locale;
   },
 ): Promise<SampleListItem[]> {
+  const L = salesLabels[args.locale ?? "ru"];
   const now = args.now ?? new Date();
   const scope = sampleListScope({
     canSeeAll: args.canSeeAll,
@@ -1092,16 +1105,16 @@ export async function listSamples(
     let stoneLabel = "—";
     if (r.slab) stoneLabel = `${r.slab.stoneType.name} — ${r.slab.label}`;
     else if (r.piece) {
-      const k = r.piece.kind === "BROKEN" ? "бой" : "остаток";
+      const k = L.pieceKind[r.piece.kind] ?? r.piece.kind;
       stoneLabel = `${r.piece.stoneType.name} — ${k}`;
     } else if (r.batch) {
       const q = [
-        r.qtySlabs != null ? `${r.qtySlabs} плит` : null,
-        r.qtyAreaM2 != null ? `${r.qtyAreaM2} м²` : null,
+        r.qtySlabs != null ? L.sample.slabs(r.qtySlabs) : null,
+        r.qtyAreaM2 != null ? `${r.qtyAreaM2} ${L.m2}` : null,
       ]
         .filter(Boolean)
         .join(" / ");
-      stoneLabel = `${r.batch.stoneType.name} — объём${q ? ` (${q})` : ""}`;
+      stoneLabel = L.sample.volumeLabel(r.batch.stoneType.name, q);
     }
     const ship = r.shipment
       ? {
