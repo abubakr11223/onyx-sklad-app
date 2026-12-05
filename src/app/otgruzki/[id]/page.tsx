@@ -1,62 +1,69 @@
 // ТЗ №15 §8.3 — накладная отгрузки: простой документ к товару.
 // «что, сколько, кому, дата» + кто выдал. Страница — только документ: меню и
-// таб-бар выключены (waybill.css), сверху панель «Назад» / «Печать», которая
-// на бумагу не попадает. Лист A4, шапка таблицы повторяется на каждом листе.
+// таб-бар выключены (waybill.css), сверху панель «Назад» / язык / «Печать»,
+// которая на бумагу не попадает. Лист A4, шапка таблицы повторяется на
+// каждом листе.
+//
+// Язык: документ — на языке клиента (Client.locale; ?lang=ru|uz — вручную),
+// панель — на языке интерфейса сотрудника. Все тексты документа собирает
+// buildWaybillView (waybill-view.ts).
 //
 // Область видимости — та же, что у списка отгрузок: менеджер видит только свои.
 // Иначе ссылка стала бы обходом области, ведь id отгрузки виден в URL.
 import type { Metadata } from "next";
-import type { ReactNode } from "react";
+import { cache } from "react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { getCapabilities, currentActorId } from "@/lib/session";
-import { formatTashkentDate, formatTashkentDateTime } from "@/lib/datetime";
-import { formatArea2 } from "@/lib/dimensions";
-import {
-  loadShipmentDocument,
-  shipmentDocNumber,
-  shipmentDocTotals,
-  type ShipmentDocLine,
-} from "@/lib/shipments";
+import { loadShipmentDocument, shipmentDocNumber } from "@/lib/shipments";
+import { getLocale } from "@/lib/i18n/server";
+import { LOCALES, LOCALE_LABEL, LOCALE_SHORT } from "@/lib/i18n/locale";
+import waybill from "@/i18n/waybill";
 import NoAccess from "@/components/NoAccess";
 import Badge from "@/components/ui/Badge";
 import { buttonClass } from "@/components/ui/Button";
 import PrintButton from "./PrintButton";
+import {
+  buildWaybillView,
+  loadWaybillClientLocale,
+  resolveWaybillLocale,
+} from "./waybill-view";
 import "./waybill.css";
 
 export const dynamic = "force-dynamic";
 
-// Заголовок вкладки = имя файла при «Сохранить как PDF». Номер считается из id
-// без запроса к БД (id и так в адресе — ничего не раскрывает).
+type SP = Record<string, string | string[] | undefined>;
+
+/**
+ * Язык клиента для заголовка вкладки и страницы — один запрос на рендер
+ * (React cache общий у generateMetadata и страницы). Область видимости — как
+ * у накладной; без права на отгрузки — null.
+ */
+const clientLocaleFor = cache(async (shipmentId: string) => {
+  const caps = await getCapabilities();
+  if (!caps.canSeeShipments) return null;
+  return loadWaybillClientLocale(db, {
+    shipmentId,
+    canSeeAll: caps.canConfirmShipment || caps.canSeeAllClients,
+    actorId: await currentActorId(),
+  });
+});
+
+// Заголовок вкладки = имя файла при «Сохранить как PDF», поэтому он на языке
+// документа. Номер считается из id (id и так в адресе — ничего не раскрывает).
 export async function generateMetadata({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<SP>;
 }): Promise<Metadata> {
   const { id } = await params;
-  return { title: `Накладная № ${shipmentDocNumber(id)} — Onyx` };
+  const sp = await searchParams;
+  const docLocale = resolveWaybillLocale(sp.lang, await clientLocaleFor(id));
+  return { title: waybill[docLocale].doc.metaTitle(shipmentDocNumber(id)) };
 }
-
-function qtyText(n: number | null): string {
-  return n != null && n > 0 ? String(n) : "—";
-}
-function areaText(n: number | null): string {
-  return n != null && n > 0 ? formatArea2(n) : "—";
-}
-
-/** «отгружено 2 шт, 3,50 м²» — только у частично выданной строки. */
-function partialNote(l: ShipmentDocLine): string | null {
-  if (l.fullyShipped) return null;
-  const parts: string[] = [];
-  if (l.shippedSlabs > 0) parts.push(`${l.shippedSlabs} шт`);
-  if (l.shippedAreaM2 > 0) parts.push(`${formatArea2(l.shippedAreaM2)} м²`);
-  return parts.length > 0 ? `отгружено ${parts.join(", ")}` : null;
-}
-
-/** Колонка таблицы, которая на телефоне спрятана (её текст — под наименованием). */
-const WIDE = "hidden sm:table-cell print:table-cell";
-const NARROW = "sm:hidden print:hidden";
 
 const STATUS_BADGE = {
   OPEN: "warning",
@@ -65,10 +72,16 @@ const STATUS_BADGE = {
   CANCELLED: "neutral",
 } as const;
 
+/** Колонка таблицы, которая на телефоне спрятана (её текст — под наименованием). */
+const WIDE = "hidden sm:table-cell print:table-cell";
+const NARROW = "sm:hidden print:hidden";
+
 export default async function ShipmentDocPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<SP>;
 }) {
   const caps = await getCapabilities();
   if (!caps.canSeeShipments) {
@@ -80,6 +93,7 @@ export default async function ShipmentDocPage({
   }
 
   const { id } = await params;
+  const sp = await searchParams;
   const actorId = await currentActorId();
   const canSeeAll = caps.canConfirmShipment || caps.canSeeAllClients;
 
@@ -90,96 +104,92 @@ export default async function ShipmentDocPage({
   });
   if (!doc) notFound();
 
-  const totals = shipmentDocTotals(doc.lines);
-
-  // Реквизиты — только то, что есть в отгрузке; пустые строки не печатаем.
-  const meta: Array<{ label: string; value: ReactNode }> = [
-    { label: "Получатель", value: doc.clientName ?? "—" },
-  ];
-  if (doc.siteName || doc.siteAddress) {
-    meta.push({
-      label: "Объект",
-      value: (
-        <>
-          {doc.siteName}
-          {doc.siteAddress && (
-            <span className="block font-normal">{doc.siteAddress}</span>
-          )}
-        </>
-      ),
-    });
-  }
-  if (doc.deliveryMode) {
-    meta.push({
-      label: "Получение",
-      value: doc.deliveryMode === "PICKUP" ? "Самовывоз" : "Доставка на объект",
-    });
-  }
-  if (doc.plannedAt) {
-    meta.push({
-      label: "Дата отгрузки",
-      value: doc.plannedHasTime
-        ? formatTashkentDateTime(doc.plannedAt)
-        : formatTashkentDate(doc.plannedAt),
-    });
-  }
-  if (doc.kind === "SAMPLE" && doc.returnDueDate) {
-    meta.push({ label: "Вернуть до", value: formatTashkentDate(doc.returnDueDate) });
-  }
-  meta.push({ label: "Менеджер", value: doc.managerName });
-  if (doc.issuedByName) {
-    meta.push({
-      label: "Выдано со склада",
-      value: (
-        <>
-          {doc.issuedByName}
-          {doc.issuedAt && (
-            <span className="font-normal"> · {formatTashkentDateTime(doc.issuedAt)}</span>
-          )}
-        </>
-      ),
-    });
-  }
+  // Панель — язык интерфейса; документ — язык клиента или ?lang.
+  const uiLocale = await getLocale();
+  const t = waybill[uiLocale].toolbar;
+  const docLocale = resolveWaybillLocale(sp.lang, await clientLocaleFor(id));
+  const v = buildWaybillView(doc, docLocale);
 
   return (
-    <div className="waybill-page min-h-screen bg-travertine px-4 py-4 md:px-8 md:py-6 print:min-h-0 print:bg-marble print:p-0">
+    <div
+      className="waybill-page min-h-screen bg-travertine px-4 py-4 md:px-8 md:py-6 print:min-h-0 print:bg-marble print:p-0"
+      data-doc-lang={docLocale}
+    >
       <div className="mx-auto max-w-[210mm]">
         {/* Панель — только на экране. */}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3 print:hidden">
           <Link href="/otgruzki" className={buttonClass("secondary", "md")}>
-            ← Назад
+            {t.back}
           </Link>
-          <div className="flex items-center gap-3">
-            <Badge variant={STATUS_BADGE[doc.status]}>{doc.statusLabel}</Badge>
+          <div className="flex flex-wrap items-center gap-3">
+            <Badge variant={STATUS_BADGE[doc.status]}>{t.status[doc.status]}</Badge>
+            {/* Язык документа: ссылки, работают без JS. Выбранный — как
+                сегмент SegmentedControl (marble на stone-100). */}
+            <nav aria-label={t.language} className="flex gap-0.5 rounded-field bg-stone-100 p-0.5">
+              {LOCALES.map((l) => {
+                const on = l === docLocale;
+                return (
+                  <Link
+                    key={l}
+                    href={`/otgruzki/${encodeURIComponent(id)}?lang=${l}`}
+                    lang={l}
+                    title={LOCALE_LABEL[l]}
+                    aria-current={on ? "true" : undefined}
+                    replace
+                    scroll={false}
+                    className={[
+                      "flex min-h-11 min-w-11 items-center justify-center rounded-badge px-3 text-xs font-medium md:min-h-9",
+                      "transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold",
+                      on
+                        ? "bg-marble text-ink shadow-[inset_0_0_0_1px_var(--color-line)]"
+                        : "text-ink-2 hover:text-ink",
+                    ].join(" ")}
+                  >
+                    {LOCALE_SHORT[l]}
+                  </Link>
+                );
+              })}
+            </nav>
             <PrintButton />
           </div>
         </div>
 
-        <article className="rounded-card border border-line bg-marble p-4 text-ink sm:p-8 md:p-10 print:rounded-none print:border-0 print:p-0">
+        <article
+          lang={docLocale}
+          className="rounded-card border border-line bg-marble p-4 text-ink sm:p-8 md:p-10 print:rounded-none print:border-0 print:p-0"
+        >
           <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-1 border-b-2 border-ink pb-3">
             <div>
-              <p className="text-xs font-medium text-ink-2">Onyx · склад</p>
+              <p className="text-xs font-medium text-ink-2">{v.company}</p>
               <h1 className="text-display font-semibold">
-                Накладная № <span className="font-mono">{doc.number}</span>
+                {v.titlePrefix} <span className="font-mono">{v.number}</span>
               </h1>
             </div>
             <div className="text-sm sm:text-right">
-              <p className="tnum">от {formatTashkentDate(doc.createdAt)}</p>
-              <p className="text-ink-2">{doc.kindLabel}</p>
+              <p className="tnum">{v.dated}</p>
+              <p className="text-ink-2">{v.kindLabel}</p>
             </div>
           </header>
 
-          {doc.status === "CANCELLED" && (
+          {v.cancelled && (
             <p className="mt-4 rounded-field border-2 border-ink px-3 py-2 text-sm font-semibold">
-              Отгрузка отменена
+              {v.cancelled}
             </p>
           )}
 
           <dl className="mt-4 grid grid-cols-1 gap-x-8 gap-y-2 text-sm sm:grid-cols-2 print:grid-cols-2">
-            {meta.map((m) => (
+            {v.meta.map((m) => (
               <div key={m.label} className="grid grid-cols-[8.5rem_1fr] gap-2">
                 <dt className="text-ink-2">{m.label}</dt>
-                <dd className="font-medium">{m.value}</dd>
+                <dd className="font-medium">
+                  {m.value}
+                  {m.note &&
+                    (m.note.block ? (
+                      <span className="block font-normal">{m.note.text}</span>
+                    ) : (
+                      <span className="font-normal"> · {m.note.text}</span>
+                    ))}
+                </dd>
               </div>
             ))}
           </dl>
@@ -190,84 +200,79 @@ export default async function ShipmentDocPage({
             <table className="waybill-table w-full border-collapse text-[13px] leading-[18px]">
               <thead>
                 <tr className="border-y border-ink text-left text-xs font-medium">
-                  <th className="w-8 py-2 pr-2 text-right font-medium">№</th>
-                  <th className="py-2 pr-3 font-medium">Наименование</th>
-                  <th className={`${WIDE} py-2 pr-3 font-medium`}>Размер</th>
-                  <th className="w-12 py-2 pr-3 text-right font-medium">Шт</th>
-                  <th className="w-16 py-2 pr-3 text-right font-medium">м²</th>
-                  <th className={`${WIDE} py-2 font-medium`}>Примечание</th>
+                  <th className="w-8 py-2 pr-2 text-right font-medium">{v.columns.no}</th>
+                  <th className="py-2 pr-3 font-medium">{v.columns.name}</th>
+                  <th className={`${WIDE} py-2 pr-3 font-medium`}>{v.columns.size}</th>
+                  <th className="w-12 py-2 pr-3 text-right font-medium">{v.columns.qty}</th>
+                  <th className="w-16 py-2 pr-3 text-right font-medium">{v.columns.area}</th>
+                  <th className={`${WIDE} py-2 font-medium`}>{v.columns.note}</th>
                 </tr>
               </thead>
               <tbody>
-                {doc.lines.map((l, i) => {
-                  const partial = partialNote(l);
-                  return (
-                    <tr key={i} className="border-b border-line align-top">
-                      <td className="tnum py-2 pr-2 text-right">{i + 1}</td>
-                      <td className="py-2 pr-3">
-                        <span className="font-medium">{l.stoneName}</span>
-                        {(l.what || l.code) && (
-                          <span className="block">
-                            {l.what}
-                            {l.what && l.code && " · "}
-                            {l.code && (
-                              <span className="whitespace-nowrap font-mono text-xs text-ink-2">{l.code}</span>
-                            )}
-                          </span>
-                        )}
-                        <span className={NARROW}>
-                          {l.gabarit && <span className="block font-mono">{l.gabarit}</span>}
-                          {l.locationSnapshot && (
-                            <span className="block font-mono text-xs">{l.locationSnapshot}</span>
+                {v.lines.map((l, i) => (
+                  <tr key={i} className="border-b border-line align-top">
+                    <td className="tnum py-2 pr-2 text-right">{i + 1}</td>
+                    <td className="py-2 pr-3">
+                      <span className="font-medium">{l.stoneName}</span>
+                      {(l.what || l.code) && (
+                        <span className="block">
+                          {l.what}
+                          {l.what && l.code && " · "}
+                          {l.code && (
+                            <span className="whitespace-nowrap font-mono text-xs text-ink-2">{l.code}</span>
                           )}
-                          {partial && <span className="block text-xs">{partial}</span>}
                         </span>
-                      </td>
-                      <td className={`${WIDE} whitespace-nowrap py-2 pr-3 font-mono`}>
-                        {l.gabarit ?? "—"}
-                      </td>
-                      <td className="tnum py-2 pr-3 text-right">{qtyText(l.orderedSlabs)}</td>
-                      <td className="tnum py-2 pr-3 text-right">{areaText(l.orderedAreaM2)}</td>
-                      <td className={`${WIDE} py-2 text-xs`}>
-                        {l.locationSnapshot && (
-                          <span className="block font-mono">{l.locationSnapshot}</span>
+                      )}
+                      <span className={NARROW}>
+                        {l.gabarit && <span className="block font-mono">{l.gabarit}</span>}
+                        {l.location && (
+                          <span className="block font-mono text-xs">{l.location}</span>
                         )}
-                        {partial && <span className="block">{partial}</span>}
-                      </td>
-                    </tr>
-                  );
-                })}
+                        {l.partial && <span className="block text-xs">{l.partial}</span>}
+                      </span>
+                    </td>
+                    <td className={`${WIDE} whitespace-nowrap py-2 pr-3 font-mono`}>
+                      {l.gabarit ?? "—"}
+                    </td>
+                    <td className="tnum py-2 pr-3 text-right">{l.qty}</td>
+                    <td className="tnum py-2 pr-3 text-right">{l.area}</td>
+                    <td className={`${WIDE} py-2 text-xs`}>
+                      {l.location && <span className="block font-mono">{l.location}</span>}
+                      {l.partial && <span className="block">{l.partial}</span>}
+                    </td>
+                  </tr>
+                ))}
                 {/* Итог — обычной строкой, не <tfoot>: tfoot повторялся бы
                     на каждом листе. */}
                 <tr className="border-b border-ink font-semibold">
                   <td />
-                  <td className="py-2 pr-3">Итого</td>
+                  <td className="py-2 pr-3">{v.total.label}</td>
                   <td className={WIDE} />
-                  <td className="tnum py-2 pr-3 text-right">{qtyText(totals.slabs)}</td>
-                  <td className="tnum py-2 pr-3 text-right">{areaText(totals.areaM2)}</td>
+                  <td className="tnum py-2 pr-3 text-right">{v.total.qty}</td>
+                  <td className="tnum py-2 pr-3 text-right">{v.total.area}</td>
                   <td className={WIDE} />
                 </tr>
               </tbody>
             </table>
           </div>
 
-          {doc.note && (
+          {v.comment && (
             <p className="mt-4 text-sm">
-              <span className="text-ink-2">Комментарий:</span> {doc.note}
+              <span className="text-ink-2">{v.comment.label}</span> {v.comment.text}
             </p>
           )}
 
           {/* Подписи — бумажная часть; ТЗ §8.4 (электронная подпись/QR) на будущее. */}
           <div className="waybill-keep mt-10 grid grid-cols-1 gap-8 text-sm sm:grid-cols-2 print:grid-cols-2">
-            {["Отпустил", "Получил"].map((who) => (
-              <div key={who}>
-                <p className="font-medium">{who}</p>
+            {v.signatures.map((s) => (
+              <div key={s.who}>
+                <p className="font-medium">{s.who}</p>
                 <div className="mt-8 grid grid-cols-[2fr_3fr] gap-3 text-xs text-ink-2">
-                  <span className="border-t border-ink pt-1">подпись</span>
-                  <span className="border-t border-ink pt-1">ФИО</span>
+                  <span className="border-t border-ink pt-1">{s.signature}</span>
+                  <span className="border-t border-ink pt-1">{s.fullName}</span>
                 </div>
                 <div className="mt-6 w-1/2 border-t border-ink pt-1 text-xs text-ink-2">
-                  дата
+                  {s.date}
                 </div>
               </div>
             ))}

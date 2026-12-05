@@ -31,6 +31,17 @@ body:has(.waybill-page) > :has(.waybill-page) {
     color: #000000;
   }
 }
+/* Та же страница для накладной на узбекском (язык документа — язык клиента,
+   data-doc-lang на .waybill-page): отличается только подписью листа. */
+@page waybill-uz {
+  size: A4 portrait;
+  margin: 14mm 12mm 14mm 16mm;
+  @bottom-right {
+    content: "Varaq " counter(page) " / " counter(pages);
+    font-size: 8pt;
+    color: #000000;
+  }
+}
 
 @media print {
   body:has(.waybill-page) {
@@ -39,6 +50,9 @@ body:has(.waybill-page) > :has(.waybill-page) {
   .waybill-page {
     page: waybill;
     color: #000000;
+  }
+  .waybill-page[data-doc-lang="uz"] {
+    page: waybill-uz;
   }
   /* Шапка таблицы повторяется на каждом листе; строка не рвётся пополам. */
   .waybill-table thead {

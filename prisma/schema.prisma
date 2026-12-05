@@ -886,6 +886,9 @@ model Client {
   phone         String // обязателен; дубли мягко ловятся в коде (этап 2)
   extraContacts String? // доп. контакты (свободный текст)
   comment       String?
+  /// Язык документов клиента: накладная (/otgruzki/[id]) печатается на нём,
+  /// независимо от языка интерфейса сотрудника.
+  locale        Locale     @default(ru)
   /// Кто завёл карточку (владелец/менеджер). Скоуп «менеджер — свои».
   managerId     String
   createdAt     DateTime   @default(now())
