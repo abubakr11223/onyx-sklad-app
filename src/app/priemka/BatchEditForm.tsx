@@ -33,6 +33,8 @@ import AreaHint from "./AreaHint";
 import { useLocale } from "@/lib/i18n/client";
 import priemka from "@/i18n/priemka";
 import common from "@/i18n/common";
+import { numberLocale } from "@/lib/i18n/locale";
+import { formatMegabytes, photoSubmitBlock, usePhotoShrink } from "@/lib/client-image";
 
 export type EditPattern = {
   id: string;
@@ -53,6 +55,12 @@ export type EditPattern = {
    * null — можно (нет движений и связей). Сервер проверяет заново.
    */
   removeBlockedText?: string | null;
+  /**
+   * W10-A — сколько плит / м² узора уже ушло со склада (продано, бой,
+   * выделено); в локациях лежит «плит узора − ушло». Нет — 0.
+   */
+  goneSlabs?: number;
+  goneArea?: number;
 };
 
 export type EditLocation = {
@@ -82,6 +90,12 @@ export type EditBatchProps = {
   areaTotalM2: number | null;
   /** ТЗ №22 — площадь партии ручная (true) или из плит × размера (false). */
   areaManual: boolean;
+  /**
+   * W10-A — однородная партия: сколько уже ушло со склада (итог − остаток по
+   * freeRemainderFromAggregate). null — плиты / м² не ведутся. Нет — 0.
+   */
+  goneSlabs?: number | null;
+  goneArea?: number | null;
   slabsSoldDirect: number;
   areaSoldDirectM2: number;
   lengthMm: number | null;
@@ -176,6 +190,22 @@ export default function BatchEditForm(props: EditBatchProps) {
   const c = common[locale];
   const e = state.errors;
   const bannerRef = useRef<HTMLDivElement>(null);
+  // W10-A — фото ужимаются в браузере сразу после выбора (лимит запроса).
+  const { shrinking, onPhotoChange } = usePhotoShrink();
+  const [photoErr, setPhotoErr] = useState<string | null>(null);
+  const onSubmit = (ev: React.FormEvent<HTMLFormElement>) => {
+    const block = photoSubmitBlock(ev.currentTarget, shrinking);
+    if (!block) {
+      setPhotoErr(null);
+      return;
+    }
+    ev.preventDefault();
+    setPhotoErr(block.kind === "busy" ? m.photosBusy : m.photosTooBig(formatMegabytes(block.bytes)));
+    requestAnimationFrame(() =>
+      document.getElementById("batchPhoto")?.scrollIntoView?.({ block: "center" }),
+    );
+  };
+  const areaFmt = new Intl.NumberFormat(numberLocale(locale), { maximumFractionDigits: 2 });
 
   // ТЗ №22 — «Авто»: м² = плит × длина × ширина (пока все три заданы); правит
   // количество только владелец. W7-A B1 — в поле площади только то, что ввёл
@@ -422,6 +452,60 @@ export default function BatchEditForm(props: EditBatchProps) {
     return shareAreaM2(effAreaTotal, Number.parseInt(vals.slabsTotal, 10), sh);
   };
 
+  // ── W10-A — «Разложено X из Y (остаток)»: локации держат то, что ещё на
+  // складе (итог − продано/бой/выделено), — так же сверяет сервер. ──
+  const intOf = (raw: string): number | null =>
+    /^\d+$/.test(raw.trim()) ? Number.parseInt(raw, 10) : null;
+  const patRemainSlabs = (r: PatRow): number =>
+    Math.max(0, (intOf(r.slabsCount) ?? 0) - (r.orig?.goneSlabs ?? 0));
+  const placement = (() => {
+    const placedSlabs = visibleLocs.reduce((s, l) => s + (intOf(l.slabsHere) ?? 0), 0);
+    const placedArea = visibleLocs.reduce((s, l) => {
+      const a = num(l.areaHereM2);
+      return s + (Number.isFinite(a) ? a : (autoLocArea(l) ?? 0));
+    }, 0);
+    let tgtSlabs: number | null = null;
+    let tgtArea: number | null = null;
+    if (hasPatterns) {
+      tgtSlabs = visiblePats.reduce((s, r) => s + patRemainSlabs(r), 0);
+      tgtArea = visiblePats.reduce((s, r) => {
+        const a = num(patAreaOf(r));
+        return s + Math.max(0, (Number.isFinite(a) ? a : 0) - (r.orig?.goneArea ?? 0));
+      }, 0);
+    } else {
+      const st = intOf(shownSlabsTotal);
+      if (st !== null && props.goneSlabs !== null) {
+        tgtSlabs = Math.max(0, st - (props.goneSlabs ?? 0));
+      }
+      if (Number.isFinite(effAreaTotal) && effAreaTotal > 0 && props.goneArea !== null) {
+        tgtArea = Math.max(0, effAreaTotal - (props.goneArea ?? 0));
+      }
+    }
+    if (tgtSlabs === null && tgtArea === null) return null;
+    if (!visibleLocs.some((l) => intOf(l.slabsHere) !== null || l.areaHereM2.trim() !== "")) {
+      return null;
+    }
+    const converged =
+      (tgtSlabs === null || placedSlabs === tgtSlabs) &&
+      (tgtArea === null || Math.abs(placedArea - tgtArea) <= 0.01);
+    const anyPatternRow = hasPatterns && visibleLocs.some((l) => l.pattern !== "");
+    const patLines = anyPatternRow
+      ? visiblePats
+          .map((r, i) => {
+            const placed = visibleLocs
+              .filter((l) => l.pattern === r.id)
+              .reduce((s, l) => s + (intOf(l.slabsHere) ?? 0), 0);
+            const remain = patRemainSlabs(r);
+            if (placed === remain) return null;
+            const d = r.description.trim();
+            const desc = d === m.pattern(i + 1) || d === `Узор ${i + 1}` ? "" : d;
+            return m.patPlacedRemain(i + 1, desc, placed, remain);
+          })
+          .filter((x): x is string => x !== null)
+      : [];
+    return { placedSlabs, placedArea, tgtSlabs, tgtArea, converged, patLines };
+  })();
+
   // ── W7-A B5/B7 — ошибки: у своего поля, в баннере — в порядке экрана с
   // номером узора/локации; после ответа сервера — фокус на первое поле.
   const errorOrder = (): Array<[string, string]> => {
@@ -486,7 +570,7 @@ export default function BatchEditForm(props: EditBatchProps) {
     "block w-full rounded-card border border-dashed border-line-strong bg-marble p-3 text-sm text-ink-2 file:mr-3 file:rounded-field file:border file:border-line-strong file:bg-marble file:px-3 file:py-2 file:text-sm file:font-medium file:text-ink hover:file:bg-stone-100";
 
   return (
-    <form action={action} className="flex flex-col gap-6">
+    <form action={action} onSubmit={onSubmit} className="flex flex-col gap-6">
       <input type="hidden" name="batchId" value={props.batchId} />
       <input
         type="hidden"
@@ -524,7 +608,7 @@ export default function BatchEditForm(props: EditBatchProps) {
 
 
       {(() => {
-        const banner = bannerMessages(e);
+        const banner = bannerMessages(photoErr ? { ...e, photos: photoErr } : e);
         if (banner.length === 0) return null;
         return (
           <div ref={bannerRef} tabIndex={-1} className="scroll-mt-4 outline-none">
@@ -574,7 +658,16 @@ export default function BatchEditForm(props: EditBatchProps) {
         )}
       </Alert>
 
-      {/* ТЗ №22 A4 — размер до количества: площадь считается из него. */}
+      {/* ТЗ №22 A4 — размер до количества: площадь считается из него.
+          W10-A — у партии с узорами размер живёт в каждом узоре: общий блок
+          (всегда пустой) не показываем, значения уходят как были. */}
+      {hasPatterns ? (
+        <>
+          <input type="hidden" name="lengthMm" value={vals.lengthMm} />
+          <input type="hidden" name="widthMm" value={vals.widthMm} />
+          <input type="hidden" name="thicknessMm" value={vals.thicknessMm} />
+        </>
+      ) : (
       <Card>
         <h2 className="mb-3 text-base font-semibold text-ink">{m.slabSize}</h2>
         <div className="grid grid-cols-3 gap-3">
@@ -619,6 +712,7 @@ export default function BatchEditForm(props: EditBatchProps) {
           />
         </div>
       </Card>
+      )}
 
       <Card>
         <h2 className="mb-3 text-base font-semibold text-ink">{m.quantity}</h2>
@@ -735,6 +829,7 @@ export default function BatchEditForm(props: EditBatchProps) {
               accept="image/*"
               capture="environment"
               multiple
+              onChange={onPhotoChange}
               className={photoInputClass}
             />
             <p className="text-xs text-ink-2">
@@ -742,6 +837,9 @@ export default function BatchEditForm(props: EditBatchProps) {
                 ? m.newPhotosAdded
                 : m.howArrived}
             </p>
+            {photoErr && (
+              <p className="text-sm font-medium text-carnelian">{photoErr}</p>
+            )}
           </div>
         </div>
       </Card>
@@ -861,7 +959,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                       <Field
                         id={`patArea-${i}`}
                         name="patArea"
-                        label={p ? m.m2Sold(p.areaSoldM2) : c.m2}
+                        label={p ? m.m2Sold(areaFmt.format(p.areaSoldM2)) : c.m2}
                         inputMode="decimal"
                         // W7-A B1 — у владельца пусто = авто, расчёт подсказкой;
                         // у склада — м² как сохранятся (с пересчётом по размеру).
@@ -943,6 +1041,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                         type="file"
                         accept="image/*"
                         capture="environment"
+                        onChange={onPhotoChange}
                         className={photoInputClass}
                         aria-invalid={e[`pat-${i}-photo`] ? true : undefined}
                       />
@@ -1141,6 +1240,32 @@ export default function BatchEditForm(props: EditBatchProps) {
             );
           })}
         </div>
+        {placement && (
+          <div className="mt-3 text-sm" aria-live="polite">
+            <p
+              className={`tnum font-medium ${
+                placement.converged ? "text-malachite" : "text-amber"
+              }`}
+            >
+              {placement.tgtSlabs === null ? `${m.placed} ` : ""}
+              {placement.tgtSlabs !== null
+                ? m.placedRemain(placement.placedSlabs, placement.tgtSlabs)
+                : ""}
+              {placement.tgtSlabs !== null && placement.tgtArea !== null ? " · " : ""}
+              {placement.tgtArea !== null
+                ? m.placedRemainArea(
+                    formatArea2(placement.placedArea),
+                    formatArea2(placement.tgtArea),
+                  )
+                : ""}
+            </p>
+            {placement.patLines.map((line) => (
+              <p key={line} className="tnum mt-0.5 text-ink-2">
+                {line}
+              </p>
+            ))}
+          </div>
+        )}
         <Button
           type="button"
           variant="secondary"
