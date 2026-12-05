@@ -169,7 +169,9 @@ describe("isActiveSale / formatVolumeLine", () => {
   });
 
   it("formatVolumeLine builds RU volume string", () => {
-    expect(formatVolumeLine({ qtySlabs: 3, qtyAreaM2: "12.5" })).toMatch(/3 плит/);
+    expect(formatVolumeLine({ qtySlabs: 3, qtyAreaM2: "12.5" })).toMatch(/3 плиты/);
+    expect(formatVolumeLine({ qtySlabs: 1, qtyAreaM2: "0" })).toBe("1 плита");
+    expect(formatVolumeLine({ qtySlabs: 11, qtyAreaM2: "0" })).toBe("11 плит");
     expect(formatVolumeLine({ qtySlabs: 0, qtyAreaM2: "0.000" })).toBeNull();
   });
 });

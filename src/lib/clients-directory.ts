@@ -21,6 +21,7 @@ import {
   clientSearchWhere,
   normalizeClientSearchQuery,
 } from "@/lib/client-search";
+import { countRu } from "@/lib/list-summary";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -139,14 +140,14 @@ export function canAccessDirectoryRecord(args: {
   return args.actorId === args.recordManagerId;
 }
 
-/** Format volume for list/card: «3 плит · 12,5 м²» or partial. */
+/** Format volume for list/card: «3 плиты · 12,5 м²» or partial. */
 export function formatVolumeLine(v: {
   qtySlabs: number;
   qtyAreaM2: string;
 }): string | null {
   const parts: string[] = [];
   if (v.qtySlabs > 0) {
-    parts.push(`${v.qtySlabs} плит`);
+    parts.push(countRu(v.qtySlabs, "плита", "плиты", "плит"));
   }
   const area = (v.qtyAreaM2 ?? "").trim();
   const areaNum = Number(area.replace(",", "."));
