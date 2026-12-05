@@ -20,15 +20,39 @@ const ru = {
   dimCoerced: (label: string, raw: string, cm: number) => `${label} «${raw}» принята как ${cm} см.`,
   dimNeedBoth: "Для подбора по размеру укажите и длину, и ширину.",
 
-  // ИИ-поиск (AiSearchBox).
+  // Поиск по описанию и по фото (AiSearchBox → ответ здесь же, на /poisk).
   ai: {
-    title: "Спросить ИИ",
+    title: "Поиск по описанию",
     placeholder: "светлый оникс на столешницу 3 на 1,6",
     submit: "Найти",
     thinking: "Ищем…",
     photo: "Найти по фото",
     photoHint: "Фото интерьера или образца, до 10 МБ",
     photoBad: "Выберите фото JPG или PNG до 10 МБ.",
+  },
+  describe: {
+    searching: (q: string) => `Ищем: «${q}»`,
+    searchingByPhoto: "Ищем по фото",
+    photoFail: "Фото не разобрали — показаны камни в наличии.",
+    found: (n: number) => `Найдено: ${n}`,
+    firstN: (shown: number, total: number) =>
+      `Показаны первые ${shown} из ${total} — уточните запрос.`,
+    removeFilter: (label: string) => `Убрать фильтр: ${label}`,
+    free: (slabs: number, area: string) => `свободно ${slabs} пл. · ${area} м²`,
+    pieces: (n: number) => `боя и остатков: ${n}`,
+    inShowroom: "В шоу-руме",
+    reset: "Сбросить",
+  },
+  check: {
+    title: "Требует проверки",
+    intro: "Проверьте на месте и снимите пометку в карточке камня.",
+    batches: "Партии",
+    slabs: "Плиты",
+    pieces: "Бой и остатки",
+    empty: "Пометок «требует проверки» нет.",
+    firstN: (shown: number, total: number) => `Показаны ${shown} из ${total}.`,
+    batchFrom: (date: string) => `партия от ${date}`,
+    allSearch: "Весь поиск",
   },
 
   // Форма.
@@ -87,7 +111,7 @@ const ru = {
   firstScanned: (n: number) =>
     `Первые ${n} видов не в наличии — нажмите «Показать ещё» или уточните запрос.`,
   noPlatesForSize: "Целых плит и партий под этот размер нет.",
-  nothingFound: "Ничего не найдено.",
+  nothingFound: "Ничего не найдено. Измените запрос.",
   volumeUnknown: "объём не указан",
   inStock: "В наличии",
   outOfStock: "Нет в наличии",
@@ -139,13 +163,37 @@ const uz: typeof ru = {
   dimNeedBoth: "O‘lcham bo‘yicha tanlash uchun uzunlik va enini kiriting.",
 
   ai: {
-    title: "Sun’iy intellektdan so‘rash",
+    title: "Tavsif bo‘yicha qidiruv",
     placeholder: "stol usti uchun och oniks 3 ga 1,6",
     submit: "Topish",
     thinking: "Qidirilmoqda…",
     photo: "Foto bo‘yicha topish",
     photoHint: "Interyer yoki namuna fotosi, 10 MB gacha",
     photoBad: "10 MB gacha JPG yoki PNG foto tanlang.",
+  },
+  describe: {
+    searching: (q: string) => `Qidirilmoqda: «${q}»`,
+    searchingByPhoto: "Foto bo‘yicha qidirilmoqda",
+    photoFail: "Fotoni aniqlab bo‘lmadi — mavjud toshlar ko‘rsatildi.",
+    found: (n: number) => `Topildi: ${n}`,
+    firstN: (shown: number, total: number) =>
+      `${total} tadan dastlabki ${shown} tasi ko‘rsatildi — so‘rovni aniqlashtiring.`,
+    removeFilter: (label: string) => `Filtrni olib tashlash: ${label}`,
+    free: (slabs: number, area: string) => `bo‘sh ${slabs} plita · ${area} m²`,
+    pieces: (n: number) => `siniq va qoldiqlar: ${n}`,
+    inShowroom: "Shourumda",
+    reset: "Tozalash",
+  },
+  check: {
+    title: "Tekshirish kerak",
+    intro: "Joyida tekshiring va tosh kartochkasida belgini olib tashlang.",
+    batches: "Partiyalar",
+    slabs: "Plitalar",
+    pieces: "Siniq va qoldiqlar",
+    empty: "«Tekshirish kerak» belgilari yo‘q.",
+    firstN: (shown: number, total: number) => `${total} tadan ${shown} tasi ko‘rsatildi.`,
+    batchFrom: (date: string) => `${date} partiyasi`,
+    allSearch: "Butun qidiruv",
   },
 
   qLabel: "Nomi / jinsi / rangi / ONX kodi",
@@ -197,7 +245,7 @@ const uz: typeof ru = {
   firstScanned: (n: number) =>
     `Dastlabki ${n} tur mavjud emas — «Yana ko‘rsatish»ni bosing yoki so‘rovni aniqlashtiring.`,
   noPlatesForSize: "Bu o‘lchamga mos butun plitalar va partiyalar yo‘q.",
-  nothingFound: "Hech narsa topilmadi.",
+  nothingFound: "Hech narsa topilmadi. So‘rovni o‘zgartiring.",
   volumeUnknown: "hajm ko‘rsatilmagan",
   inStock: "Mavjud",
   outOfStock: "Mavjud emas",

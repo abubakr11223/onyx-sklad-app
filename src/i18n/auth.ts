@@ -9,9 +9,10 @@ const ru = {
   email: "Логин (email)",
   password: "Пароль",
   submit: "Войти",
-  tgDivider: "складчик — через Telegram",
-  tgButton: "Войти через Telegram",
-  tgHint: "Откройте бота и отправьте /login",
+  submitting: "Входим…",
+  tgTitle: "Складчикам: вход через Telegram-бота",
+  tgHow: "Откройте бота и отправьте /login — придёт ссылка для входа.",
+  tgButton: "Открыть бота",
 };
 
 const uz: typeof ru = {
@@ -21,9 +22,10 @@ const uz: typeof ru = {
   email: "Login (email)",
   password: "Parol",
   submit: "Kirish",
-  tgDivider: "omborchi — Telegram orqali",
-  tgButton: "Telegram orqali kirish",
-  tgHint: "Botni oching va /login yuboring",
+  submitting: "Kirilmoqda…",
+  tgTitle: "Omborchilar uchun: Telegram-bot orqali kirish",
+  tgHow: "Botni oching va /login yuboring — kirish havolasi keladi.",
+  tgButton: "Botni ochish",
 };
 
 const auth: Record<Locale, typeof ru> = { ru, uz };

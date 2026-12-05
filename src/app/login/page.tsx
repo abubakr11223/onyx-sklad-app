@@ -1,5 +1,5 @@
 // TZ №8 v2 — server component: auth check + env + tg deep-link. Vizual butun
-// LoginPageClient'da (dark tema, motion, keyinchalik 3D). Behavior avvalgidek.
+// LoginPageClient'da (statik logo + forma, animatsiyasiz). Behavior avvalgidek.
 import { redirect } from "next/navigation";
 import { getRealSessionUser } from "@/lib/session";
 import { LoginPageClient } from "./LoginPageClient";

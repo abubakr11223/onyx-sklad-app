@@ -1,12 +1,17 @@
 "use client";
 
-// ТЗ №20 K (§12.2–12.3) — «Спросить ИИ» и «Найти по фото».
+// ТЗ №20 K (§12.2–12.3) — поиск по фразе и «Найти по фото».
 // Фото ужимается в браузере до 1600 px JPEG: телефонный снимок 8–12 МБ иначе
 // не пролезет в лимит запроса к функции, а модели больше и не нужно.
+//
+// Куда уходит запрос — решает страница: /katalog (по умолчанию) открывает
+// ответ в каталоге, /poisk передаёт свои action и показывает ответ у себя.
+// Пока запрос идёт — кнопка со спиннером и заблокирована (двойной тап).
 import { useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { aiPhotoSearchAction, aiTextSearchAction } from "@/app/katalog/ai-actions";
 import Button from "@/components/ui/Button";
+import SubmitButton from "@/components/ui/SubmitButton";
 import { inputClass } from "@/components/ui/Field";
 
 export interface AiSearchLabels {
@@ -18,6 +23,8 @@ export interface AiSearchLabels {
   photoHint: string;
   photoBad: string;
 }
+
+type FormAction = (formData: FormData) => Promise<void>;
 
 const MAX_SIDE = 1600;
 const MAX_INPUT_BYTES = 10 * 1024 * 1024;
@@ -38,18 +45,24 @@ async function shrink(file: File): Promise<File> {
 function Submit({ label, busy }: { label: string; busy: string }) {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" disabled={pending} className="shrink-0">
+    <SubmitButton className="shrink-0">
       {pending ? busy : label}
-    </Button>
+    </SubmitButton>
   );
 }
 
 export default function AiSearchBox({
   labels,
   defaultQuery = "",
+  textAction = aiTextSearchAction,
+  photoAction = aiPhotoSearchAction,
 }: {
   labels: AiSearchLabels;
   defaultQuery?: string;
+  /** Server action фразы (поле `ai`). По умолчанию — каталог. */
+  textAction?: FormAction;
+  /** Server action фото (поле `photo`). По умолчанию — каталог. */
+  photoAction?: FormAction;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -66,7 +79,7 @@ export default function AiSearchBox({
       const small = await shrink(file);
       const fd = new FormData();
       fd.set("photo", small);
-      await aiPhotoSearchAction(fd); // redirect → страница каталога с результатом
+      await photoAction(fd); // redirect → страница с результатом
     } catch (e) {
       // redirect() из server action приходит как исключение навигации — не ошибка.
       if ((e as { digest?: string })?.digest?.startsWith("NEXT_REDIRECT")) throw e;
@@ -78,7 +91,7 @@ export default function AiSearchBox({
   // ТЗ №21 А12 — обычная карточка marble, акцент не заливкой.
   return (
     <section className="mb-4 rounded-card border border-line bg-marble p-4" aria-label={labels.title}>
-      <form action={aiTextSearchAction} className="flex flex-col gap-2 sm:flex-row sm:items-end">
+      <form action={textAction} className="flex flex-col gap-2 sm:flex-row sm:items-end">
         <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs font-medium text-ink-2">
           {labels.title}
           <input
@@ -107,7 +120,7 @@ export default function AiSearchBox({
           type="button"
           variant="secondary"
           size="sm"
-          disabled={busy}
+          pending={busy}
           onClick={() => fileInput.current?.click()}
         >
           {busy ? labels.thinking : labels.photo}
