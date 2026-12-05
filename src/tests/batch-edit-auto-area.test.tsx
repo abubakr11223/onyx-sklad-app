@@ -153,7 +153,7 @@ describe("BatchEditForm — ТЗ №22", () => {
     expect(container.querySelector<HTMLInputElement>("#patArea-1")!.value).toBe("44,8");
     getByText("Всего: 22 пл. · 95,20 м²");
     getByText("Узор 1 · 280×150 · 2 см · 12 пл.");
-    getByText(/Вы можете менять размеры, толщину, описание, фото и места/);
+    getByText("Количество меняет только владелец.");
   });
 
   // W7-A B6 — м² строки локации: пусто = авто (доля по плитам), число подсказкой.

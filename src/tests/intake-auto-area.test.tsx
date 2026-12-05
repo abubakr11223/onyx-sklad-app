@@ -66,7 +66,7 @@ describe("IntakeForm — ТЗ №22 авто-площадь", () => {
     expect(area.placeholder).toBe("авто");
     type(container.querySelector("#slabsTotal")!, "40");
     expect(area.value).toBe("");
-    getByText("Укажите количество и размер — площадь посчитается сама");
+    getByText("Площадь посчитается из размера");
     type(container.querySelector("#lengthMm")!, "280");
     expect(area.value).toBe("");
     type(container.querySelector("#widthMm")!, "160");

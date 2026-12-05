@@ -165,6 +165,10 @@ export async function submitBatchEdit(
   const locAreas = all("locArea");
   const locPatterns = all("locPattern");
   const locations: BatchEditInput["locations"] = [];
+  // U2 — номер строки формы для каждой принятой локации: пустые и ошибочные
+  // строки пропускаются, и без этого ошибка «блока нет в карте» уходила в
+  // соседнюю строку («Локация 1» вместо «Локация 2»).
+  const locFormIndex: number[] = [];
   for (let i = 0; i < Math.max(locBlocks.length, 1); i++) {
     const block = locBlocks[i] ?? "";
     const landmark = locLms[i] ?? "";
@@ -191,6 +195,7 @@ export async function submitBatchEdit(
     }
     // W8-A — «Что здесь» = новый узор этой же правки: value «new:…».
     const pat = (locPatterns[i] ?? "").trim();
+    locFormIndex.push(i);
     locations.push({
       ...parsed.data,
       id: (locIds[i] ?? "").trim() || null,
@@ -357,7 +362,7 @@ export async function submitBatchEdit(
   // ТЗ №17 §6 — локация только из карты склада: правка партии не должна
   // заводить блоки в обход «Карты» так же, как и приёмка.
   for (const u of await findUnknownLocations(locations)) {
-    errors[`loc-${u.index}`] =
+    errors[`loc-${locFormIndex[u.index] ?? u.index}`] =
       u.reason === "block"
         ? ea.unknownBlock(u.block)
         : ea.unknownLandmark(u.block, u.landmark);
@@ -457,7 +462,7 @@ export async function submitBatchEdit(
     scheduleTraitsRefresh([batchId]);
 
     redirect(
-      `/priemka?edited=1&batch=${encodeURIComponent(result.batchId)}&n=${result.changes.length}`,
+      `/priemka?edited=1&list=1&batch=${encodeURIComponent(result.batchId)}&n=${result.changes.length}`,
     );
   } catch (e) {
     if (e instanceof BatchEditError) {

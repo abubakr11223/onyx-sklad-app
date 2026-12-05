@@ -26,7 +26,7 @@ import Alert from "@/components/ui/Alert";
 import Field from "@/components/ui/Field";
 import Button from "@/components/ui/Button";
 import BreakForm, { type BatchOption, type SlabOption } from "./BreakForm";
-import { thicknessToNumber } from "@/lib/dimensions";
+import { formatArea2, thicknessToNumber } from "@/lib/dimensions";
 import {
   EMPTY_AGGREGATE,
   freeRemainderFromAggregate,
@@ -51,8 +51,9 @@ export async function generateMetadata(): Promise<Metadata> {
 
 // Списки плит/партий должны отражать текущее состояние БД.
 export const dynamic = "force-dynamic";
-
-const m2Fmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
+// U2 — server action фото куска ждёт ИИ-контур (до 20 с × 2 попытки,
+// lib/ai-shape.ts) плюс загрузку снимка: дефолтного лимита функции мало.
+export const maxDuration = 60;
 
 function first(v: string | string[] | undefined): string | undefined {
   return Array.isArray(v) ? v[0] : v;
@@ -201,7 +202,7 @@ export default async function RazbitPage({
         [
           free.slabsFree !== null && m.slabs(Math.max(0, free.slabsFree)),
           free.areaFreeM2 !== null &&
-            `${m2Fmt.format(Math.max(0, free.areaFreeM2))} ${common[locale].m2}`,
+            `${formatArea2(Math.max(0, free.areaFreeM2))} ${common[locale].m2}`,
         ]
           .filter(Boolean)
           .join(" / "),
@@ -245,10 +246,14 @@ export default async function RazbitPage({
     batchTotal,
     batchesCap.shown,
   );
+  // U2 — список партий/плит и так сгруппирован по виду камня: отдельная
+  // строка поиска нужна, только когда список урезан (или поиск уже задан —
+  // чтобы его можно было поменять или сбросить).
+  const showSearch = q !== "" || showSlabNotice || showBatchNotice;
 
   return (
     <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:max-w-[1104px] xl:p-8">
-      <header className="mb-4 md:mb-6">
+      <header className="mb-4">
         <h1 className="text-display font-semibold text-ink">{m.title}</h1>
       </header>
 
@@ -289,6 +294,7 @@ export default async function RazbitPage({
       )}
 
       {/* Catalog bound: name filter + explicit cap notice (picker, never silent). */}
+      {showSearch && (
       <form
         method="get"
         action="/razbit"
@@ -307,6 +313,7 @@ export default async function RazbitPage({
           {m.find}
         </Button>
       </form>
+      )}
 
       {(showSlabNotice || showBatchNotice) && (
         <Alert variant="warning" title={m.capTitle} className="mb-4">

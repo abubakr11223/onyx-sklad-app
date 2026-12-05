@@ -20,7 +20,10 @@ import { submitBreak, type BreakFormState } from "./actions";
 import {
   breakLeftoverItems,
   breakRenderedKeys,
+  firstMissingBreakField,
+  type BreakMissing,
 } from "./break-form-errors";
+import { STICKY_CTA } from "@/app/priemka/sticky-cta";
 import PiecePhoto, { EMPTY_PHOTO, type PiecePhotoValue } from "./PiecePhoto";
 import { BREAK_CAUSES, breakCauseLabel } from "@/lib/breaking";
 import { useLocale } from "@/lib/i18n/client";
@@ -34,7 +37,7 @@ import Card from "@/components/ui/Card";
 import Field, { inputClass } from "@/components/ui/Field";
 import Alert from "@/components/ui/Alert";
 import WarehouseGridDatalists from "@/components/WarehouseGridDatalists";
-import { areaM2FromCm, formatGabarit } from "@/lib/dimensions";
+import { areaM2FromCm, formatArea2, formatGabarit } from "@/lib/dimensions";
 import { formatLocation } from "@/lib/locations";
 import WarehouseLocationSelect from "@/components/WarehouseLocationSelect";
 
@@ -108,7 +111,10 @@ const emptyPiece = (): PieceVals => ({
   photo: EMPTY_PHOTO,
 });
 
-/** Площадь прямоугольника из длины×ширины (см → м²), иначе null. */
+/**
+ * Площадь прямоугольника из длины×ширины (см → м²), иначе null. Уходит на
+ * сервер с 3 знаками (как хранится); на экране — 2 знака (areaShown).
+ */
 function rectArea(len: string, width: string): string | null {
   const L = Number(len.replace(",", "."));
   const W = Number(width.replace(",", "."));
@@ -116,6 +122,12 @@ function rectArea(len: string, width: string): string | null {
     return areaM2FromCm(L, W).toFixed(3).replace(".", ",");
   }
   return null;
+}
+
+/** U2 — площадь на экране: «0,76» (2 знака, запятая — как везде). */
+function areaShown(raw: string): string {
+  const n = Number(raw.replace(",", "."));
+  return raw.trim() !== "" && Number.isFinite(n) ? formatArea2(n) : raw;
 }
 
 /** Что уходит на сервер в pSides: стороны контура, ручные стороны или пусто. */
@@ -180,7 +192,6 @@ export default function BreakForm({
   const [rowIds, setRowIds] = useState<number[]>([0]);
   const nextRowId = useRef(1);
   const [mutationId] = useState(newMutationId);
-  const e = state.errors;
 
   const [batchId, setBatchId] = useState("");
   const [batchPatternId, setBatchPatternId] = useState("");
@@ -263,6 +274,61 @@ export default function BreakForm({
   const slabGroups = groupBy(slabs, (s) => s.stoneName);
   const batchGroups = groupBy(batches, (b) => b.stoneName);
   const selectedBatch = batches.find((b) => b.id === batchId) ?? null;
+
+  // U2 — «Продолжить» не бывает молча: тап с пустым обязательным полем →
+  // сообщение у этого поля и фокус на нём (паттерн брони/продажи). Сообщение
+  // держится, пока поле не заполнено; форматы и остаток проверяет сервер.
+  const [missing, setMissing] = useState<BreakMissing | null>(null);
+  const liveMissing = firstMissingBreakField(
+    {
+      mode,
+      slabId,
+      batchId,
+      batchHasPatterns: (selectedBatch?.patterns?.length ?? 0) > 0,
+      batchPatternId,
+      pieces: rowIds.map((id) => {
+        const r = rows[id] ?? emptyPiece();
+        return {
+          len: r.len,
+          width: r.width,
+          block: r.block,
+          outlineSides: r.photo.outline ? r.photo.sides : null,
+        };
+      }),
+      breakCause,
+    },
+    {
+      slab: m.errPickSlab,
+      batch: m.errPickBatch,
+      pattern: m.missPattern,
+      length: m.missLength,
+      width: m.missWidth,
+      block: m.missBlock,
+      sides: m.errSidesForOutline,
+      cause: m.missCause,
+    },
+  );
+  const shownMissing =
+    missing && liveMissing && liveMissing.key === missing.key ? liveMissing : null;
+  const e: Record<string, string | undefined> = shownMissing
+    ? { [shownMissing.key]: shownMissing.message }
+    : state.errors;
+  const goConfirm = () => {
+    const miss = liveMissing;
+    if (miss) {
+      setMissing(miss);
+      // Field не пробрасывает ref — фокус по стабильному id (как в приёмке).
+      requestAnimationFrame(() => {
+        const el = document.getElementById(miss.fieldId);
+        if (!el) return;
+        el.scrollIntoView?.({ block: "center" });
+        el.focus({ preventScroll: true });
+      });
+      return;
+    }
+    setMissing(null);
+    setConfirming(true);
+  };
 
   // soldPart edge + unknown keys: anything not on a mounted Field → banner.
   const leftovers = breakLeftoverItems(
@@ -408,7 +474,7 @@ export default function BreakForm({
                     )}
                   </span>
                   {selectedSlab.areaM2 != null
-                    ? ` · ${selectedSlab.areaM2.toFixed(2)} ${c.m2}`
+                    ? ` · ${formatArea2(selectedSlab.areaM2)} ${c.m2}`
                     : ""}
                 </p>
                 <p className="mt-0.5 text-ink-2">
@@ -550,7 +616,7 @@ export default function BreakForm({
                   inputMode="numeric"
                   label={<>{m.length} <Req /></>}
                   suffix={c.cm}
-                  placeholder="118"
+                  placeholder={m.eg("118")}
                   value={row.len}
                   onChange={setPiece(id, "len")}
                   error={e[`p-${idx}-boundingLengthMm`]}
@@ -561,7 +627,7 @@ export default function BreakForm({
                   inputMode="numeric"
                   label={<>{m.width} <Req /></>}
                   suffix={c.cm}
-                  placeholder="64"
+                  placeholder={m.eg("64")}
                   value={row.width}
                   onChange={setPiece(id, "width")}
                   error={e[`p-${idx}-boundingWidthMm`]}
@@ -577,14 +643,17 @@ export default function BreakForm({
                   onChange={setPiece(id, "thickness")}
                   error={e[`p-${idx}-thicknessMm`]}
                 />
+                {/* U2 — прямоугольник: площадь только чтение, на экране 2 знака
+                    («0,76»), на сервер — как посчитана (3 знака). */}
+                {row.isRect && <input type="hidden" name="pArea" value={row.area} />}
                 <Field
                   id={`pArea-${idx}`}
-                  name="pArea"
+                  name={row.isRect ? undefined : "pArea"}
                   inputMode="decimal"
                   label={row.isRect ? m.areaAuto : m.area}
                   suffix={c.m2}
-                  placeholder="0,6"
-                  value={row.area}
+                  placeholder={row.isRect ? undefined : m.eg("0,50")}
+                  value={row.isRect ? areaShown(row.area) : row.area}
                   onChange={setPiece(id, "area")}
                   error={e[`p-${idx}-areaM2`]}
                   readOnly={row.isRect}
@@ -627,7 +696,7 @@ export default function BreakForm({
                       inputMode="numeric"
                       label={m.sides}
                       suffix={c.cm}
-                      placeholder="118, 64, 95"
+                      placeholder={m.eg("118, 64, 95")}
                       value={row.sides}
                       onChange={setPiece(id, "sides")}
                       error={e[`p-${idx}-sidesMm`]}
@@ -710,7 +779,7 @@ export default function BreakForm({
                 name="soldPrice"
                 inputMode="decimal"
                 label={m.soldPrice}
-                placeholder="250"
+                placeholder={m.eg("250")}
                 error={e.soldPrice}
               />
             </div>
@@ -718,27 +787,27 @@ export default function BreakForm({
         </Card>
       )}
 
-      {/* Липкая нижняя панель — CTA под большим пальцем на телефоне. */}
-      <div
-        className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 -mx-4 border-t border-line bg-marble px-4 py-3 md:static md:mx-0 md:border-0 md:bg-transparent md:p-0"
-      >
+      {/* Липкая нижняя панель — CTA под большим пальцем: телефон — над
+          нижним меню, планшет — у края экрана, мышь — в потоке (U2). */}
+      <div className={STICKY_CTA}>
         {confirming ? (
           <div className="flex flex-col gap-3">
             <p className="text-sm font-medium text-ink">
               {mode === "slab" ? m.confirmSlab : m.confirmBatch}
             </p>
-            <div className="flex gap-2">
+            <div className="flex items-center gap-2">
               <Button
                 variant="secondary"
                 onClick={() => setConfirming(false)}
-                className="flex-1 md:flex-none"
+                className="desk:flex-none"
               >
                 {c.back}
               </Button>
               <Button
                 type="submit"
+                size="lg"
                 pending={pending}
-                className="min-h-14 flex-1 text-base md:min-h-9 md:flex-none md:text-sm"
+                className="flex-1 desk:flex-none"
               >
                 {pending ? m.writing : m.write}
               </Button>
@@ -747,8 +816,9 @@ export default function BreakForm({
         ) : (
           <Button
             type="button"
-            onClick={() => setConfirming(true)}
-            className="min-h-14 w-full text-base md:min-h-9 md:w-auto md:text-sm"
+            size="lg"
+            onClick={goConfirm}
+            className="w-full desk:w-auto"
           >
             {m.next}
           </Button>
@@ -785,7 +855,7 @@ export default function BreakForm({
           <div className="flex justify-between gap-3">
             <dt className="text-xs font-medium text-ink-2">{m.areaM2}</dt>
             <dd className="tnum text-ink">
-              {summaryArea > 0 ? summaryArea.toFixed(3).replace(".", ",") : "—"}
+              {summaryArea > 0 ? formatArea2(summaryArea) : "—"}
             </dd>
           </div>
           <div className="flex justify-between gap-3">
