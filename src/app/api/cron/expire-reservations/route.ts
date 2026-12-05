@@ -24,6 +24,12 @@ import {
 } from "@/lib/backup-status";
 import { sendMessage } from "@/lib/telegram";
 import { userLocale } from "@/lib/i18n/locale";
+import {
+  prismaReservationReminderStore,
+  runReservationReminders,
+  type ReservationReminderStats,
+} from "@/lib/reservation-reminders";
+import { publicBaseUrl } from "@/lib/qr";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -72,13 +78,45 @@ export async function GET(req: Request): Promise<Response> {
   // остаток снова не ниже порога (иначе следующее падение не дало бы сигнала).
   if (expired > 0) await recheckAlertedMinStockSafe();
 
+  // Брони, истекающие сегодня или завтра, — одно сообщение каждому менеджеру.
+  // Уже ПОСЛЕ снятия просроченных: сбой Telegram их не откатывает.
+  const reminders = await remindExpiringSafe();
+
   // Zaxira TIRIKMI — «o'lik odam tugmasi» (audit 2026-09-02).
   // Nega aynan shu yerda: bu BOSHQA cron, boshqa vaqtda ishlaydi. Zaxira
   // cronи butunlay o'lsa (o'chib qolgan, ko'chirishda yo'qolgan, kaliti
   // noto'g'ri) — o'zi haqida hech qachon xabar bera olmaydi. Bu esa tirik
   // qoladi va o'lganini aytadi. Tafsilot: src/lib/backup-status.ts.
   const backup = await checkBackupAlive();
-  return Response.json({ ok: true, expired, backup });
+  return Response.json({ ok: true, expired, reminders, backup });
+}
+
+/** База ссылок: APP_BASE_URL (как у magic-link бота), иначе домен приложения. */
+function baseUrl(): string {
+  const raw = (process.env.APP_BASE_URL ?? "").trim();
+  return (/^https?:\/\/\S+$/i.test(raw) ? raw : publicBaseUrl()).replace(/\/+$/, "");
+}
+
+/**
+ * Напоминания «бронь скоро истечёт». НИКОГДА не бросает: это дополнение,
+ * его ошибка не должна портить ответ о снятых бронях.
+ */
+async function remindExpiringSafe(): Promise<ReservationReminderStats | null> {
+  try {
+    const stats = await runReservationReminders({
+      store: prismaReservationReminderStore(db),
+      sendMessage: (chatId, text) => sendMessage(chatId, text),
+      now: new Date(),
+      baseUrl: baseUrl(),
+    });
+    console.info(`[cron/expire-reservations] reminders ${JSON.stringify(stats)}`);
+    return stats;
+  } catch (e) {
+    console.warn(
+      `[cron/expire-reservations] напоминания о бронях не отправлены: ${e instanceof Error ? e.message : String(e)}`,
+    );
+    return null;
+  }
 }
 
 interface BackupCheck {

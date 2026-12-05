@@ -14,6 +14,7 @@ import {
   DEFAULT_RESERVATION_DAYS,
   RESERVATION_DAYS_KEY,
   expireOverdueReservations,
+  extendDatePicker,
   parseReservationDaysConfig,
   reservationListScope,
 } from "@/lib/reservations";
@@ -28,7 +29,8 @@ import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
 import CancelReservationButton from "./CancelReservationButton";
 import Card from "@/components/ui/Card";
-import { cancelReservationAction } from "./actions";
+import SubmitButton from "@/components/ui/SubmitButton";
+import { cancelReservationAction, extendReservationAction } from "./actions";
 import ReserveForm, {
   type BatchVolumeOption,
   type StoneGroup,
@@ -432,12 +434,15 @@ export default async function BronPage({
     })
     .filter((g) => g.slabs.length + g.pieces.length + g.batches.length > 0);
 
-  // «истекает сегодня»: expiresAt до конца ТАШКЕНТСКОГО дня (UTC+5), а не
+  // «Сегодня истекает»: expiresAt до конца ТАШКЕНТСКОГО дня (UTC+5), а не
   // UTC-дня сервера — иначе около полуночи бронь помечается неверно (BUG-05).
-  const endOfToday = endOfTashkentDay();
+  // «Истекает завтра»: в ближайшие 24 часа, но уже не сегодня.
+  const endOfToday = endOfTashkentDay(now);
+  const in24h = new Date(now.getTime() + 24 * 60 * 60 * 1000);
 
   const ok = firstParam(params.ok) === "1";
   const cancelled = firstParam(params.cancelled) === "1";
+  const extended = firstParam(params.extended) === "1";
   const err = firstParam(params.err);
 
   return (
@@ -459,6 +464,11 @@ export default async function BronPage({
       {cancelled && (
         <Alert variant="success" className="mb-4">
           {t.okCancelled}
+        </Alert>
+      )}
+      {extended && (
+        <Alert variant="success" className="mb-4">
+          {t.okExtended}
         </Alert>
       )}
       {err && (
@@ -486,7 +496,13 @@ export default async function BronPage({
         ) : (
           <ul className="mt-3 space-y-3">
             {active.map((r) => {
-              const expiresToday = r.expiresAt <= endOfToday;
+              const soonBadge =
+                r.expiresAt <= endOfToday
+                  ? t.expiresToday
+                  : r.expiresAt <= in24h
+                    ? t.expiresTomorrow
+                    : null;
+              const picker = extendDatePicker(r, defaultDays);
               return (
                 <li key={r.id}>
                   <Card>
@@ -498,17 +514,37 @@ export default async function BronPage({
                     <div className="text-sm text-ink-2">
                       {t.managerLine} {r.manager.name}
                     </div>
-                    <div className="mt-1.5 text-sm">
-                      {expiresToday ? (
-                        <Badge variant="warning">
-                          {t.untilToday(formatTashkentDateTime(r.expiresAt))}
-                        </Badge>
-                      ) : (
-                        <span className="text-ink-2">
-                          {t.until(formatTashkentDateTime(r.expiresAt))}
-                        </span>
-                      )}
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm">
+                      <span className="tnum text-ink-2">
+                        {t.until(formatTashkentDateTime(r.expiresAt))}
+                      </span>
+                      {soonBadge && <Badge variant="warning">{soonBadge}</Badge>}
                     </div>
+                    {/* Продление — как «Продлить срок» у образцов: день по
+                        умолчанию = текущий срок + срок брони из настроек. */}
+                    {picker && (
+                      <form
+                        action={extendReservationAction}
+                        className="mt-3 flex items-end gap-2 border-t border-line pt-3"
+                      >
+                        <input type="hidden" name="reservationId" value={r.id} />
+                        <label className="min-w-0 flex-1 text-xs text-ink-2 sm:flex-none">
+                          {t.extendTo}
+                          <input
+                            type="date"
+                            name="newDate"
+                            required
+                            min={picker.min}
+                            max={picker.max}
+                            defaultValue={picker.defaultValue}
+                            className={inputClass + " mt-0.5 min-h-10"}
+                          />
+                        </label>
+                        <SubmitButton size="sm" variant="secondary">
+                          {t.extendBtn}
+                        </SubmitButton>
+                      </form>
+                    )}
                     {/* Снятие брони — модал-подтверждение (client + toast). */}
                     <CancelReservationButton
                       reservationId={r.id}

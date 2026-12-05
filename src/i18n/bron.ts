@@ -12,6 +12,7 @@ const ru = {
     `По умолчанию бронь держится ${countRu(n, "день", "дня", "дней")}, затем снимается сама.`,
   okCreated: "Бронь оформлена.",
   okCancelled: "Бронь снята — камень снова «В наличии».",
+  okExtended: "Бронь продлена.",
 
   // ── Активные ──
   activeTitle: "Активные брони",
@@ -22,7 +23,8 @@ const ru = {
   clientLine: "Клиент:",
   managerLine: "Менеджер:",
   until: (dt: string) => `до ${dt}`,
-  untilToday: (dt: string) => `до ${dt} — истекает сегодня`,
+  expiresToday: "Сегодня истекает",
+  expiresTomorrow: "Истекает завтра",
   capWhatActive: "активных броней (на странице)",
   shownOnPage: (n: number, total: number) =>
     `Показано ${n} на этой странице (всего активных: ${total}).`,
@@ -76,6 +78,10 @@ const ru = {
   reserving: "Бронирование…",
   reserve: "Забронировать",
 
+  // ── Продление ──
+  extendTo: "Продлить до",
+  extendBtn: "Продлить",
+
   // ── Снятие ──
   cancelOpen: "Снять бронь…",
   cancelTitle: "Снять бронь?",
@@ -112,6 +118,7 @@ const uz: typeof ru = {
   defaultDays: (n: number) => `Odatda bron ${n} kun turadi, keyin o‘zi olib tashlanadi.`,
   okCreated: "Bron rasmiylashtirildi.",
   okCancelled: "Bron olib tashlandi — tosh yana «Mavjud».",
+  okExtended: "Bron uzaytirildi.",
 
   activeTitle: "Faol bronlar",
   staleLink: "Havola eskirgan — ",
@@ -121,7 +128,8 @@ const uz: typeof ru = {
   clientLine: "Mijoz:",
   managerLine: "Menejer:",
   until: (dt: string) => `${dt} gacha`,
-  untilToday: (dt: string) => `${dt} gacha — bugun tugaydi`,
+  expiresToday: "Bugun tugaydi",
+  expiresTomorrow: "Ertaga tugaydi",
   capWhatActive: "faol bron (sahifada)",
   shownOnPage: (n: number, total: number) =>
     `Bu sahifada ${n} ta ko‘rsatildi (jami faol: ${total}).`,
@@ -169,6 +177,9 @@ const uz: typeof ru = {
   daysPlaceholder: (n: number) => `odatda ${n}`,
   reserving: "Bron qilinmoqda…",
   reserve: "Bron qilish",
+
+  extendTo: "Yangi muddat",
+  extendBtn: "Uzaytirish",
 
   cancelOpen: "Bronni olib tashlash…",
   cancelTitle: "Bron olib tashlansinmi?",
