@@ -94,6 +94,9 @@ const ru = {
     block: "Блок",
     landmark: "Ориентир",
     note: "Заметка",
+    // W8-A — правка партии: узор добавлен / убран.
+    patternAdded: "Добавлен узор",
+    patternRemoved: "Убран узор",
   },
 
   // Содержание записи.
@@ -240,6 +243,8 @@ const uz: typeof ru = {
     block: "Blok",
     landmark: "Mo‘ljal",
     note: "Eslatma",
+    patternAdded: "Naqsh qo‘shildi",
+    patternRemoved: "Naqsh olib tashlandi",
   },
 
   slabsQty: (n: string) => `${n} plita`,

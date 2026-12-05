@@ -9,7 +9,7 @@
 
 import type { Locale } from "@/lib/i18n/locale";
 import priemka from "@/i18n/priemka";
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
 import { lockBatchForUpdate } from "@/lib/batch-lock";
 import {
@@ -252,6 +252,8 @@ export type BatchEditInput = {
     areaHereM2: number | null;
     /** ТЗ №18 §3 — «Что здесь»: id узора партии; null = «весь приход». */
     batchPatternId?: string | null;
+    /** W8-A — «Что здесь» = узор, добавленный этой же правкой (key из newPatterns). */
+    newPatternKey?: string | null;
   }[];
   patterns: {
     id: string;
@@ -278,6 +280,29 @@ export type BatchEditInput = {
     storageKey?: string;
     takenAt?: Date;
   }[];
+  /**
+   * W8-A — новые узоры (только владелец, только партия с узорами). Код узора
+   * выдаёт БД (default onx_new_code()) — тот же путь, что в приёмке
+   * (intake-receipt: tx.batchPattern.create без code). `key` — временный id
+   * из формы («new:3»), на него ссылаются строки локаций (newPatternKey).
+   */
+  newPatterns?: {
+    key: string;
+    description: string;
+    thicknessMm: number | null;
+    lengthMm: number | null;
+    widthMm: number | null;
+    slabsCount: number;
+    areaM2: number;
+    areaManual?: boolean;
+    /** Фото узора: blob уже загружен (putPhotoBlob), строка Photo — в этой TX. */
+    photo?: { storageKey: string; takenAt?: Date };
+  }[];
+  /**
+   * W8-A — убрать узоры (только владелец). Только узор без движений и связей
+   * (patternRemovalBlocks); его локации удаляются в этой же транзакции.
+   */
+  removePatternIds?: string[];
   actorId: string;
   /** OWNER → can edit quantity; warehouse → dims/details only. */
   canEditQuantity: boolean;
@@ -307,6 +332,130 @@ export function patternDerivedTotals(
     area += p.areaM2;
   }
   return { slabsTotal: slabs, areaTotalM2: Math.round(area * 1000) / 1000 };
+}
+
+// ───────────────────────── W8-A: убрать узор ─────────────────────────
+
+/**
+ * Что держит узор (подгруппу) — причины, по которым его нельзя убрать.
+ * Список сверен с prisma/schema.prisma (все модели с batchPatternId):
+ *  • sale        — SaleRecord (Restrict) + счётчики узора slabsSold/areaSoldM2;
+ *                  возвраты (SaleReturn) висят на продаже — их без продажи нет;
+ *  • reservation — Reservation (SetNull — без проверки бронь молча потеряла бы узор);
+ *  • broken      — Piece (Restrict): бой / куски, в т.ч. возврат «в остаток»;
+ *  • slab        — Slab (Restrict): выделенные плиты (и шоу-рум — через плиту);
+ *  • sample      — Sample (SetNull);
+ *  • shipment    — ShipmentLine (SetNull);
+ *  • photoRequest — PhotoRequest (Cascade, но Photo.photoRequestId — Restrict:
+ *                  удаление упало бы; и чужой запрос молча пропал бы);
+ *  • collection  — CollectionItem.stoneCode = код узора (ссылка клиенту /k/<код>).
+ * Не держат (уходят вместе с узором): Photo, StoneTexture, StoneTraits (Cascade),
+ * BatchLocation узора — удаляются в той же транзакции правки.
+ * Корректировки (slabsAdjusted) — только на уровне партии, связи с узором нет.
+ */
+export type PatternLinkKind =
+  | "sale"
+  | "reservation"
+  | "broken"
+  | "slab"
+  | "sample"
+  | "shipment"
+  | "photoRequest"
+  | "collection";
+
+export const PATTERN_LINK_KINDS: readonly PatternLinkKind[] = [
+  "sale",
+  "reservation",
+  "broken",
+  "slab",
+  "sample",
+  "shipment",
+  "photoRequest",
+  "collection",
+];
+
+type RemovalDb = Pick<
+  PrismaClient,
+  | "saleRecord"
+  | "reservation"
+  | "slab"
+  | "piece"
+  | "sample"
+  | "shipmentLine"
+  | "photoRequest"
+  | "collectionItem"
+>;
+
+/**
+ * Для каждого узора — список причин, почему его нельзя убрать (пусто = можно).
+ * Один источник правды для страницы (кнопка гаснет с причиной) и для
+ * applyBatchEdit (сервер отказывает сам, кнопку можно обойти).
+ */
+export async function patternRemovalBlocks(
+  client: RemovalDb,
+  patterns: readonly {
+    id: string;
+    code?: string | null;
+    slabsSold: number;
+    areaSoldM2: number | { toString(): string };
+  }[],
+): Promise<Map<string, PatternLinkKind[]>> {
+  const result = new Map<string, PatternLinkKind[]>();
+  if (patterns.length === 0) return result;
+  const ids = patterns.map((p) => p.id);
+  const codes = patterns.map((p) => p.code).filter((c): c is string => !!c);
+  const where = { batchPatternId: { in: ids } };
+  const sel = { batchPatternId: true } as const;
+  const [sales, res, slabs, pieces, samples, lines, photoReqs, items] = await Promise.all([
+    client.saleRecord.findMany({ where, select: sel, distinct: ["batchPatternId"] }),
+    client.reservation.findMany({ where, select: sel, distinct: ["batchPatternId"] }),
+    client.slab.findMany({ where, select: sel, distinct: ["batchPatternId"] }),
+    client.piece.findMany({ where, select: sel, distinct: ["batchPatternId"] }),
+    client.sample.findMany({ where, select: sel, distinct: ["batchPatternId"] }),
+    client.shipmentLine.findMany({ where, select: sel, distinct: ["batchPatternId"] }),
+    client.photoRequest.findMany({ where, select: sel, distinct: ["batchPatternId"] }),
+    codes.length > 0
+      ? client.collectionItem.findMany({
+          where: { stoneCode: { in: codes } },
+          select: { stoneCode: true },
+          distinct: ["stoneCode"],
+        })
+      : Promise.resolve([] as { stoneCode: string }[]),
+  ]);
+  const has = (rows: readonly { batchPatternId: string | null }[]) =>
+    new Set(rows.map((r) => r.batchPatternId));
+  const sets: Record<Exclude<PatternLinkKind, "collection">, Set<string | null>> = {
+    sale: has(sales),
+    reservation: has(res),
+    broken: has(pieces),
+    slab: has(slabs),
+    sample: has(samples),
+    shipment: has(lines),
+    photoRequest: has(photoReqs),
+  };
+  const inCollections = new Set(items.map((i) => i.stoneCode));
+  for (const p of patterns) {
+    const kinds: PatternLinkKind[] = [];
+    const soldCounter = p.slabsSold > 0 || Number(p.areaSoldM2.toString()) > 1e-9;
+    for (const k of PATTERN_LINK_KINDS) {
+      if (k === "collection") {
+        if (p.code && inCollections.has(p.code)) kinds.push(k);
+      } else if (sets[k].has(p.id) || (k === "sale" && soldCounter)) {
+        kinds.push(k);
+      }
+    }
+    result.set(p.id, kinds);
+  }
+  return result;
+}
+
+/** «продажи, брони» — причины одной строкой на языке интерфейса. */
+export function patternLinkKindsText(
+  kinds: readonly PatternLinkKind[],
+  locale: Locale = "ru",
+): string {
+  const t = priemka[locale].linkKind;
+  return kinds.map((k) => t[k]).join(", ");
 }
 
 function sameNum(a: number | null, b: number | null): boolean {
@@ -368,6 +517,7 @@ export async function applyBatchEdit(
             areaManual: true,
             slabsSold: true,
             areaSoldM2: true,
+            code: true,
             photos: {
               where: { kind: "SAMPLE" },
               orderBy: { createdAt: "desc" },
@@ -417,6 +567,93 @@ export async function applyBatchEdit(
     const agg = remMap.get(batch.id) ?? EMPTY_AGGREGATE;
     const hold = holdMap.get(batch.id) ?? EMPTY_HOLD;
 
+    // ── W8-A — добавить / убрать узоры. Только владелец (тот же признак, что
+    // и количество), только у партии с узорами (однородную в узоры здесь не
+    // превращаем), минимум один узор остаётся. Всё — в этой же транзакции. ──
+    const removeIds = [...new Set(input.removePatternIds ?? [])];
+    const removed = new Set(removeIds);
+    const newPats = (input.newPatterns ?? []).map((np) => {
+      // ТЗ №22 — м² узора хранятся с 2 знаками (как у правленых узоров).
+      const r = Math.round(np.areaM2 * 100) / 100;
+      return r > 0 ? { ...np, areaM2: r } : np;
+    });
+    const patById = new Map(batch.patterns.map((p) => [p.id, p]));
+    if ((removeIds.length > 0 || newPats.length > 0) && !input.canEditQuantity) {
+      throw new BatchEditError("FORBIDDEN_QTY", b.ownerPatternAddRemove, "patterns");
+    }
+    if (newPats.length > 0 && batch.patterns.length === 0) {
+      throw new BatchEditError("INVALID_INPUT", b.uniformNoPatterns, "patterns");
+    }
+    for (const id of removeIds) {
+      if (!patById.has(id)) {
+        throw new BatchEditError("INVALID_INPUT", b.patternNotInBatch, "patterns");
+      }
+    }
+    if (input.patterns.some((p) => removed.has(p.id))) {
+      throw new BatchEditError("INVALID_INPUT", b.patternNotInBatch, "patterns");
+    }
+    if (
+      batch.patterns.length > 0 &&
+      batch.patterns.length - removeIds.length + newPats.length < 1
+    ) {
+      throw new BatchEditError("INVALID_INPUT", b.lastPattern, "patterns");
+    }
+    const newKeys = new Set<string>();
+    for (const np of newPats) {
+      if (!np.key || newKeys.has(np.key) || patById.has(np.key)) {
+        throw new BatchEditError("INVALID_INPUT", b.patternNotInBatch, "patterns");
+      }
+      newKeys.add(np.key);
+      const ea = priemka[locale].ea;
+      if (!Number.isSafeInteger(np.slabsCount) || np.slabsCount < 1 || np.slabsCount > MAX_INT_FIELD) {
+        throw new BatchEditError("INVALID_INPUT", ea.patSlabs, "patterns");
+      }
+      if (!(Number.isFinite(np.areaM2) && np.areaM2 > 0 && np.areaM2 <= MAX_DECIMAL_FIELD)) {
+        throw new BatchEditError("INVALID_INPUT", ea.patArea, "patterns");
+      }
+      if (
+        (np.lengthMm !== null && !(Number.isSafeInteger(np.lengthMm) && np.lengthMm > 0)) ||
+        (np.widthMm !== null && !(Number.isSafeInteger(np.widthMm) && np.widthMm > 0))
+      ) {
+        throw new BatchEditError("INVALID_INPUT", ea.patLength, "patterns");
+      }
+    }
+    if (removeIds.length > 0) {
+      // Под замком партии: продажа/бронь/бой/образец берут тот же замок, так
+      // что между проверкой и удалением новая связь не появится.
+      const blocks = await patternRemovalBlocks(
+        tx as unknown as RemovalDb,
+        removeIds.map((id) => patById.get(id)!),
+      );
+      for (const id of removeIds) {
+        const kinds = blocks.get(id) ?? [];
+        if (kinds.length > 0) {
+          throw new BatchEditError(
+            "BELOW_FLOOR",
+            b.patRemoveBlocked(patById.get(id)!.description, patternLinkKindsText(kinds, locale)),
+            "patterns",
+          );
+        }
+      }
+    }
+    // Локации убранного узора уходят вместе с ним (форма их уже не шлёт; если
+    // прислала — всё равно не оставляем: иначе FK SetNull молча превратил бы
+    // их в «весь приход»).
+    input = {
+      ...input,
+      locations: input.locations.filter(
+        (l) => !(l.batchPatternId && removed.has(l.batchPatternId)),
+      ),
+    };
+    for (const l of input.locations) {
+      if (
+        (l.newPatternKey && !newKeys.has(l.newPatternKey)) ||
+        (l.newPatternKey && l.batchPatternId)
+      ) {
+        throw new BatchEditError("INVALID_INPUT", b.locPatternNotInBatch, "locations");
+      }
+    }
+
     // ТЗ №19 §D — у партии с узорами «Плиты / Площадь» ВЫЧИСЛЯЕМЫЕ: = Σ узоров
     // (новые значения узоров поверх текущих). Введённое в форме игнорируется.
     // Кто не может менять количество — оставляем текущий итог партии: узоры он
@@ -460,12 +697,18 @@ export async function applyBatchEdit(
       }),
     };
 
+    // W8-A — итог = Σ оставшихся узоров + новые (убранные не считаются).
     const derived = patternDerivedTotals(
-      batch.patterns.map((p) => ({
-        id: p.id,
-        slabsCount: p.slabsCount,
-        areaM2: Number(p.areaM2),
-      })),
+      [
+        ...batch.patterns
+          .filter((p) => !removed.has(p.id))
+          .map((p) => ({
+            id: p.id,
+            slabsCount: p.slabsCount,
+            areaM2: Number(p.areaM2),
+          })),
+        ...newPats.map((np) => ({ id: np.key, slabsCount: np.slabsCount, areaM2: np.areaM2 })),
+      ],
       input.patterns,
     );
     // Не-владелец: плиты партии те же; м² партии сдвигаются ровно на
@@ -621,13 +864,17 @@ export async function applyBatchEdit(
     for (const p of input.patterns) {
       finalPat.set(p.id, { slabs: p.slabsCount, area: p.areaM2 });
     }
+    for (const np of newPats) {
+      finalPat.set(np.key, { slabs: np.slabsCount, area: np.areaM2 });
+    }
     input = {
       ...input,
       locations: input.locations.map((l) => {
         if (l.areaHereM2 !== null || l.slabsHere === null) return l;
         let a: number | null = null;
-        if (l.batchPatternId) {
-          const fp = finalPat.get(l.batchPatternId);
+        const pid = l.batchPatternId ?? l.newPatternKey ?? null;
+        if (pid) {
+          const fp = finalPat.get(pid);
           a = fp ? shareAreaM2(fp.area, fp.slabs, l.slabsHere) : null;
         } else if (batch.patterns.length === 0) {
           a = shareAreaM2(qty.areaTotalM2, qty.slabsTotal, l.slabsHere);
@@ -650,6 +897,18 @@ export async function applyBatchEdit(
           throw new BatchEditError(
             "INVALID_INPUT",
             v.patOverPlaced(p.description, placed, p.slabsCount),
+            "locations",
+          );
+        }
+      }
+      for (const np of newPats) {
+        const placed = input.locations
+          .filter((l) => (l.newPatternKey ?? null) === np.key)
+          .reduce((s, l) => s + (l.slabsHere ?? 0), 0);
+        if (placed > np.slabsCount) {
+          throw new BatchEditError(
+            "INVALID_INPUT",
+            v.patOverPlaced(np.description, placed, np.slabsCount),
             "locations",
           );
         }
@@ -774,7 +1033,7 @@ export async function applyBatchEdit(
     // Pattern photos — audit old photo id → new id | null (unlink).
     const photoOps = input.patternPhotoOps ?? [];
     for (const op of photoOps) {
-      if (!existingPat.has(op.patternId)) {
+      if (!existingPat.has(op.patternId) || removed.has(op.patternId)) {
         throw new BatchEditError(
           "INVALID_INPUT",
           b.patternNotInBatchPhoto,
@@ -800,6 +1059,18 @@ export async function applyBatchEdit(
       }
     }
 
+    // W8-A — добавленные / убранные узоры. Новое значение «добавлен» получит
+    // код узора после create (код выдаёт БД) — ниже, в записи.
+    const addedChanges: FieldChange[] = newPats.map((np) => {
+      const ch: FieldChange = { field: "patternAdded", old: null, new: np.description };
+      changes.push(ch);
+      return ch;
+    });
+    for (const id of removeIds) {
+      const p = patById.get(id)!;
+      push("patternRemoved", `${p.description} (${p.code})`, null);
+    }
+
     // Locations: compare serialised (ТЗ №18 §3 — привязка «Что здесь» тоже
     // содержимое строки: правка только узора — это правка локации).
     const oldLoc = batch.locations
@@ -812,7 +1083,7 @@ export async function applyBatchEdit(
     const newLoc = input.locations
       .map(
         (l) =>
-          `${l.block}|${l.landmark}|${l.slabsHere ?? ""}|${l.areaHereM2 ?? ""}|${l.batchPatternId ?? ""}`,
+          `${l.block}|${l.landmark}|${l.slabsHere ?? ""}|${l.areaHereM2 ?? ""}|${l.batchPatternId ?? l.newPatternKey ?? ""}`,
       )
       .sort()
       .join(";");
@@ -886,6 +1157,59 @@ export async function applyBatchEdit(
       }
     }
 
+    // W8-A — новые узоры. Код выдаёт БД (default onx_new_code()), как в
+    // приёмке (intake-receipt). До локаций: строке локации нужен id узора.
+    const newIdByKey = new Map<string, string>();
+    const patternsAdded: Record<string, string | number | null>[] = [];
+    for (const [k, np] of newPats.entries()) {
+      const created = await tx.batchPattern.create({
+        data: {
+          batchId: batch.id,
+          description: np.description,
+          thicknessMm: np.thicknessMm,
+          lengthMm: np.lengthMm,
+          widthMm: np.widthMm,
+          slabsCount: np.slabsCount,
+          areaM2: np.areaM2.toFixed(3),
+          areaManual: np.areaManual ?? true,
+        },
+        select: { id: true, code: true },
+      });
+      newIdByKey.set(np.key, created.id);
+      addedChanges[k].new = `${np.description} (${created.code})`;
+      // В журнале локаций — настоящий id узора, а не временный ключ формы.
+      const locCh = changes.find((c) => c.field === "locations");
+      if (locCh && typeof locCh.new === "string") {
+        locCh.new = locCh.new.split(`|${np.key};`).join(`|${created.id};`);
+        if (locCh.new.endsWith(`|${np.key}`)) {
+          locCh.new = locCh.new.slice(0, -np.key.length) + created.id;
+        }
+      }
+      patternsAdded.push({
+        id: created.id,
+        code: created.code,
+        description: np.description,
+        lengthMm: np.lengthMm,
+        widthMm: np.widthMm,
+        thicknessMm: np.thicknessMm,
+        slabsCount: np.slabsCount,
+        areaM2: np.areaM2,
+      });
+      if (np.photo) {
+        // Фото нового узора — тот же путь, что «set» у существующего узора.
+        await tx.photo.create({
+          data: {
+            storageKey: np.photo.storageKey,
+            kind: "SAMPLE",
+            takenAt: np.photo.takenAt ?? new Date(),
+            takenById: input.actorId,
+            stoneTypeId: batch.stoneTypeId,
+            batchPatternId: created.id,
+          },
+        });
+      }
+    }
+
     // Locations: diff по id вместо «снести всё и создать заново». Причины:
     //  • строка с id обновляется НА МЕСТЕ — привязка «Что здесь» (ТЗ №18 §3)
     //    и ссылки фотозапросов (FK Restrict) переживают правку;
@@ -902,7 +1226,9 @@ export async function applyBatchEdit(
           landmark: l.landmark,
           slabsHere: l.slabsHere,
           areaHereM2: l.areaHereM2 === null ? null : l.areaHereM2.toFixed(3),
-          batchPatternId: l.batchPatternId ?? null,
+          batchPatternId:
+            l.batchPatternId ??
+            (l.newPatternKey ? (newIdByKey.get(l.newPatternKey) ?? null) : null),
         };
         if (l.id) {
           await tx.batchLocation.update({ where: { id: l.id }, data });
@@ -979,6 +1305,43 @@ export async function applyBatchEdit(
       }
     }
 
+    // W8-A — убрать узоры. Его локации уже удалены выше (их нет среди
+    // оставленных строк), фото/текстура/признаки уходят каскадом. Условие на
+    // счётчики продаж — последняя страховка от гонки; связь, которую не
+    // увидела проверка, даст FK-ошибку → понятный отказ, а не 500.
+    const patternsRemoved: Record<string, unknown>[] = [];
+    for (const id of removeIds) {
+      const p = patById.get(id)!;
+      let count = 0;
+      try {
+        const del = await tx.batchPattern.deleteMany({
+          where: { id, batchId: batch.id, slabsSold: 0, areaSoldM2: 0 },
+        });
+        count = del.count;
+      } catch (err) {
+        if ((err as { code?: string })?.code === "P2003") {
+          throw new BatchEditError("CONFLICT", b.patternChangedParallel, "patterns");
+        }
+        throw err;
+      }
+      if (count === 0) {
+        throw new BatchEditError("CONFLICT", b.patternChangedParallel, "patterns");
+      }
+      patternsRemoved.push({
+        id: p.id,
+        code: p.code,
+        description: p.description,
+        lengthMm: p.lengthMm,
+        widthMm: p.widthMm,
+        thicknessMm: thicknessToNumber(p.thicknessMm),
+        slabsCount: p.slabsCount,
+        areaM2: Number(p.areaM2),
+        locations: batch.locations
+          .filter((l) => l.batchPatternId === id && !keptLocIds.has(l.id))
+          .map((l) => ({ block: l.block, landmark: l.landmark, slabsHere: l.slabsHere })),
+      });
+    }
+
     await tx.auditLog.create({
       data: {
         userId: input.actorId,
@@ -990,6 +1353,10 @@ export async function applyBatchEdit(
           stoneName: batch.stoneType.name,
           batchId: batch.id,
           changes,
+          ...(patternsAdded.length > 0 ? { patternsAdded } : {}),
+          ...(patternsRemoved.length > 0
+            ? { patternsRemoved: patternsRemoved as Prisma.InputJsonValue[] }
+            : {}),
           canEditQuantity: input.canEditQuantity,
           hasMovements: batchHasMovements(
             {

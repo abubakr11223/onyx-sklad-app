@@ -153,6 +153,22 @@ const ru = {
   noPhotoYet: "Фото ещё нет",
   removePatternPhoto: "Снять фото с узора",
   oldPhotoArchive: "Старое фото остаётся в архиве.",
+  // W8-A — добавить / убрать узор в правке.
+  newBadge: "новый",
+  removeBlocked: (kinds: string) => `Есть ${kinds} — убрать нельзя`,
+  willRemove: "Будет убран при сохранении",
+  goesWithLocs: (locs: string) => `Вместе с ним уйдут локации: ${locs}`,
+  undoRemove: "Вернуть",
+  linkKind: {
+    sale: "продажи",
+    reservation: "брони",
+    broken: "бой",
+    slab: "выделенные плиты",
+    sample: "образцы",
+    shipment: "отгрузки",
+    photoRequest: "фотозапросы",
+    collection: "подборки",
+  },
 
   // Ошибки server actions (actions.ts).
   actDenied: "Приёмку оформляет только склад",
@@ -257,6 +273,11 @@ const ru = {
     locBlock: "Локация: укажите блок",
     locSlabs: "Локация: плиты — целое ≥ 0 или пусто",
     locArea: "Локация: м² — число или пусто",
+    ownerPatternAddRemove: "Добавлять и убирать узоры может только владелец",
+    uniformNoPatterns: "У однородной партии узоры здесь не добавляются",
+    lastPattern: "В партии должен остаться хотя бы один узор",
+    patRemoveBlocked: (desc: string, kinds: string) =>
+      `Узор «${desc}»: есть ${kinds} — убрать нельзя`,
   },
 
   // src/lib/intake-receipt.ts.
@@ -403,6 +424,22 @@ const uz: typeof ru = {
   noPhotoYet: "Hozircha foto yo‘q",
   removePatternPhoto: "Fotoni naqshdan olib tashlash",
   oldPhotoArchive: "Eski foto arxivda qoladi.",
+  newBadge: "yangi",
+  removeBlocked: (kinds: string) =>
+    `${String(kinds).charAt(0).toUpperCase()}${String(kinds).slice(1)} bor — olib tashlab bo‘lmaydi`,
+  willRemove: "Saqlanganda olib tashlanadi",
+  goesWithLocs: (locs: string) => `U bilan birga joylar ham ketadi: ${locs}`,
+  undoRemove: "Qaytarish",
+  linkKind: {
+    sale: "sotuvlar",
+    reservation: "bronlar",
+    broken: "siniq",
+    slab: "ajratilgan plitalar",
+    sample: "namunalar",
+    shipment: "jo‘natmalar",
+    photoRequest: "foto so‘rovlar",
+    collection: "to‘plamlar",
+  },
 
   actDenied: "Qabulni faqat ombor rasmiylashtiradi",
   actStale: "Forma seansi eskirgan — sahifani yangilang va qabulni qaytadan bajaring",
@@ -504,6 +541,11 @@ const uz: typeof ru = {
     locBlock: "Joy: blokni kiriting",
     locSlabs: "Joy: plitalar — butun son (0 yoki undan katta) yoki bo‘sh",
     locArea: "Joy: m² — son yoki bo‘sh",
+    ownerPatternAddRemove: "Naqsh qo‘shish va olib tashlashni faqat egasi qila oladi",
+    uniformNoPatterns: "Bir xil partiyaga bu yerda naqsh qo‘shilmaydi",
+    lastPattern: "Partiyada kamida bitta naqsh qolishi kerak",
+    patRemoveBlocked: (desc: string, kinds: string) =>
+      `«${desc}» naqshi: ${kinds} bor — olib tashlab bo‘lmaydi`,
   },
 
   receipt: {

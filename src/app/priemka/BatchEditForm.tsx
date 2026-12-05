@@ -18,6 +18,8 @@ import Button, { buttonClass } from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import Field, { inputClass } from "@/components/ui/Field";
 import Alert from "@/components/ui/Alert";
+import Badge from "@/components/ui/Badge";
+import { formatLocation } from "@/lib/locations";
 import { orderedErrorMessages } from "@/lib/form-errors";
 import WarehouseLocationSelect from "@/components/WarehouseLocationSelect";
 import {
@@ -46,6 +48,11 @@ export type EditPattern = {
   areaSoldM2: number;
   /** Latest SAMPLE photo id (proxy /api/photo/[id]), if any. */
   photoId: string | null;
+  /**
+   * W8-A — почему узор нельзя убрать («Есть продажи — убрать нельзя»);
+   * null — можно (нет движений и связей). Сервер проверяет заново.
+   */
+  removeBlockedText?: string | null;
 };
 
 export type EditLocation = {
@@ -131,9 +138,15 @@ type LocRow = {
   pattern: string;
 };
 
+/** W8-A — patId нового узора (в БД его ещё нет): «new:<n>». */
+const NEW_PAT_PREFIX = "new:";
+
 /** Контролируемые текстовые значения одного узора. */
 type PatRow = {
+  /** id узора в БД; у нового — «new:<n>» (так он уходит в patId/locPattern). */
   id: string;
+  /** Исходный узор из БД; null — добавлен в этой правке. */
+  orig: EditPattern | null;
   description: string;
   thicknessMm: string;
   lengthMm: string;
@@ -196,6 +209,7 @@ export default function BatchEditForm(props: EditBatchProps) {
         autoAreaM2Text(n(p.lengthMm), n(p.widthMm), n(p.slabsCount)) !== "";
       return {
         id: p.id,
+        orig: p,
         description: p.description,
         thicknessMm: nArea(p.thicknessMm),
         lengthMm: n(p.lengthMm),
@@ -212,13 +226,13 @@ export default function BatchEditForm(props: EditBatchProps) {
    * плит × размер. Склад (W7-A B3): количество не правит, но размер — да; у
    * авто-узора новый размер сразу пересчитывает м² (те же плиты).
    */
-  const patAreaOf = (r: PatRow, i: number): string => {
+  const patAreaOf = (r: PatRow): string => {
     if (autoOn) {
       return r.areaManual === "1"
         ? r.areaM2
         : autoAreaM2Text(r.lengthMm, r.widthMm, r.slabsCount);
     }
-    const p = props.patterns[i];
+    const p = r.orig;
     if (
       p &&
       !p.areaManual &&
@@ -232,10 +246,16 @@ export default function BatchEditForm(props: EditBatchProps) {
   // ТЗ №19 §D — у партии с узорами «Плиты / Площадь» = Σ узоров (только
   // чтение; сервер считает итог сам — applyBatchEdit). Без узоров — как было.
   const hasPatterns = props.patterns.length > 0;
-  const patSum = patRows.reduce(
-    (acc, r, i) => {
+  // W8-A — узоры, отмеченные «Убрать» (только владелец): до сохранения их
+  // можно вернуть; в форму они не уходят, их id — в patRemove.
+  const [removed, setRemoved] = useState<string[]>([]);
+  const removedSet = new Set(removed);
+  const visiblePats = patRows.filter((r) => !removedSet.has(r.id));
+  const canAddRemove = props.canEditQuantity && hasPatterns;
+  const patSum = visiblePats.reduce(
+    (acc, r) => {
       const sc = Number.parseInt(r.slabsCount, 10);
-      const ar = num(patAreaOf(r, i));
+      const ar = num(patAreaOf(r));
       return {
         slabs: acc.slabs + (Number.isFinite(sc) ? sc : 0),
         area: acc.area + (Number.isFinite(ar) ? ar : 0),
@@ -270,25 +290,59 @@ export default function BatchEditForm(props: EditBatchProps) {
     ? patSum.area
     : num(autoOn && !batchAreaManual ? batchAutoText : warehouseBatchArea);
 
-  const setPatArea = (idx: number) => (ev: React.ChangeEvent<HTMLInputElement>) => {
+  const setPatArea = (id: string) => (ev: React.ChangeEvent<HTMLInputElement>) => {
     const v = ev.target.value;
     setPatRows((rows) =>
-      rows.map((r, i) =>
-        i === idx ? { ...r, areaM2: v, areaManual: v.trim() === "" ? "" : "1" } : r,
+      rows.map((r) =>
+        r.id === id ? { ...r, areaM2: v, areaManual: v.trim() === "" ? "" : "1" } : r,
       ),
     );
   };
-  const resetPatArea = (idx: number) =>
+  const resetPatArea = (id: string) =>
     setPatRows((rows) =>
-      rows.map((r, i) => (i === idx ? { ...r, areaM2: "", areaManual: "" } : r)),
+      rows.map((r) => (r.id === id ? { ...r, areaM2: "", areaManual: "" } : r)),
     );
 
   const setPat =
-    (idx: number, key: keyof Omit<PatRow, "id">) =>
+    (id: string, key: keyof Omit<PatRow, "id" | "orig">) =>
     (ev: React.ChangeEvent<HTMLInputElement>) =>
       setPatRows((rows) =>
-        rows.map((r, i) => (i === idx ? { ...r, [key]: ev.target.value } : r)),
+        rows.map((r) => (r.id === id ? { ...r, [key]: ev.target.value } : r)),
       );
+
+  // W8-A — «+ Ещё узор», как в приёмке: толщина и размер — с последнего узора,
+  // плиты, описание и фото — свои. м² — авто (L×W×плит), руками — можно.
+  const nextPatKey = useRef(1);
+  const addPat = () => {
+    const last = visiblePats[visiblePats.length - 1];
+    const id = `${NEW_PAT_PREFIX}${nextPatKey.current++}`;
+    setPatRows((rows) => [
+      ...rows,
+      {
+        id,
+        orig: null,
+        description: "",
+        thicknessMm: last?.thicknessMm ?? "",
+        lengthMm: last?.lengthMm ?? "",
+        widthMm: last?.widthMm ?? "",
+        slabsCount: "",
+        areaM2: "",
+        areaManual: "",
+      },
+    ]);
+  };
+  /** Убрать узор: новый — сразу, существующий — пометка до сохранения. */
+  const removePat = (r: PatRow) => {
+    if (r.orig) {
+      setRemoved((ids) => (ids.includes(r.id) ? ids : [...ids, r.id]));
+      return;
+    }
+    setPatRows((rows) => rows.filter((x) => x.id !== r.id));
+    // Строки «Что здесь» с этим новым узором — снова «весь приход».
+    setLocRows((rows) =>
+      rows.map((l) => (l.pattern === r.id ? { ...l, pattern: "" } : l)),
+    );
+  };
 
   // W7-A — фото узора свёрнуто в «+ Фото» (карточка узора короче).
   const [photoOpen, setPhotoOpen] = useState<Record<string, boolean>>({});
@@ -331,20 +385,38 @@ export default function BatchEditForm(props: EditBatchProps) {
   });
   const nextLocKey = useRef(Math.max(1, props.locations.length));
   const setLoc =
-    (idx: number, key: keyof Omit<LocRow, "key" | "id">) => (value: string) =>
+    (rowKey: number, key: keyof Omit<LocRow, "key" | "id">) => (value: string) =>
       setLocRows((rows) =>
-        rows.map((r, i) => (i === idx ? { ...r, [key]: value } : r)),
+        rows.map((r) => (r.key === rowKey ? { ...r, [key]: value } : r)),
       );
+  // W8-A — локации убранного узора уходят вместе с ним: не показываем и не
+  // отправляем (сервер удалит их в той же транзакции). «Вернуть» — вернёт.
+  const visibleLocs = locRows.filter((l) => !removedSet.has(l.pattern));
+
+  /** «Узор 2 · 280×160 · 2 см · 5 пл.» — заголовок карточки узора. */
+  // label — для убранного узора: его описание, а не номер (номера у
+  // оставшихся сдвигаются, и «Узор 3» мог бы совпасть с новым узором).
+  const patSummary = (r: PatRow, i: number, label?: string): string => {
+    const th = parseThicknessCm(r.thicknessMm);
+    const sc = Number.parseInt(r.slabsCount, 10);
+    return [
+      label || m.pattern(i + 1),
+      sizeText(r.lengthMm, r.widthMm),
+      typeof th === "number" ? `${formatThickness(th)} ${c.cm}` : "",
+      Number.isFinite(sc) && sc > 0 ? m.slabsShort(sc) : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  };
 
   /** W7-A B6 — авто-м² строки локации (то же, что подставит сервер). */
   const autoLocArea = (loc: LocRow): number | null => {
     const sh = Number.parseInt(loc.slabsHere, 10);
     if (!Number.isFinite(sh)) return null;
     if (loc.pattern) {
-      const i = patRows.findIndex((r) => r.id === loc.pattern);
-      if (i < 0) return null;
-      const r = patRows[i];
-      return shareAreaM2(num(patAreaOf(r, i)), Number.parseInt(r.slabsCount, 10), sh);
+      const r = visiblePats.find((x) => x.id === loc.pattern);
+      if (!r) return null;
+      return shareAreaM2(num(patAreaOf(r)), Number.parseInt(r.slabsCount, 10), sh);
     }
     if (hasPatterns) return null;
     return shareAreaM2(effAreaTotal, Number.parseInt(vals.slabsTotal, 10), sh);
@@ -362,11 +434,11 @@ export default function BatchEditForm(props: EditBatchProps) {
       ["arrivedAt", "arrivedAt"],
       ["patterns", "patDesc-0"],
     ];
-    for (let i = 0; i < patRows.length; i++) {
+    for (let i = 0; i < visiblePats.length; i++) {
       for (const [k, dom] of PAT_FIELDS) order.push([`pat-${i}-${k}`, `${dom}-${i}`]);
     }
     order.push(["locations", "locBlock-0"]);
-    for (let i = 0; i < locRows.length; i++) {
+    for (let i = 0; i < visibleLocs.length; i++) {
       order.push([`loc-${i}`, `locBlock-${i}`]);
       order.push([`loc-${i}-slabs`, `locSlabs-${i}`]);
       order.push([`loc-${i}-area`, `locArea-${i}`]);
@@ -681,37 +753,59 @@ export default function BatchEditForm(props: EditBatchProps) {
             <p className="mb-3 text-sm font-medium text-carnelian">{e.patterns}</p>
           )}
           <div className="flex flex-col gap-3">
-            {props.patterns.map((p, i) => {
-              const r = patRows[i];
-              if (!r) return null;
+            {visiblePats.map((r, i) => {
+              const p = r.orig;
+              const isNew = p === null;
               // W7-A — заголовок узора говорит, что в нём: размер, толщина, плиты.
-              const th = parseThicknessCm(r.thicknessMm);
-              const sc = Number.parseInt(r.slabsCount, 10);
-              const heading = [
-                m.pattern(i + 1),
-                sizeText(r.lengthMm, r.widthMm),
-                typeof th === "number" ? `${formatThickness(th)} ${c.cm}` : "",
-                Number.isFinite(sc) && sc > 0 ? m.slabsShort(sc) : "",
-              ]
-                .filter(Boolean)
-                .join(" · ");
-              const shownArea = patAreaOf(r, i);
+              const heading = patSummary(r, i);
+              const shownArea = patAreaOf(r);
               const ownerAuto = autoOn && r.areaManual !== "1";
-              const open = photoOpen[p.id] === true || Boolean(e[`pat-${i}-photo`]);
+              const open = photoOpen[r.id] === true || Boolean(e[`pat-${i}-photo`]);
+              const blockedText = p?.removeBlockedText ?? null;
+              const showRemove = canAddRemove && visiblePats.length > 1;
               return (
                 <div
-                  key={p.id}
+                  key={r.id}
                   className="rounded-card border border-line bg-marble p-3"
                 >
-                  <input type="hidden" name="patId" value={p.id} />
-                  <p className="tnum mb-2 text-base font-semibold text-ink">{heading}</p>
+                  <input type="hidden" name="patId" value={r.id} />
+                  <div className="mb-2 flex items-start justify-between gap-2">
+                    <p className="tnum min-w-0 text-base font-semibold text-ink">
+                      {heading}
+                      {isNew && (
+                        <Badge variant="info" className="ml-2 align-middle">
+                          {m.newBadge}
+                        </Badge>
+                      )}
+                    </p>
+                    {/* W8-A — «Убрать» (только владелец; последний узор не
+                        убирается). Узор с продажами/бронями/боем — кнопка
+                        погашена, причина видна текстом ниже. */}
+                    {showRemove && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={blockedText !== null}
+                        aria-describedby={blockedText ? `patBlocked-${i}` : undefined}
+                        onClick={() => removePat(r)}
+                        className="shrink-0 text-carnelian hover:bg-carnelian-bg"
+                      >
+                        {m.remove}
+                      </Button>
+                    )}
+                  </div>
+                  {showRemove && blockedText && (
+                    <p id={`patBlocked-${i}`} className="-mt-1 mb-2 text-xs text-ink-2">
+                      {blockedText}
+                    </p>
+                  )}
                   <Field
                     id={`patDesc-${i}`}
                     name="patDesc"
                     label={m.description}
                     placeholder={m.pattern(i + 1)}
                     value={r.description}
-                    onChange={setPat(i, "description")}
+                    onChange={setPat(r.id, "description")}
                     error={e[`pat-${i}-desc`]}
                   />
                   {/* W7-A — компактно: размер и толщина одной строкой, плиты и
@@ -725,7 +819,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                         inputMode="decimal"
                         placeholder={m.thicknessPlaceholder}
                         value={r.thicknessMm}
-                        onChange={setPat(i, "thicknessMm")}
+                        onChange={setPat(r.id, "thicknessMm")}
                         error={e[`pat-${i}-th`]}
                       />
                     </div>
@@ -736,7 +830,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                         label={`${m.length}, ${c.cm}`}
                         inputMode="numeric"
                         value={r.lengthMm}
-                        onChange={setPat(i, "lengthMm")}
+                        onChange={setPat(r.id, "lengthMm")}
                         error={e[`pat-${i}-len`]}
                       />
                     </div>
@@ -747,7 +841,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                         label={`${m.width}, ${c.cm}`}
                         inputMode="numeric"
                         value={r.widthMm}
-                        onChange={setPat(i, "widthMm")}
+                        onChange={setPat(r.id, "widthMm")}
                         error={e[`pat-${i}-wid`]}
                       />
                     </div>
@@ -755,10 +849,10 @@ export default function BatchEditForm(props: EditBatchProps) {
                       <Field
                         id={`patSlabs-${i}`}
                         name="patSlabs"
-                        label={m.slabsSold(p.slabsSold)}
+                        label={p ? m.slabsSold(p.slabsSold) : m.slabsLabel}
                         inputMode="numeric"
                         value={r.slabsCount}
-                        onChange={setPat(i, "slabsCount")}
+                        onChange={setPat(r.id, "slabsCount")}
                         readOnly={!props.canEditQuantity}
                         error={e[`pat-${i}-slabs`]}
                       />
@@ -767,7 +861,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                       <Field
                         id={`patArea-${i}`}
                         name="patArea"
-                        label={m.m2Sold(p.areaSoldM2)}
+                        label={p ? m.m2Sold(p.areaSoldM2) : c.m2}
                         inputMode="decimal"
                         // W7-A B1 — у владельца пусто = авто, расчёт подсказкой;
                         // у склада — м² как сохранятся (с пересчётом по размеру).
@@ -777,7 +871,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                             : m.auto
                         }
                         value={ownerAuto ? "" : shownArea}
-                        onChange={setPatArea(i)}
+                        onChange={setPatArea(r.id)}
                         readOnly={!props.canEditQuantity}
                         error={e[`pat-${i}-area`]}
                       />
@@ -795,11 +889,11 @@ export default function BatchEditForm(props: EditBatchProps) {
                             widthCm={r.widthMm}
                             manual={r.areaManual === "1"}
                             value={r.areaM2}
-                            onRecalc={() => resetPatArea(i)}
+                            onRecalc={() => resetPatArea(r.id)}
                           />
                         </>
                       )}
-                      {!autoOn && !p.areaManual && (
+                      {!autoOn && p && !p.areaManual && (
                         <span className="text-xs text-ink-2">{m.auto}</span>
                       )}
                     </div>
@@ -815,12 +909,12 @@ export default function BatchEditForm(props: EditBatchProps) {
                         aria-expanded={open}
                         aria-controls={`patPhotoBox-${i}`}
                         onClick={() =>
-                          setPhotoOpen((o) => ({ ...o, [p.id]: !open }))
+                          setPhotoOpen((o) => ({ ...o, [r.id]: !open }))
                         }
                       >
                         {open ? m.hidePhoto : m.addPhoto}
                       </Button>
-                      {p.photoId ? (
+                      {p?.photoId ? (
                         <span className="text-sm text-ink-2">
                           {m.now}{" "}
                           <a
@@ -857,7 +951,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                           {e[`pat-${i}-photo`]}
                         </p>
                       )}
-                      {p.photoId && (
+                      {p?.photoId && (
                         <label className="mt-1 flex min-h-11 items-center gap-2 text-sm text-ink">
                           <input
                             type="checkbox"
@@ -868,14 +962,64 @@ export default function BatchEditForm(props: EditBatchProps) {
                           {m.removePatternPhoto}
                         </label>
                       )}
-                      <p className="text-xs text-ink-2">
-                        {m.oldPhotoArchive}
-                      </p>
+                      {p && (
+                        <p className="text-xs text-ink-2">
+                          {m.oldPhotoArchive}
+                        </p>
+                      )}
                     </div>
                   </div>
                 </div>
               );
             })}
+
+            {/* W8-A — убранные узоры: видно, что уйдёт при сохранении (вместе
+                с локациями); до сохранения — «Вернуть». */}
+            {patRows
+              .filter((r) => removedSet.has(r.id))
+              .map((r) => {
+                const locs = locRows
+                  .filter((l) => l.pattern === r.id && l.block.trim() !== "")
+                  .map((l) => {
+                    const where = formatLocation(l.block, l.landmark, locale);
+                    const sh = Number.parseInt(l.slabsHere, 10);
+                    return Number.isFinite(sh) ? `${where} (${m.slabsShort(sh)})` : where;
+                  });
+                return (
+                  <div
+                    key={r.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-dashed border-carnelian bg-carnelian-bg px-3 py-2"
+                  >
+                    <input type="hidden" name="patRemove" value={r.id} />
+                    <div className="min-w-0 text-sm text-ink">
+                      <p className="tnum font-semibold line-through">
+                        {(() => {
+                          const d = (r.orig?.description ?? r.description).trim();
+                          return patSummary(r, patRows.indexOf(r), d ? `«${d}»` : undefined);
+                        })()}
+                      </p>
+                      <p className="text-carnelian">{m.willRemove}</p>
+                      {locs.length > 0 && (
+                        <p className="text-ink-2">{m.goesWithLocs(locs.join(", "))}</p>
+                      )}
+                    </div>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setRemoved((ids) => ids.filter((x) => x !== r.id))}
+                    >
+                      {m.undoRemove}
+                    </Button>
+                  </div>
+                );
+              })}
+
+            {canAddRemove && (
+              <Button variant="secondary" size="sm" onClick={addPat} className="self-start">
+                {m.addPattern}
+              </Button>
+            )}
+
             {/* W7-A — живой итог: сколько всего плит и м² в партии. */}
             <p
               className="tnum rounded-card border border-line bg-stone-100 px-3 py-2 text-sm font-semibold text-ink"
@@ -893,7 +1037,7 @@ export default function BatchEditForm(props: EditBatchProps) {
           <p className="mb-3 text-sm font-medium text-carnelian">{e.locations}</p>
         )}
         <div className="flex flex-col gap-4">
-          {locRows.map((loc, i) => {
+          {visibleLocs.map((loc, i) => {
             const autoA = autoLocArea(loc);
             return (
               <div
@@ -904,12 +1048,12 @@ export default function BatchEditForm(props: EditBatchProps) {
                   <span className="text-base font-semibold text-ink">
                     {m.location(i + 1)}
                   </span>
-                  {locRows.length > 1 && (
+                  {visibleLocs.length > 1 && (
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={() =>
-                        setLocRows((rows) => rows.filter((_, ri) => ri !== i))
+                        setLocRows((rows) => rows.filter((r) => r.key !== loc.key))
                       }
                       className="text-carnelian hover:bg-carnelian-bg"
                     >
@@ -932,12 +1076,12 @@ export default function BatchEditForm(props: EditBatchProps) {
                       landmark={loc.landmark}
                       onBlockChange={(v) => {
                         setLocRows((rows) =>
-                          rows.map((r, ri) =>
-                            ri === i ? { ...r, block: v, landmark: "" } : r,
+                          rows.map((r) =>
+                            r.key === loc.key ? { ...r, block: v, landmark: "" } : r,
                           ),
                         );
                       }}
-                      onLandmarkChange={setLoc(i, "landmark")}
+                      onLandmarkChange={setLoc(loc.key, "landmark")}
                       blockError={e[`loc-${i}`]}
                     />
                   </div>
@@ -950,11 +1094,11 @@ export default function BatchEditForm(props: EditBatchProps) {
                           id={`locPattern-${i}`}
                           name="locPattern"
                           value={loc.pattern}
-                          onChange={(ev) => setLoc(i, "pattern")(ev.target.value)}
+                          onChange={(ev) => setLoc(loc.key, "pattern")(ev.target.value)}
                           className={inputClass}
                         >
                           <option value="">{m.wholeArrival}</option>
-                          {patRows.map((p, pidx) => (
+                          {visiblePats.map((p, pidx) => (
                             <option key={p.id} value={p.id}>
                               {m.patternOption(
                                 pidx + 1,
@@ -977,7 +1121,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                     label={m.slabsHere}
                     inputMode="numeric"
                     value={loc.slabsHere}
-                    onChange={(ev) => setLoc(i, "slabsHere")(ev.target.value)}
+                    onChange={(ev) => setLoc(loc.key, "slabsHere")(ev.target.value)}
                     error={e[`loc-${i}-slabs`]}
                   />
                   <Field
@@ -989,7 +1133,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                     // партии); число видно подсказкой, руками — можно.
                     placeholder={autoA === null ? undefined : formatArea2(autoA)}
                     value={loc.areaHereM2}
-                    onChange={(ev) => setLoc(i, "areaHereM2")(ev.target.value)}
+                    onChange={(ev) => setLoc(loc.key, "areaHereM2")(ev.target.value)}
                     error={e[`loc-${i}-area`]}
                   />
                 </div>

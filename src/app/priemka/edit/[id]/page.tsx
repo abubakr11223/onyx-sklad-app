@@ -16,6 +16,8 @@ import {
   batchHasMovements,
   freeAfterVolumeHolds,
   minSlabsTotalFloor,
+  patternLinkKindsText,
+  patternRemovalBlocks,
 } from "@/lib/batch-edit";
 import NoAccess from "@/components/NoAccess";
 import BatchEditForm from "../../BatchEditForm";
@@ -83,6 +85,7 @@ export default async function PriemkaEditBatchPage({
           areaManual: true,
           slabsSold: true,
           areaSoldM2: true,
+          code: true,
           photos: {
             where: { kind: "SAMPLE" },
             orderBy: { createdAt: "desc" },
@@ -107,13 +110,20 @@ export default async function PriemkaEditBatchPage({
   });
   if (!batch) notFound();
 
-  const [remMap, holdMap, gridBlocks] = await Promise.all([
+  // W8-A — добавить / убрать узор: тот же признак, что и количество.
+  const canEditQuantity = caps.canEditBatchQuantity;
+  const [remMap, holdMap, gridBlocks, removalBlocks] = await Promise.all([
     getBatchRemainders(db, [batch.id]),
     getBatchReservationHolds(db, [batch.id]),
     db.warehouseBlock.findMany({
       orderBy: { sortOrder: "asc" },
       select: { letter: true, landmarks: { select: { number: true } } },
     }),
+    // Что держит каждый узор (продажи, брони, бой…) — кнопка «Убрать» гаснет
+    // с причиной; сервер всё равно проверит заново под замком партии.
+    canEditQuantity && batch.patterns.length > 0
+      ? patternRemovalBlocks(db, batch.patterns)
+      : Promise.resolve(new Map<string, never[]>()),
   ]);
   const agg = remMap.get(batch.id) ?? EMPTY_AGGREGATE;
   const hold = holdMap.get(batch.id) ?? EMPTY_HOLD;
@@ -131,11 +141,10 @@ export default async function PriemkaEditBatchPage({
   const hasMovements = batchHasMovements(totals, agg, hold);
   const minSlabs = minSlabsTotalFloor(totals, agg, hold);
   // OWNER-only quantity (placeholder access policy).
-  // Согласовано 2026-08-12: количество меняют владелец и зав. складом.
-  // Раньше здесь стояло `caps.canSeeHistory === true` — обходной признак
-  // «значит владелец». С появлением зав. складом он стал неверным: журнал
-  // действий ему не нужен, а количество — нужно.
-  const canEditQuantity = caps.canEditBatchQuantity;
+  // Согласовано 2026-08-12: количество меняют владелец и зав. складом
+  // (canEditQuantity выше). Раньше здесь стояло `caps.canSeeHistory === true`
+  // — обходной признак «значит владелец». С появлением зав. складом он стал
+  // неверным: журнал действий ему не нужен, а количество — нужно.
 
   const arrivedAtIso = batch.arrivedAt.toISOString().slice(0, 10);
   // ТЗ №18 §6 — тот же порядок блоков, что на карте и в приёмке.
@@ -194,6 +203,12 @@ export default async function PriemkaEditBatchPage({
           slabsSold: p.slabsSold,
           areaSoldM2: Number(p.areaSoldM2),
           photoId: p.photos[0]?.id ?? null,
+          removeBlockedText: (() => {
+            const kinds = removalBlocks.get(p.id) ?? [];
+            return kinds.length > 0
+              ? m.removeBlocked(patternLinkKindsText(kinds, locale))
+              : null;
+          })(),
         }))}
         locations={batch.locations.map((l) => ({
           id: l.id,
