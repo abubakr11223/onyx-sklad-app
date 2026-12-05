@@ -100,15 +100,19 @@ describe("StoneTile — пометки сотрудника на языке ст
     hiddenReason: "noPhoto",
   } as unknown as CatalogItem;
 
-  it("uz: siniq/qoldiq и «Fotosiz»", () => {
+  it("uz: siniq/qoldiq и короткая «Rasm yo‘q · yashirin» с пояснением в title", () => {
     render(<StoneTile item={item} t={publicDict("uz")} />);
     expect(screen.getByText(/siniq\/qoldiq: 1/)).toBeTruthy();
-    expect(screen.getByText("Fotosiz — mijoz ko‘rmaydi")).toBeTruthy();
+    const badge = screen.getByText("Rasm yo‘q · yashirin");
+    expect(badge.getAttribute("title")).toBe("Rasm yo‘q — mijozlar bu toshni ko‘rmaydi");
+    expect(badge.hasAttribute("aria-label")).toBe(false);
   });
 
-  it("ru: как раньше", () => {
+  it("ru: короткая «Скрыт из каталога» с пояснением в title", () => {
     render(<StoneTile item={{ ...item, hiddenReason: "flagOff" } as CatalogItem} t={publicDict("ru")} />);
     expect(screen.getByText(/бой\/остатки: 1/)).toBeTruthy();
-    expect(screen.getByText("Скрыт из каталога — клиенты не видят")).toBeTruthy();
+    const badge = screen.getByText("Скрыт из каталога");
+    expect(badge.getAttribute("title")).toBe("Скрыт из каталога — клиенты этот камень не видят");
+    expect(badge.hasAttribute("aria-label")).toBe(false);
   });
 });
