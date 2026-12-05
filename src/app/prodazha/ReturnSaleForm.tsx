@@ -6,7 +6,7 @@
 // (sale-returns.ts): количество ≤ остатка, сумма ≤ цена − уже возвращено.
 
 import { useState } from "react";
-import Button from "@/components/ui/Button";
+import SubmitButton from "@/components/ui/SubmitButton";
 import { inputClass } from "@/components/ui/Field";
 import { PAY_METHODS, payMethodLabel } from "@/lib/payment-rows";
 import { currencyLabel } from "@/lib/validators/sale-payment";
@@ -168,9 +168,9 @@ export default function ReturnSaleForm(p: ReturnSaleFormProps) {
         <p className="text-xs text-ink-2">
           {t.r.hint}
         </p>
-        <Button type="submit" variant="secondary" size="sm">
+        <SubmitButton variant="secondary" size="sm">
           {t.returnBtn}
-        </Button>
+        </SubmitButton>
       </form>
     </details>
   );

@@ -171,7 +171,7 @@ export default function ClientPicker({
       {!creating ? (
         <button
           type="button"
-          className="self-start text-sm text-honey-ink hover:underline"
+          className="inline-flex min-h-11 items-center self-start text-sm text-honey-ink hover:underline"
           onClick={() => setCreating(true)}
         >
           {tb.clientNew}

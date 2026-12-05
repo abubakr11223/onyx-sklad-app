@@ -18,7 +18,8 @@ import { collectionErrorText } from "../messages";
 import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import Alert from "@/components/ui/Alert";
-import Button, { buttonClass } from "@/components/ui/Button";
+import { buttonClass } from "@/components/ui/Button";
+import SubmitButton from "@/components/ui/SubmitButton";
 import { inputClass } from "@/components/ui/Field";
 import { getLocale } from "@/lib/i18n/server";
 import podborki from "@/i18n/podborki";
@@ -170,9 +171,9 @@ export default async function AddToCollectionPage({
             />
           </label>
         </Card>
-        <Button type="submit" className="w-full sm:w-auto">
+        <SubmitButton className="w-full sm:w-auto">
           {t.addSubmit}
-        </Button>
+        </SubmitButton>
       </form>
     </main>
   );

@@ -16,7 +16,7 @@ import ConfirmSubmitButton from "@/components/ConfirmSubmitButton";
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
 import Alert from "@/components/ui/Alert";
-import Button from "@/components/ui/Button";
+import SubmitButton from "@/components/ui/SubmitButton";
 import { getLocale } from "@/lib/i18n/server";
 import podborki from "@/i18n/podborki";
 import common from "@/i18n/common";
@@ -213,9 +213,9 @@ export default async function CollectionStaffPage({
               {t.closeTitle}
             </ConfirmSubmitButton>
           ) : (
-            <Button type="submit" variant="secondary">
+            <SubmitButton variant="secondary">
               {t.reopen}
-            </Button>
+            </SubmitButton>
           )}
         </form>
       </Card>

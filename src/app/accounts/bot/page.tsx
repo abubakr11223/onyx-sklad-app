@@ -19,7 +19,7 @@ import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
-import Button from "@/components/ui/Button";
+import SubmitButton from "@/components/ui/SubmitButton";
 
 export const dynamic = "force-dynamic";
 export async function generateMetadata(): Promise<Metadata> {
@@ -152,7 +152,7 @@ export default async function BotPage({
             {b.missingTypes(missing.join(", "))}
           </p>
           <form action={fixBotUpdates} className="mt-3">
-            <Button type="submit">{b.enableButtons}</Button>
+            <SubmitButton>{b.enableButtons}</SubmitButton>
           </form>
         </Card>
       )}

@@ -61,6 +61,7 @@ import {
   formatMoneyGrouped,
   normalizeMoneyForSubmit,
 } from "./money-input";
+import { firstMissingSaleStep, type SaleStepMissing } from "./sale-step-missing";
 
 export interface SlabOption {
   id: string;
@@ -261,6 +262,8 @@ export default function SaleForm({
   const [stone, setStone] = useState<StoneTypeGroup | null>(boot.stone);
   const [target, setTarget] = useState<Target | null>(boot.target);
   const [confirming, setConfirming] = useState(false);
+  // U1-C — что показали после тапа «Далее» без данных (поле + сообщение).
+  const [stepMissing, setStepMissing] = useState<SaleStepMissing | null>(null);
   // ТЗ №19 B1 — из какого места брать (узор/партия лежит в нескольких).
   const [batchLocationId, setBatchLocationId] = useState("");
   // TZ №10+11 §6 — клиент из справочника (не свободный текст).
@@ -931,14 +934,51 @@ export default function SaleForm({
   // useEffect forces confirming=true after a failed submit so the user stays on
   // step 4 with the error. «Изменить данные» sets confirming=false freely.
   if (!confirming) {
-    const canProceed =
-      Boolean(selectedClient) &&
-      paymentMethod !== "" &&
-      !overpaid &&
-      priceSubmit.trim() &&
-      (!isCredit || (selectedClient?.phone ?? "").trim()) &&
-      !(isVolume && !qtySlabs.trim() && !qtyAreaM2.trim()) &&
-      !(siteMode === "existing" && !selectedSiteId);
+    // U1-C — кнопка «Далее» всегда активна. Тап без данных: сообщение у
+    // первого пустого поля (по порядку экрана) и фокус на нём — как в брони
+    // и приёмке. Сообщение держится, пока это поле не заполнено.
+    const liveMissing = firstMissingSaleStep(
+      {
+        asSample: issueAsSample,
+        isVolume,
+        qtySlabs,
+        qtyAreaM2,
+        hasClient: Boolean(selectedClient),
+        clientPhone: selectedClient?.phone ?? "",
+        siteModeExisting: siteMode === "existing",
+        siteId: selectedSiteId,
+        price: priceSubmit || normalizeMoneyForSubmit(priceDisplay),
+        priceNum,
+        overpaid,
+        isCredit,
+        sampleDueDate: returnDueDateSample,
+      },
+      locale,
+    );
+    const shownMissing =
+      stepMissing &&
+      liveMissing &&
+      liveMissing.key === stepMissing.key &&
+      liveMissing.fieldId === stepMissing.fieldId
+        ? liveMissing
+        : null;
+    const missMsg = (key: SaleStepMissing["key"]) =>
+      shownMissing?.key === key ? shownMissing.message : undefined;
+    const goNext = () => {
+      if (liveMissing) {
+        setStepMissing(liveMissing);
+        // Field не пробрасывает ref — фокус по стабильному id (как в приёмке).
+        requestAnimationFrame(() => {
+          const el = document.getElementById(liveMissing.fieldId);
+          if (!el) return;
+          el.scrollIntoView?.({ block: "center" });
+          el.focus({ preventScroll: true });
+        });
+        return;
+      }
+      setStepMissing(null);
+      setConfirming(true);
+    };
 
     return withSummary(
       <Card>
@@ -958,7 +998,7 @@ export default function SaleForm({
               placeholder="10"
               value={qtySlabs}
               onChange={(ev) => setQtySlabs(ev.target.value)}
-              error={e.qtySlabs}
+              error={missMsg("qtySlabs") ?? e.qtySlabs}
             />
             <Field
               id="f-qtyArea"
@@ -1038,7 +1078,11 @@ export default function SaleForm({
               {cm.client} <span className="text-carnelian">*</span>
             </p>
             {selectedClient ? (
-              <div className="rounded-field border border-honey bg-honey-soft p-3">
+              <div
+                id="f-client-box"
+                tabIndex={-1}
+                className="rounded-field border border-honey bg-honey-soft p-3 focus:outline-none focus-visible:ring-[3px] focus-visible:ring-honey-soft"
+              >
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <p className="font-semibold text-ink">{selectedClient.name}</p>
@@ -1083,7 +1127,7 @@ export default function SaleForm({
                     {clientSearchBusy ? "…" : prodazhaDict[locale].find}
                   </Button>
                 </div>
-                <FieldError msg={e.clientId ?? clientSearchError ?? undefined} />
+                <FieldError msg={missMsg("clientId") ?? e.clientId ?? clientSearchError ?? undefined} />
                 {clientHits.length > 0 && (
                   <SearchResults
                     className="mt-2"
@@ -1117,7 +1161,7 @@ export default function SaleForm({
                 </Button>
               </>
             )}
-            <FieldError msg={e.customerName} />
+            <FieldError msg={missMsg("clientPhone") ?? e.customerName} />
           </div>
 
           {showNewClient && !selectedClient && (
@@ -1262,14 +1306,14 @@ export default function SaleForm({
                   <Field
                     id="f-site"
                     label={t.siteTitle}
-                    error={e.siteId}
+                    error={missMsg("siteId") ?? e.siteId}
                   >
                     <select
                       id="f-site"
                       className={inputClass}
                       value={selectedSiteId}
                       onChange={(ev) => setSelectedSiteId(ev.target.value)}
-                      aria-invalid={e.siteId ? true : undefined}
+                      aria-invalid={missMsg("siteId") ?? e.siteId ? true : undefined}
                     >
                       <option value="">{t.pickDash}</option>
                       {sites.map((s) => (
@@ -1422,7 +1466,7 @@ export default function SaleForm({
                   {t.salePrice} <span className="text-carnelian">*</span>
                 </>
               }
-              error={e.price}
+              error={missMsg("price") ?? e.price}
             >
               <input
                 ref={priceInputRef}
@@ -1432,7 +1476,7 @@ export default function SaleForm({
                 placeholder="200 000"
                 value={priceDisplay}
                 onChange={onPriceChange}
-                aria-invalid={e.price ? true : undefined}
+                aria-invalid={missMsg("price") ?? e.price ? true : undefined}
                 className={`${inputClass} tnum`}
               />
             </Field>
@@ -1492,6 +1536,7 @@ export default function SaleForm({
               {payRows.map((r, i) => (
                 <div key={r.id} className="grid grid-cols-[1fr_auto_auto] items-center gap-2">
                   <input
+                    id={`f-pay-amount-${i}`}
                     aria-label={t.payAmountAria(i + 1)}
                     inputMode="decimal"
                     className={`${inputClass} tnum`}
@@ -1544,7 +1589,7 @@ export default function SaleForm({
             </div>
             <button
               type="button"
-              className="mt-2 text-sm font-semibold text-honey-ink hover:underline"
+              className="mt-1 inline-flex min-h-11 items-center text-sm font-semibold text-honey-ink hover:underline"
               onClick={() =>
                 setPayRows((rows) => [
                   // первая строка перестаёт «следовать за ценой» — дальше суммы ручные
@@ -1561,7 +1606,7 @@ export default function SaleForm({
                 ? t.overpaid
                 : t.inDebt(formatMoneyGrouped(String(Math.max(0, debtLeft))))}
             </p>
-            <FieldError msg={e.payments ?? e.paymentMethod} />
+            <FieldError msg={missMsg("payments") ?? e.payments ?? e.paymentMethod} />
           </div>
 
           {isCredit && (
@@ -1610,7 +1655,7 @@ export default function SaleForm({
                 }
                 value={returnDueDateSample}
                 onChange={(ev) => setReturnDueDateSample(ev.target.value)}
-                error={sampleState.errors.returnDueDate}
+                error={missMsg("returnDueDate") ?? sampleState.errors.returnDueDate}
               />
               <Field
                 id="f-deposit"
@@ -1636,16 +1681,7 @@ export default function SaleForm({
         <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 -mx-5 mt-4 border-t border-line bg-marble px-5 py-3 md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
         <Button
           type="button"
-          onClick={() => setConfirming(true)}
-          disabled={
-            issueAsSample
-              ? !(
-                  selectedClient &&
-                  returnDueDateSample.trim() &&
-                  !(isVolume && !qtySlabs.trim() && !qtyAreaM2.trim())
-                )
-              : !canProceed
-          }
+          onClick={goNext}
           className="w-full md:w-auto"
         >
           {issueAsSample ? t.nextSample : t.nextConfirm}

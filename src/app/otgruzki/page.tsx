@@ -17,6 +17,7 @@ import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
 import Button, { buttonClass } from "@/components/ui/Button";
+import SubmitButton from "@/components/ui/SubmitButton";
 import Alert from "@/components/ui/Alert";
 import Field, { inputClass } from "@/components/ui/Field";
 import {
@@ -36,6 +37,7 @@ import { getLocale } from "@/lib/i18n/server";
 import type { Locale } from "@/lib/i18n/locale";
 import common from "@/i18n/common";
 import otgruzki, { otgruzkiMessage } from "@/i18n/otgruzki";
+import PendingSubmit from "@/app/_components/PendingSubmit";
 
 export const dynamic = "force-dynamic";
 
@@ -361,9 +363,9 @@ export default async function OtgruzkiPage({
                     {caps.canConfirmShipment && (
                       <form action={acceptSaleReturnAction} className="mt-3 border-t border-line pt-3">
                         <input type="hidden" name="saleReturnId" value={r.id} />
-                        <Button type="submit" className="w-full sm:w-auto">
+                        <SubmitButton className="w-full sm:w-auto">
                           {t.acceptReturn}
-                        </Button>
+                        </SubmitButton>
                       </form>
                     )}
                   </Card>
@@ -499,9 +501,9 @@ export default async function OtgruzkiPage({
                           <option value="PICKUP">{t.modePickup}</option>
                           <option value="DELIVERY">{t.modeDelivery}</option>
                         </select>
-                        <Button type="submit" size="sm" variant="secondary">
+                        <SubmitButton size="sm" variant="secondary">
                           {c.save}
-                        </Button>
+                        </SubmitButton>
                       </form>
                     </details>
                   )}
@@ -514,12 +516,9 @@ export default async function OtgruzkiPage({
                         name="urgent"
                         value={s.isUrgent ? "0" : "1"}
                       />
-                      <button
-                        type="submit"
-                        className="inline-flex min-h-11 items-center text-sm text-ink-2 underline md:min-h-0"
-                      >
+                      <PendingSubmit className="inline-flex min-h-11 items-center text-sm text-ink-2 underline md:min-h-0 disabled:opacity-40">
                         {s.isUrgent ? t.unmarkUrgent : t.markUrgent}
-                      </button>
+                      </PendingSubmit>
                     </form>
                   )}
                 </div>
@@ -560,9 +559,9 @@ export default async function OtgruzkiPage({
                             <form action={confirmShipmentAction}>
                               <input type="hidden" name="shipmentId" value={s.id} />
                               <input type="hidden" name="lineId" value={l.id} />
-                              <Button type="submit" size="sm">
+                              <SubmitButton size="sm">
                                 {t.shipLine}
-                              </Button>
+                              </SubmitButton>
                             </form>
                           )
                         )}
@@ -639,9 +638,9 @@ export default async function OtgruzkiPage({
                         capture="environment"
                         className="mb-3 block w-full rounded-card border border-dashed border-line-strong p-3 text-sm text-ink-2 file:mr-3 file:rounded-field file:border file:border-line-strong file:bg-marble file:px-3 file:py-2 file:text-sm file:font-medium file:text-ink hover:file:bg-stone-100"
                       />
-                      <Button type="submit" className="w-full sm:w-auto">
+                      <SubmitButton className="w-full sm:w-auto">
                         {t.ship}
-                      </Button>
+                      </SubmitButton>
                     </form>
                   )}
               </Card>

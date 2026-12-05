@@ -33,6 +33,7 @@ import NoAccess from "@/components/NoAccess";
 import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
 import Button, { buttonClass } from "@/components/ui/Button";
+import SubmitButton from "@/components/ui/SubmitButton";
 import { inputClass } from "@/components/ui/Field";
 import SaleForm, {
   type SaleFormInitialPick,
@@ -1031,9 +1032,9 @@ export default async function ProdazhaPage({
                   {returnable && !isVolume && (
                     <form action={returnSaleAction} className="mt-2">
                       <input type="hidden" name="saleRecordId" value={s.id} />
-                      <Button type="submit" variant="ghost" size="sm">
+                      <SubmitButton variant="ghost" size="sm">
                         {t.returnBtn}
-                      </Button>
+                      </SubmitButton>
                     </form>
                   )}
 
@@ -1049,9 +1050,9 @@ export default async function ProdazhaPage({
                         name="unitId"
                         value={confirmTarget.id}
                       />
-                      <Button type="submit" variant="secondary" size="sm">
+                      <SubmitButton variant="secondary" size="sm">
                         {t.confirmChecked}
-                      </Button>
+                      </SubmitButton>
                     </form>
                   )}
                 </li>

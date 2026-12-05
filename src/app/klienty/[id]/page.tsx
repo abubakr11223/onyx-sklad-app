@@ -26,6 +26,7 @@ import Badge from "@/components/ui/Badge";
 import Kpi from "@/components/ui/Kpi";
 import Tabs from "@/components/ui/Tabs";
 import { setClientLocaleAction } from "../actions";
+import PendingSubmit from "@/app/_components/PendingSubmit";
 
 
 export const dynamic = "force-dynamic";
@@ -162,9 +163,8 @@ export default async function ClientCardPage({
             {LOCALES.map((l) => {
               const on = l === card.locale;
               return (
-                <button
+                <PendingSubmit
                   key={l}
-                  type="submit"
                   name="locale"
                   value={l}
                   lang={l}
@@ -178,7 +178,7 @@ export default async function ClientCardPage({
                   ].join(" ")}
                 >
                   {LOCALE_LABEL[l]}
-                </button>
+                </PendingSubmit>
               );
             })}
           </div>

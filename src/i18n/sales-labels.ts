@@ -6,6 +6,7 @@
 //
 // Русские строки — ровно те, что были в коде (на них опираются тесты).
 
+import { countRu, pluralRu } from "@/lib/list-summary";
 import type { Locale } from "@/lib/i18n/locale";
 import { catalogCapNoticeRu } from "@/lib/catalog-bounds";
 
@@ -36,7 +37,8 @@ const ru = {
   /** «3 пл.» — компактный объём (holds, возвраты). */
   slabsShort: (n: number) => `${n} пл.`,
   /** «12 плит» — строка подтверждения объёма (как ввёл менеджер). */
-  slabsTyped: (s: string) => `${s} плит`,
+  slabsTyped: (s: string) =>
+    /^\d+$/.test(s) ? countRu(Number(s), "плита", "плиты", "плит") : `${s} плит`,
   /** «280×190 см» — габарит (значения как в БД). */
   dims: (l: number, w: number) => `${l}×${w} см`,
   inStock: "В наличии",
@@ -71,12 +73,13 @@ const ru = {
     tooManySlabs: "Слишком большое число плит",
     tooLargeArea: "Слишком большая площадь",
     batchShortSlabs: (free: number, held: number, detail: string) =>
-      `В партии столько нет: свободно ${free} плит` +
+      `В партии столько нет: свободно ${countRu(free, "плита", "плиты", "плит")}` +
       (held > 0 ? `, из них ${held} в брони/образцах${detail}` : ""),
     batchShortArea: (free: string, held: number, detail: string) =>
       `В партии столько нет: свободно ≈${free} м²` +
       (held > 0 ? `, из них ${held} м² в брони/образцах${detail}` : ""),
-    patternShortSlabs: (n: number) => `В узоре столько нет: осталось ${n} плит`,
+    patternShortSlabs: (n: number) =>
+      `В узоре столько нет: осталось ${countRu(n, "плита", "плиты", "плит")}`,
     patternShortArea: (s: string) => `В узоре столько нет: осталось ≈${s} м²`,
     nothingFree: "Свободного остатка в партии нет — продавать нечего",
     returnForbidden: "Возврат оформляет менеджер или владелец",
@@ -128,7 +131,7 @@ const ru = {
     slabsHowMany: "Укажите, сколько плит возвращают",
     slabsInt: "Количество плит — целое число больше нуля",
     slabsMax: (rem: number, sold: number, returned: number) =>
-      `Вернуть можно не больше ${rem} плит (продано ${sold}, уже возвращено ${returned})`,
+      `Вернуть можно не больше ${rem} ${pluralRu(rem, "плиты", "плит", "плит")} (продано ${sold}, уже возвращено ${returned})`,
     areaRange: (rem: number) => `Площадь возврата — от 0 до ${rem} м²`,
     noQty: "В продаже нет количества — возврат невозможен",
     areaPositive: "Площадь возврата — больше нуля",
@@ -188,7 +191,7 @@ const ru = {
   sample: {
     volumeRequired: "Укажите объём образца (плиты или м²)",
     shortSlabs: (free: number, held: number) =>
-      `В партии столько нет для образца: свободно ${free} плит` +
+      `В партии столько нет для образца: свободно ${countRu(free, "плита", "плиты", "плит")}` +
       (held > 0 ? ` (ещё ${held} в брони/других образцах)` : ""),
     shortArea: (free: string, partHeld: boolean) =>
       `В партии столько нет для образца: свободно ≈${free} м²` +
@@ -214,8 +217,8 @@ const ru = {
     statusChanged: "Статус камня изменился",
     batchUnavailable: "Партия недоступна",
     remainderRace: "Остаток партии изменился параллельно — обновите и повторите",
-    slabs: (n: number) => `${n} плит`,
-    /** «Травертин — объём (3 плит · 5 м²)» */
+    slabs: (n: number) => countRu(n, "плита", "плиты", "плит"),
+    /** «Травертин — объём (3 плиты · 5 м²)» */
     volumeLabel: (stone: string, qty: string) => `${stone} — объём${qty ? ` (${qty})` : ""}`,
   },
 

@@ -13,7 +13,7 @@ import {
   BULK_CLOSE_DEFAULT_DAYS,
   type BulkCloseScope,
 } from "./bulk-close";
-import Button from "@/components/ui/Button";
+import SubmitButton from "@/components/ui/SubmitButton";
 import { useLocale } from "@/lib/i18n/client";
 import fotozapros from "@/i18n/fotozapros";
 
@@ -122,8 +122,7 @@ export default function BulkClosePanel({
             </span>
           </label>
 
-          <Button
-            type="submit"
+          <SubmitButton
             variant="danger"
             disabled={!ack || closeCount === 0}
             className="min-h-12 w-full font-semibold"
@@ -133,7 +132,7 @@ export default function BulkClosePanel({
                 ? m.bulkNoneOlder(defaultDays)
                 : m.bulkNoneOpen
               : m.bulkCloseN(closeCount)}
-          </Button>
+          </SubmitButton>
         </form>
       </div>
     </details>
