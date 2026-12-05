@@ -365,7 +365,7 @@ export default async function ZayavkiPage({
                         {m.saleByLead} {l.saleRecord.customerName ?? m.clientFallback},{" "}
                         {formatTashkentDateTime(l.saleRecord.soldAt)} ·{" "}
                         <Link
-                          href={`/prodazha?q=${encodeURIComponent(l.saleRecord.customerName ?? "")}#sales`}
+                          href={`/prodazha?view=history&q=${encodeURIComponent(l.saleRecord.customerName ?? "")}`}
                           className="underline"
                         >
                           {m.inSalesHistory}

@@ -119,7 +119,7 @@ export default function AiSearchBox({
         <Button
           type="button"
           variant="secondary"
-          size="sm"
+          size="md"
           pending={busy}
           onClick={() => fileInput.current?.click()}
         >

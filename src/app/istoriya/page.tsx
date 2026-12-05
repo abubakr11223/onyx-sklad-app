@@ -6,7 +6,7 @@
 // (canSeeHistory) — «Владелец видит действия сотрудников» (TZ §3). Менеджер,
 // складчик и дизайнер-партнёр → <NoAccess/>.
 //
-// W8-B: архив продаж (фильтр + пагинация) живёт на /prodazha#sales — менеджер
+// W8-B: архив продаж (фильтр + пагинация) живёт на /prodazha?view=history — менеджер
 // видит свои, владелец — все. Здесь только явная ссылка (AuditLog ≠ SaleRecord).
 //
 // ТЗ №19 E2: строка показывает содержание — объект, количество, узор, локацию,
@@ -259,7 +259,7 @@ export default async function IstoriyaPage() {
           {m.intro(HISTORY_LIMIT)}
         </p>
         <p className="mt-3">
-          <Link href="/prodazha#sales" className={buttonClass("secondary", "sm")}>
+          <Link href="/prodazha?view=history" className={buttonClass("secondary", "sm")}>
             {m.salesArchive}
           </Link>
         </p>

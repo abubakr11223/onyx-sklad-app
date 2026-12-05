@@ -6,11 +6,10 @@
 //   • «Фотозапросы»       → photoTasksListWhere             = /fotozapros
 //   • «Требует проверки»  → NEEDS_CHECK_WHERE               = /poisk?check=1
 //   • «Новые заявки»      → leadsPageWhere(status NEW)      = /zayavki?status=NEW
-//   • «Продажи сегодня»   → saleHistoryWhere(сегодня)       = /prodazha?from=…&to=…
+//   • «Продажи сегодня»   → saleHistoryWhere(сегодня)       = /prodazha?view=history&from=…&to=…
 //   • «Долги»             → debtSummary                     = /dolzhniki (итоги там же)
 //   • «Брони истекают»    → ACTIVE + reservationListScope, срок до конца завтра.
-//     У /bron нет фильтра по сроку, но активные брони там отсортированы по
-//     сроку (expiresAt ASC) — эти брони стоят первыми.
+//     Ссылка — вкладка «Истекают» (/bron?expiring=1), то же окно срока.
 // Только count()/агрегаты, один Promise.all, без N+1. Сбой одного счётчика
 // скрывает только его плитку.
 
@@ -81,13 +80,13 @@ export function homeTaskHref(key: HomeTaskKey, todayIso: string): string {
     case "needsCheck":
       return "/poisk?check=1";
     case "reservationsExpiring":
-      return "/bron";
+      return "/bron?expiring=1";
     case "newLeads":
       return "/zayavki?status=NEW";
     case "debts":
       return "/dolzhniki";
     case "salesToday":
-      return `/prodazha?from=${todayIso}&to=${todayIso}#sales`;
+      return `/prodazha?view=history&from=${todayIso}&to=${todayIso}`;
   }
 }
 

@@ -110,9 +110,9 @@ describe("homeTaskHref — ссылка на отфильтрованный сп
     expect(homeTaskHref("newLeads", TODAY)).toBe("/zayavki?status=NEW");
     expect(homeTaskHref("debts", TODAY)).toBe("/dolzhniki");
     expect(homeTaskHref("salesToday", TODAY)).toBe(
-      "/prodazha?from=2026-12-05&to=2026-12-05#sales",
+      "/prodazha?view=history&from=2026-12-05&to=2026-12-05",
     );
-    expect(homeTaskHref("reservationsExpiring", TODAY)).toBe("/bron");
+    expect(homeTaskHref("reservationsExpiring", TODAY)).toBe("/bron?expiring=1");
   });
 });
 
@@ -160,7 +160,7 @@ describe("loadHomeTasks — менеджер", () => {
     const tasks = await loadHomeTasks(db, { caps: caps("MANAGER"), actorId: "u-m", now: NOW });
 
     expect(tasks.map((t) => [t.key, t.count, t.href])).toEqual([
-      ["reservationsExpiring", 3, "/bron"],
+      ["reservationsExpiring", 3, "/bron?expiring=1"],
       ["newLeads", 5, "/zayavki?status=NEW"],
     ]);
     expect(whereOf(calls, "reservation")).toEqual({
@@ -200,7 +200,7 @@ describe("loadHomeTasks — владелец", () => {
     ]);
     expect(tasks[1]).toMatchObject({
       count: 7,
-      href: "/prodazha?from=2026-12-05&to=2026-12-05#sales",
+      href: "/prodazha?view=history&from=2026-12-05&to=2026-12-05",
     });
     // Тот же where, что история продаж с from=to=сегодня (владелец — все менеджеры).
     expect(whereOf(calls, "saleRecord")).toEqual(
