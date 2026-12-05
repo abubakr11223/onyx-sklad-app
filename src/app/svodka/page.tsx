@@ -883,7 +883,7 @@ export default async function SvodkaPage({
     isOwner ? loadTopScans(db, ratingPeriod) : Promise.resolve([] as TopScanRow[]),
     // ТЗ №20 L (§13.3) — «Партнёры» — только владелец.
     isOwner
-      ? loadPartnerSummary(db, { from: ratingPeriod.from, to: ratingPeriod.toExclusive })
+      ? loadPartnerSummary(db, { from: ratingPeriod.from, to: ratingPeriod.toExclusive }, locale)
       : Promise.resolve([] as PartnerSummaryRow[]),
     // ТЗ №20 K (§12.4, §15) — топ ИИ-запросов — только владелец.
     isOwner

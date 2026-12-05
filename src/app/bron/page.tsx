@@ -343,11 +343,11 @@ export default async function BronPage({
           s.lengthMm !== null && s.widthMm !== null
             ? ` · ${sl.dims(s.lengthMm, s.widthMm)}`
             : ""
-        } · ${formatLocation(s.block, s.landmark)}`,
+        } · ${formatLocation(s.block, s.landmark, locale)}`,
       }));
       const pieces: UnitOption[] = st.pieces.map((p) => ({
         value: `PIECE:${p.id}`,
-        label: `${sl.pieceKind[p.kind] ?? p.kind} · ${sl.dims(p.boundingLengthMm, p.boundingWidthMm)} · ${formatLocation(p.block, p.landmark)}`,
+        label: `${sl.pieceKind[p.kind] ?? p.kind} · ${sl.dims(p.boundingLengthMm, p.boundingWidthMm)} · ${formatLocation(p.block, p.landmark, locale)}`,
       }));
       const batches: BatchVolumeOption[] = st.batches
         .flatMap((b): BatchVolumeOption[] => {
@@ -364,7 +364,7 @@ export default async function BronPage({
                 thicknessMm: ps.thicknessMm,
                 slabsFree: ps.availableSlabs,
                 areaFreeM2: ps.availableAreaM2,
-                locationText: formatLocationsShort(ps.locations),
+                locationText: formatLocationsShort(ps.locations, locale),
               })}${b.needsCheck ? t.batchCheck : ""}`,
               freeSlabs: ps.availableSlabs,
               freeAreaM2: ps.availableAreaM2,

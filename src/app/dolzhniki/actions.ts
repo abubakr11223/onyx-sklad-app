@@ -17,7 +17,7 @@ import {
 import { parseTashkentDayStart } from "@/lib/sale-history";
 import { todayTashkentISO } from "@/lib/datetime";
 import { getLocale } from "@/lib/i18n/server";
-import dolzhniki, { dolzhnikiMessage } from "@/i18n/dolzhniki";
+import dolzhniki from "@/i18n/dolzhniki";
 
 function safeReturnTo(raw: unknown): string {
   const s = String(raw ?? "").trim();
@@ -159,10 +159,12 @@ export async function applyClientPaymentAction(formData: FormData): Promise<void
       paidAt: new Date(day!.getTime() + 12 * 60 * 60 * 1000),
       actorId: actorId!,
       restrictManagerId: caps.canSeeDebts ? null : actorId,
+      locale,
     });
   } catch (e) {
     if (!(e instanceof PaymentError)) throw e;
-    redirect(`${back}&err=${encodeURIComponent(dolzhnikiMessage(e.message, locale))}`);
+    // Текст уже на языке сотрудника (payments.ts → salesLabels.pay).
+    redirect(`${back}&err=${encodeURIComponent(e.message)}`);
   }
   revalidatePath("/dolzhniki");
   redirect(caps.canSeeDebts ? "/dolzhniki?ok=clientpaid" : `/klienty/${encodeURIComponent(clientId)}`);

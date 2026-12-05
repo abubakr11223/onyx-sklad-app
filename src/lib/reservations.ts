@@ -466,7 +466,7 @@ export async function reserveBatchVolume(
           if (qtySlabs !== null && qtyAreaM2 === null) {
             qtyAreaM2 = areaForSlabs(ps, qtySlabs, ps.areaFreeM2);
           }
-          const err = checkPatternAvailable(ps, qtySlabs, qtyAreaM2);
+          const err = checkPatternAvailable(ps, qtySlabs, qtyAreaM2, undefined, input.locale);
           if (err) throw new ReservationError("VOLUME_EXCEEDED", err);
         }
         if (clientId) {
@@ -954,7 +954,7 @@ export async function findReservationAlternatives(
           s.lengthMm != null && s.widthMm != null
             ? L.dims(s.lengthMm, s.widthMm)
             : null,
-        place: formatLocation(s.block, s.landmark),
+        place: formatLocation(s.block, s.landmark, args.locale),
         freeText: null,
       });
     }
@@ -983,7 +983,7 @@ export async function findReservationAlternatives(
           stoneTypeName: p.stoneType.name,
           kindRu: L.pieceKind[p.kind] ?? p.kind,
           detail: L.dims(p.boundingLengthMm, p.boundingWidthMm),
-          place: formatLocation(p.block, p.landmark),
+          place: formatLocation(p.block, p.landmark, args.locale),
           freeText: null,
         });
       }
@@ -1028,7 +1028,7 @@ export async function findReservationAlternatives(
         stoneTypeName: p.stoneType.name,
         kindRu: L.pieceKind[p.kind] ?? p.kind,
         detail: L.dims(p.boundingLengthMm, p.boundingWidthMm),
-        place: formatLocation(p.block, p.landmark),
+        place: formatLocation(p.block, p.landmark, args.locale),
         freeText: null,
       });
     }
@@ -1063,7 +1063,7 @@ export async function findReservationAlternatives(
             s.lengthMm != null && s.widthMm != null
               ? L.dims(s.lengthMm, s.widthMm)
               : null,
-          place: formatLocation(s.block, s.landmark),
+          place: formatLocation(s.block, s.landmark, args.locale),
           freeText: null,
         });
       }
@@ -1110,7 +1110,7 @@ export async function findReservationAlternatives(
           s.lengthMm != null && s.widthMm != null
             ? L.dims(s.lengthMm, s.widthMm)
             : null,
-        place: formatLocation(s.block, s.landmark),
+        place: formatLocation(s.block, s.landmark, args.locale),
         freeText: null,
       });
     }
@@ -1138,7 +1138,7 @@ export async function findReservationAlternatives(
           stoneTypeName: p.stoneType.name,
           kindRu: L.pieceKind[p.kind] ?? p.kind,
           detail: L.dims(p.boundingLengthMm, p.boundingWidthMm),
-          place: formatLocation(p.block, p.landmark),
+          place: formatLocation(p.block, p.landmark, args.locale),
           freeText: null,
         });
       }

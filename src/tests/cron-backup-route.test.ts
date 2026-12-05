@@ -293,3 +293,33 @@ describe("OWNER yo'q", () => {
     expect(M.sendMessage).not.toHaveBeenCalled();
   });
 });
+
+describe("har bir egaga o'z tilida (User.locale)", () => {
+  it("uz egasi — izoh va ogohlantirish o'zbekcha, ru egasi — ruscha", async () => {
+    M.userFindMany.mockImplementation((args?: unknown) =>
+      args
+        ? Promise.resolve([
+            { id: "u1", telegramId: "100", locale: "uz" },
+            { id: "u2", telegramId: "200", locale: "ru" },
+          ])
+        : Promise.resolve([]),
+    );
+    M.sendDocument.mockImplementation((chatId: string) =>
+      Promise.resolve(chatId === "100" ? { ok: false, error: "x" } : { ok: true, messageId: 1 }),
+    );
+    const res = await GET(req());
+    expect(res.status).toBe(500);
+    const call = (mock: { mock: { calls: unknown[][] } }, chat: string, i: number) =>
+      String(mock.mock.calls.find((c) => c[0] === chat)![i]);
+    const captionUz = call(M.sendDocument, "100", 3);
+    const captionRu = call(M.sendDocument, "200", 3);
+    expect(captionUz).toContain("Onyx — zaxira nusxa");
+    expect(/[А-Яа-яЁё]/.test(captionUz)).toBe(false);
+    expect(captionRu).toContain("Onyx — резервная копия");
+    const msgUz = call(M.sendMessage, "100", 1);
+    const msgRu = call(M.sendMessage, "200", 1);
+    expect(msgUz).toContain("yetkazilmadi");
+    expect(/[А-Яа-яЁё]/.test(msgUz)).toBe(false);
+    expect(msgRu).toContain("не доставлена (1 из 2 чатов");
+  });
+});

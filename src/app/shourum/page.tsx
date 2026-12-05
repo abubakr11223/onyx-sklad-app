@@ -31,7 +31,6 @@ import {
 import ShowroomSellDialog from "./ShowroomSellDialog";
 import SendSourceSwitch from "./SendSourceSwitch";
 import { getLocale } from "@/lib/i18n/server";
-import type { Locale } from "@/lib/i18n/locale";
 import shourum, { shourumMessage } from "@/i18n/shourum";
 import common from "@/i18n/common";
 
@@ -39,24 +38,6 @@ export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: shourum[await getLocale()].metaTitle };
-}
-
-/** Габарит «120×60×2 см» → «… sm» на узбекском. */
-function gabaritLoc(g: string, locale: Locale): string {
-  return locale === "uz" ? g.replace(/ см$/, " sm") : g;
-}
-
-/** Места узора коротко (как formatLocationsShort) — на языке интерфейса. */
-function locationsShortLoc(
-  locations: readonly { block: string; landmark: string; slabsHere: number | null }[],
-  locale: Locale,
-): string {
-  if (locale === "ru") return formatLocationsShort(locations);
-  const t = shourum[locale];
-  const live = locations.filter((l) => l.slabsHere === null || l.slabsHere > 0);
-  if (live.length === 0) return t.noLocation;
-  if (live.length === 1) return t.location(live[0].block, live[0].landmark);
-  return t.blocks(live.map((l) => (l.landmark ? `${l.block}·${l.landmark}` : l.block)).join(", "));
 }
 
 type SP = Record<string, string | string[] | undefined>;
@@ -81,8 +62,7 @@ export default async function ShourumPage({
   const locale = await getLocale();
   const t = shourum[locale];
   const c = common[locale];
-  const loc = (block: string, landmark: string | null) =>
-    locale === "ru" ? formatLocation(block, landmark) : t.location(block, landmark ?? "");
+  const loc = (block: string, landmark: string | null) => formatLocation(block, landmark, locale);
   const sp = await searchParams;
   const ok = first(sp.ok);
   const err = first(sp.err);
@@ -203,30 +183,17 @@ export default async function ShourumPage({
           id: `${b.id}:${ps.id}`,
           stoneName: b.stoneType.name,
           slabsFree: ps.availableSlabs as number | null,
-          label:
-            locale === "ru"
-              ? formatSourceLine({
-                  stoneName: b.stoneType.name,
-                  description: ps.description,
-                  lengthMm: ps.lengthMm,
-                  widthMm: ps.widthMm,
-                  thicknessMm: ps.thicknessMm,
-                  slabsFree: ps.availableSlabs,
-                  areaFreeM2: null,
-                  locationText: formatLocationsShort(ps.locations),
-                })
-              : [
-                  b.stoneType.name,
-                  ps.description,
-                  ps.lengthMm != null && ps.widthMm != null
-                    ? gabaritLoc(formatGabarit(ps.lengthMm, ps.widthMm, ps.thicknessMm), locale)
-                    : null,
-                  ps.description && ps.thicknessMm == null ? t.thicknessUnknown : null,
-                  t.freeSlabs(Math.max(0, ps.availableSlabs)),
-                  locationsShortLoc(ps.locations, locale),
-                ]
-                  .filter(Boolean)
-                  .join(" · "),
+          label: formatSourceLine({
+            stoneName: b.stoneType.name,
+            description: ps.description,
+            lengthMm: ps.lengthMm,
+            widthMm: ps.widthMm,
+            thicknessMm: ps.thicknessMm,
+            slabsFree: ps.availableSlabs,
+            areaFreeM2: null,
+            locationText: formatLocationsShort(ps.locations, locale),
+            locale,
+          }),
         }));
       }
       const free = computeFreeRemainder(
@@ -241,13 +208,13 @@ export default async function ShourumPage({
         b.slabs.map((s) => ({ areaM2: s.areaM2 == null ? null : Number(s.areaM2) })),
         b.pieces.map((p) => ({ areaM2: p.areaM2 == null ? null : Number(p.areaM2) })),
       );
-      const gabarit = formatGabarit(b.lengthMm, b.widthMm);
+      const gabarit = formatGabarit(b.lengthMm, b.widthMm, undefined, locale);
       return [
         {
           id: b.id,
           stoneName: b.stoneType.name,
           slabsFree: free.slabsFree,
-          label: `${b.stoneType.name}${gabarit !== "—" ? ` · ${gabaritLoc(gabarit, locale)}` : ""} · ${
+          label: `${b.stoneType.name}${gabarit !== "—" ? ` · ${gabarit}` : ""} · ${
             free.slabsFree === null ? t.freeUnknown : t.freeSlabs(free.slabsFree)
           }`,
         },

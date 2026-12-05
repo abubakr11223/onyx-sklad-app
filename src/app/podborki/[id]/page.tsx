@@ -151,7 +151,7 @@ export default async function CollectionStaffPage({
                   <th className="py-2 pl-3 font-medium">{cm.code}</th>
                   <th className="py-2 pl-3 font-medium">{cm.comment}</th>
                   <th className="py-2 pl-3 font-medium">{t.colLikes}</th>
-                  {open && <th className="py-2 px-3 font-medium"><span className="sr-only">{t.colAction}</span></th>}
+                  {open && <th className="relative py-2 px-3 font-medium"><span className="sr-only">{t.colAction}</span></th>}
                 </tr>
               </thead>
               <tbody>

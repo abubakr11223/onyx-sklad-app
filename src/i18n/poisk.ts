@@ -118,12 +118,6 @@ const ru = {
   slabsAbbr: (n: number) => `${n} пл.`,
   thicknessUnknown: "толщина не указана",
 
-  // Ошибки запроса фото (poisk/actions.ts → ?photoErr).
-  photoErr: {
-    denied: "Запросить фото может только менеджер или владелец",
-    noBatch: "Партия не выбрана — откройте карточку камня заново",
-    noUser: "Учётная запись не найдена — войдите снова",
-  },
 
   // /katalog — только сотруднику.
   myCollections: "Мои подборки",
@@ -232,11 +226,6 @@ const uz: typeof ru = {
   slabsAbbr: (n: number) => `${n} plita`,
   thicknessUnknown: "qalinlik ko‘rsatilmagan",
 
-  photoErr: {
-    denied: "Foto so‘rashni faqat menejer yoki egasi qila oladi",
-    noBatch: "Partiya tanlanmagan — tosh kartochkasini qayta oching",
-    noUser: "Hisob topilmadi — qaytadan kiring",
-  },
 
   myCollections: "Mening to‘plamlarim",
   staffCatalogSubtitle: "Mijozlar uni shunday ko‘radi; fotosiz va yashirin turlar belgilangan.",

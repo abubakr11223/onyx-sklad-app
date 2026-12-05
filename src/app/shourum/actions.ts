@@ -187,7 +187,7 @@ function sellFieldFail(errors: Record<string, string>, locale: Locale): Showroom
   const loc = Object.fromEntries(
     Object.entries(errors).map(([k, v]) => [k, shourumMessage(v, locale)]),
   );
-  return { errors: ensureFormError(loc), conflict: null };
+  return { errors: ensureFormError(loc, undefined, locale), conflict: null };
 }
 
 /**

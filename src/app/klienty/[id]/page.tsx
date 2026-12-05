@@ -86,6 +86,7 @@ export default async function ClientCardPage({
       actorId,
       clientId: card.id,
       status: "ACTIVE",
+      locale,
     }),
     // ТЗ №20 I (§10.3) — подборки этого клиента (менеджер — свои, владелец — все).
     caps.canManageCollections

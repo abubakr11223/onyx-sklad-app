@@ -8,6 +8,8 @@ import { useEffect, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast, type ToastVariant } from "@/components/ui/toast";
 import { useLocale } from "@/lib/i18n/client";
+import type { Locale } from "@/lib/i18n/locale";
+import { leadErrorText, photoErrorText } from "@/lib/flash-errors";
 import common from "@/i18n/common";
 
 type Messages = (typeof common)["ru"];
@@ -15,27 +17,30 @@ type Messages = (typeof common)["ru"];
 type Rule = {
   key: string;
   variant: ToastVariant;
-  // Ключ фиксированного текста в словаре, либо взять значение параметра как
-  // сообщение (для ошибок — текст уже на языке страницы, его готовит сервер).
-  message: "flashPhotoSent" | "flashLeadSent" | "@value";
+  // Ключ фиксированного текста в словаре, либо текст по КОДУ ошибки из
+  // параметра (src/lib/flash-errors.ts) — на языке интерфейса.
+  message: "flashPhotoSent" | "flashLeadSent" | "@photoErr" | "@leadErr";
 };
 
 const RULES: Rule[] = [
   { key: "photo", variant: "success", message: "flashPhotoSent" },
-  { key: "photoErr", variant: "danger", message: "@value" },
+  { key: "photoErr", variant: "danger", message: "@photoErr" },
   { key: "lead", variant: "success", message: "flashLeadSent" },
-  { key: "leadErr", variant: "danger", message: "@value" },
+  { key: "leadErr", variant: "danger", message: "@leadErr" },
 ];
 
-function ruleMessage(r: Rule, raw: string, m: Messages): string {
-  return r.message === "@value" ? raw || m.error : m[r.message];
+function ruleMessage(r: Rule, raw: string, m: Messages, locale: Locale): string {
+  if (r.message === "@photoErr") return photoErrorText(raw, locale);
+  if (r.message === "@leadErr") return leadErrorText(raw, locale);
+  return m[r.message];
 }
 
 export default function FlashToaster() {
   const sp = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
-  const m = common[useLocale()];
+  const locale = useLocale();
+  const m = common[locale];
   // Один показ на комбинацию параметров (StrictMode/повторные рендеры).
   const shown = useRef<string>("");
 
@@ -54,7 +59,7 @@ export default function FlashToaster() {
         toast(m.flashPhotoNoDelivery, "danger");
         continue;
       }
-      toast(ruleMessage(r, raw, m), r.variant);
+      toast(ruleMessage(r, raw, m, locale), r.variant);
     }
 
     // Убрать обработанные ключи из URL, остальные сохранить.
@@ -62,7 +67,7 @@ export default function FlashToaster() {
     for (const r of hits) next.delete(r.key);
     const qs = next.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }, [sp, router, pathname, m]);
+  }, [sp, router, pathname, m, locale]);
 
   return null;
 }

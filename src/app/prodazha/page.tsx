@@ -50,7 +50,7 @@ import {
 import { formatSaleListPrice } from "./format-sale-price";
 import {
   deriveShipmentStatus,
-  shipmentStatusLabelRu,
+  shipmentStatusLabel,
   formatShipmentPlan,
 } from "@/lib/shipments";
 import {
@@ -70,7 +70,7 @@ import {
   loadPatternStock,
   patternsOfBatch,
 } from "@/lib/pattern-stock";
-import { formatStockQty, formatThreshold, loadLowStock } from "@/lib/min-stock";
+import { formatLowStockShort, loadLowStock } from "@/lib/min-stock";
 import { getLocale } from "@/lib/i18n/server";
 import type { Locale } from "@/lib/i18n/locale";
 import prodazhaDict from "@/i18n/prodazha";
@@ -428,7 +428,7 @@ export default async function ProdazhaPage({
   }
   const locationOption = (l: { id: string; block: string; landmark: string; slabsHere: number | null }) => ({
     id: l.id,
-    label: `${formatLocation(l.block, l.landmark)}${l.slabsHere !== null ? ` · ${sl.slabsShort(l.slabsHere)}` : ""}`,
+    label: `${formatLocation(l.block, l.landmark, locale)}${l.slabsHere !== null ? ` · ${sl.slabsShort(l.slabsHere)}` : ""}`,
   });
 
   // batchId → строки (Decimal → number сразу, как в batch-remainders).
@@ -537,7 +537,7 @@ export default async function ProdazhaPage({
             ]
               .filter(Boolean)
               .join(" · ") || t.noDims,
-            place: formatLocation(s.block, s.landmark),
+            place: formatLocation(s.block, s.landmark, locale),
             reservedBy: s.reservations[0]?.manager.name ?? null,
           })),
       );
@@ -562,7 +562,7 @@ export default async function ProdazhaPage({
             ]
               .filter(Boolean)
               .join(" · "),
-            place: formatLocation(p.block, p.landmark),
+            place: formatLocation(p.block, p.landmark, locale),
             reservedFor:
               p.status === "RESERVED"
                 ? (p.reservations[0]?.customerName ?? null)
@@ -652,7 +652,7 @@ export default async function ProdazhaPage({
             thicknessMm: ps.thicknessMm,
             slabsFree: ps.availableSlabs,
             areaFreeM2: ps.availableAreaM2,
-            locationText: formatLocationsShort(ps.locations),
+            locationText: formatLocationsShort(ps.locations, locale),
           }),
           hasFree: ps.availableSlabs > 0 || ps.availableAreaM2 > 0.0005,
           locations: ps.locations
@@ -698,10 +698,7 @@ export default async function ProdazhaPage({
         slabs,
         pieces,
         batches,
-        // = formatLowStockShort(low), но с языком (min-stock форматтеры locale-aware).
-        lowStock: low
-          ? `${formatStockQty(low.free, low.threshold.unit, locale)} / ${formatThreshold(low.threshold, locale)}`
-          : null,
+        lowStock: low ? formatLowStockShort(low, locale) : null,
         priceHint: caps.canSeePriceHint
           ? formatPriceHint(st.priceHintUzsM2, st.priceHintUsdM2, locale)
           : null,
@@ -961,7 +958,7 @@ export default async function ProdazhaPage({
                         }
                         className="ml-2 align-middle"
                       >
-                        {locale === "ru" ? shipmentStatusLabelRu(shipStatus) : t.shipStatus[shipStatus]}
+                        {shipmentStatusLabel(shipStatus, locale)}
                       </Badge>
                     )}
                   </div>
@@ -981,7 +978,7 @@ export default async function ProdazhaPage({
                         plannedAt: s.shipment.plannedAt ?? null,
                         plannedHasTime: s.shipment.plannedHasTime === true,
                         deliveryMode: s.shipment.deliveryMode ?? null,
-                      })}
+                      }, locale)}
                       {s.shipment.completedAt && (
                         <> · {t.issued} {formatTashkentDateTime(s.shipment.completedAt)}</>
                       )}

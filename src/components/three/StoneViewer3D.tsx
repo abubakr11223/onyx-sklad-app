@@ -41,6 +41,8 @@ export interface ViewerLabels {
   stones: string;
   slab: string;
   fullscreen: string;
+  /** «см» / «sm». */
+  cm: string;
 }
 
 type Three = typeof import("three");
@@ -593,7 +595,7 @@ export default function StoneViewer3D({
               {stone.lengthCm && stone.widthCm && (
                 <span className="text-ink/60">
                   {" · "}
-                  {labels.slab} {stone.lengthCm} × {stone.widthCm} см
+                  {labels.slab} {stone.lengthCm} × {stone.widthCm} {labels.cm}
                 </span>
               )}
             </p>

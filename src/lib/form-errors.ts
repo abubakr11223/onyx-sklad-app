@@ -7,6 +7,10 @@
 //   leftoverErrorMessages — keys not claimed by any rendered field/list
 //   orderedErrorMessages  — preferred order first, then leftovers (deduped)
 //   ensureFormError       — server second net: always set errors.form
+//                           (запасной текст — common.formCheck на языке locale)
+
+import type { Locale } from "@/lib/i18n/locale";
+import common from "@/i18n/common";
 
 /**
  * Messages for error keys that no input / whitelist claimed.
@@ -67,13 +71,15 @@ export function orderedErrorMessages(
  */
 export function ensureFormError(
   errors: Record<string, string>,
-  fallback = "Проверьте поля формы",
+  fallback?: string,
+  locale: Locale = "ru",
 ): Record<string, string> {
   if (Object.keys(errors).length === 0) return errors;
   if (errors.form?.trim()) return errors;
   const first =
     Object.values(errors).find((v) => typeof v === "string" && v.trim()) ??
-    fallback;
+    fallback ??
+    (common[locale] ?? common.ru).formCheck;
   errors.form = first;
   return errors;
 }

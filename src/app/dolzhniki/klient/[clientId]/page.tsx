@@ -22,7 +22,7 @@ import Button from "@/components/ui/Button";
 import { inputClass } from "@/components/ui/Field";
 import { applyClientPaymentAction } from "../../actions";
 import { getLocale } from "@/lib/i18n/server";
-import dolzhniki, { dolzhnikiMessage } from "@/i18n/dolzhniki";
+import dolzhniki from "@/i18n/dolzhniki";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: dolzhniki[await getLocale()].client.metaTitle };
@@ -75,7 +75,7 @@ export default async function ClientPaymentPage({
     : [];
   const totalDebt = debts.reduce((s, d) => s + d.remainingCents, 0);
   const plan =
-    total !== null && Number.isFinite(total) ? planClientPayment(debts, toCents(total)) : null;
+    total !== null && Number.isFinite(total) ? planClientPayment(debts, toCents(total), locale) : null;
   const planned = new Map(
     plan && plan.ok ? plan.lines.map((l) => [l.debtId, l.amountCents]) : [],
   );
@@ -110,7 +110,7 @@ export default async function ClientPaymentPage({
 
           {err && (
             <Alert variant="danger" title={t.errTitle} className="mt-3">
-              <p>{dolzhnikiMessage(err, locale)}</p>
+              <p>{err}</p>
             </Alert>
           )}
 
@@ -139,7 +139,7 @@ export default async function ClientPaymentPage({
                 </Button>
               </form>
               {plan && !plan.ok && (
-                <p className="mt-2 text-sm text-carnelian">{dolzhnikiMessage(plan.message, locale)}</p>
+                <p className="mt-2 text-sm text-carnelian">{plan.message}</p>
               )}
 
               {/* Шаг 2 — раскладка (можно поправить) и сохранение. */}

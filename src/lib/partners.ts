@@ -26,39 +26,15 @@ import { userLocale } from "./i18n/locale";
 import { partnerTypeLabel } from "./partner-labels";
 import { tgMessages } from "./telegram-i18n";
 
-export const PARTNER_SITE_MAX = 200;
-export const PARTNER_NOTE_MAX = 1000;
-
-// ───────────────────────── «Заявка на объём» ─────────────────────────
-
-export type VolumeRequestError =
-  | "volume"
-  | "slabs"
-  | "area"
-  | "due"
-  | "site"
-  | "note";
-
-/**
- * Текст ошибки «Заявки на объём» по коду на языке интерфейса
- * (src/i18n/leads.ts); неизвестный код → null.
- */
-export function volumeRequestErrorText(code: string, locale: Locale = "ru"): string | null {
-  const t = leadsDict[locale] ?? leadsDict.ru;
-  switch (code) {
-    case "volume":
-    case "slabs":
-    case "area":
-    case "due":
-      return t.volErr[code];
-    case "site":
-      return t.volErrSite(PARTNER_SITE_MAX);
-    case "note":
-      return t.volErrNote(PARTNER_NOTE_MAX);
-    default:
-      return null;
-  }
-}
+// Коды и тексты ошибок «Заявки на объём» — в чистом модуле (их показывает
+// и FlashToaster в браузере).
+import {
+  PARTNER_NOTE_MAX,
+  PARTNER_SITE_MAX,
+  volumeRequestErrorText,
+  type VolumeRequestError,
+} from "./flash-errors";
+export { PARTNER_NOTE_MAX, PARTNER_SITE_MAX, volumeRequestErrorText, type VolumeRequestError };
 
 export const VOLUME_REQUEST_ERROR_RU: Record<VolumeRequestError, string> = {
   volume: volumeRequestErrorText("volume")!,

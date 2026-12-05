@@ -104,16 +104,7 @@ const ru = {
   domain: {
     allocNegative: "Суммы раскладки — неотрицательные числа",
     checkMethodDate: "Проверьте способ и дату платежа",
-    amountPositive: "Сумма платежа — положительное число",
-    notClientDebt: "Долг не принадлежит клиенту или уже закрыт",
-    overDebt: "Сумма по долгу больше его остатка",
-    atLeastOne: "Укажите сумму хотя бы по одному долгу",
-    notFound: "Долг не найден",
-    closed: "Долг уже закрыт — обновите страницу",
-    pickMethod: "Выберите способ оплаты",
   },
-  /** «Сумма больше всех долгов клиента в этой валюте (X)». */
-  overTotal: (total: string) => `Сумма больше всех долгов клиента в этой валюте (${total})`,
 };
 
 const uz: typeof ru = {
@@ -207,27 +198,8 @@ const uz: typeof ru = {
   domain: {
     allocNegative: "Taqsimot summalari — manfiy bo‘lmagan sonlar",
     checkMethodDate: "To‘lov usuli va sanasini tekshiring",
-    amountPositive: "To‘lov summasi — musbat son",
-    notClientDebt: "Qarz bu mijozga tegishli emas yoki yopilgan",
-    overDebt: "Qarz bo‘yicha summa uning qoldig‘idan ko‘p",
-    atLeastOne: "Kamida bitta qarz bo‘yicha summa kiriting",
-    notFound: "Qarz topilmadi",
-    closed: "Qarz allaqachon yopilgan — sahifani yangilang",
-    pickMethod: "To‘lov usulini tanlang",
   },
-  overTotal: (total: string) => `Summa mijozning bu valyutadagi barcha qarzlaridan ko‘p (${total})`,
 };
 
 const dolzhniki: Record<Locale, typeof ru> = { ru, uz };
 export default dolzhniki;
-
-/** Русский текст ошибки платежа (payments.ts / действие) → язык интерфейса. */
-export function dolzhnikiMessage(message: string, locale: Locale): string {
-  if (locale === "ru") return message;
-  const keys = Object.keys(ru.domain) as (keyof typeof ru.domain)[];
-  const k = keys.find((key) => ru.domain[key] === message);
-  if (k) return dolzhniki[locale].domain[k];
-  const over = /^Сумма больше всех долгов клиента в этой валюте \((.*)\)$/.exec(message);
-  if (over) return dolzhniki[locale].overTotal(over[1]);
-  return message;
-}

@@ -1717,6 +1717,7 @@ export async function sellPatternVolume(
         qtySlabs !== null && qtySlabs > 0 ? qtySlabs : null,
         qtyAreaM2 !== null && qtyAreaM2 > 0 ? qtyAreaM2 : null,
         releasedForPattern(batch, input.consumeReservationId, ps.id),
+        input.locale,
       );
       if (patternErr) {
         throw new SaleLogicError({ code: "INSUFFICIENT_REMAINDER", message: patternErr });

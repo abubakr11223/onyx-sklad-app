@@ -29,6 +29,9 @@
 // uchun unit-testda soxta (fake) client bilan tekshiriladi — DATABASE_URL kerak
 // emas (purge.ts bilan bir xil uslub).
 
+import type { Locale } from "@/lib/i18n/locale";
+import telegram from "@/i18n/telegram";
+
 /** Snapshot'ga kiradigan jadvallar — Prisma delegate nomlari (camelCase). */
 export const SNAPSHOT_TABLES = [
   "appConfig",
@@ -158,24 +161,15 @@ export function snapshotTotalRows(snapshot: Snapshot): number {
  * Telegram'ga ketadigan izoh: eng muhim jadvallar sanoq bilan. Hammasini
  * sanab ketmaymiz — nol bo'lganlari shovqin, ular JSON ichida bor.
  */
-export function snapshotCaption(snapshot: Snapshot): string {
-  const key: [string, string][] = [
-    ["stoneType", "Виды камня"],
-    ["batch", "Партии"],
-    ["batchLocation", "Локации"],
-    ["slab", "Плиты"],
-    ["piece", "Куски"],
-    ["saleRecord", "Продажи"],
-    ["debt", "Долги"],
-    ["client", "Клиенты"],
-    ["user", "Аккаунты"],
-  ];
-  const lines = key
-    .filter(([t]) => (snapshot.counts[t] ?? 0) > 0)
-    .map(([t, ru]) => `${ru}: ${snapshot.counts[t]}`);
+export function snapshotCaption(snapshot: Snapshot, locale: Locale = "ru"): string {
+  const t = (telegram[locale] ?? telegram.ru).backup;
+  const keys = Object.keys(t.tables) as (keyof typeof t.tables)[];
+  const lines = keys
+    .filter((k) => (snapshot.counts[k] ?? 0) > 0)
+    .map((k) => `${t.tables[k]}: ${snapshot.counts[k]}`);
   return [
-    `Onyx — резервная копия ${snapshot.takenAt.slice(0, 10)}`,
+    t.captionTitle(snapshot.takenAt.slice(0, 10)),
     ...lines,
-    `Всего записей: ${snapshotTotalRows(snapshot)}`,
+    t.captionTotal(snapshotTotalRows(snapshot)),
   ].join("\n");
 }
