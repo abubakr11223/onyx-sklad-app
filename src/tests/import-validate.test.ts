@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 import importDict from "@/i18n/import";
 import priemka from "@/i18n/priemka";
 import type { SheetRecord } from "@/lib/import/columns";
+import { todayTashkentISO } from "@/lib/datetime";
 import {
+  parseArrivalDate,
   parseClientType,
   parseDocLocale,
   stockIntakeInput,
@@ -160,6 +162,123 @@ describe("остатки", () => {
   it("причины на узбекском", () => {
     const r = validateStockRows(recs([{ ...base, stone: "Yo‘q" }]), { stones, gridErrors: {} }, "uz");
     expect(r.reports[0].reason).toContain(importDict.uz.row.stoneNotFound("Yo‘q"));
+  });
+});
+
+describe("остатки: «Дата прихода»", () => {
+  const stones = new Map<string, StoneRef>([
+    [stoneNameKey("Оникс медовый"), { id: "st1", name: "Оникс медовый", isArchived: false }],
+  ]);
+  const base = {
+    stone: "Оникс медовый",
+    thickness: "2",
+    slabs: "10",
+    area: "",
+    length: "280",
+    width: "160",
+    block: "A",
+    landmark: "",
+    note: "",
+    arrivedAt: "",
+  };
+  const TODAY = "2026-12-05";
+
+  it.each([
+    ["05.12.2026", "2026-12-05"],
+    ["5.12.2026", "2026-12-05"],
+    ["5.1.2026", "2026-01-05"],
+    ["2026-12-05", "2026-12-05"],
+    [" 15.10.2026 ", "2026-10-15"],
+    ["01.01.2000", "2000-01-01"],
+    ["29.02.2024", "2024-02-29"],
+  ])("parseArrivalDate(%j) → %s", (raw, iso) => {
+    expect(parseArrivalDate(raw, TODAY)).toEqual({ ok: true, iso });
+  });
+
+  it("parseArrivalDate: пусто — сегодня (пустая строка), ошибки формата, будущее, до 2000", () => {
+    expect(parseArrivalDate("", TODAY)).toEqual({ ok: true, iso: "" });
+    expect(parseArrivalDate("   ", TODAY)).toEqual({ ok: true, iso: "" });
+    for (const bad of ["вчера", "05/12/2026", "2026.12.05", "05.12.26", "31.02.2026", "29.02.2025", "32.01.2026", "05.13.2026", "12-05-2026", "05.12.2026 10:00", "46361"]) {
+      expect(parseArrivalDate(bad, TODAY), bad).toEqual({ ok: false, error: "format" });
+    }
+    expect(parseArrivalDate("06.12.2026", TODAY)).toEqual({ ok: false, error: "future" });
+    expect(parseArrivalDate("2027-01-01", TODAY)).toEqual({ ok: false, error: "future" });
+    expect(parseArrivalDate("31.12.1999", TODAY)).toEqual({ ok: false, error: "tooOld" });
+  });
+
+  it("дата из файла уходит в приёмку как arrivedAt, видна в подписи строки", () => {
+    const r = validateStockRows(
+      recs([
+        { ...base, arrivedAt: "15.10.2026" },
+        { ...base, arrivedAt: "2026-12-05" },
+      ]),
+      { stones, gridErrors: {}, today: TODAY },
+    );
+    expect(r.reports.map((x) => x.status)).toEqual(["add", "add"]);
+    expect(r.reports[0].label).toBe("Оникс медовый · A · 15.10.2026");
+    expect(r.reports[1].label).toBe("Оникс медовый · A · 05.12.2026");
+    expect(stockIntakeInput(recs([base])[0], "st1", "2026-10-15").arrivedAt).toBe("2026-10-15");
+    // Та же дата, что дала бы ручная приёмка с этим днём в поле даты.
+    expect(r.valid[0].data.arrivedAt).toEqual(new Date("2026-10-15T00:00:00"));
+    expect(r.valid[1].data.arrivedAt).toEqual(new Date("2026-12-05T00:00:00"));
+  });
+
+  it("пусто → сегодня, как в ручной приёмке; в подписи даты нет", () => {
+    const before = Date.now();
+    const r = validateStockRows(recs([base]), { stones, gridErrors: {}, today: TODAY });
+    expect(r.reports[0]).toMatchObject({ status: "add", label: "Оникс медовый · A" });
+    const at = r.valid[0].data.arrivedAt.getTime();
+    expect(at).toBeGreaterThanOrEqual(before);
+    expect(at).toBeLessThanOrEqual(Date.now());
+  });
+
+  it("будущее, до 2000 и мусор — ошибка строки с понятной причиной", () => {
+    const r = validateStockRows(
+      recs([
+        { ...base, arrivedAt: "06.12.2026" },
+        { ...base, arrivedAt: "31.12.1999" },
+        { ...base, arrivedAt: "вчера" },
+        { ...base, arrivedAt: "31.02.2026" },
+        { ...base, arrivedAt: "вчера", length: "" },
+      ]),
+      { stones, gridErrors: {}, today: TODAY },
+    );
+    expect(r.reports.map((x) => x.status)).toEqual(["error", "error", "error", "error", "error"]);
+    expect(r.valid).toEqual([]);
+    expect(r.reports[0].reason).toBe(t.arrivedFuture);
+    expect(r.reports[1].reason).toBe(t.arrivedTooOld);
+    expect(r.reports[2].reason).toBe(t.arrivedFormat);
+    expect(r.reports[3].reason).toBe(t.arrivedFormat);
+    // Ошибочная дата видна в подписи как есть; прочие ошибки строки — вместе с ней.
+    expect(r.reports[2].label).toBe("Оникс медовый · A · вчера");
+    expect(r.reports[4].reason).toContain(t.arrivedFormat);
+    expect(r.reports[4].reason!.split("; ").length).toBeGreaterThan(1);
+  });
+
+  it("по умолчанию «сегодня» — ташкентское: сегодня можно, завтра нельзя", () => {
+    const today = todayTashkentISO();
+    const d = new Date(`${today}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + 1);
+    const tomorrow = d.toISOString().slice(0, 10);
+    const r = validateStockRows(
+      recs([
+        { ...base, arrivedAt: today },
+        { ...base, arrivedAt: tomorrow },
+      ]),
+      { stones, gridErrors: {} },
+    );
+    expect(r.reports.map((x) => x.status)).toEqual(["add", "error"]);
+    expect(r.reports[1].reason).toBe(t.arrivedFuture);
+  });
+
+  it("причины на узбекском", () => {
+    const r = validateStockRows(
+      recs([{ ...base, arrivedAt: "kecha" }, { ...base, arrivedAt: "01.01.2030" }]),
+      { stones, gridErrors: {}, today: TODAY },
+      "uz",
+    );
+    expect(r.reports[0].reason).toBe(importDict.uz.row.arrivedFormat);
+    expect(r.reports[1].reason).toBe(importDict.uz.row.arrivedFuture);
   });
 });
 

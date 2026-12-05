@@ -197,6 +197,31 @@ describe("остатки", () => {
     expect(r.written).toBe(0);
     expect(tx.auditLog.create).not.toHaveBeenCalled();
   });
+
+  it("«Дата прихода»: Excel-дата и текст доходят до приёмки, пусто — сегодня, будущее не пишется", async () => {
+    const { tx, asPrisma } = mockDb();
+    tx.stoneType.findMany.mockResolvedValue(STONES);
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("Лист1");
+    ws.addRow([...STOCK_HEADERS, "Дата прихода"]);
+    ws.addRow(["Оникс медовый", 2, 10, "", 280, 160, "A", "", "", new Date(Date.UTC(2025, 2, 1))]);
+    ws.addRow(["Оникс медовый", 2, 10, "", 280, 160, "A", "", "", "05.11.2025"]);
+    ws.addRow(["Оникс медовый", 2, 10, "", 280, 160, "A", "", "", ""]);
+    ws.addRow(["Оникс медовый", 2, 10, "", 280, 160, "A", "", "", "01.01.2999"]);
+    const bytes = new Uint8Array(await wb.xlsx.writeBuffer());
+
+    const before = Date.now();
+    const r = await commitImport(asPrisma, { kind: "stock", fileName: "d.xlsx", bytes, actorId: "owner-1" });
+
+    expect(r.rows.map((x) => x.status)).toEqual(["add", "add", "add", "error"]);
+    expect(r.rows[0].label).toBe("Оникс медовый · A · 01.03.2025");
+    expect(r.rows[3].reason).toBe(importDict.ru.row.arrivedFuture);
+    expect(r.written).toBe(3);
+    const dates = M.createIntakeWithReceipt.mock.calls.map((c) => (c[1].data.arrivedAt as Date));
+    expect(dates[0]).toEqual(new Date("2025-03-01T00:00:00"));
+    expect(dates[1]).toEqual(new Date("2025-11-05T00:00:00"));
+    expect(dates[2].getTime()).toBeGreaterThanOrEqual(before);
+  });
 });
 
 describe("клиенты", () => {

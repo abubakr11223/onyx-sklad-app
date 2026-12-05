@@ -94,6 +94,9 @@ const ru = {
     stoneArchived: (name: string) => `Камень «${name}» в архиве`,
     clientType: "Тип: «Частный» или «Компания»",
     clientLocale: "Язык документов: RU или UZ",
+    arrivedFormat: "Дата прихода: нужна дата вида 05.12.2026",
+    arrivedFuture: "Дата прихода позже сегодняшней",
+    arrivedTooOld: "Дата прихода раньше 01.01.2000",
   },
 
   // Шаблон: колонки (ru — в файле; uz — тоже принимается при загрузке).
@@ -115,6 +118,7 @@ const ru = {
       block: "Блок *",
       landmark: "Ориентир",
       note: "Примечание",
+      arrivedAt: "Дата прихода",
     },
     clients: {
       name: "Имя или компания *",
@@ -136,6 +140,7 @@ const ru = {
     numbers: "Числа — с запятой или точкой: 1,8 или 1.8.",
     stones: "Камень с таким же названием (без учёта регистра) не загружается повторно.",
     stock: "Укажите плиты, площадь или оба. Площадь пустая — посчитается из плит и размера. Блок и ориентир — как на карте склада.",
+    arrivedAt: "Дата прихода — ДД.ММ.ГГГГ, пусто — сегодня.",
     clients: "Тип: Частный или Компания (пусто — Частный). Язык документов: RU или UZ (пусто — RU). Телефон, который уже есть, не загружается.",
   },
 };
@@ -225,6 +230,9 @@ const uz: typeof ru = {
     stoneArchived: (name: string) => `«${name}» toshi arxivda`,
     clientType: "Turi: «Xususiy» yoki «Kompaniya»",
     clientLocale: "Hujjatlar tili: RU yoki UZ",
+    arrivedFormat: "Kelgan sana: 05.12.2026 ko‘rinishidagi sana kerak",
+    arrivedFuture: "Kelgan sana bugundan keyin",
+    arrivedTooOld: "Kelgan sana 01.01.2000 dan oldin",
   },
 
   columns: {
@@ -245,6 +253,7 @@ const uz: typeof ru = {
       block: "Blok *",
       landmark: "Mo‘ljal",
       note: "Izoh",
+      arrivedAt: "Kelgan sana",
     },
     clients: {
       name: "Ism yoki kompaniya *",
@@ -264,6 +273,7 @@ const uz: typeof ru = {
     numbers: "Sonlar — vergul yoki nuqta bilan: 1,8 yoki 1.8.",
     stones: "Xuddi shu nomdagi tosh (registrdan qat’i nazar) qayta yuklanmaydi.",
     stock: "Plitalar, maydon yoki ikkalasini kiriting. Maydon bo‘sh bo‘lsa — plitalar va o‘lchamdan hisoblanadi. Blok va mo‘ljal — ombor xaritasidagidek.",
+    arrivedAt: "Kelgan sana — KK.OO.YYYY, bo‘sh — bugun.",
     clients: "Turi: Xususiy yoki Kompaniya (bo‘sh — Xususiy). Hujjatlar tili: RU yoki UZ (bo‘sh — RU). Mavjud telefon yuklanmaydi.",
   },
 };

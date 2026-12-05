@@ -17,6 +17,7 @@ import {
 import { validateNewClient } from "@/lib/validators/sale-client";
 import { normalizeClientPhone, type ClientType } from "@/lib/clients";
 import { normalizeNumberCell, type SheetRecord } from "@/lib/import/columns";
+import { todayTashkentISO } from "@/lib/datetime";
 
 export type RowStatus = "add" | "exists" | "error";
 
@@ -131,8 +132,56 @@ export interface ValidStockRow {
   data: ValidIntake;
 }
 
-/** Строка остатков → форма приёмки (однородная партия, одна локация). */
-export function stockIntakeInput(rec: SheetRecord, stoneTypeId: string): IntakeInput {
+/** Самая ранняя принимаемая дата прихода. */
+export const MIN_ARRIVAL_DATE = "2000-01-01";
+
+export type ArrivalDateResult =
+  | { ok: true; iso: string }
+  | { ok: false; error: "format" | "future" | "tooOld" };
+
+/**
+ * «Дата прихода» из ячейки → «ГГГГ-ММ-ДД»; пусто → "" (приёмка поставит
+ * сегодня). Принимает «05.12.2026», «5.12.2026» и «2026-12-05» (так
+ * приходит настоящая дата-ячейка Excel, см. cellText). Несуществующая дата
+ * (31.02), позже `today` (Ташкент) или раньше 2000 года — ошибка.
+ */
+export function parseArrivalDate(raw: string, today: string): ArrivalDateResult {
+  const s = raw.trim();
+  if (s === "") return { ok: true, iso: "" };
+  let y: number;
+  let m: number;
+  let d: number;
+  const dmy = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(s);
+  const ymd = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(s);
+  if (dmy) [d, m, y] = [Number(dmy[1]), Number(dmy[2]), Number(dmy[3])];
+  else if (ymd) [y, m, d] = [Number(ymd[1]), Number(ymd[2]), Number(ymd[3])];
+  else return { ok: false, error: "format" };
+  const date = new Date(Date.UTC(y, m - 1, d));
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) {
+    return { ok: false, error: "format" };
+  }
+  const iso = date.toISOString().slice(0, 10);
+  if (iso > today) return { ok: false, error: "future" };
+  if (iso < MIN_ARRIVAL_DATE) return { ok: false, error: "tooOld" };
+  return { ok: true, iso };
+}
+
+/** «2026-12-05» → «05.12.2026» (подпись строки в превью). */
+function displayDate(iso: string): string {
+  const [y, m, d] = iso.split("-");
+  return `${d}.${m}.${y}`;
+}
+
+/**
+ * Строка остатков → форма приёмки (однородная партия, одна локация).
+ * `arrivedAt` — уже проверенная дата «ГГГГ-ММ-ДД» (parseArrivalDate); пусто —
+ * сегодня, как в ручной приёмке.
+ */
+export function stockIntakeInput(
+  rec: SheetRecord,
+  stoneTypeId: string,
+  arrivedAt = "",
+): IntakeInput {
   const area = normalizeNumberCell(v(rec, "area"));
   return {
     stoneTypeId,
@@ -150,7 +199,7 @@ export function stockIntakeInput(rec: SheetRecord, stoneTypeId: string): IntakeI
     widthMm: normalizeNumberCell(v(rec, "width")),
     thicknessMm: normalizeNumberCell(v(rec, "thickness")),
     supplierNote: v(rec, "note"),
-    arrivedAt: "",
+    arrivedAt,
     locations: [
       {
         block: v(rec, "block"),
@@ -175,17 +224,28 @@ export function validateStockRows(
      * ключи «loc-{i}-block» / «loc-{i}-landmark».
      */
     gridErrors: Readonly<Record<string, string>>;
+    /** «Сегодня» (ГГГГ-ММ-ДД) для проверки даты прихода; по умолчанию — Ташкент. */
+    today?: string;
   },
   locale: Locale = "ru",
 ): Validated<ValidStockRow> {
   const t = importDict[locale].row;
   const reports: RowReport[] = [];
   const valid: Validated<ValidStockRow>["valid"] = [];
+  const today = ctx.today ?? todayTashkentISO();
+  const arrivalErrors = {
+    format: t.arrivedFormat,
+    future: t.arrivedFuture,
+    tooOld: t.arrivedTooOld,
+  } as const;
 
   records.forEach((rec, i) => {
     const stoneRaw = v(rec, "stone");
     const block = v(rec, "block");
-    const label = [stoneRaw || "—", block].filter(Boolean).join(" · ");
+    const arrivedRaw = v(rec, "arrivedAt");
+    const arrival = parseArrivalDate(arrivedRaw, today);
+    const arrivedLabel = arrival.ok ? (arrival.iso ? displayDate(arrival.iso) : "") : arrivedRaw;
+    const label = [stoneRaw || "—", block, arrivedLabel].filter(Boolean).join(" · ");
     const messages: string[] = [];
 
     let stone: StoneRef | null = null;
@@ -202,7 +262,10 @@ export function validateStockRows(
 
     // Те же правила, что у формы приёмки; id-заглушка, если камень не найден,
     // — чтобы показать и остальные ошибки строки за один проход.
-    const res = validateIntake(stockIntakeInput(rec, stone?.id ?? "-"), locale);
+    const res = validateIntake(
+      stockIntakeInput(rec, stone?.id ?? "-", arrival.ok ? arrival.iso : ""),
+      locale,
+    );
     if (!res.ok) {
       // Локация в строке одна и несёт весь объём партии: её «плит/м² здесь» и
       // сверка раскладки — лишь эхо ошибки количества, человеку их не показываем.
@@ -215,6 +278,7 @@ export function validateStockRows(
       const g = ctx.gridErrors[`loc-${i}-block`] ?? ctx.gridErrors[`loc-${i}-landmark`];
       if (g) messages.push(g);
     }
+    if (!arrival.ok) messages.push(arrivalErrors[arrival.error]);
 
     if (messages.length > 0 || !res.ok || !stone) {
       reports.push({ row: rec.row, status: "error", label, reason: joinReasons(messages) });

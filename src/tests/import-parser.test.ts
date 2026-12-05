@@ -203,3 +203,104 @@ describe("шаблон", () => {
     expect(matchHeaders("clients", header).missing).toEqual([]);
   });
 });
+
+describe("остатки: «Дата прихода»", () => {
+  const STOCK_REQUIRED = ["Вид камня *", "Толщина, см *", "Длина плиты, см *", "Ширина плиты, см *", "Блок *"];
+
+  /** Книга с колонкой даты: значение ячейки как есть (Date, число с форматом, текст). */
+  async function dateBook(cells: { value: ExcelJS.CellValue; numFmt?: string }[]): Promise<Uint8Array> {
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet("Остатки");
+    ws.addRow([...STOCK_REQUIRED, "Дата прихода"]);
+    cells.forEach((c, i) => {
+      const row = ws.getRow(i + 2);
+      row.values = ["Оникс", 2, 280, 160, "A"];
+      const cell = row.getCell(6);
+      cell.value = c.value;
+      if (c.numFmt) cell.numFmt = c.numFmt;
+      row.commit();
+    });
+    return new Uint8Array(await wb.xlsx.writeBuffer());
+  }
+
+  it("колонка необязательна: заголовок «Дата прихода» и узбекский «Kelgan sana»", () => {
+    expect(importDict.ru.columns.stock.arrivedAt).toBe("Дата прихода");
+    expect(importDict.uz.columns.stock.arrivedAt).toBe("Kelgan sana");
+    expect(matchHeaders("stock", [...STOCK_REQUIRED, "Kelgan sana"]).index.arrivedAt).toBe(5);
+    expect(matchHeaders("stock", [...STOCK_REQUIRED, "дата ПРИХОДА"]).index.arrivedAt).toBe(5);
+    const without = matchHeaders("stock", STOCK_REQUIRED);
+    expect(without.missing).toEqual([]);
+    expect(without.index.arrivedAt).toBeUndefined();
+  });
+
+  it("настоящая дата-ячейка Excel → ГГГГ-ММ-ДД в любом поясе сервера (05.12.2026 не становится 04.12)", async () => {
+    const bytes = await dateBook([
+      // Как exceljs/Excel хранят дату: полночь UTC.
+      { value: new Date(Date.UTC(2026, 11, 5)) },
+      // Серийный номер Excel (46361 = 05.12.2026) с форматом даты — так приходят файлы из Excel.
+      { value: 46361, numFmt: "dd.mm.yyyy" },
+      // Дата со временем поздно вечером — день тот же.
+      { value: new Date(Date.UTC(2026, 11, 5, 23, 59)), numFmt: "dd.mm.yyyy hh:mm" },
+      { value: new Date(Date.UTC(2026, 0, 1)), numFmt: "dd.mm.yyyy" },
+    ]);
+    const prevTz = process.env.TZ;
+    try {
+      for (const tz of ["UTC", "Asia/Tashkent", "America/Los_Angeles", "Pacific/Kiritimati", "Pacific/Pago_Pago"]) {
+        process.env.TZ = tz;
+        const parsed = await parseImportFile("stock", bytes);
+        expect(parsed.ok, tz).toBe(true);
+        if (!parsed.ok) return;
+        expect(parsed.records.map((r) => r.values.arrivedAt), tz).toEqual([
+          "2026-12-05",
+          "2026-12-05",
+          "2026-12-05",
+          "2026-01-01",
+        ]);
+      }
+    } finally {
+      if (prevTz === undefined) delete process.env.TZ;
+      else process.env.TZ = prevTz;
+    }
+  });
+
+  it("текстовая дата читается как есть (разбирает проверка строк)", async () => {
+    const bytes = await dateBook([
+      { value: "05.12.2026" },
+      { value: "5.12.2026" },
+      { value: " 2026-12-05 " },
+      { value: null },
+    ]);
+    const parsed = await parseImportFile("stock", bytes);
+    expect(parsed.ok && parsed.records.map((r) => r.values.arrivedAt)).toEqual([
+      "05.12.2026",
+      "5.12.2026",
+      "2026-12-05",
+      "",
+    ]);
+  });
+
+  it("шаблон: колонка после «Примечание», текстовый формат, пример с датой и пометкой «пусто — сегодня»", async () => {
+    const keys = IMPORT_COLUMNS.stock as readonly string[];
+    expect(keys.indexOf("arrivedAt")).toBe(keys.indexOf("note") + 1);
+    const bytes = await buildTemplate("stock");
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(bytes as unknown as ArrayBuffer);
+    const col = keys.indexOf("arrivedAt") + 1;
+
+    const data = wb.worksheets[0];
+    expect(cellText(data.getRow(1).getCell(col).value)).toBe("Дата прихода");
+    // Не обязательная — заголовок не жирный.
+    expect(data.getRow(1).getCell(col).font?.bold).toBeFalsy();
+    // Текст: Excel не переделает «05.12.2026» в дату по своей локали.
+    expect(data.getColumn(col).numFmt).toBe("@");
+
+    const ex = wb.getWorksheet("Пример")!;
+    expect(cellText(ex.getRow(1).getCell(col).value)).toBe("Дата прихода");
+    expect(cellText(ex.getRow(2).getCell(col).value)).toMatch(/^\d{2}\.\d{2}\.\d{4}$/);
+    expect(cellText(ex.getRow(3).getCell(col).value)).toBe("");
+    const texts: string[] = [];
+    ex.eachRow((r) => texts.push(cellText(r.getCell(1).value)));
+    expect(texts).toContain(importDict.ru.notes.arrivedAt);
+    expect(importDict.ru.notes.arrivedAt).toContain("пусто — сегодня");
+  });
+});
