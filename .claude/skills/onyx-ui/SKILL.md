@@ -83,6 +83,7 @@ Everything lives in `src/components/ui/` (ТЗ №20 §7, stage 3 done 2026-11-1
 - **Tabs** — link tabs, honey 2px underline, optional `count`.
 - **Table** — CSS classes `.onyx-table-wrap` + `.onyx-table` (stone-100 header 12px, line rows, hover, `data-selected` row = honey-soft + 3px strip). Numbers right-aligned, codes `font-mono`.
 - **Badge** — statuses + `type-sale` / `type-sample` / `type-showroom` outline badges.
+- **CollapsibleList** — long list inside a read/accounting view (patterns of a batch, places, slabs, history changes): one summary line + chevron, full list on click (native `<details>`, works in server components). `count ≤ 1` → no chevron, the item is shown as is. Summary strings come from `src/lib/list-summary.ts` (`patternSummaryLine`, `locationsSummaryLine`, `countRu`). Not for forms where the user enters the list.
 - **Card**, **Alert**, **Modal** (`size="lg"` = 640px; buttons bottom-right: secondary «Отмена» + main), **toast**, **EmptyState** (title + 1–2 lines + action, texts verbatim), **Skeleton** (stone-100, no animation), **Icons** (16px, stroke 1.5; never emoji).
 
 ## 3. Layout shell

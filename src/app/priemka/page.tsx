@@ -74,7 +74,20 @@ export default async function PriemkaPage({
         widthMm: true,
         thicknessMm: true,
         stoneType: { select: { name: true } },
-        _count: { select: { patterns: true } },
+        // W1-B — узоры для строки-сводки и раскрывающегося списка в «Ранее
+        // принятых партиях» (только отображение, без расчёта остатка).
+        patterns: {
+          orderBy: { createdAt: "asc" },
+          select: {
+            id: true,
+            description: true,
+            thicknessMm: true,
+            lengthMm: true,
+            widthMm: true,
+            slabsCount: true,
+            areaM2: true,
+          },
+        },
       },
     }),
   ]);
@@ -112,7 +125,15 @@ export default async function PriemkaPage({
     widthMm: b.widthMm,
     thicknessMm: thicknessToNumber(b.thicknessMm),
     supplierNote: b.supplierNote,
-    patternCount: b._count.patterns,
+    patterns: b.patterns.map((p) => ({
+      id: p.id,
+      description: p.description,
+      thicknessMm: thicknessToNumber(p.thicknessMm),
+      lengthMm: p.lengthMm,
+      widthMm: p.widthMm,
+      slabsCount: p.slabsCount,
+      areaM2: Number(p.areaM2),
+    })),
   }));
 
   return (
