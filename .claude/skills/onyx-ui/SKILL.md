@@ -76,25 +76,41 @@ There is no dark theme: only the sidebar is dark.
 
 Everything lives in `src/components/ui/` (ТЗ №20 §7, stage 3 done 2026-11-12):
 
-- **Button** — `primary` (black ink, hover onyx-800) · `secondary` (marble + line-strong) · `ghost` (honey-ink text link) · `danger` (marble + carnelian outline). 36px desktop / 44px phone. `pending` prop = 14px spinner + disabled. `buttonClass()` for links. In a plain `<form action>` use **SubmitButton** (useFormStatus → pending).
-- **Field** — label 12px ink-2, `required` adds a carnelian `*` via CSS, `suffix` puts the unit inside the field («см», «м²»), hint/error 12px. Exports `inputClass`, `labelClass`, `hintClass`, `errorClass`.
+- **Button** — `primary` (black ink, hover onyx-800) · `secondary` (marble + line-strong) · `ghost` (honey-ink text link) · `danger` (marble + carnelian outline). Sizes (touch / mouse, see «Touch vs mouse» below): `lg` 52px 16px semibold / 44px — the ONE main action of a screen; `md` (default) 44px / 36px; `sm` row actions 36px / 32px. `pending` prop = 14px spinner + disabled. `buttonClass(variant, size)` for links. In a plain `<form action>` use **SubmitButton** (useFormStatus → pending; takes `size` too).
+- **Field** — label 12px ink-2, `required` adds a carnelian `*` via CSS, `suffix` puts the unit inside the field («см», «м²»), hint/error 12px. Exports `inputClass` (44px + 16px on touch, 36px + 14px with a mouse), `labelClass`, `hintClass`, `errorClass`.
 - **SearchResults** + `Highlight` — the one look for client/block/batch search results (rows 36px, match bold). Search logic stays in the form.
-- **SegmentedControl** — mode switch (stone-100 track, marble selected), `hint` = one line under it.
-- **Tabs** — link tabs, honey 2px underline, optional `count`.
+- **SegmentedControl** — mode switch (stone-100 track, marble selected), 44px segments on touch / 32px with a mouse, `hint` = one line under it.
+- **Tabs** — link tabs, honey 2px underline, optional `count`; 44px on touch / 40px with a mouse.
 - **Table** — CSS classes `.onyx-table-wrap` + `.onyx-table` (stone-100 header 12px, line rows, hover, `data-selected` row = honey-soft + 3px strip). Numbers right-aligned, codes `font-mono`.
 - **Badge** — statuses + `type-sale` / `type-sample` / `type-showroom` outline badges.
 - **CollapsibleList** — long list inside a read/accounting view (patterns of a batch, places, slabs, history changes): one summary line + chevron, full list on click (native `<details>`, works in server components). `count ≤ 1` → no chevron, the item is shown as is. Summary strings come from `src/lib/list-summary.ts` (`patternSummaryLine`, `locationsSummaryLine`, `countRu`). Not for forms where the user enters the list.
 - **Card**, **Alert**, **Modal** (`size="lg"` = 640px; buttons bottom-right: secondary «Отмена» + main), **toast**, **EmptyState** (title + 1–2 lines + action, texts verbatim), **Skeleton** (stone-100, no animation), **Icons** (16px, stroke 1.5; never emoji).
 
+### Touch vs mouse — sizes follow the pointer, not the width
+
+`globals.css` defines `@custom-variant desk (@media (hover: hover) and (pointer: fine))`.
+
+- **Control sizes step down only with `desk:`** — never with `md:`. An iPad (820px, finger) must get phone-size controls. Write the touch size first, then the mouse size: `min-h-11 desk:min-h-9`, `text-base desk:text-sm`.
+- Touch (phone AND tablet): controls ≥44px, `input`/`select`/`textarea` text 16px (iOS zooms any field under 16px). `globals.css` also forces `font-size: max(16px, 1em)` on fields on touch as a safety net — do not rely on it; use `inputClass`.
+- Mouse: compact 36px controls, 14px fields.
+- **Layout stays width-based**: columns, sidebar vs bottom bar, gutters keep `md:` / `lg:` / `xl:`.
+- Sticky bottom CTA: sticky on touch (phone and tablet), static with a mouse — `desk:static`, not `md:static`.
+- Checkbox / radio: 20px on touch (globals.css), browser default with a mouse.
+- Viewport (`layout.tsx`): `device-width`, `viewportFit: "cover"` (safe-area insets work), `themeColor` onyx-950; never `maximumScale`. PWA icons: `public/icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png` (generated from `public/icon.svg`).
+
 ## 3. Layout shell
 
-`src/app/layout.tsx` is the whole shell: `OfflineBanner` → `Nav` (fixed 256px `md:` and up) → content `min-h-screen pb-20 md:pb-0 md:pl-64` → `BottomTabBar` (`md:hidden`).
+`src/app/layout.tsx` is the whole shell: `OfflineBanner` → `Nav` (fixed 240px `md:` and up, 64px when collapsed) → content `min-h-screen pb-20 md:pb-0 md:pl-60` → `BottomTabBar` (`md:hidden`).
 
 **Page width — one rule:** content pages use `max-w-5xl`; forms use `max-w-2xl`. Today there are four different widths (`max-w-6xl / 5xl / 3xl / xl`), which is why `/prodazha` renders a 576px column on a 1440px screen. New pages pick one of the two; when you touch an old page, migrate it.
 
-**Navigation groups.** `Управление` is a flat 12-item dump. Group by meaning: **Склад** (поиск, приёмка, разбить, карта, фотозапросы) · **Продажи** (продажа, бронь, отгрузки, шоу-рум, образцы) · **Справочники** (клиенты, объекты, заявки) · **Учёт и доступ** (сводка, должники, история, сотрудники).
+**Navigation groups** (`NAV_GROUPS` in `src/components/nav-items.tsx`): **Склад** (приёмка, карта, разбить, поиск, фотозапросы) · **Продажи** (продажа, бронь, отгрузки, образцы, шоу-рум, должники, сводка) · **Справочники** (клиенты, объекты, партнёры, подборки, каталог) · **Контроль** (история, заявки, мои заявки, сотрудники, импорт). «Справочники» and «Контроль» are rare and collapsible in the sidebar (`src/lib/nav-tabs.ts`): collapsed by default unless they hold one of the role's daily tabs or the current page; the user's choice is remembered (`localStorage onyx-nav-groups`). The owner's sidebar must fit 1440×900 without scrolling.
 
-**Mobile reachability.** `bottomTabItems()` shows only 4 of ~17 sections, and logout exists only in the desktop sidebar. Any nav change must keep every role-visible section reachable on a phone — via an «Ещё» tab or drawer — and must keep an account/logout affordance on mobile.
+**Sidebar** is expanded with labels by default on tablet and desktop; the user can collapse it to icons (remembered separately for <1280px and ≥1280px). Items are 44px on touch, 36px with a mouse.
+
+**Phone bottom bar = 4 daily sections of the role + «Ещё»** (`ROLE_TABS` in `src/lib/nav-tabs.ts`): складчик / зав. складом — Отгрузки · Приёмка · Поиск · Разбить; менеджер — Поиск · Продажа · Бронь · Клиенты; владелец — Сводка · Продажа · Должники · Поиск; партнёр — Каталог · Мои заявки. «Ещё» is a bottom sheet: account name + «Выйти» and the RU|UZ switch on top, then Главная and the remaining sections by group — never a tab already in the bar; rows ≥48px; closes on backdrop tap, Esc, handle tap, swipe down and navigation. Any nav change must keep every role-visible section reachable on a phone.
+
+**Icons:** every nav section has its own icon — no two sections share one (guarded by `src/tests/nav-role-tabs.test.tsx`).
 
 ---
 
@@ -127,7 +143,7 @@ These rules exist because each was a real, shipped bug.
 
 The складчик uses this on a phone, outdoors, in sun, sometimes with gloves and dusty hands.
 
-- Touch targets ≥44px; on primary field screens (приёмка, разбит, singan, поиск) aim for 56–60px.
+- Touch targets ≥44px (phone and tablet — see «Touch vs mouse»); the screen's main action uses Button `size="lg"` (52px).
 - Numeric fields set `inputMode` (`decimal` / `numeric`), never `type="number"` — the spinner and scroll-wheel edits are hazards.
 - One primary action per screen, sticky at the bottom on mobile.
 - A long form is a sequence of short steps, not a 3800px scroll (`/priemka` is that today).

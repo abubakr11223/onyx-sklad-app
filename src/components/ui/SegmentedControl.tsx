@@ -3,7 +3,7 @@
 // Onyx UI — сегмент-контрол (ТЗ №20 §7.2): переключатель режимов
 // («Плита / Бой в партии», «Из партии / Готовая плита / Бой»). Фон stone-100,
 // выбранный сегмент — marble с рамкой line. Пояснение режима — строкой под
-// ним (передаётся через `hint`).
+// ним (передаётся через `hint`). Сегмент 44px на касании, 32px с мышью (`desk:`).
 
 import type { ReactNode } from "react";
 
@@ -42,7 +42,7 @@ export default function SegmentedControl<T extends string>({
               aria-checked={on}
               onClick={() => onChange(o.value)}
               className={[
-                "min-h-10 flex-1 rounded-[0.3125rem] border px-3 text-sm font-medium transition-colors duration-150 md:min-h-8",
+                "min-h-11 flex-1 rounded-[0.3125rem] border px-3 text-sm font-medium transition-colors duration-150 desk:min-h-8",
                 "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-honey-soft",
                 on
                   ? "border-line bg-marble text-ink"

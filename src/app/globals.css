@@ -96,6 +96,12 @@
    запоминается — см. Nav.tsx и скрипт в layout.tsx). */
 @custom-variant nav-collapsed (&:where([data-nav="collapsed"], [data-nav="collapsed"] *));
 
+/* Размер контролов зависит от УКАЗАТЕЛЯ, а не от ширины экрана (ТЗ U1).
+   `desk:` — мышь/тачпад (hover + точный указатель): компактные 36px / 14px.
+   Без него — палец (телефон И планшет): 44px+ и 16px в полях (iOS не зумит).
+   Колонки и боковое меню по-прежнему решают брейкпоинты ширины (md:, xl:). */
+@custom-variant desk (@media (hover: hover) and (pointer: fine));
+
 /* Базовый вид: бумажный фон + графитовый текст на весь документ. */
 @layer base {
   :root {
@@ -145,6 +151,15 @@
   input[type="radio"] {
     accent-color: var(--color-ink);
   }
+  /* Палец: 20px вместо 13px браузера (подпись рядом — тоже зона нажатия).
+     Утилита на самом элементе (size-4 и т.п.) по-прежнему побеждает. */
+  @media not all and (hover: hover) and (pointer: fine) {
+    input[type="checkbox"],
+    input[type="radio"] {
+      width: 1.25rem;
+      height: 1.25rem;
+    }
+  }
 
   /* 7.3 Таблица. Контейнер: .onyx-table-wrap (marble, рамка, 10px,
      горизонтальная прокрутка внутри — не у страницы). */
@@ -187,6 +202,28 @@
   .onyx-skeleton {
     background: var(--color-stone-100);
     border-radius: var(--radius-badge);
+  }
+}
+
+/* Страховка от автозума iOS: на касании текст в полях не меньше 16px, даже
+   если экран задал полю text-sm / text-xs. Вне слоёв — побеждает утилиты.
+   1em = размер родителя: поле в крупном блоке остаётся крупным. */
+@media not all and (hover: hover) and (pointer: fine) {
+  input:not(
+      [type="checkbox"],
+      [type="radio"],
+      [type="range"],
+      [type="file"],
+      [type="color"],
+      [type="button"],
+      [type="submit"],
+      [type="reset"],
+      [type="image"],
+      [type="hidden"]
+    ),
+  select,
+  textarea {
+    font-size: max(16px, 1em);
   }
 }
 
@@ -290,6 +327,11 @@
 }
 .onyx-modal-lg {
   width: 640px;
+}
+/* Низкий экран / открытая клавиатура: карточка прокручивается внутри. */
+.onyx-modal {
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
 }
 @keyframes onyx-fade {
   from {

@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import Script from "next/script";
 import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
@@ -39,10 +39,22 @@ const plexMono = IBM_Plex_Mono({
 
 // Свёрнутое боковое меню (ТЗ №20 §6.1) — выставить ДО первой отрисовки,
 // иначе меню «прыгает» из широкого в узкое. Только чтение localStorage.
-// ТЗ №21 А9: на планшете (768–1023px) меню по умолчанию свёрнуто до 64px;
-// выбор пользователя запоминается отдельно для планшета и для десктопа.
+// Аудит U1: меню по умолчанию раскрыто с подписями везде, и на планшете
+// (768–1279px) тоже; свернуть — только выбором пользователя, который
+// запоминается отдельно для планшета и для десктопа (ТЗ №21 А9, Nav.tsx).
 const NAV_STATE_SCRIPT =
-  "try{var t=window.innerWidth<1024,v=localStorage.getItem(t?'onyx-nav-tablet':'onyx-nav');if(t?v!=='open':v==='collapsed')document.documentElement.dataset.nav='collapsed'}catch(e){}";
+  "try{var t=window.innerWidth<1280;if(localStorage.getItem(t?'onyx-nav-tablet':'onyx-nav')==='collapsed')document.documentElement.dataset.nav='collapsed'}catch(e){}";
+
+// Экран телефона: ширина устройства, без запрета масштабирования (масштаб
+// пальцами остаётся — доступность), viewportFit cover — работают
+// env(safe-area-inset-*) (нижняя панель над полоской iPhone). Цвет строки
+// состояния — onyx-950, как боковое меню и экран входа.
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#16130F",
+};
 
 // Заголовок и описание — на языке интерфейса (docs/i18n.md). Страницы со
 // своим title переопределяют только его.
@@ -52,6 +64,14 @@ export async function generateMetadata(): Promise<Metadata> {
     title: m.appTitle,
     description: m.appDescription,
     manifest: "/manifest.webmanifest", // §7/§8 — PWA (устанавливаемое приложение)
+    // PNG из public/icon.svg (iOS не берёт SVG для «На экран Домой»).
+    icons: {
+      icon: [
+        { url: "/icon.svg", type: "image/svg+xml" },
+        { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+      ],
+      apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+    },
   };
 }
 
