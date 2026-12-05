@@ -453,7 +453,7 @@ const uz: typeof ru = {
   photoOf: (label: string) => `Foto — ${label}`,
   noPhoto: "fotosiz",
   piecesTitle: "Siniq va qoldiqlar",
-  pcs: (n: number) => `${n} dona`,
+  pcs: (n: number) => `${n} ta`,
   gabarit: "Gabarit",
   thicknessWord: "qalinlik",
   drawingAlt: "Chizma (o‘lchamlar)",

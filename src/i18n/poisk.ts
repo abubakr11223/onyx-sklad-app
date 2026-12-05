@@ -190,7 +190,7 @@ const uz: typeof ru = {
   plateAndBatches: "Butun plitalar va partiyalar",
   inStockTitle: "Mavjud",
   labelFormat: "Yorliq formati",
-  fmtA4: "A4 varaq · 12 dona",
+  fmtA4: "A4 varaq · 12 ta",
   fmtLabel: "Yorliq 60×40",
   printChecked: "Belgilanganlarga QR chop etish",
   searchContinues: "Qidiruv davom etmoqda",
