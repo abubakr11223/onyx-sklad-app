@@ -6,6 +6,7 @@
 import { NextResponse } from "next/server";
 import { SESSION_COOKIE, signSessionToken, verifyMagicLinkToken } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { LOCALE_COOKIE, LOCALE_COOKIE_OPTIONS, userLocale } from "@/lib/i18n/locale";
 import {
   consumeMagicLinkJti,
   pruneExpiredMagicJti,
@@ -43,7 +44,7 @@ export async function GET(req: Request): Promise<Response> {
     // Аудит ТЗ №7 #9 — tashiб qo'yamiz tokenVersion (session-token эпохи).
     const user = await db.user.findFirst({
       where: { id: result.userId, isActive: true },
-      select: { id: true, tokenVersion: true },
+      select: { id: true, tokenVersion: true, locale: true },
     });
     if (!user) return failRedirect();
 
@@ -63,6 +64,8 @@ export async function GET(req: Request): Promise<Response> {
       secure: process.env.NODE_ENV === "production",
       maxAge: THIRTY_DAYS,
     });
+    // Язык из профиля — как при входе по паролю (login/actions.ts).
+    res.cookies.set(LOCALE_COOKIE, userLocale(user), LOCALE_COOKIE_OPTIONS);
     return res;
   } catch (err) {
     console.error("[login/tg] xato:", err);

@@ -114,9 +114,11 @@ describe("loginWithPassword — timing-oracle himoyasi", () => {
       loginWithPassword(fd({ email: "real@example.com", password: "rightpass" })),
     ).rejects.toThrow(RedirectError);
 
-    expect(cookieSet).toHaveBeenCalledTimes(1);
+    // Sessiya cookie — bir marta; ikkinchisi — til (onyx_lang, profildan, docs/i18n.md).
+    expect(cookieSet).toHaveBeenCalledTimes(2);
     const [name] = cookieSet.mock.calls[0];
     expect(name).toBe("onyx_session");
+    expect(cookieSet.mock.calls[1].slice(0, 2)).toEqual(["onyx_lang", "ru"]);
   });
 
   // ТЗ №7 #22 — раньше passwordHash=null branch (Telegram-only юзер) возвращал

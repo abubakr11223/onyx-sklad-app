@@ -5,6 +5,8 @@
 // Web Share (моб.) → fallback: копирование абсолютной ссылки в буфер.
 
 import { useState } from "react";
+import { useLocale } from "@/lib/i18n/client";
+import common from "@/i18n/common";
 
 type Status = "idle" | "copied" | "shared" | "err";
 
@@ -17,6 +19,7 @@ export default function SharePhotoButton({
   title: string;
 }) {
   const [status, setStatus] = useState<Status>("idle");
+  const m = common[useLocale()];
 
   function absoluteUrl(): string {
     return `${window.location.origin}/api/photo/${photoId}`;
@@ -76,28 +79,20 @@ export default function SharePhotoButton({
 
   const label =
     status === "copied"
-      ? "Ссылка скопирована"
+      ? m.shareCopied
       : status === "shared"
-        ? "Отправлено"
+        ? m.shareSent
         : status === "err"
-          ? "Не удалось"
-          : "Клиенту";
+          ? m.shareFailed
+          : m.shareToClient;
 
   return (
     <button
       type="button"
       onClick={() => void onShare()}
       className="max-w-[4.5rem] truncate text-left text-[11px] font-medium leading-tight text-gold-deep hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-1 focus-visible:ring-offset-paper"
-      title={
-        status === "idle"
-          ? "Поделиться фото с клиентом (ссылка)"
-          : undefined
-      }
-      aria-label={
-        status === "idle"
-          ? `Отправить клиенту фото: ${title}`
-          : label
-      }
+      title={status === "idle" ? m.shareTitle : undefined}
+      aria-label={status === "idle" ? m.shareAria(title) : label}
     >
       {label}
     </button>

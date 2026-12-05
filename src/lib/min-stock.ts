@@ -37,6 +37,7 @@ import {
   getBatchReservationHolds,
 } from "./batch-remainders";
 import type { SendResult } from "./telegram";
+import type { Locale } from "./i18n/locale";
 
 export type MinStockUnit = "SLABS" | "AREA_M2";
 
@@ -121,18 +122,20 @@ function slabsWord(n: number): string {
   return "плит";
 }
 
-/** «4 плиты» / «12,5 м²». */
-export function formatStockQty(qty: number, unit: MinStockUnit): string {
+/** «4 плиты» / «12,5 м²» (uz: «4 plita» / «12,5 m²» — docs/i18n.md). */
+export function formatStockQty(qty: number, unit: MinStockUnit, locale: Locale = "ru"): string {
   if (unit === "SLABS") {
     const n = Math.max(0, Math.floor(qty));
-    return `${n} ${slabsWord(n)}`;
+    return locale === "uz" ? `${n} plita` : `${n} ${slabsWord(n)}`;
   }
-  return `${m2Fmt.format(Math.max(0, qty))} м²`;
+  return `${m2Fmt.format(Math.max(0, qty))} ${locale === "uz" ? "m²" : "м²"}`;
 }
 
 /** Порог для показа: «10» (плиты) / «20 м²». */
-export function formatThreshold(t: MinStockThreshold): string {
-  return t.unit === "SLABS" ? qtyFmt.format(t.qty) : `${m2Fmt.format(t.qty)} м²`;
+export function formatThreshold(t: MinStockThreshold, locale: Locale = "ru"): string {
+  return t.unit === "SLABS"
+    ? qtyFmt.format(t.qty)
+    : `${m2Fmt.format(t.qty)} ${locale === "uz" ? "m²" : "м²"}`;
 }
 
 /** «Травертин Классик: осталось 4 плиты (порог 10)» (§4). */

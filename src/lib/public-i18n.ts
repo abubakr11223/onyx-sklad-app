@@ -1,31 +1,37 @@
 // ТЗ №20 H (§9.3) — язык публичных страниц: русский и узбекский (латиница).
 //
-// Только публичные страницы: карточка по QR /k/<код>, каталог /katalog и
-// подборка /podborka/<код> (часть I). Интерфейс сотрудников НЕ переводится:
-// у них всё по-русски, как раньше. Названия камней не переводятся — «как в системе».
+// Публичные страницы: карточка по QR /k/<код>, каталог /katalog и подборка
+// /podborka/<код> (часть I). Интерфейс сотрудников переводится отдельно
+// (src/lib/i18n + src/i18n, docs/i18n.md); тип языка и cookie — общие, отсюда
+// они реэкспортируются. Названия камней не переводятся — «как в системе».
 //
 // Выбор языка: cookie (переключатель вверху страницы) → Accept-Language
 // браузера → русский. Модуль чистый: без next/headers, без БД — страница сама
 // передаёт сюда заголовок и cookie, а тесты проверяют правила без сервера.
 
-export type PublicLocale = "ru" | "uz";
+import {
+  DEFAULT_LOCALE,
+  LOCALES,
+  LOCALE_COOKIE,
+  LOCALE_COOKIE_MAX_AGE,
+  LOCALE_LABEL,
+  isLocale,
+  type Locale,
+} from "@/lib/i18n/locale";
 
-export const PUBLIC_LOCALES: readonly PublicLocale[] = ["ru", "uz"] as const;
-export const DEFAULT_PUBLIC_LOCALE: PublicLocale = "ru";
+export type PublicLocale = Locale;
 
-/** Cookie с выбором языка (год; httpOnly не нужен — секрета нет). */
-export const PUBLIC_LOCALE_COOKIE = "onyx_lang";
-export const PUBLIC_LOCALE_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
+export const PUBLIC_LOCALES: readonly PublicLocale[] = LOCALES;
+export const DEFAULT_PUBLIC_LOCALE: PublicLocale = DEFAULT_LOCALE;
+
+/** Cookie с выбором языка — одна на всё приложение (src/lib/i18n/locale.ts). */
+export const PUBLIC_LOCALE_COOKIE = LOCALE_COOKIE;
+export const PUBLIC_LOCALE_COOKIE_MAX_AGE = LOCALE_COOKIE_MAX_AGE;
 
 /** Подпись кнопки переключателя — на «своём» языке. */
-export const PUBLIC_LOCALE_LABEL: Record<PublicLocale, string> = {
-  ru: "Русский",
-  uz: "O‘zbekcha",
-};
+export const PUBLIC_LOCALE_LABEL: Record<PublicLocale, string> = LOCALE_LABEL;
 
-export function isPublicLocale(v: unknown): v is PublicLocale {
-  return v === "ru" || v === "uz";
-}
+export const isPublicLocale: (v: unknown) => v is PublicLocale = isLocale;
 
 /**
  * Язык браузера из Accept-Language. Учитывает q-веса; из списка берётся

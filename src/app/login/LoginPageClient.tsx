@@ -18,6 +18,9 @@ import dynamic from "next/dynamic";
 import { useState } from "react";
 import { loginWithPassword } from "./actions";
 import { StaticLogo } from "@/components/login/StaticLogo";
+import LanguageSwitch from "@/components/LanguageSwitch";
+import { useLocale } from "@/lib/i18n/client";
+import auth from "@/i18n/auth";
 import { useIsWeakDevice } from "@/lib/use-device-heuristic";
 import { useReducedMotion } from "@/lib/use-reduced-motion";
 
@@ -56,6 +59,7 @@ export function LoginPageClient({
   //  2) statik zaif-qurilma (deviceMemory/hardwareConcurrency ≤4) → statik + glow.
   //  3) dinamik FPS probe (Canvas ichida) → onLowFps ishlab ketsa lowFps=true.
   //  4) hech nima ishlamasa → 3D sfera.
+  const m = auth[useLocale()];
   const reducedMotion = useReducedMotion();
   const isWeakDevice = useIsWeakDevice();
   const [lowFps, setLowFps] = useState(false);
@@ -71,6 +75,12 @@ export function LoginPageClient({
     <main
       className="login-root"
     >
+      {/* Язык RU | UZ — справа сверху (та же cookie, что у всего приложения).
+          На телефоне — в потоке над сферой, чтобы не наезжать на неё. */}
+      <LanguageSwitch
+        tone="dark"
+        className="relative z-10 w-28 self-end sm:absolute sm:right-4 sm:top-4"
+      />
       {/* 3D sfera slot — fallback zanjiri (TZ §8):
           reduced-motion → static (animatsiya yo'q)
           weak-device / low-FPS → static glow
@@ -115,17 +125,17 @@ export function LoginPageClient({
       >
         {loginError && (
           <div className="login-alert" role="alert">
-            Неверный логин или пароль.
+            {m.errLogin}
           </div>
         )}
         {throttledError && (
           <div className="login-alert" role="alert">
-            Слишком много попыток. Подождите 15 минут — пароль менять не нужно.
+            {m.errThrottled}
           </div>
         )}
         {magicError && (
           <div className="login-alert" role="alert">
-            Ссылка для входа недействительна или устарела. Запросите новую в Telegram.
+            {m.errMagic}
           </div>
         )}
 
@@ -133,7 +143,7 @@ export function LoginPageClient({
           <input type="hidden" name="next" value={next} />
 
           <label className="login-field">
-            <span className="login-label">Логин (email)</span>
+            <span className="login-label">{m.email}</span>
             <input
               id="email"
               name="email"
@@ -147,7 +157,7 @@ export function LoginPageClient({
           </label>
 
           <label className="login-field">
-            <span className="login-label">Пароль</span>
+            <span className="login-label">{m.password}</span>
             <input
               id="login-password"
               name="password"
@@ -160,22 +170,22 @@ export function LoginPageClient({
           </label>
 
           <button type="submit" className="login-button-primary">
-            Войти
+            {m.submit}
           </button>
         </form>
 
         <div className="login-divider">
           <span className="login-divider-line" />
-          <span className="login-divider-text">складчик — через Telegram</span>
+          <span className="login-divider-text">{m.tgDivider}</span>
           <span className="login-divider-line" />
         </div>
 
         {tgDeepLink ? (
           <a href={tgDeepLink} className="login-button-secondary">
-            Войти через Telegram
+            {m.tgButton}
           </a>
         ) : (
-          <p className="login-tg-hint">Откройте бота и отправьте /login</p>
+          <p className="login-tg-hint">{m.tgHint}</p>
         )}
       </motion.section>
 

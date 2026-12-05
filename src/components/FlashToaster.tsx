@@ -7,25 +7,35 @@
 import { useEffect, useRef } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast, type ToastVariant } from "@/components/ui/toast";
+import { useLocale } from "@/lib/i18n/client";
+import common from "@/i18n/common";
+
+type Messages = (typeof common)["ru"];
 
 type Rule = {
   key: string;
   variant: ToastVariant;
-  // Фиксированный текст, либо взять значение параметра как сообщение (для ошибок).
-  message: string | "@value";
+  // Ключ фиксированного текста в словаре, либо взять значение параметра как
+  // сообщение (для ошибок — текст уже на языке страницы, его готовит сервер).
+  message: "flashPhotoSent" | "flashLeadSent" | "@value";
 };
 
 const RULES: Rule[] = [
-  { key: "photo", variant: "success", message: "Запрос на фото отправлен складчикам" },
+  { key: "photo", variant: "success", message: "flashPhotoSent" },
   { key: "photoErr", variant: "danger", message: "@value" },
-  { key: "lead", variant: "success", message: "Запрос отправлен менеджеру" },
+  { key: "lead", variant: "success", message: "flashLeadSent" },
   { key: "leadErr", variant: "danger", message: "@value" },
 ];
+
+function ruleMessage(r: Rule, raw: string, m: Messages): string {
+  return r.message === "@value" ? raw || m.error : m[r.message];
+}
 
 export default function FlashToaster() {
   const sp = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
+  const m = common[useLocale()];
   // Один показ на комбинацию параметров (StrictMode/повторные рендеры).
   const shown = useRef<string>("");
 
@@ -41,14 +51,10 @@ export default function FlashToaster() {
       const raw = sp.get(r.key) ?? "";
       // W9-A: photo=nodelivery must not look like success (was fixed "отправлен").
       if (r.key === "photo" && raw === "nodelivery") {
-        toast(
-          "Запрос создан, но не доставлен: ни у одного складчика нет Telegram.",
-          "danger",
-        );
+        toast(m.flashPhotoNoDelivery, "danger");
         continue;
       }
-      const msg = r.message === "@value" ? raw || "Ошибка" : r.message;
-      toast(msg, r.variant);
+      toast(ruleMessage(r, raw, m), r.variant);
     }
 
     // Убрать обработанные ключи из URL, остальные сохранить.
@@ -56,7 +62,7 @@ export default function FlashToaster() {
     for (const r of hits) next.delete(r.key);
     const qs = next.toString();
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
-  }, [sp, router, pathname]);
+  }, [sp, router, pathname, m]);
 
   return null;
 }
