@@ -21,6 +21,18 @@
 | Q6 | Excel fayllarining hozirgi namunalari (tosh turlari, qoldiqlar, mijozlar). | T-13 — namunasiz import yozib bo'lmaydi. |
 | Q7 | 1C integratsiyasi hozir kerakmi yoki faqat «arxitektura tayyor» yetadimi? | T-15 hajmi. |
 
+## 0.1 Ega qarorlari (2026-12-05)
+
+| # | Qaror | Natija |
+|---|---|---|
+| Q1 | **Gibrid**: odatda partiya, qimmat yoki nostandart plitani alohida kiritish mumkin. | T-17 tasdiqlandi (Bosqich 5). |
+| Q2 | Voronka hozircha kerak emas — ishni murakkablashtirmaslik. | T-07, T-12 — kechiktirildi. |
+| Q3 | Alohida «рассрочка» kerak emas: «Должники» bor (qarzga sotish, muddat, qisman to‘lov, bir to‘lovni bir necha qarzga taqsimlash, botda eslatma). Foiz/penya — yo‘q. | T-04 — bekor. |
+| Q4 | Счёт va buxgalteriya hozircha tegilmaydi. Mijoz kartasida yuridik / jismoniy shaxs — hozirgidek. | T-05 — bekor. T-06 (Бухгалтер roli) — kechiktirildi. |
+| Q5 | Buxgalteriya hozircha tegilmaydi (Q4 bilan birga). | T-06 — kechiktirildi. |
+| Q6 | Excel namunalari bo‘ladi — ega fayllarni yuboradi. | T-13 fayllarni kutadi. |
+| Q7 | 1C hozircha kerak emas. | T-15 — kechiktirildi. |
+
 ---
 
 ## 1. Umumiy ko'rinish
