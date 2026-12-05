@@ -1,0 +1,52 @@
+/* ── Накладная отгрузки (/otgruzki/[id]) ──────────────────────────────────
+   Страница показывает ТОЛЬКО документ — и на экране, и на бумаге: без
+   бокового меню, нижнего таб-бара и офлайн-плашки.
+
+   Оболочка приложения живёт в корневом layout.tsx и не перерисовывается при
+   клиентском переходе, поэтому выключаем её здесь, CSS-ом. Каждое правило
+   привязано к .waybill-page: даже если этот файл окажется в общем CSS-чанке,
+   на других страницах ни одно правило не срабатывает. */
+
+/* Всё, что лежит в <body> рядом с контентом (меню, таб-бар, баннер, тосты), —
+   скрыть. next-route-announcer (aria-live для скринридеров) оставляем. */
+body:has(.waybill-page) > :not(:has(.waybill-page)):not(next-route-announcer) {
+  display: none !important;
+}
+/* Обёртка контента: без отступа под меню (md:pl-60) и под таб-бар (pb-20). */
+body:has(.waybill-page) > :has(.waybill-page) {
+  padding: 0 !important;
+  min-height: 0 !important;
+}
+
+/* Лист A4 книжный. Именованная страница — чтобы не задеть печать других
+   разделов (у них свои @page). */
+@page waybill {
+  size: A4 portrait;
+  margin: 14mm 12mm 14mm 16mm;
+  /* Номер листа внизу справа (браузер без поддержки полей страницы — просто
+     не покажет). */
+  @bottom-right {
+    content: "Лист " counter(page) " из " counter(pages);
+    font-size: 8pt;
+    color: #000000;
+  }
+}
+
+@media print {
+  body:has(.waybill-page) {
+    background: #ffffff !important;
+  }
+  .waybill-page {
+    page: waybill;
+    color: #000000;
+  }
+  /* Шапка таблицы повторяется на каждом листе; строка не рвётся пополам. */
+  .waybill-table thead {
+    display: table-header-group;
+  }
+  .waybill-table tr,
+  .waybill-keep {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

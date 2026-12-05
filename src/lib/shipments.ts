@@ -1253,6 +1253,13 @@ export type ShipmentDocLine = {
   locationSnapshot: string | null;
   /** ТЗ №20 G — постоянный код (плита / бой / узор, иначе партия). */
   code: string | null;
+  /** Числа для колонок «шт» / «м²» накладной (null — не задано). */
+  orderedSlabs: number | null;
+  orderedAreaM2: number | null;
+  shippedSlabs: number;
+  shippedAreaM2: number;
+  /** Строка выдана целиком (для «отгружено частично» в примечании). */
+  fullyShipped: boolean;
 };
 
 export type ShipmentDocument = {
@@ -1267,6 +1274,12 @@ export type ShipmentDocument = {
   completedAt: Date | null;
   clientName: string | null;
   siteName: string | null;
+  /** Адрес объекта (из карточки объекта), если указан. */
+  siteAddress: string | null;
+  /** ТЗ №20 B — как и когда клиент получит камень (null — не указано). */
+  deliveryMode: "PICKUP" | "DELIVERY" | null;
+  plannedAt: Date | null;
+  plannedHasTime: boolean;
   managerName: string;
   /** Кто физически выдал (из Истории). null — ещё не подтверждено. */
   issuedByName: string | null;
@@ -1320,9 +1333,12 @@ export async function loadShipmentDocument(
       createdAt: true,
       completedAt: true,
       cancelledAt: true,
+      plannedAt: true,
+      plannedHasTime: true,
+      deliveryMode: true,
       manager: { select: { name: true } },
       client: { select: { name: true } },
-      site: { select: { name: true } },
+      site: { select: { name: true, address: true } },
       saleRecord: { select: { customerName: true } },
       sample: {
         select: {
@@ -1330,8 +1346,11 @@ export async function loadShipmentDocument(
           client: { select: { name: true } },
         },
       },
+      // Все строки, в порядке оформления: накладная без части строк хуже, чем
+      // никакой (раньше стоял take: 20 — 21-я строка молча пропадала с бумаги).
+      // Строк в одной отгрузке единицы (продажа = 1–2 узора/места).
       lines: {
-        take: 20,
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: {
           targetType: true,
           qtyOrderedSlabs: true,
@@ -1406,6 +1425,9 @@ export async function loadShipmentDocument(
   };
 
   const lines: ShipmentDocLine[] = ship.lines.map((l) => {
+    const orderedAreaM2 =
+      l.qtyOrderedAreaM2 == null ? null : Number(l.qtyOrderedAreaM2.toString());
+    const shippedAreaM2 = Number(l.qtyShippedAreaM2.toString());
     let stoneName = "—";
     let what = "";
     let gabarit: string | null = null;
@@ -1448,6 +1470,17 @@ export async function loadShipmentDocument(
       ),
       locationSnapshot: l.locationSnapshot,
       code,
+      orderedSlabs: l.qtyOrderedSlabs,
+      orderedAreaM2,
+      shippedSlabs: l.qtyShippedSlabs,
+      shippedAreaM2,
+      fullyShipped: lineIsFullyShipped({
+        targetType: l.targetType,
+        qtyOrderedSlabs: l.qtyOrderedSlabs,
+        qtyOrderedAreaM2: orderedAreaM2,
+        qtyShippedSlabs: l.qtyShippedSlabs,
+        qtyShippedAreaM2: shippedAreaM2,
+      }),
     };
   });
 
@@ -1468,11 +1501,32 @@ export async function loadShipmentDocument(
           ship.saleRecord?.customerName ??
           null),
     siteName: ship.site?.name ?? null,
+    siteAddress: ship.site?.address?.trim() || null,
+    deliveryMode: ship.deliveryMode ?? null,
+    plannedAt: ship.plannedAt ?? null,
+    plannedHasTime: ship.plannedHasTime === true,
     managerName: ship.manager.name,
     issuedByName: confirm?.user?.name ?? null,
     issuedAt: confirm?.createdAt ?? null,
     note: ship.note,
     returnDueDate: ship.sample?.returnDueDate ?? null,
     lines,
+  };
+}
+
+/** Итог накладной: всего плит/штук и м² по заказанному (нули → null). */
+export function shipmentDocTotals(
+  lines: Array<Pick<ShipmentDocLine, "orderedSlabs" | "orderedAreaM2">>,
+): { slabs: number | null; areaM2: number | null } {
+  let slabs = 0;
+  let area = 0;
+  for (const l of lines) {
+    if (l.orderedSlabs != null && l.orderedSlabs > 0) slabs += l.orderedSlabs;
+    if (l.orderedAreaM2 != null && l.orderedAreaM2 > 0) area += l.orderedAreaM2;
+  }
+  return {
+    slabs: slabs > 0 ? slabs : null,
+    // Копейки float-суммы (0.1 + 0.2) не должны попасть на бумагу.
+    areaM2: area > 0 ? Math.round(area * 1000) / 1000 : null,
   };
 }
