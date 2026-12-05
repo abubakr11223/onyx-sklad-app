@@ -9,6 +9,8 @@
 //  - ошибки типизированы (BreakError с кодом) — бот сможет показать своё
 //    сообщение, не разбирая строку.
 
+import type { Locale } from "@/lib/i18n/locale";
+import razbit from "@/i18n/razbit";
 import type { PieceKind, UnitStatus, Prisma } from "@prisma/client";
 import { db } from "./db";
 import { computeFreeRemainder } from "./inventory";
@@ -133,13 +135,15 @@ export function isBreakCauseCode(v: string): v is BreakCauseCode {
 export function parseBreakCause(
   rawCode: string | null | undefined,
   otherNote?: string | null,
+  locale: Locale = "ru",
 ): { ok: true; cause: BreakCause } | { ok: false; message: string } {
+  const d = razbit[locale].dom;
   const code = (rawCode ?? "").trim();
   if (!code) {
-    return { ok: false, message: "Укажите причину (бой / распил / …)" };
+    return { ok: false, message: d.causeRequired };
   }
   if (!isBreakCauseCode(code)) {
-    return { ok: false, message: "Неизвестная причина — выберите из списка" };
+    return { ok: false, message: d.causeUnknown };
   }
   const labelRu = BREAK_CAUSE_BY_CODE[code];
   let note: string | null = null;
@@ -148,12 +152,17 @@ export function parseBreakCause(
     if (t.length > BREAK_CAUSE_NOTE_MAX) {
       return {
         ok: false,
-        message: `Пояснение — не длиннее ${BREAK_CAUSE_NOTE_MAX} символов`,
+        message: d.causeNoteMax(BREAK_CAUSE_NOTE_MAX),
       };
     }
     note = t || null;
   }
   return { ok: true, cause: { code, labelRu, otherNote: note } };
+}
+
+/** Подпись причины на языке интерфейса (код не меняется). */
+export function breakCauseLabel(code: string, locale: Locale = "ru"): string {
+  return razbit[locale].cause[code] ?? code;
 }
 
 /** AuditLog payload fields for BREAK/SPLIT (read-back + analytics). */
@@ -187,7 +196,8 @@ export type CanBreakResult =
  * переходы 3 (AVAILABLE), 6 (RESERVED, бронь авто-CANCELLED) и
  * 9 (RETURNED — вернулся битым). SOLD, BROKEN_OFFCUT и SAMPLE (TZ №10) — явный запрет.
  */
-export function canBreak(status: UnitStatus): CanBreakResult {
+export function canBreak(status: UnitStatus, locale: Locale = "ru"): CanBreakResult {
+  const d = razbit[locale].dom;
   switch (status) {
     case "AVAILABLE":
     case "RETURNED":
@@ -198,27 +208,25 @@ export function canBreak(status: UnitStatus): CanBreakResult {
       return {
         allowed: false,
         code: "SLAB_SOLD",
-        message: "Плита уже продана — разбить нельзя",
+        message: d.slabSold,
       };
     case "BROKEN_OFFCUT":
       return {
         allowed: false,
         code: "SLAB_ALREADY_BROKEN",
-        message: "Плита уже переведена в бой/остаток",
+        message: d.slabBroken,
       };
     case "SAMPLE":
       return {
         allowed: false,
         code: "SLAB_IN_SAMPLE",
-        message:
-          "Плита выдана как образец — сначала оформите возврат образца",
+        message: d.slabSample,
       };
     case "SHOWROOM":
       return {
         allowed: false,
         code: "SLAB_IN_SHOWROOM",
-        message:
-          "Плита в шоу-руме — сначала верните на склад",
+        message: d.slabShowroom,
       };
   }
 }
@@ -321,12 +329,13 @@ export type ParsePieceRowResult =
  * сторон» в общем случае нельзя (форма произвольная), а мешать складчику —
  * против TZ §9 (простота важнее).
  */
-export function parsePieceRow(row: RawPieceRow): ParsePieceRowResult {
+export function parsePieceRow(row: RawPieceRow, locale: Locale = "ru"): ParsePieceRowResult {
+  const d = razbit[locale].dom;
   const errors: PieceRowErrors = {};
 
   const kind: PieceKind | null =
     row.kind === "BROKEN" || row.kind === "OFFCUT" ? row.kind : null;
-  if (!kind) errors.kind = "Выберите: бой или остаток";
+  if (!kind) errors.kind = d.kindRequired;
 
   // BUG-01 (ТЗ №4): «Стороны» — НЕОБЯЗАТЕЛЬНЫ (деталь формы для чертежа/AI).
   // Единственный обязательный источник размера — габариты (длина×ширина): по
@@ -337,35 +346,34 @@ export function parsePieceRow(row: RawPieceRow): ParsePieceRowResult {
   if (sidesRaw !== "") {
     sidesMm = parseSidesMm(row.sidesMm);
     if (!sidesMm) {
-      errors.sidesMm =
-        "Стороны — либо пусто, либо минимум 3 целых числа через запятую, например «118, 64, 95»";
+      errors.sidesMm = d.sidesFormat;
     }
   }
 
   const boundingLengthMm = parsePositiveInt(row.boundingLengthMm);
   if (boundingLengthMm === null || boundingLengthMm === undefined) {
-    errors.boundingLengthMm = "Длина, см — целое положительное число";
+    errors.boundingLengthMm = d.lengthInt;
   }
   const boundingWidthMm = parsePositiveInt(row.boundingWidthMm);
   if (boundingWidthMm === null || boundingWidthMm === undefined) {
-    errors.boundingWidthMm = "Ширина, см — целое положительное число";
+    errors.boundingWidthMm = d.widthInt;
   }
 
   // ТЗ №12 + решение владельца 2026-08-10: толщина ДРОБНАЯ (18 мм = 1,8 см).
   const thicknessMm = parseThicknessCm(row.thicknessMm);
   if (thicknessMm === undefined) {
-    errors.thicknessMm = "Толщина, см — положительное число, например 2 или 1,8";
+    errors.thicknessMm = d.thicknessFormat;
   }
   const areaM2 = parsePositiveDecimal(row.areaM2);
   if (areaM2 === undefined) {
-    errors.areaM2 = "Площадь — положительное число, например 1,2";
+    errors.areaM2 = d.areaFormat;
   }
 
   // ТЗ №7 §2 (BUG-01) — единый алфавит/регистр буквы блока (кир/лат дубли).
   const block = normalizeBlockLetter(row.block);
   // ТЗ №18 §2 — ориентир необязателен: кусок может числиться за блоком целиком.
   const landmark = row.landmark.trim();
-  if (!block) errors.block = "Укажите блок (например «А»)";
+  if (!block) errors.block = d.blockRequired;
 
   if (Object.keys(errors).length > 0) return { ok: false, errors };
 
@@ -388,12 +396,10 @@ export function parsePieceRow(row: RawPieceRow): ParsePieceRowResult {
 }
 
 /** Защита на границе БД: PieceInput, собранный не через parsePieceRow (бот). */
-export function assertValidPieceInput(p: PieceInput): void {
+export function assertValidPieceInput(p: PieceInput, locale: Locale = "ru"): void {
+  const d = razbit[locale].dom;
   if (!validateSidesMm(p.sidesMm)) {
-    throw new BreakError(
-      "INVALID_PIECE",
-      "Стороны куска: минимум 3 целых положительных числа (см)",
-    );
+    throw new BreakError("INVALID_PIECE", d.sidesInvalid);
   }
   // A1: верхняя граница см (MAX_INT_FIELD) — иначе Int4-переполнение при вставке
   // Piece (bounding*/thickness — столбцы Int). Слишком большое → ошибка домена,
@@ -401,7 +407,7 @@ export function assertValidPieceInput(p: PieceInput): void {
   const posInt = (n: number) =>
     Number.isSafeInteger(n) && n > 0 && n <= MAX_INT_FIELD;
   if (!posInt(p.boundingLengthMm) || !posInt(p.boundingWidthMm)) {
-    throw new BreakError("INVALID_PIECE", "Габариты куска — целые положительные см (не больше 1 000 000)");
+    throw new BreakError("INVALID_PIECE", d.gabaritInvalid);
   }
   // Толщина — дробная (NUMERIC(5,1)), поэтому свой предикат, не posInt.
   if (
@@ -412,20 +418,17 @@ export function assertValidPieceInput(p: PieceInput): void {
       p.thicknessMm <= MAX_THICKNESS_CM
     )
   ) {
-    throw new BreakError(
-      "INVALID_PIECE",
-      "Толщина куска — положительное число в см (не больше 9999,9)",
-    );
+    throw new BreakError("INVALID_PIECE", d.thicknessInvalid);
   }
   if (
     p.areaM2 !== null &&
     !(Number.isFinite(p.areaM2) && p.areaM2 > 0 && p.areaM2 <= MAX_DECIMAL_FIELD)
   ) {
-    throw new BreakError("INVALID_PIECE", "Площадь куска — положительное число в допустимых пределах");
+    throw new BreakError("INVALID_PIECE", d.areaInvalid);
   }
   // ТЗ №18 §2 — ориентир необязателен, блок обязателен (без него адреса нет).
   if (!p.block.trim()) {
-    throw new BreakError("INVALID_PIECE", "У куска должен быть блок");
+    throw new BreakError("INVALID_PIECE", d.pieceNoBlock);
   }
 }
 
@@ -456,14 +459,16 @@ async function transitionSlabToBroken(
   slabId: string,
   byUserId: string,
   reason: string,
+  locale: Locale = "ru",
 ): Promise<TransitionResult> {
+  const d = razbit[locale].dom;
   const slab = await tx.slab.findUnique({
     where: { id: slabId },
     select: { id: true, batchId: true, stoneTypeId: true, label: true, status: true },
   });
-  if (!slab) throw new BreakError("SLAB_NOT_FOUND", "Плита не найдена");
+  if (!slab) throw new BreakError("SLAB_NOT_FOUND", d.slabNotFound);
 
-  const decision = canBreak(slab.status);
+  const decision = canBreak(slab.status, locale);
   if (!decision.allowed) throw new BreakError(decision.code, decision.message);
 
   const updated = await tx.slab.updateMany({
@@ -471,10 +476,7 @@ async function transitionSlabToBroken(
     data: { status: "BROKEN_OFFCUT" },
   });
   if (updated.count === 0) {
-    throw new BreakError(
-      "SLAB_STATUS_CHANGED",
-      "Статус плиты только что изменился — обновите страницу и попробуйте снова",
-    );
+    throw new BreakError("SLAB_STATUS_CHANGED", d.slabStatusChanged);
   }
 
   let cancelledReservationId: string | null = null;
@@ -559,6 +561,8 @@ function piecesPayload(pieces: readonly PieceInput[]) {
 // ───────────────────────── breakSlab — TZ §6.4, случай А ─────────────────────────
 
 export interface BreakSlabParams {
+  /** Язык текстов BreakError (экран складчика); по умолчанию русский. */
+  locale?: Locale;
   slabId: string;
   pieces: PieceInput[];
   byUserId: string;
@@ -579,12 +583,14 @@ export interface BreakSlabResult {
  * §1.10). Куски НЕ списываются из партии повторно — плита уже минус в §3.
  */
 export async function breakSlab(params: BreakSlabParams): Promise<BreakSlabResult> {
+  const locale = params.locale ?? "ru";
+  const d = razbit[locale].dom;
   if (params.pieces.length === 0) {
-    throw new BreakError("NO_PIECES", "Укажите хотя бы один кусок (бой/остаток)");
+    throw new BreakError("NO_PIECES", d.noPieces);
   }
-  params.pieces.forEach(assertValidPieceInput);
+  params.pieces.forEach((p) => assertValidPieceInput(p, locale));
   if (!params.cause?.code || !isBreakCauseCode(params.cause.code)) {
-    throw new BreakError("INVALID_CAUSE", "Укажите причину (бой / распил / …)");
+    throw new BreakError("INVALID_CAUSE", d.causeRequired);
   }
 
   return db.$transaction(async (tx) => {
@@ -594,6 +600,7 @@ export async function breakSlab(params: BreakSlabParams): Promise<BreakSlabResul
         params.slabId,
         params.byUserId,
         `камень разбит (${params.cause.labelRu})`,
+        locale,
       );
 
     const pieceIds = await createSlabPieces(tx, slab, params.pieces, params.byUserId);
@@ -634,6 +641,8 @@ export interface SplitSoldPart {
 }
 
 export interface SplitSlabParams {
+  /** Язык текстов BreakError (экран складчика); по умолчанию русский. */
+  locale?: Locale;
   slabId: string;
   /** Часть ушла клиенту/в изделие (TZ §5.6/§8): фиксируется в payload SPLIT И
    *  создаёт SaleRecord (targetType=SLAB) той же транзакцией, чтобы проданная
@@ -665,15 +674,14 @@ export interface SplitSlabResult extends BreakSlabResult {
  * SaleRecord здесь — только история/выручка, поэтому остаток он не двигает.
  */
 export async function splitSlab(params: SplitSlabParams): Promise<SplitSlabResult> {
+  const locale = params.locale ?? "ru";
+  const d = razbit[locale].dom;
   if (params.remainderPieces.length === 0) {
-    throw new BreakError(
-      "NO_PIECES",
-      "Укажите хотя бы один остаток. Если остатка нет — это продажа целиком, оформляется в продажах",
-    );
+    throw new BreakError("NO_PIECES", d.noOffcut);
   }
-  params.remainderPieces.forEach(assertValidPieceInput);
+  params.remainderPieces.forEach((p) => assertValidPieceInput(p, locale));
   if (!params.cause?.code || !isBreakCauseCode(params.cause.code)) {
-    throw new BreakError("INVALID_CAUSE", "Укажите причину (бой / распил / …)");
+    throw new BreakError("INVALID_CAUSE", d.causeRequired);
   }
   const soldPart = params.soldPart ?? null;
 
@@ -684,6 +692,7 @@ export async function splitSlab(params: SplitSlabParams): Promise<SplitSlabResul
         params.slabId,
         params.byUserId,
         `камень распилен (${params.cause.labelRu})`,
+        locale,
       );
 
     const pieceIds = await createSlabPieces(
@@ -761,19 +770,18 @@ async function attributeDirectPieces(
   batchId: string,
   batchPatternId: string | null | undefined,
   rows: readonly { block: string; landmark: string; thicknessMm?: number | null }[],
+  locale: Locale = "ru",
 ): Promise<{
   batchPatternId: string | null;
   defaultThicknessMm: number | null;
   allocations: LocationAllocation[];
   unitAreaM2: number;
 }> {
+  const d = razbit[locale].dom;
   const stock = patternsOfBatch(await loadPatternStock(tx, [batchId]), batchId);
   const patternId = batchPatternId?.trim() || null;
   if (stock.length > 0 && !patternId) {
-    throw new BreakError(
-      "INVALID_PIECE",
-      "В партии несколько узоров — выберите, из какого узора бой",
-    );
+    throw new BreakError("INVALID_PIECE", d.patternRequired);
   }
   const first = rows[0];
   const preferBy = (locs: readonly { id: string; block: string; landmark: string }[]) =>
@@ -782,11 +790,11 @@ async function attributeDirectPieces(
 
   if (patternId) {
     const ps = stock.find((p) => p.id === patternId);
-    if (!ps) throw new BreakError("BATCH_NOT_FOUND", "Узор не найден в этой партии");
+    if (!ps) throw new BreakError("BATCH_NOT_FOUND", d.patternNotFound);
     if (ps.slabsFree < rows.length) {
       throw new BreakError(
         "INSUFFICIENT_REMAINDER",
-        `В узоре «${ps.description}» свободно ${Math.max(0, ps.slabsFree)} плит — бой списать не из чего`,
+        d.patternNoFree(ps.description, Math.max(0, ps.slabsFree)),
       );
     }
     return {
@@ -829,6 +837,8 @@ async function attributeDirectPieces(
 // ──────────────────── registerDirectPiece — бой без плиты ────────────────────
 
 export interface RegisterDirectPieceParams extends PieceInput {
+  /** Язык текстов BreakError (экран складчика); по умолчанию русский. */
+  locale?: Locale;
   batchId: string;
   /**
    * @deprecated fixes0809 BUG-A: §3 always −1 slab per direct Piece
@@ -865,9 +875,11 @@ function toNum(d: { toString(): string } | null): number | null {
 export async function registerDirectPiece(
   params: RegisterDirectPieceParams,
 ): Promise<RegisterDirectPieceResult> {
-  assertValidPieceInput(params);
+  const locale = params.locale ?? "ru";
+  const d = razbit[locale].dom;
+  assertValidPieceInput(params, locale);
   if (!params.cause?.code || !isBreakCauseCode(params.cause.code)) {
-    throw new BreakError("INVALID_CAUSE", "Укажите причину (бой / распил / …)");
+    throw new BreakError("INVALID_CAUSE", d.causeRequired);
   }
 
   return db.$transaction(async (tx) => {
@@ -892,7 +904,7 @@ export async function registerDirectPiece(
         pieces: { where: { originSlabId: null }, select: { areaM2: true } },
       },
     });
-    if (!batch) throw new BreakError("BATCH_NOT_FOUND", "Партия не найдена");
+    if (!batch) throw new BreakError("BATCH_NOT_FOUND", d.batchNotFound);
 
     const resolved = resolveDirectPieceAreaM2({
       areaM2: params.areaM2,
@@ -905,10 +917,7 @@ export async function registerDirectPiece(
     const areaEstimated = resolved.areaEstimated;
     // If the batch tracks m², refuse a silent null (would inflate free m²).
     if (areaM2 === null && batch.areaTotalM2 !== null) {
-      throw new BreakError(
-        "INVALID_PIECE",
-        "Укажите площадь куска (м²) или габариты длины и ширины",
-      );
+      throw new BreakError("INVALID_PIECE", d.areaOrGabarit);
     }
 
     // Guard §3: пересчёт свободного остатка С УЧЁТОМ нового куска.
@@ -928,18 +937,18 @@ export async function registerDirectPiece(
     if (after.slabsFree !== null && after.slabsFree < 0) {
       throw new BreakError(
         "INSUFFICIENT_REMAINDER",
-        "В партии не осталось свободных плит — бой списать не из чего",
+        d.batchNoFree,
       );
     }
     if (after.areaFreeM2 !== null && after.areaFreeM2 < -1e-9) {
       throw new BreakError(
         "INSUFFICIENT_REMAINDER",
-        "Площадь боя больше свободного остатка партии",
+        d.areaOverFree,
       );
     }
 
     // ТЗ №19 B3 — узор и место, откуда ушла плита.
-    const attr = await attributeDirectPieces(tx, batch.id, params.batchPatternId, [params]);
+    const attr = await attributeDirectPieces(tx, batch.id, params.batchPatternId, [params], locale);
     await takeFromLocationsInTx(tx, attr.allocations, attr.unitAreaM2);
 
     const piece = await tx.piece.create({
@@ -1000,6 +1009,8 @@ export async function registerDirectPiece(
 // ──────────────── registerDirectPiecesMany — многострочный бой (A4) ────────────────
 
 export interface RegisterDirectPiecesManyParams {
+  /** Язык текстов BreakError (экран складчика); по умолчанию русский. */
+  locale?: Locale;
   /** ≥1 кусок; block/landmark у каждого свои (PieceInput). */
   rows: PieceInput[];
   batchId: string;
@@ -1038,12 +1049,14 @@ export interface RegisterDirectPiecesManyResult {
 export async function registerDirectPiecesMany(
   params: RegisterDirectPiecesManyParams,
 ): Promise<RegisterDirectPiecesManyResult> {
+  const locale = params.locale ?? "ru";
+  const d = razbit[locale].dom;
   if (params.rows.length === 0) {
-    throw new BreakError("NO_PIECES", "Укажите хотя бы один кусок (бой/остаток)");
+    throw new BreakError("NO_PIECES", d.noPieces);
   }
-  params.rows.forEach(assertValidPieceInput);
+  params.rows.forEach((p) => assertValidPieceInput(p, locale));
   if (!params.cause?.code || !isBreakCauseCode(params.cause.code)) {
-    throw new BreakError("INVALID_CAUSE", "Укажите причину (бой / распил / …)");
+    throw new BreakError("INVALID_CAUSE", d.causeRequired);
   }
 
   return db.$transaction(async (tx) => {
@@ -1064,7 +1077,7 @@ export async function registerDirectPiecesMany(
         pieces: { where: { originSlabId: null }, select: { areaM2: true } },
       },
     });
-    if (!batch) throw new BreakError("BATCH_NOT_FOUND", "Партия не найдена");
+    if (!batch) throw new BreakError("BATCH_NOT_FOUND", d.batchNotFound);
 
     // Area resolution per row (BUG-B): never leave null when batch tracks m².
     const prepared = params.rows.map((p) => {
@@ -1076,10 +1089,7 @@ export async function registerDirectPiecesMany(
         batchSlabsTotal: batch.slabsTotal,
       });
       if (resolved.areaM2 === null && batch.areaTotalM2 !== null) {
-        throw new BreakError(
-          "INVALID_PIECE",
-          "Укажите площадь куска (м²) или габариты длины и ширины",
-        );
+        throw new BreakError("INVALID_PIECE", d.areaOrGabarit);
       }
       return {
         input: p,
@@ -1107,13 +1117,13 @@ export async function registerDirectPiecesMany(
     if (after.slabsFree !== null && after.slabsFree < 0) {
       throw new BreakError(
         "INSUFFICIENT_REMAINDER",
-        "В партии не осталось столько свободных плит — бой списать не из чего",
+        d.batchNotEnough,
       );
     }
     if (after.areaFreeM2 !== null && after.areaFreeM2 < -1e-9) {
       throw new BreakError(
         "INSUFFICIENT_REMAINDER",
-        "Суммарная площадь боя больше свободного остатка партии",
+        d.areaSumOverFree,
       );
     }
 
@@ -1123,6 +1133,7 @@ export async function registerDirectPiecesMany(
       batch.id,
       params.batchPatternId,
       params.rows,
+      locale,
     );
     await takeFromLocationsInTx(tx, attr.allocations, attr.unitAreaM2);
 

@@ -30,6 +30,8 @@ import {
   parseMutationId,
 } from "@/lib/intake-receipt";
 import { checkMinStockSafe } from "@/lib/min-stock-hook";
+import { getLocale } from "@/lib/i18n/server";
+import priemka from "@/i18n/priemka";
 
 export interface IntakeFormState {
   errors: IntakeErrors;
@@ -123,12 +125,13 @@ export async function submitIntake(
 ): Promise<IntakeFormState> {
   // R2 — DEFENSE-IN-DEPTH: приёмку делает склад (canManageWarehouse: OWNER/WAREHOUSE).
   // TZ §3: MANAGER складом не управляет. Прямой POST блокируется на сервере.
-  const caps = await getCapabilities();
+  const [caps, locale] = await Promise.all([getCapabilities(), getLocale()]);
+  const m = priemka[locale];
   if (!caps.canManageWarehouse) {
-    return { errors: { form: "Приёмку оформляет только склад" } };
+    return { errors: { form: m.actDenied } };
   }
 
-  const result = validateIntake(readInput(formData));
+  const result = validateIntake(readInput(formData), locale);
   if (!result.ok) {
     return { errors: ensureFormError({ ...result.errors }) };
   }
@@ -149,7 +152,7 @@ export async function submitIntake(
   if (!mutationId) {
     return {
       errors: {
-        form: "Сессия формы устарела — обновите страницу и повторите приёмку",
+        form: m.actStale,
       },
     };
   }
@@ -173,6 +176,7 @@ export async function submitIntake(
         canSeePrices: caps.canSeePrices,
         slugify,
         randomSuffix,
+        locale,
       }),
     );
   } catch (e) {
@@ -187,7 +191,7 @@ export async function submitIntake(
     ) {
       return {
         errors: {
-          form: "Не удалось сохранить — попробуйте ещё раз",
+          form: m.actSaveFailed,
         },
       };
     } else {

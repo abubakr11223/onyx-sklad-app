@@ -1,5 +1,8 @@
 // Pure bulk-close helpers (no "use server") — shared by actions + tests + UI constants.
 
+import type { Locale } from "@/lib/i18n/locale";
+import fotozapros from "@/i18n/fotozapros";
+
 /** Default «старше N дней» — safer than close-all. */
 export const BULK_CLOSE_DEFAULT_DAYS = 7;
 /** Upper bound for olderThanDays (form / server). */
@@ -49,19 +52,21 @@ export type BulkCloseParseFail = { ok: false; error: string };
  */
 export function parseBulkCloseForm(
   formData: FormData,
+  locale: Locale = "ru",
 ): BulkCloseParseOk | BulkCloseParseFail {
+  const m = fotozapros[locale];
   const confirm = String(formData.get("confirm") ?? "").trim();
   if (confirm !== BULK_CLOSE_CONFIRM_TOKEN) {
     return {
       ok: false,
-      error: "Подтверждение не получено — отметьте «Понимаю» и повторите",
+      error: m.errNoConfirm,
     };
   }
   const ack = String(formData.get("ack") ?? "").trim();
   if (ack !== "1" && ack !== "on" && ack !== "true") {
     return {
       ok: false,
-      error: "Отметьте «Понимаю», чтобы закрыть запросы",
+      error: m.errNoAck,
     };
   }
 
@@ -70,20 +75,20 @@ export function parseBulkCloseForm(
   if (scopeRaw === "all") scope = "all";
   else if (scopeRaw === "older" || scopeRaw === "") scope = "older";
   else {
-    return { ok: false, error: "Неизвестный режим закрытия" };
+    return { ok: false, error: m.errScope };
   }
 
   let olderThanDays = BULK_CLOSE_DEFAULT_DAYS;
   const daysRaw = String(formData.get("olderThanDays") ?? "").trim();
   if (daysRaw !== "") {
     if (!/^\d+$/.test(daysRaw)) {
-      return { ok: false, error: "Укажите число дней целым числом больше нуля" };
+      return { ok: false, error: m.errDaysInt };
     }
     const n = Number(daysRaw);
     if (!Number.isSafeInteger(n) || n < 1 || n > BULK_CLOSE_MAX_DAYS) {
       return {
         ok: false,
-        error: `Укажите число дней от 1 до ${BULK_CLOSE_MAX_DAYS}`,
+        error: m.errDaysRange(BULK_CLOSE_MAX_DAYS),
       };
     }
     olderThanDays = n;

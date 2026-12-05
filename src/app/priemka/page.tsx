@@ -11,14 +11,16 @@ import Badge from "@/components/ui/Badge";
 import IntakeForm from "./IntakeForm";
 import BatchList, { type BatchListItem } from "./BatchList";
 import { thicknessToNumber } from "@/lib/dimensions";
-import { countRu } from "@/lib/list-summary";
+import { getLocale } from "@/lib/i18n/server";
+import priemka from "@/i18n/priemka";
+import common from "@/i18n/common";
 import { sortBlockOptions, sortLandmarks } from "@/lib/warehouse-grid";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = {
-  title: "Приёмка партии — Onyx",
-};
+export async function generateMetadata() {
+  return { title: priemka[await getLocale()].metaTitle };
+}
 
 function first(v: string | string[] | undefined): string | undefined {
   return Array.isArray(v) ? v[0] : v;
@@ -31,7 +33,9 @@ export default async function PriemkaPage({
 }) {
   // R2 — rol gate: приёмку делает склад (canManageWarehouse: OWNER/WAREHOUSE).
   // TZ §3: MANAGER складом не управляет — теперь тоже видит <NoAccess/>.
-  const caps = await getCapabilities();
+  const [caps, locale] = await Promise.all([getCapabilities(), getLocale()]);
+  const m = priemka[locale];
+  const c = common[locale];
   if (!caps.canManageWarehouse) {
     return (
       <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
@@ -110,8 +114,8 @@ export default async function PriemkaPage({
   const area = first(sp.area);
   const slabsN = slabs !== undefined ? Number.parseInt(slabs, 10) : NaN;
   const qty = [
-    Number.isFinite(slabsN) && countRu(slabsN, "плита", "плиты", "плит"),
-    area && `${area} м²`,
+    Number.isFinite(slabsN) && c.slabs(slabsN),
+    area && `${area} ${c.m2}`,
   ]
     .filter(Boolean)
     .join(" / ");
@@ -145,12 +149,12 @@ export default async function PriemkaPage({
     <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:max-w-[1084px] xl:p-8">
       <header className="mb-6">
         <h1 className="text-display font-semibold text-ink">
-          Приёмка партии
+          {m.title}
         </h1>
       </header>
 
       {ok && stone && (
-        <Alert variant="success" title="Партия принята" className="mb-6">
+        <Alert variant="success" title={m.accepted} className="mb-6">
           <span className="font-medium text-ink">{stone}</span>
           {qty && (
             <Badge variant="neutral" className="ml-2 align-middle">
@@ -161,8 +165,8 @@ export default async function PriemkaPage({
       )}
 
       {edited && (
-        <Alert variant="success" title="Партия обновлена" className="mb-6">
-          {changeN ? `Изменено полей: ${changeN}` : null}
+        <Alert variant="success" title={m.updated} className="mb-6">
+          {changeN ? m.changedFields(changeN) : null}
         </Alert>
       )}
 
@@ -174,7 +178,7 @@ export default async function PriemkaPage({
       />
 
       {/* ТЗ №14 §3: список в приёмке — здесь же «ошибка после приёмки» чинится. */}
-      <BatchList batches={listItems} q={q} />
+      <BatchList batches={listItems} q={q} locale={locale} />
     </main>
   );
 }

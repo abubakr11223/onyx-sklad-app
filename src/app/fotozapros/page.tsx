@@ -26,21 +26,17 @@ import Alert from "@/components/ui/Alert";
 import Button from "@/components/ui/Button";
 import EmptyState from "@/components/ui/EmptyState";
 import CollapsibleList from "@/components/ui/CollapsibleList";
-import { countRu } from "@/lib/list-summary";
 import { formatTashkentDateTime } from "@/lib/datetime";
 import { formatLocation } from "@/lib/locations";
+import { getLocale } from "@/lib/i18n/server";
+import type { Locale } from "@/lib/i18n/locale";
+import fotozapros from "@/i18n/fotozapros";
 
-export const metadata: Metadata = {
-  title: "Запросы на фото — Onyx",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: fotozapros[await getLocale()].metaTitle };
+}
 
 export const dynamic = "force-dynamic";
-
-const STATUS_RU: Record<string, string> = {
-  PENDING: "ожидает",
-  DONE: "готово",
-  CANCELLED: "отменён",
-};
 
 const STATUS_VARIANT: Record<string, BadgeVariant> = {
   PENDING: "warning",
@@ -60,39 +56,42 @@ function deliveryOf(
   return "waiting";
 }
 
-const DELIVERY_RU: Record<DeliveryState, string> = {
-  delivered: "доставлено",
-  failed: "ошибка доставки",
-  waiting: "не доставлено",
-};
-
 /** Статус отправки одному складчику: «доставлено» / «ошибка: бот не настроен». */
-function dispatchStatusRu(status: string, lastError: string | null): string {
-  if (status === "SENT") return "доставлено";
-  if (status !== "FAILED") return "ожидает отправки";
+function dispatchStatusRu(
+  status: string,
+  lastError: string | null,
+  locale: Locale = "ru",
+): string {
+  const m = fotozapros[locale];
+  if (status === "SENT") return m.dispatchSent;
+  if (status !== "FAILED") return m.dispatchPending;
   const e = lastError ?? "";
   const why = e === "no_token"
-    ? "бот не настроен"
+    ? m.whyNoToken
     : e.startsWith("network")
-      ? "нет связи с Telegram"
+      ? m.whyNetwork
       : e.startsWith("http_403")
-        ? "бот заблокирован"
+        ? m.whyBlocked
         : e
-          ? "Telegram отклонил сообщение"
+          ? m.whyRejected
           : "";
-  return why ? `ошибка: ${why}` : "ошибка";
+  return why ? m.dispatchErrorWhy(why) : m.dispatchError;
 }
 
 /** «Telegram: 3 получателя · доставлено 2 · ошибка 1». */
-function dispatchSummary(dispatches: { status: string }[]): string {
+function dispatchSummary(
+  dispatches: { status: string }[],
+  locale: Locale = "ru",
+): string {
+  const m = fotozapros[locale];
   const sent = dispatches.filter((d) => d.status === "SENT").length;
   const failed = dispatches.filter((d) => d.status === "FAILED").length;
   const rest = dispatches.length - sent - failed;
   return [
-    `Telegram: ${countRu(dispatches.length, "получатель", "получателя", "получателей")}`,
-    sent > 0 ? `доставлено ${sent}` : null,
-    failed > 0 ? `ошибка ${failed}` : null,
-    rest > 0 ? `ожидает ${rest}` : null,
+    m.recipients(dispatches.length),
+    sent > 0 ? m.sentN(sent) : null,
+    failed > 0 ? m.failedN(failed) : null,
+    rest > 0 ? m.waitingN(rest) : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -125,10 +124,12 @@ export default async function FotozaprosPage({
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
   // READ: canViewPhotoTasks (OWNER/MANAGER/WAREHOUSE). CREATE/close: canRequestPhoto.
-  const [caps, actor] = await Promise.all([
+  const [caps, actor, locale] = await Promise.all([
     getCapabilities(),
     getCurrentUser(),
+    getLocale(),
   ]);
+  const m = fotozapros[locale];
   if (!caps.canViewPhotoTasks) {
     return (
       <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
@@ -263,28 +264,26 @@ export default async function FotozaprosPage({
     <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
       <header className="mb-6">
         <h1 className="text-display font-semibold text-ink">
-          {canManageRequests ? "Запросы на фото" : "Задачи на фото"}
+          {canManageRequests ? m.titleManage : m.titleTasks}
         </h1>
         <p className="mt-1 text-sm text-ink-2">
-          {canManageRequests
-            ? "Запросы уходят складчикам в Telegram, фото приходят в бот."
-            : "Фото отправляйте в Telegram-бот."}
+          {canManageRequests ? m.introManage : m.introTasks}
         </p>
       </header>
 
       {sp.closed === "ok" && (
         <Alert variant="success" className="mb-4">
-          Запрос закрыт.
+          {m.closedOne}
         </Alert>
       )}
       {sp.closed === "bulk" && (
         <Alert variant="success" className="mb-4">
-          Закрыто запросов:{" "}
+          {m.closedBulk}{" "}
           <strong className="tnum">{sp.n ?? "0"}</strong>
           {sp.scope === "older"
-            ? ` (старше ${BULK_CLOSE_DEFAULT_DAYS} дн.)`
+            ? m.closedOlder(BULK_CLOSE_DEFAULT_DAYS)
             : sp.scope === "all"
-              ? " (все открытые)"
+              ? m.closedAll
               : ""}
           .
         </Alert>
@@ -306,29 +305,28 @@ export default async function FotozaprosPage({
       {canManageRequests && (
         <Card className="mb-6">
           <h2 className="text-base font-semibold text-ink">
-            Складчики и Telegram
+            {m.workersTitle}
           </h2>
           <p className="mt-1 text-sm text-ink-2">
-            Запросы получают активные складчики с Telegram, кроме демо-аккаунтов.
+            {m.workersIntro}
           </p>
           {sp.tgUnlink === "ok" && (
             <Alert variant="success" className="mt-3">
-              Telegram отвязан.
+              {m.tgUnlinked}
             </Alert>
           )}
           {sp.tgErr && (
             <Alert variant="danger" className="mt-3">
-              Не удалось отвязать Telegram ({sp.tgErr}).
+              {m.tgUnlinkFailed(sp.tgErr)}
             </Alert>
           )}
           {realLinked.length === 0 ? (
             <Alert variant="danger" className="mt-3">
-              Нет складчиков с Telegram — запросы не доставляются. Добавьте
-              складчика в{" "}
+              {m.noWorkersBefore}{" "}
               <Link href="/accounts" className="font-semibold underline">
-                «Сотрудники»
+                {m.noWorkersLink}
               </Link>{" "}
-              и попросите нажать /start в боте.
+              {m.noWorkersAfter}
             </Alert>
           ) : null}
           <ul className="mt-3 space-y-2">
@@ -349,11 +347,11 @@ export default async function FotozaprosPage({
                       {u.name}
                       {demo && (
                         <span className="ml-1.5 font-semibold text-warning">
-                          · демо
+                          {m.demo}
                         </span>
                       )}
                       {!u.isActive && (
-                        <span className="ml-1.5 text-ink-2">· неактивен</span>
+                        <span className="ml-1.5 text-ink-2">{m.inactive}</span>
                       )}
                     </span>
                     <p className="tnum text-ink-2">
@@ -362,17 +360,17 @@ export default async function FotozaprosPage({
                           TG: {u.telegramId}
                           {isOwnerChat && (
                             <span className="ml-1 font-semibold text-danger">
-                              · ваш личный Telegram
+                              {m.ownerChat}
                             </span>
                           )}
                           {demo && linked && (
                             <span className="ml-1 text-warning">
-                              · не получает задачи
+                              {m.demoNoTasks}
                             </span>
                           )}
                         </>
                       ) : (
-                        <span className="text-warning">Telegram не привязан</span>
+                        <span className="text-warning">{m.tgNotLinked}</span>
                       )}
                     </p>
                   </div>
@@ -381,7 +379,7 @@ export default async function FotozaprosPage({
                       <input type="hidden" name="userId" value={u.id} />
                       <input type="hidden" name="next" value="/fotozapros" />
                       <Button type="submit" variant="danger" size="sm">
-                        Отвязать
+                        {m.unlink}
                       </Button>
                     </form>
                   )}
@@ -392,21 +390,15 @@ export default async function FotozaprosPage({
           {(demoLinked.length > 0 || ownerChatOnWarehouse.length > 0) && (
             <Alert variant="danger" className="mt-3">
               {ownerChatOnWarehouse.length > 0 ? (
-                <>
-                  У складчика указан ваш личный Telegram — отвяжите его.
-                </>
+                <>{m.ownerChatWarn}</>
               ) : (
-                <>
-                  К демо-складчику привязан Telegram — отвяжите его и привяжите
-                  реального складчика.
-                </>
+                <>{m.demoLinkedWarn}</>
               )}
             </Alert>
           )}
           {unlinkedActive.length > 0 && (
             <p className="mt-2 text-xs text-ink-2">
-              Чтобы привязать Telegram, укажите телефон в карточке сотрудника и
-              нажмите /start в боте.
+              {m.linkHint}
             </p>
           )}
         </Card>
@@ -414,17 +406,17 @@ export default async function FotozaprosPage({
 
       {requests.length === 0 ? (
         <EmptyState
-          title={canManageRequests ? "Запросов на фото пока нет" : "Открытых задач нет"}
+          title={canManageRequests ? m.emptyManage : m.emptyTasks}
         >
-          {canManageRequests ? "Запросить фото можно в карточке камня." : undefined}
+          {canManageRequests ? m.emptyManageBody : undefined}
         </EmptyState>
       ) : (
         <ul className="space-y-3">
           {requests.map((r) => {
-            const stoneName = r.batch.stoneType?.name ?? "камень";
+            const stoneName = r.batch.stoneType?.name ?? m.stoneFallback;
             const loc = r.batchLocation
-              ? formatLocation(r.batchLocation.block, r.batchLocation.landmark)
-              : "локация не указана";
+              ? formatLocation(r.batchLocation.block, r.batchLocation.landmark, locale)
+              : m.noLocation;
             const delivery = deliveryOf(r.dispatches);
             return (
               <li key={r.id}>
@@ -434,23 +426,23 @@ export default async function FotozaprosPage({
                     <div className="flex flex-wrap items-center gap-1.5">
                       {r.status === "PENDING" && canManageRequests && (
                         <Badge variant={DELIVERY_VARIANT[delivery]}>
-                          {DELIVERY_RU[delivery]}
+                          {m.delivery[delivery]}
                         </Badge>
                       )}
                       <Badge variant={STATUS_VARIANT[r.status] ?? "neutral"}>
-                        {STATUS_RU[r.status] ?? r.status}
+                        {m.status[r.status] ?? r.status}
                       </Badge>
                     </div>
                   </div>
                   <p className="mt-1 text-sm text-ink-2">{loc}</p>
                   {r.comment && (
                     <p className="mt-1 text-sm text-ink-2">
-                      Комментарий: {r.comment}
+                      {m.commentLabel} {r.comment}
                     </p>
                   )}
                   <p className="mt-1 text-xs text-ink-2">
                     {formatTashkentDateTime(r.createdAt)}
-                    {r.assignee ? ` · ${r.assignee.name}` : " · общая очередь"}
+                    {r.assignee ? ` · ${r.assignee.name}` : m.commonQueue}
                   </p>
 
                   {/* W9-A: who was targeted in Telegram (by chatId → user).
@@ -459,7 +451,7 @@ export default async function FotozaprosPage({
                     <div className="mt-2 rounded-field border border-line bg-paper px-3 py-2 text-sm">
                       <CollapsibleList
                         count={r.dispatches.length}
-                        summary={dispatchSummary(r.dispatches)}
+                        summary={dispatchSummary(r.dispatches, locale)}
                       >
                         <ul className="space-y-0.5">
                           {r.dispatches.map((d) => {
@@ -472,14 +464,14 @@ export default async function FotozaprosPage({
                               <li key={`${r.id}-${d.chatId}`} className="text-ink">
                                 <span className="font-medium">{label}</span>
                                 {demo && (
-                                  <span className="text-warning"> · демо</span>
+                                  <span className="text-warning"> {m.demo}</span>
                                 )}
                                 <span
                                   className="text-ink-2"
                                   title={d.lastError ?? undefined}
                                 >
                                   {" "}
-                                  · {dispatchStatusRu(d.status, d.lastError)}
+                                  · {dispatchStatusRu(d.status, d.lastError, locale)}
                                 </span>
                               </li>
                             );
@@ -492,7 +484,7 @@ export default async function FotozaprosPage({
                     r.status === "PENDING" &&
                     r.dispatches.length === 0 && (
                       <Alert variant="warning" className="mt-2">
-                        Запрос никому не отправлен — проверьте Telegram складчиков.
+                        {m.notDispatched}
                       </Alert>
                     )}
 
@@ -504,7 +496,7 @@ export default async function FotozaprosPage({
                           key={photo.id}
                           src={`/api/photo/${photo.id}`}
                           className="h-20 w-20 rounded-field border border-line object-cover"
-                          alt="фото"
+                          alt={m.photoAlt}
                           loading="lazy"
                         />
                       ))}
@@ -517,7 +509,7 @@ export default async function FotozaprosPage({
                         type="submit"
                         className="rounded-field border border-line bg-ink/[0.03] px-3 py-1.5 text-sm font-semibold text-ink transition-colors duration-150 hover:bg-ink/[0.06]"
                       >
-                        Закрыть запрос
+                        {m.closeRequest}
                       </button>
                     </form>
                   )}

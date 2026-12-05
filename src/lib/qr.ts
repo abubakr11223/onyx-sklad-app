@@ -12,6 +12,8 @@ import QRCode from "qrcode";
 import type { PrismaClient } from "@prisma/client";
 import { formatDim, formatThickness, thicknessToNumber } from "./dimensions";
 import { normalizeStoneCode, type StoneCodeKind } from "./stone-code";
+import type { Locale } from "@/lib/i18n/locale";
+import stockLabels from "@/i18n/stock-labels";
 
 /** Текущий домен приложения (§8.2). Можно переопределить env PUBLIC_BASE_URL. */
 export const DEFAULT_PUBLIC_BASE_URL = "https://onyx-sklad-app.vercel.app";
@@ -150,15 +152,16 @@ export interface QrLabel {
 }
 
 /** Строки этикетки из сырых полей. Пустое не печатаем (никаких «—» на бумаге). */
-export function formatQrLabel(input: QrLabelInput): QrLabel {
+export function formatQrLabel(input: QrLabelInput, locale: Locale = "ru"): QrLabel {
+  const unit = stockLabels[locale].dimUnit;
   const rock = input.rockType.trim();
   const color = (input.color ?? "").trim();
   const size =
     input.lengthCm != null && input.widthCm != null
-      ? `${formatDim(input.lengthCm)} × ${formatDim(input.widthCm)} см`
+      ? `${formatDim(input.lengthCm)} × ${formatDim(input.widthCm)} ${unit}`
       : null;
   const thickness =
-    input.thicknessCm != null ? `${formatThickness(input.thicknessCm)} см` : null;
+    input.thicknessCm != null ? `${formatThickness(input.thicknessCm)} ${unit}` : null;
   const detail = (input.detail ?? "").trim();
   return {
     code: input.code,
@@ -197,6 +200,7 @@ export type QrLabelDb = Pick<
 export async function loadQrLabels(
   database: QrLabelDb,
   codes: readonly string[],
+  locale: Locale = "ru",
 ): Promise<QrLabel[]> {
   if (codes.length === 0) return [];
   const where = { code: { in: [...codes] } };
@@ -292,7 +296,7 @@ export async function loadQrLabels(
       code: p.code,
       kind: "PIECE",
       ...p.stoneType,
-      detail: p.kind === "BROKEN" ? "Бой" : "Остаток",
+      detail: p.kind === "BROKEN" ? stockLabels[locale].pieceBroken : stockLabels[locale].pieceOffcut,
       lengthCm: p.boundingLengthMm,
       widthCm: p.boundingWidthMm,
       thicknessCm: th(p.thicknessMm, p.batchPattern?.thicknessMm, p.batch?.thicknessMm),
@@ -301,7 +305,7 @@ export async function loadQrLabels(
   const out: QrLabel[] = [];
   for (const c of codes) {
     const input = byCode.get(c);
-    if (input) out.push(formatQrLabel(input));
+    if (input) out.push(formatQrLabel(input, locale));
   }
   return out;
 }

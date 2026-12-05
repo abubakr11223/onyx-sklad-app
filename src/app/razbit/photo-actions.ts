@@ -21,6 +21,8 @@ import {
   piecePhotoPathPrefix,
 } from "@/lib/piece-outline";
 import type { Vertex } from "@/lib/chertyoj";
+import { getLocale } from "@/lib/i18n/server";
+import razbit from "@/i18n/razbit";
 
 export type PiecePhotoResult =
   | { ok: true; photoKey: string; outline: Vertex[] | null }
@@ -29,21 +31,22 @@ export type PiecePhotoResult =
 export async function outlinePiecePhoto(
   formData: FormData,
 ): Promise<PiecePhotoResult> {
+  const m = razbit[await getLocale()];
   // Гейт тот же, что у submitBreak: бой записывает склад (OWNER/WAREHOUSE).
   if (!(await getCapabilities()).canManageWarehouse) {
-    return { ok: false, error: "Нет доступа: разбить камень может склад" };
+    return { ok: false, error: m.errDenied };
   }
 
   const file = formData.get("photo");
   if (!(file instanceof File) || file.size === 0) {
-    return { ok: false, error: "Фото не получено — снимите ещё раз" };
+    return { ok: false, error: m.errPhotoNotReceived };
   }
   const mediaType = file.type === "image/jpg" ? "image/jpeg" : file.type;
   if (!isPiecePhotoMime(mediaType)) {
-    return { ok: false, error: "Нужен снимок JPEG или PNG — снимите камерой ещё раз" };
+    return { ok: false, error: m.errPhotoType };
   }
   if (file.size > PIECE_PHOTO_MAX_BYTES) {
-    return { ok: false, error: "Фото больше 10 МБ — снимите ещё раз" };
+    return { ok: false, error: m.errPhotoSize };
   }
 
   const bytes = Buffer.from(await file.arrayBuffer());
@@ -60,7 +63,7 @@ export async function outlinePiecePhoto(
     console.error("[razbit] фото куска не сохранилось:", err);
     return {
       ok: false,
-      error: "Фото не сохранилось — попробуйте ещё раз или введите размеры без фото",
+      error: m.errPhotoSave,
     };
   }
 

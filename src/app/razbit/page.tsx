@@ -16,7 +16,6 @@ import { formatTashkentDate } from "@/lib/datetime";
 import {
   CATALOG_BATCHES_CAP,
   CATALOG_SLABS_CAP,
-  catalogCapNoticeRu,
   isCapNoticeVisible,
   stoneNameContainsFilter,
   takeCapPlusOne,
@@ -40,11 +39,15 @@ import {
   patternsOfBatch,
 } from "@/lib/pattern-stock";
 import { sortBlockOptions, sortLandmarks } from "@/lib/warehouse-grid";
-import { countRu } from "@/lib/list-summary";
+import { BREAK_CAUSES, breakCauseLabel } from "@/lib/breaking";
+import { getLocale } from "@/lib/i18n/server";
+import type { Locale } from "@/lib/i18n/locale";
+import razbit from "@/i18n/razbit";
+import common from "@/i18n/common";
 
-export const metadata: Metadata = {
-  title: "Разбить камень — Onyx",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: razbit[await getLocale()].metaTitle };
+}
 
 // Списки плит/партий должны отражать текущее состояние БД.
 export const dynamic = "force-dynamic";
@@ -55,11 +58,14 @@ function first(v: string | string[] | undefined): string | undefined {
   return Array.isArray(v) ? v[0] : v;
 }
 
-const OK_TEXT: Record<string, string> = {
-  break: "Плита записана в бой",
-  split: "Распил записан",
-  direct: "Бой записан",
-};
+/**
+ * Причина в URL успеха — русская подпись (URL не меняется); на экране —
+ * подпись на языке интерфейса по коду причины. Неизвестное — как пришло.
+ */
+function causeText(raw: string, locale: Locale): string {
+  const cause = BREAK_CAUSES.find((c) => c.labelRu === raw);
+  return cause ? breakCauseLabel(cause.code, locale) : raw;
+}
 
 export default async function RazbitPage({
   searchParams,
@@ -68,7 +74,8 @@ export default async function RazbitPage({
 }) {
   // R2 — rol gate: разбить/бой делает склад (canManageWarehouse: OWNER/WAREHOUSE).
   // TZ §3: MANAGER складом не управляет — теперь тоже видит <NoAccess/>.
-  const caps = await getCapabilities();
+  const [caps, locale] = await Promise.all([getCapabilities(), getLocale()]);
+  const m = razbit[locale];
   if (!caps.canManageWarehouse) {
     return (
       <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
@@ -190,13 +197,15 @@ export default async function RazbitPage({
       id: b.id,
       stoneName: b.stoneType.name,
       arrived: formatTashkentDate(b.arrivedAt),
-      qty: `свободно ${[
-        free.slabsFree !== null &&
-          countRu(Math.max(0, free.slabsFree), "плита", "плиты", "плит"),
-        free.areaFreeM2 !== null && `${m2Fmt.format(Math.max(0, free.areaFreeM2))} м²`,
-      ]
-        .filter(Boolean)
-        .join(" / ")}`,
+      qty: m.freeQty(
+        [
+          free.slabsFree !== null && m.slabs(Math.max(0, free.slabsFree)),
+          free.areaFreeM2 !== null &&
+            `${m2Fmt.format(Math.max(0, free.areaFreeM2))} ${common[locale].m2}`,
+        ]
+          .filter(Boolean)
+          .join(" / "),
+      ),
       thicknessMm: thicknessToNumber(b.thicknessMm),
       patterns: patternsOfBatch(patternStock, b.id).map((ps) => ({
         id: ps.id,
@@ -207,7 +216,8 @@ export default async function RazbitPage({
           thicknessMm: ps.thicknessMm,
           slabsFree: ps.slabsFree,
           areaFreeM2: ps.areaFreeM2,
-          locationText: formatLocationsShort(ps.locations),
+          locationText: formatLocationsShort(ps.locations, locale),
+          locale,
         }),
         thicknessMm: ps.thicknessMm,
         hasFree: ps.slabsFree > 0,
@@ -216,10 +226,11 @@ export default async function RazbitPage({
   });
 
   const ok = first(sp.ok) === "1";
-  const okText = OK_TEXT[first(sp.action) ?? ""];
+  const okText = m.ok[first(sp.action) ?? ""];
   const pieceCount = first(sp.pieces);
   const label = first(sp.label);
-  const causeLabel = first(sp.cause);
+  const causeRaw = first(sp.cause);
+  const causeLabel = causeRaw ? causeText(causeRaw, locale) : causeRaw;
   const reserveCancelled = first(sp.reserveCancelled) === "1";
   const photoWarn = first(sp.photoWarn) === "1";
   const formKey = first(sp.r) ?? "new";
@@ -238,7 +249,7 @@ export default async function RazbitPage({
   return (
     <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:max-w-[1104px] xl:p-8">
       <header className="mb-4 md:mb-6">
-        <h1 className="text-display font-semibold text-ink">Разбить камень</h1>
+        <h1 className="text-display font-semibold text-ink">{m.title}</h1>
       </header>
 
       <BreakForm
@@ -257,21 +268,21 @@ export default async function RazbitPage({
         >
           <p>
             {label && `${label} — `}
-            {pieceCount && `кусков: ${pieceCount}`}
+            {pieceCount && m.piecesCount(pieceCount)}
           </p>
           {causeLabel && (
             <p className="mt-1 text-sm text-ink-2">
-              Причина: <span className="font-medium text-ink">{causeLabel}</span>
+              {m.causeLabel} <span className="font-medium text-ink">{causeLabel}</span>
             </p>
           )}
           {reserveCancelled && (
             <p className="mt-1 font-medium text-amber">
-              Бронь на плиту снята.
+              {m.reserveCancelled}
             </p>
           )}
           {photoWarn && (
             <p className="mt-1 font-medium">
-              Фото не сохранилось — добавьте его в карточке камня.
+              {m.photoWarn}
             </p>
           )}
         </Alert>
@@ -287,34 +298,26 @@ export default async function RazbitPage({
           <Field
             id="q"
             name="q"
-            label="Вид камня"
+            label={m.searchLabel}
             defaultValue={q}
-            placeholder="Травертин"
+            placeholder={m.searchPlaceholder}
           />
         </div>
         <Button type="submit" variant="secondary">
-          Найти
+          {m.find}
         </Button>
       </form>
 
       {(showSlabNotice || showBatchNotice) && (
-        <Alert variant="warning" title="Список ограничен" className="mb-4">
+        <Alert variant="warning" title={m.capTitle} className="mb-4">
           {showSlabNotice && (
             <p>
-              {catalogCapNoticeRu({
-                what: "плит",
-                shown: slabsCap.shown,
-                total: slabTotal,
-              })}
+              {m.capSlabs(slabsCap.shown, slabTotal)}
             </p>
           )}
           {showBatchNotice && (
             <p className={showSlabNotice ? "mt-1" : undefined}>
-              {catalogCapNoticeRu({
-                what: "партий",
-                shown: batchesCap.shown,
-                total: batchTotal,
-              })}
+              {m.capBatches(batchesCap.shown, batchTotal)}
             </p>
           )}
         </Alert>

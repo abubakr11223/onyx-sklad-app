@@ -2,7 +2,9 @@
 // 3 см · 41,5 м²»). Чистые функции: страница передаёт то, что у неё уже есть
 // (свободно — на карточке камня, принято — в приёмке), сводка ничего не считает
 // заново (остатки — только pattern-stock / batch-remainders).
-import { formatThickness, THICKNESS_UNKNOWN_LABEL } from "@/lib/dimensions";
+import { formatThickness } from "@/lib/dimensions";
+import type { Locale } from "@/lib/i18n/locale";
+import stockLabels from "@/i18n/stock-labels";
 
 const m2Fmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
 
@@ -28,30 +30,38 @@ const MAX_LISTED_THICKNESSES = 3;
  * «4 толщины». Неизвестные (null) не считаются; все неизвестны → «толщина не
  * указана». Пустой список → null.
  */
-export function formatThicknessSet(values: ReadonlyArray<number | null>): string | null {
+export function formatThicknessSet(
+  values: ReadonlyArray<number | null>,
+  locale: Locale = "ru",
+): string | null {
+  const t = stockLabels[locale];
   if (values.length === 0) return null;
   // Округление до 0,1 — один ключ на отображаемое значение (1,80 = 1,8).
   const known = values
     .filter((v): v is number => v !== null && Number.isFinite(v))
     .map((v) => Math.round(v * 10) / 10);
   const uniq = [...new Set(known)].sort((a, b) => a - b);
-  if (uniq.length === 0) return THICKNESS_UNKNOWN_LABEL;
+  if (uniq.length === 0) return t.thicknessUnknown;
   if (uniq.length > MAX_LISTED_THICKNESSES) {
-    return countRu(uniq.length, "толщина", "толщины", "толщин");
+    return t.thicknessCount(uniq.length);
   }
   const labels = uniq.map((v) => formatThickness(v));
   const list =
     labels.length === 1
       ? labels[0]
-      : `${labels.slice(0, -1).join("; ")} и ${labels[labels.length - 1]}`;
-  return `толщина ${list} см`;
+      : `${labels.slice(0, -1).join("; ")} ${t.and} ${labels[labels.length - 1]}`;
+  return t.thicknessList(list);
 }
 
 /** «41 пл.» / «58,2 м²» / «41 пл. · 58,2 м²»; оба null → null. Нули показываем. */
-export function formatQtyParts(slabs: number | null, areaM2: number | null): string | null {
+export function formatQtyParts(
+  slabs: number | null,
+  areaM2: number | null,
+  locale: Locale = "ru",
+): string | null {
   const parts: string[] = [];
-  if (slabs !== null) parts.push(`${slabs} пл.`);
-  if (areaM2 !== null) parts.push(`${m2Fmt.format(areaM2)} м²`);
+  if (slabs !== null) parts.push(stockLabels[locale].slabsShort(slabs));
+  if (areaM2 !== null) parts.push(`${m2Fmt.format(areaM2)} ${stockLabels[locale].m2}`);
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
@@ -70,6 +80,7 @@ export interface PatternSummaryItem {
 export function patternSummaryLine(
   items: ReadonlyArray<PatternSummaryItem>,
   opts: { qtyPrefix?: string } = {},
+  locale: Locale = "ru",
 ): string {
   const sum = (pick: (i: PatternSummaryItem) => number | null): number | null =>
     items.reduce<number | null>((acc, i) => {
@@ -79,20 +90,25 @@ export function patternSummaryLine(
   const qty = formatQtyParts(
     sum((i) => i.slabs),
     sum((i) => i.areaM2),
+    locale,
   );
   return [
-    countRu(items.length, "узор", "узора", "узоров"),
-    formatThicknessSet(items.map((i) => i.thicknessCm)),
+    stockLabels[locale].patterns(items.length),
+    formatThicknessSet(items.map((i) => i.thicknessCm), locale),
     qty ? (opts.qtyPrefix ? `${opts.qtyPrefix} ${qty}` : qty) : null,
   ]
     .filter((x): x is string => !!x)
     .join(" · ");
 }
 
-function approxQty(slabs: number | null, areaM2: number | null): string | null {
+function approxQty(
+  slabs: number | null,
+  areaM2: number | null,
+  locale: Locale,
+): string | null {
   const parts: string[] = [];
-  if (slabs !== null) parts.push(`~${slabs} пл.`);
-  if (areaM2 !== null) parts.push(`≈${m2Fmt.format(areaM2)} м²`);
+  if (slabs !== null) parts.push(`~${stockLabels[locale].slabsShort(slabs)}`);
+  if (areaM2 !== null) parts.push(`≈${m2Fmt.format(areaM2)} ${stockLabels[locale].m2}`);
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
@@ -106,7 +122,11 @@ export interface LocationSummaryItem {
  * Сводка мест партии: «5 мест · блоки A1, B2 · ~33 пл. · ≈148,5 м²». Блоки — в
  * порядке появления, без повторов; количество — сумма известных «здесь».
  */
-export function locationsSummaryLine(locs: ReadonlyArray<LocationSummaryItem>): string {
+export function locationsSummaryLine(
+  locs: ReadonlyArray<LocationSummaryItem>,
+  locale: Locale = "ru",
+): string {
+  const t = stockLabels[locale];
   const blocks = [...new Set(locs.map((l) => l.block.trim()).filter(Boolean))];
   const sum = (pick: (l: LocationSummaryItem) => number | null): number | null =>
     locs.reduce<number | null>((acc, l) => {
@@ -114,12 +134,13 @@ export function locationsSummaryLine(locs: ReadonlyArray<LocationSummaryItem>): 
       return v === null ? acc : (acc ?? 0) + v;
     }, null);
   return [
-    countRu(locs.length, "место", "места", "мест"),
-    blocks.length === 0 ? null : `${blocks.length === 1 ? "блок" : "блоки"} ${blocks.join(", ")}`,
+    t.places(locs.length),
+    blocks.length === 0 ? null : `${blocks.length === 1 ? t.blockOne : t.blockMany} ${blocks.join(", ")}`,
     // «~» / «≈» — как в строках мест: количество «здесь» ориентировочное.
     approxQty(
       sum((l) => l.slabs),
       sum((l) => l.areaM2),
+      locale,
     ),
   ]
     .filter((x): x is string => !!x)

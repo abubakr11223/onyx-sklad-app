@@ -36,6 +36,9 @@ import {
   parseOutline,
 } from "@/lib/piece-outline";
 import { claimBreak, completeBreak, releaseBreak } from "./break-receipt";
+import { getLocale } from "@/lib/i18n/server";
+import type { Locale } from "@/lib/i18n/locale";
+import razbit from "@/i18n/razbit";
 
 export type BreakFormErrors = Record<string, string>;
 
@@ -81,23 +84,28 @@ interface ParsedRows {
   photoKeys: string[];
 }
 
-function parseRows(rows: FormPieceRow[], errors: BreakFormErrors): ParsedRows {
+function parseRows(
+  rows: FormPieceRow[],
+  errors: BreakFormErrors,
+  locale: Locale,
+): ParsedRows {
+  const m = razbit[locale];
   const pieces: PieceInput[] = [];
   const photoKeys: string[] = [];
   if (rows.length === 0) {
-    errors.pieces = "Добавьте хотя бы один кусок (бой/остаток)";
+    errors.pieces = m.errNoPieces;
     return { pieces, photoKeys };
   }
   rows.forEach((row, i) => {
-    const parsed = parsePieceRow(row);
+    const parsed = parsePieceRow(row, locale);
     const outline = parseOutline(row.outline);
     const rowErrors: Record<string, string> = parsed.ok ? {} : { ...parsed.errors };
 
     if (row.photoKey && !isPiecePhotoKey(row.photoKey)) {
-      rowErrors.photo = "Фото не найдено — сфотографируйте кусок заново";
+      rowErrors.photo = m.errPhotoMissing;
     }
     if (outline === "invalid") {
-      rowErrors.photo = "Контур повреждён — сфотографируйте кусок заново";
+      rowErrors.photo = m.errOutlineBroken;
     }
     // Есть контур → нужна длина КАЖДОЙ его стороны (номера — как на чертеже).
     let drawingUrl: string | null = null;
@@ -109,7 +117,7 @@ function parseRows(rows: FormPieceRow[], errors: BreakFormErrors): ParsedRows {
         !sides ||
         sides.length !== outline.length
       ) {
-        rowErrors.sidesMm = `Введите длину каждой стороны (${outline.length}), см`;
+        rowErrors.sidesMm = m.errSidesForOutline(outline.length);
       } else {
         drawingUrl = outlineDrawingDataUri(outline, sides);
       }
@@ -180,27 +188,29 @@ export async function submitBreak(
   _prev: BreakFormState,
   formData: FormData,
 ): Promise<BreakFormState> {
+  const locale = await getLocale();
+  const m = razbit[locale];
   // R2 — DEFENSE-IN-DEPTH: бой/распил делает склад (canManageWarehouse:
   // OWNER/WAREHOUSE). TZ §3: MANAGER складом не управляет. Прямой POST блокируется.
   if (!(await getCapabilities()).canManageWarehouse) {
-    return { errors: { form: "Нет доступа: разбить камень может склад" } };
+    return { errors: { form: m.errDenied } };
   }
 
   const str = strOf(formData);
   const mode = str("mode");
   const errors: BreakFormErrors = {};
-  const { pieces, photoKeys } = parseRows(readPieceRows(formData), errors);
+  const { pieces, photoKeys } = parseRows(readPieceRows(formData), errors, locale);
 
   // ТЗ №17 §6 — локация куска только из карты склада (свободный ввод убран).
   for (const u of await findUnknownLocations(pieces)) {
     errors[`p-${u.index}-${u.reason}`] =
       u.reason === "block"
-        ? `Блока «${u.block}» нет в карте склада. Выберите из списка.`
-        : `В блоке «${u.block}» нет ориентира «${u.landmark}». Выберите из списка.`;
+        ? m.errUnknownBlock(u.block)
+        : m.errUnknownLandmark(u.block, u.landmark);
   }
 
   // TZ §5.6 — cause required.
-  const causeParsed = parseBreakCause(str("breakCause"), str("breakCauseNote"));
+  const causeParsed = parseBreakCause(str("breakCause"), str("breakCauseNote"), locale);
   if (!causeParsed.ok) {
     errors.breakCause = causeParsed.message;
   }
@@ -209,18 +219,18 @@ export async function submitBreak(
   // отказ: серверный id молча отключил бы защиту от дубля при повторе.
   const mutationId = parseMutationId(formData.get("mutationId"));
   if (!mutationId) {
-    errors.form = "Страница устарела — обновите её и повторите";
+    errors.form = m.errStale;
   }
 
   const byUserId = await currentActorId();
   if (!byUserId) {
-    return { errors: { form: "Складчик не найден в системе — обратитесь к администратору" } };
+    return { errors: { form: m.errNoActor } };
   }
 
   let run: (cause: BreakCause) => Promise<BreakOutcome>;
   if (mode === "slab") {
     const slabId = str("slabId");
-    if (!slabId) errors.slabId = "Выберите плиту";
+    if (!slabId) errors.slabId = m.errPickSlab;
 
     // «Часть ушла клиенту / в изделие» ⇒ это распил (TZ §6.4 случай Б).
     const hasSoldPart = formData.get("soldPart") === "1";
@@ -229,11 +239,11 @@ export async function submitBreak(
     if (hasSoldPart) {
       soldCustomerName = str("soldCustomerName");
       if (!soldCustomerName) {
-        errors.soldCustomerName = "Укажите, кому ушла часть (клиент/заказ)";
+        errors.soldCustomerName = m.errSoldTo;
       }
       const parsedPrice = parsePositiveDecimal(str("soldPrice"));
       if (parsedPrice === undefined) {
-        errors.soldPrice = "Цена — положительное число, например 250";
+        errors.soldPrice = m.errSoldPrice;
       } else {
         soldPrice = parsedPrice;
       }
@@ -247,8 +257,9 @@ export async function submitBreak(
             remainderPieces: pieces,
             byUserId,
             cause,
+            locale,
           })
-        : await breakSlab({ slabId, pieces, byUserId, cause });
+        : await breakSlab({ slabId, pieces, byUserId, cause, locale });
       return {
         action: hasSoldPart ? "split" : "break",
         label: result.slabLabel,
@@ -260,7 +271,7 @@ export async function submitBreak(
     };
   } else if (mode === "direct") {
     const batchId = str("batchId");
-    if (!batchId) errors.batchId = "Выберите партию";
+    if (!batchId) errors.batchId = m.errPickBatch;
     // ТЗ №19 B3 — узор (обязательность проверяет breaking.ts по партии).
     const batchPatternId = str("batchPatternId") || null;
 
@@ -273,6 +284,7 @@ export async function submitBreak(
         batchPatternId,
         byUserId,
         cause,
+        locale,
       });
       return {
         action: "direct",
@@ -284,7 +296,7 @@ export async function submitBreak(
       };
     };
   } else {
-    return { errors: { form: "Неизвестный режим формы — обновите страницу" } };
+    return { errors: { form: m.errMode } };
   }
 
   if (Object.keys(errors).length > 0 || !causeParsed.ok || !mutationId) {
@@ -296,7 +308,7 @@ export async function submitBreak(
   if (claim.status === "done") redirect(claim.result.successUrl);
   if (claim.status === "in_flight") {
     return {
-      errors: { form: "Этот бой уже записывается — подождите и обновите страницу" },
+      errors: { form: m.errInFlight },
     };
   }
 

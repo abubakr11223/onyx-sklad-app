@@ -5,14 +5,19 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-const src = readFileSync(
+// W3 i18n: тексты страницы живут в словаре src/i18n/karta.ts (RU — без
+// изменений), страница берёт их через m.*. Проверяем страницу + словарь.
+const pageSrc = readFileSync(
   path.resolve(__dirname, "../app/karta-sklada/page.tsx"),
   "utf8",
 );
+const dictSrc = readFileSync(path.resolve(__dirname, "../i18n/karta.ts"), "utf8");
+const src = pageSrc + "\n" + dictSrc;
 
 describe("karta-sklada placeholders (ТЗ №17 — латиница)", () => {
   it("blok harfi placeholder'ida LOTIN misollar", () => {
-    expect(src).toContain('placeholder="Код (A1)"');
+    expect(dictSrc).toContain('codePlaceholder: "Код (A1)"');
+    expect(pageSrc).toContain("placeholder={m.codePlaceholder}");
     // Eski kirill misol qaytib kelmasin.
     expect(src).not.toContain("(А, Б…)");
   });
@@ -39,7 +44,7 @@ describe("karta-sklada placeholders (ТЗ №17 — латиница)", () => {
   });
 
   it("nomini o'zgartirish input'ida ham lotin misolli placeholder", () => {
-    const occurrences = src.match(/placeholder="Код \(A1\)"/g) ?? [];
+    const occurrences = pageSrc.match(/placeholder=\{m\.codePlaceholder\}/g) ?? [];
     expect(occurrences.length).toBeGreaterThanOrEqual(2);
   });
 });

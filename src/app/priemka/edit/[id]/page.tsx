@@ -21,19 +21,22 @@ import NoAccess from "@/components/NoAccess";
 import BatchEditForm from "../../BatchEditForm";
 import { thicknessToNumber } from "@/lib/dimensions";
 import { sortBlockOptions, sortLandmarks } from "@/lib/warehouse-grid";
+import { getLocale } from "@/lib/i18n/server";
+import priemka from "@/i18n/priemka";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Правка партии — Onyx",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: priemka[await getLocale()].editMetaTitle };
+}
 
 export default async function PriemkaEditBatchPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const caps = await getCapabilities();
+  const [caps, locale] = await Promise.all([getCapabilities(), getLocale()]);
+  const m = priemka[locale];
   if (!caps.canManageWarehouse) {
     return (
       <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
@@ -147,11 +150,11 @@ export default async function PriemkaEditBatchPage({
     <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
       <header className="mb-6">
         <h1 className="text-display font-semibold text-ink">
-          Правка партии
+          {m.editTitle}
         </h1>
         <p className="mt-1 text-sm text-ink-2">
           <Link href="/priemka" className="inline-flex min-h-11 items-center text-honey-ink underline md:min-h-0">
-            ← К приёмке
+            {m.backToIntake}
           </Link>
         </p>
       </header>

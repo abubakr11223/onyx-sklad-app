@@ -6,6 +6,8 @@ import { normalizeBlockLetter } from "@/lib/block-letter";
 import { MAX_DECIMAL_12_3, parseBoundedDecimal } from "@/lib/decimal";
 import { parseMoneyField } from "@/lib/stone-edit";
 import { computeAreaM2, parseThicknessCm, roundArea2 } from "@/lib/dimensions";
+import type { Locale } from "@/lib/i18n/locale";
+import priemka from "@/i18n/priemka";
 
 export interface IntakeLocationInput {
   block: string;
@@ -211,8 +213,7 @@ export function parseQuantityField(
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** ТЗ №19 A3 — общее сообщение «толщина обязательна» (партия и узор). */
-export const THICKNESS_REQUIRED_MSG =
-  "Укажите толщину в см, например 2 или 1,8";
+export const THICKNESS_REQUIRED_MSG = priemka.ru.val.thicknessRequired;
 
 /**
  * ТЗ №19 A1 — ИТОГО по узорам: количество партии с узорами вычисляется, а не
@@ -253,7 +254,8 @@ export function soleLocationPatternSlabs(
   return typeof n === "number" && Number.isInteger(n) && n > 0 ? n : null;
 }
 
-export function validateIntake(input: IntakeInput): IntakeResult {
+export function validateIntake(input: IntakeInput, locale: Locale = "ru"): IntakeResult {
+  const v = priemka[locale].val;
   const errors: IntakeErrors = {};
 
   // ── Вид камня: существующий ИЛИ новый (TZ §5.1) ──
@@ -262,13 +264,13 @@ export function validateIntake(input: IntakeInput): IntakeResult {
     const name = input.newName.trim();
     const rockType = input.newRockType.trim();
     const color = input.newColor.trim();
-    if (!name) errors.newName = "Укажите название нового вида";
-    if (!rockType) errors.newRockType = "Укажите породу (мрамор, гранит…)";
+    if (!name) errors.newName = v.newName;
+    if (!rockType) errors.newRockType = v.newRockType;
     // basePrice: пусто OK; мусор/переполнение → ошибка поля (parseMoneyField /
     // MAX_DECIMAL_12_2 — тот же путь, что editStoneType на /kamen).
     const bp = parseMoneyField(input.newBasePrice ?? "");
     if (!bp.ok) {
-      errors.newBasePrice = "Цена — число ≥ 0, например 95 или 95,50";
+      errors.newBasePrice = v.newBasePrice;
     }
     if (name && rockType && bp.ok) {
       stoneType = {
@@ -282,7 +284,7 @@ export function validateIntake(input: IntakeInput): IntakeResult {
     }
   } else {
     const id = input.stoneTypeId.trim();
-    if (!id) errors.stoneTypeId = "Выберите вид камня из списка";
+    if (!id) errors.stoneTypeId = v.stoneTypeId;
     else stoneType = { kind: "existing", id };
   }
 
@@ -301,13 +303,13 @@ export function validateIntake(input: IntakeInput): IntakeResult {
     slabsTotal = parseQuantityField(input.slabsTotal, "int");
     areaTotalM2 = parseQuantityField(input.areaTotalM2, "decimal");
     if (slabsTotal === undefined) {
-      errors.slabsTotal = "Число плит — целое положительное число";
+      errors.slabsTotal = v.slabsTotal;
     }
     if (areaTotalM2 === undefined) {
-      errors.areaTotalM2 = "Площадь — положительное число, например 12,5";
+      errors.areaTotalM2 = v.areaTotal;
     }
     if (slabsTotal === null && areaTotalM2 === null) {
-      errors.quantity = "Укажите число плит и/или площадь (м²) — минимум одно";
+      errors.quantity = v.quantity;
     }
   }
 
@@ -320,27 +322,27 @@ export function validateIntake(input: IntakeInput): IntakeResult {
   if (!input.patternsEnabled) {
     const rawLen = parsePositiveInt(input.lengthMm);
     if (rawLen === null || rawLen === undefined) {
-      errors.lengthMm = "Длина плиты, см — целое положительное число";
+      errors.lengthMm = v.lengthSlab;
       lengthMm = null;
     } else {
       lengthMm = rawLen;
     }
     const rawWid = parsePositiveInt(input.widthMm);
     if (rawWid === null || rawWid === undefined) {
-      errors.widthMm = "Ширина плиты, см — целое положительное число";
+      errors.widthMm = v.widthSlab;
       widthMm = null;
     } else {
       widthMm = rawWid;
     }
     if (input.thicknessMm.trim() === "") {
       // ТЗ №19 A3 — толщина обязательна: без неё поиск и продажа «слепые».
-      errors.thicknessMm = THICKNESS_REQUIRED_MSG;
+      errors.thicknessMm = v.thicknessRequired;
       thicknessMm = null;
     } else {
       // ТЗ №12 + решение владельца 2026-08-10: толщина ДРОБНАЯ (18 мм = 1,8 см).
       const rawTh = parseThicknessCm(input.thicknessMm);
       if (rawTh === undefined) {
-        errors.thicknessMm = "Толщина, см — положительное число, например 2 или 1,8";
+        errors.thicknessMm = v.thicknessFormat;
         thicknessMm = null;
       } else {
         thicknessMm = rawTh;
@@ -370,7 +372,7 @@ export function validateIntake(input: IntakeInput): IntakeResult {
     } else if (typeof areaTotalM2 === "number") {
       // ТЗ №22 — ручная площадь тоже хранится с 2 знаками.
       areaTotalM2 = roundArea2(areaTotalM2);
-      if (areaTotalM2 <= 0) errors.areaTotalM2 = "Площадь — не меньше 0,01 м²";
+      if (areaTotalM2 <= 0) errors.areaTotalM2 = v.areaMin;
     }
   }
 
@@ -380,7 +382,7 @@ export function validateIntake(input: IntakeInput): IntakeResult {
   if (rawDate === "") {
     arrivedAt = new Date();
   } else if (!DATE_RE.test(rawDate) || Number.isNaN(new Date(`${rawDate}T00:00:00`).getTime())) {
-    errors.arrivedAt = "Неверная дата (нужен формат ГГГГ-ММ-ДД)";
+    errors.arrivedAt = v.date;
     arrivedAt = new Date();
   } else {
     arrivedAt = new Date(`${rawDate}T00:00:00`);
@@ -393,7 +395,7 @@ export function validateIntake(input: IntakeInput): IntakeResult {
   const patterns: ValidIntakePattern[] = [];
   if (input.patternsEnabled) {
     if (input.patterns.length === 0) {
-      errors.patterns = "Добавьте хотя бы один узор или снимите галочку";
+      errors.patterns = v.patternsRequired;
     }
     input.patterns.forEach((p, i) => {
       // ТЗ №22 B3 — описание необязательно: пусто → «Узор N» (N — номер
@@ -401,22 +403,22 @@ export function validateIntake(input: IntakeInput): IntakeResult {
       const description = (p.description ?? "").trim() || `Узор ${i + 1}`;
       const slabs = parsePositiveInt(p.slabs);
       if (typeof slabs !== "number") {
-        errors[`pattern-${i}-slabs`] = "Плиты — целое положительное число";
+        errors[`pattern-${i}-slabs`] = v.patSlabs;
       }
       // ТЗ №22 B4 — толщина необязательна (пусто → null); кривая — ошибка.
       const thickness =
         (p.thicknessMm ?? "").trim() === "" ? null : parseThicknessCm(p.thicknessMm);
       if (thickness === undefined) {
         errors[`pattern-${i}-thickness`] =
-          "Толщина, см — положительное число, например 2 или 1,8";
+          v.thicknessFormat;
       }
       const pLen = parsePositiveInt(p.lengthMm ?? "");
       if (pLen === null || pLen === undefined) {
-        errors[`pattern-${i}-length`] = "Длина, см — целое положительное число";
+        errors[`pattern-${i}-length`] = v.patLength;
       }
       const pWid = parsePositiveInt(p.widthMm ?? "");
       if (pWid === null || pWid === undefined) {
-        errors[`pattern-${i}-width`] = "Ширина, см — целое положительное число";
+        errors[`pattern-${i}-width`] = v.patWidth;
       }
       // ТЗ №22 B1/B2 — м² необязательны: пусто или «авто» → плит × L × W.
       const auto =
@@ -431,12 +433,12 @@ export function validateIntake(input: IntakeInput): IntakeResult {
       } else {
         area = parsePositiveDecimal(rawArea);
         if (typeof area !== "number") {
-          errors[`pattern-${i}-area`] = "Площадь — положительное число, например 12,5";
+          errors[`pattern-${i}-area`] = v.areaTotal;
         } else {
           // ТЗ №22 — ручные м² тоже хранятся с 2 знаками.
           area = roundArea2(area);
           if (area <= 0) {
-            errors[`pattern-${i}-area`] = "Площадь — не меньше 0,01 м²";
+            errors[`pattern-${i}-area`] = v.areaMin;
             area = undefined;
           }
         }
@@ -478,7 +480,7 @@ export function validateIntake(input: IntakeInput): IntakeResult {
   // §3 — «Что здесь» (узор) в строке; §5 — м² считается, где размеры известны.
   const locations: ValidIntakeLocation[] = [];
   if (input.locations.length === 0) {
-    errors.locations = "Добавьте хотя бы одну локацию";
+    errors.locations = v.locationsRequired;
   }
   // Все ли узор-строки прошли (только тогда пересчитываем м² и сверяем суммы).
   const patternsAllValid =
@@ -489,7 +491,7 @@ export function validateIntake(input: IntakeInput): IntakeResult {
     // ТЗ №7 §2 (BUG-01) — единый алфавит/регистр буквы блока (кир/лат дубли).
     const block = normalizeBlockLetter(loc.block);
     const landmark = loc.landmark.trim();
-    if (!block) errors[`loc-${i}-block`] = "Выберите блок";
+    if (!block) errors[`loc-${i}-block`] = v.pickBlock;
     // ТЗ №18 §2 — ориентир необязателен: пусто = «камень лежит в этом блоке,
     // точная позиция не указана». Блок по-прежнему обязателен.
 
@@ -512,7 +514,7 @@ export function validateIntake(input: IntakeInput): IntakeResult {
       const idx = /^\d+$/.test(rawPat) ? Number(rawPat) : NaN;
       if (!Number.isInteger(idx) || idx < 0 || idx >= input.patterns.length) {
         errors[`loc-${i}-pattern`] =
-          "Выберите узор из списка (или «весь приход»)";
+          v.pickPattern;
       } else {
         patternIdx = idx;
       }
@@ -534,9 +536,9 @@ export function validateIntake(input: IntakeInput): IntakeResult {
       );
     }
     if (slabsHere === null && slabsRequired) {
-      errors[`loc-${i}-slabsHere`] = "Укажите, сколько плит лежит здесь";
+      errors[`loc-${i}-slabsHere`] = v.slabsHereRequired;
     } else if (slabsHere === undefined) {
-      errors[`loc-${i}-slabsHere`] = "Целое положительное число";
+      errors[`loc-${i}-slabsHere`] = v.positiveInt;
     }
 
     // ТЗ №18 §5 — м² здесь: для строки с узором СЧИТАЕТСЯ из данных узора
@@ -565,7 +567,7 @@ export function validateIntake(input: IntakeInput): IntakeResult {
         areaHereM2 = areaTotalM2;
       }
       if (areaHereM2 === undefined) {
-        errors[`loc-${i}-areaHereM2`] = "Положительное число, например 12,5";
+        errors[`loc-${i}-areaHereM2`] = v.positiveDec;
       } else if (
         areaHereM2 === null &&
         input.patternsEnabled &&
@@ -573,7 +575,7 @@ export function validateIntake(input: IntakeInput): IntakeResult {
         rawPat === ""
       ) {
         errors[`loc-${i}-areaHereM2`] =
-          "Укажите м² здесь для строки «весь приход»";
+          v.areaHereWhole;
         areaHereM2 = undefined;
       } else if (
         areaHereM2 === null &&
@@ -582,7 +584,7 @@ export function validateIntake(input: IntakeInput): IntakeResult {
       ) {
         // «Партия без плит»: раскладка сверяется только по м² — поле нужно.
         errors[`loc-${i}-areaHereM2`] =
-          "Укажите м² здесь — партия задана площадью";
+          v.areaHereByArea;
         areaHereM2 = undefined;
       }
     }
@@ -620,7 +622,7 @@ export function validateIntake(input: IntakeInput): IntakeResult {
           .filter((l) => l.patternIdx === pi)
           .reduce((s, l) => s + (l.slabsHere ?? 0), 0);
         if (placed > p.slabs) {
-          errors.locationsSum = `Узор «${p.description}»: разложено ${placed} плит, а в узоре только ${p.slabs}`;
+          errors.locationsSum = v.patOverPlaced(p.description, placed, p.slabs);
         }
       });
       // §4.3 — раскладка должна сойтись с итогами (плиты И м²).
@@ -630,21 +632,21 @@ export function validateIntake(input: IntakeInput): IntakeResult {
         typeof areaTotalM2 === "number"
       ) {
         if (sumSlabsLoc !== slabsTotal) {
-          errors.locationsSum = `Разложено ${sumSlabsLoc} из ${slabsTotal} плит — разложите остальные по локациям`;
+          errors.locationsSum = v.slabsNotPlaced(sumSlabsLoc, slabsTotal);
         } else if (Math.abs(sumAreaLoc - areaTotalM2) > 0.01) {
-          errors.locationsSum = `По локациям ${sumAreaLoc.toFixed(2)} м², а в партии ${areaTotalM2} м² — исправьте площадь по локациям`;
+          errors.locationsSum = v.areaMismatch(sumAreaLoc.toFixed(2), areaTotalM2);
         }
       }
     } else if (!input.patternsEnabled) {
       // Без узоров: сверяем то, что задано на партии (минимум одно есть).
       if (typeof slabsTotal === "number" && sumSlabsLoc !== slabsTotal) {
-        errors.locationsSum = `Разложено ${sumSlabsLoc} из ${slabsTotal} плит — разложите остальные по локациям`;
+        errors.locationsSum = v.slabsNotPlaced(sumSlabsLoc, slabsTotal);
       } else if (
         slabsTotal === null &&
         typeof areaTotalM2 === "number" &&
         Math.abs(sumAreaLoc - areaTotalM2) > 0.01
       ) {
-        errors.locationsSum = `По локациям ${sumAreaLoc.toFixed(2)} м², а в партии ${areaTotalM2} м² — исправьте площадь по локациям`;
+        errors.locationsSum = v.areaMismatch(sumAreaLoc.toFixed(2), areaTotalM2);
       }
     }
   }

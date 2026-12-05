@@ -32,10 +32,9 @@ import WarehouseLocationSelect from "@/components/WarehouseLocationSelect";
 import { autoAreaM2Text, formatArea2 } from "@/lib/dimensions";
 import AreaHint from "./AreaHint";
 import { MAX_BATCH_PHOTOS } from "@/lib/photos";
-import { countRu, pluralRu } from "@/lib/list-summary";
-
-/** «из 21 плиты», «из 40 плит» — родительный падеж после «из N». */
-const ofSlabs = (n: number): string => pluralRu(n, "плиты", "плит", "плит");
+import { useLocale } from "@/lib/i18n/client";
+import priemka from "@/i18n/priemka";
+import common from "@/i18n/common";
 
 /** W7-A2 — mint client mutationId (crypto.randomUUID when available). */
 function newMutationId(): string {
@@ -162,6 +161,9 @@ export default function IntakeForm({
   canSeePrices?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(submitIntake, initialState);
+  const locale = useLocale();
+  const tr = priemka[locale];
+  const co = common[locale];
   const [isNewType, setIsNewType] = useState(false);
   const [rowIds, setRowIds] = useState<number[]>([0]);
   const nextRowId = useRef(1);
@@ -617,7 +619,7 @@ export default function IntakeForm({
   // (server action не диспатчится), показываем ошибки, ведём фокус. Валидно ⇒
   // не мешаем — форма уходит через action={formAction} (server action).
   const handleSubmit = (ev: React.FormEvent<HTMLFormElement>) => {
-    const result = validateIntake(buildInput());
+    const result = validateIntake(buildInput(), locale);
     if (!result.ok) {
       ev.preventDefault();
       setClientErrors(result.errors);
@@ -630,7 +632,7 @@ export default function IntakeForm({
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       ev.preventDefault();
       setOfflineMsg(
-        "Нет связи. Данные сохранены — нажмите «Принять партию», когда связь появится.",
+        tr.offline,
       );
       return;
     }
@@ -698,7 +700,7 @@ export default function IntakeForm({
               );
               if (placed === total) return null;
               const desc = p.description.trim();
-              return `Узор ${pidx + 1}${desc ? ` «${desc}»` : ""}: размещено ${placed} из ${total} ${ofSlabs(total)}`;
+              return tr.shortfall(pidx + 1, desc, placed, total);
             })
             .filter((x): x is string => x !== null)
         : [];
@@ -741,7 +743,7 @@ export default function IntakeForm({
         const banner = intakeErrorItems(e);
         if (banner.length === 0) return null;
         return (
-          <Alert variant="danger" title="Проверьте данные">
+          <Alert variant="danger" title={tr.checkData}>
             {banner.length === 1 ? (
               <p className="text-base font-semibold">{banner[0]}</p>
             ) : (
@@ -758,13 +760,13 @@ export default function IntakeForm({
       {offlineMsg && <Alert variant="warning">{offlineMsg}</Alert>}
       {draftRestored && (
         <Alert variant="success">
-          Восстановлен черновик приёмки.{" "}
+          {tr.draftRestored}{" "}
           <button
             type="button"
             onClick={clearDraft}
             className="inline-flex min-h-11 items-center font-semibold underline md:min-h-0"
           >
-            Очистить и начать заново
+            {tr.clearDraft}
           </button>
         </Alert>
       )}
@@ -773,15 +775,15 @@ export default function IntakeForm({
 
       {/* ── Вид камня ── */}
       <Card>
-        <h2 className="mb-3 text-base font-semibold text-ink"><Step n={1} />Вид камня</h2>
+        <h2 className="mb-3 text-base font-semibold text-ink"><Step n={1} />{tr.stoneType}</h2>
         <SegmentedControl
           className="mb-4"
-          label="Вид камня"
+          label={tr.stoneType}
           value={isNewType ? "new" : "catalog"}
           onChange={(v) => setIsNewType(v === "new")}
           options={[
-            { value: "catalog", label: "Из каталога" },
-            { value: "new", label: "Новый вид" },
+            { value: "catalog", label: tr.fromCatalog },
+            { value: "new", label: tr.newType },
           ]}
         />
 
@@ -791,8 +793,8 @@ export default function IntakeForm({
             <Field
               id="newName"
               name="newName"
-              label={<>Название <Req /></>}
-              placeholder="Травертин Noce"
+              label={<>{tr.name} <Req /></>}
+              placeholder={tr.namePlaceholder}
               value={values.newName}
               onChange={setField("newName")}
               error={e.newName}
@@ -800,8 +802,8 @@ export default function IntakeForm({
             <Field
               id="newRockType"
               name="newRockType"
-              label={<>Порода <Req /></>}
-              placeholder="мрамор, гранит, оникс…"
+              label={<>{tr.rock} <Req /></>}
+              placeholder={tr.rockPlaceholder}
               value={values.newRockType}
               onChange={setField("newRockType")}
               error={e.newRockType}
@@ -809,8 +811,8 @@ export default function IntakeForm({
             <Field
               id="newColor"
               name="newColor"
-              label="Цвет"
-              placeholder="бежевый"
+              label={tr.color}
+              placeholder={tr.colorPlaceholder}
               value={values.newColor}
               onChange={setField("newColor")}
             />
@@ -818,8 +820,8 @@ export default function IntakeForm({
                 не блокируется. Текстовая область — как на /kamen. */}
             <Field
               id="newDescription"
-              label="Описание"
-              hint="Необязательно. Для каталога и QR-карточки."
+              label={tr.description}
+              hint={tr.descHint}
               error={e.newDescription}
             >
               <textarea
@@ -828,7 +830,7 @@ export default function IntakeForm({
                 rows={3}
                 value={values.newDescription}
                 onChange={setField("newDescription")}
-                placeholder="Светлый травертин, мягкий рисунок…"
+                placeholder={tr.descPlaceholder}
                 className={inputClass + " min-h-[5.5rem] py-2"}
                 aria-invalid={e.newDescription ? true : undefined}
               />
@@ -837,18 +839,18 @@ export default function IntakeForm({
               <Field
                 id="newBasePrice"
                 name="newBasePrice"
-                label="Базовая цена, $/м²"
+                label={tr.basePrice}
                 placeholder="95"
                 inputMode="decimal"
                 value={values.newBasePrice}
                 onChange={setField("newBasePrice")}
                 error={e.newBasePrice}
-                hint="Необязательно"
+                hint={tr.optional}
               />
             )}
           </div>
         ) : (
-          <Field id="stoneTypeId" label={<>Вид <Req /></>} error={e.stoneTypeId}>
+          <Field id="stoneTypeId" label={<>{tr.kind} <Req /></>} error={e.stoneTypeId}>
             <select
               id="stoneTypeId"
               name="stoneTypeId"
@@ -859,7 +861,7 @@ export default function IntakeForm({
               aria-describedby={e.stoneTypeId ? "stoneTypeId-error" : undefined}
             >
               <option value="" disabled>
-                — выберите вид —
+                {tr.pickType}
               </option>
               {stoneTypes.map((st) => (
                 <option key={st.id} value={st.id}>
@@ -876,14 +878,14 @@ export default function IntakeForm({
       {!patternsEnabled && (
         <Card>
           <h2 className="mb-3 text-base font-semibold text-ink">
-            <Step n={2} />Размер плиты
+            <Step n={2} />{tr.slabSize}
           </h2>
           <div className="grid grid-cols-3 gap-3">
             <Field
               id="lengthMm"
               name="lengthMm"
               inputMode="numeric"
-              label={<>Длина <Req /></>} suffix="см"
+              label={<>{tr.length} <Req /></>} suffix={co.cm}
               placeholder="280"
               value={values.lengthMm}
               onChange={setField("lengthMm")}
@@ -893,7 +895,7 @@ export default function IntakeForm({
               id="widthMm"
               name="widthMm"
               inputMode="numeric"
-              label={<>Ширина <Req /></>} suffix="см"
+              label={<>{tr.width} <Req /></>} suffix={co.cm}
               placeholder="160"
               value={values.widthMm}
               onChange={setField("widthMm")}
@@ -903,8 +905,8 @@ export default function IntakeForm({
               id="thicknessMm"
               name="thicknessMm"
               inputMode="decimal"
-              label={<>Толщина <Req /></>} suffix="см"
-              placeholder="2 или 1,8"
+              label={<>{tr.thickness} <Req /></>} suffix={co.cm}
+              placeholder={tr.thicknessPlaceholder}
               value={values.thicknessMm}
               onChange={setField("thicknessMm")}
               error={e.thicknessMm}
@@ -916,16 +918,16 @@ export default function IntakeForm({
       {/* ── Количество ── */}
       <Card>
         <h2 className={`${patternsEnabled ? "mb-1" : "mb-3"} text-base font-semibold text-ink`}>
-          <Step n={patternsEnabled ? 2 : 3} />Количество
+          <Step n={patternsEnabled ? 2 : 3} />{tr.quantity}
         </h2>
         {patternsEnabled && (
-          <p className="mb-4 text-sm text-ink-2">Сумма узоров ниже.</p>
+          <p className="mb-4 text-sm text-ink-2">{tr.sumOfPatterns}</p>
         )}
         {patternsEnabled ? (
           // ТЗ №19 A1 — только чтение: = ИТОГО по узорам (складчик не
           // вводит одно и то же дважды и не ловит «не сходится»).
           <div className="grid grid-cols-2 gap-3">
-            <Field id="slabsTotal" label="Плит (из узоров)">
+            <Field id="slabsTotal" label={tr.slabsFromPatterns}>
               <input
                 id="slabsTotal"
                 name="slabsTotal"
@@ -936,7 +938,7 @@ export default function IntakeForm({
                 className={inputClass + " tnum bg-stone-100 text-ink-2"}
               />
             </Field>
-            <Field id="areaTotalM2" label="Площадь, м² (из узоров)">
+            <Field id="areaTotalM2" label={tr.areaFromPatterns}>
               <input
                 id="areaTotalM2"
                 name="areaTotalM2"
@@ -955,7 +957,7 @@ export default function IntakeForm({
                 id="slabsTotal"
                 name="slabsTotal"
                 inputMode="numeric"
-                label="Плит"
+                label={tr.slabsLabel}
                 placeholder="40"
                 value={values.slabsTotal}
                 onChange={setField("slabsTotal")}
@@ -965,8 +967,8 @@ export default function IntakeForm({
                 id="areaTotalM2"
                 name="areaTotalM2"
                 inputMode="decimal"
-                label="Площадь" suffix="м²"
-                placeholder="авто"
+                label={tr.area} suffix={co.m2}
+                placeholder={tr.auto}
                 value={effAreaTotal}
                 onChange={(ev) => {
                   // ТЗ №22 A3 — ввели число руками → «Вручную» (расчёт его
@@ -1007,13 +1009,13 @@ export default function IntakeForm({
             className="h-4 w-4 accent-ink"
           />
           <span className="text-base font-semibold text-ink">
-            <Step n={patternsEnabled ? 3 : 4} />В партии несколько узоров / толщин
+            <Step n={patternsEnabled ? 3 : 4} />{tr.multiPatterns}
           </span>
         </label>
 
         {!patternsEnabled ? (
           <p className="mt-2 text-sm text-ink-2">
-            Для однородной партии оставьте выключенным.
+            {tr.homogeneousHint}
           </p>
         ) : (
           <div className="mt-4 flex flex-col gap-4">
@@ -1029,18 +1031,18 @@ export default function IntakeForm({
               return (
                 <div key={id} className="rounded-card border border-line bg-marble p-3">
                   <div className="mb-2 flex items-center justify-between">
-                    <span className="text-base font-semibold text-ink">Узор {idx + 1}</span>
+                    <span className="text-base font-semibold text-ink">{tr.pattern(idx + 1)}</span>
                     {patRowIds.length > 1 && (
                       <Button variant="ghost" size="sm" onClick={() => removePat(id)}>
-                        Убрать
+                        {tr.remove}
                       </Button>
                     )}
                   </div>
                   <Field
                     id={`patDescription-${idx}`}
                     name="patDescription"
-                    label="Описание узора"
-                    placeholder="светлый с прожилками"
+                    label={tr.patternDesc}
+                    placeholder={tr.patternDescPlaceholder}
                     value={p.description}
                     onChange={setPat(id, "description")}
                     error={e[`pattern-${idx}-description`]}
@@ -1050,7 +1052,7 @@ export default function IntakeForm({
                       id={`patLength-${idx}`}
                       name="patLength"
                       inputMode="numeric"
-                      label={<>Длина <Req /></>} suffix="см"
+                      label={<>{tr.length} <Req /></>} suffix={co.cm}
                       placeholder="280"
                       value={p.lengthMm}
                       onChange={setPat(id, "lengthMm")}
@@ -1060,7 +1062,7 @@ export default function IntakeForm({
                       id={`patWidth-${idx}`}
                       name="patWidth"
                       inputMode="numeric"
-                      label={<>Ширина <Req /></>} suffix="см"
+                      label={<>{tr.width} <Req /></>} suffix={co.cm}
                       placeholder="160"
                       value={p.widthMm}
                       onChange={setPat(id, "widthMm")}
@@ -1070,8 +1072,8 @@ export default function IntakeForm({
                       id={`patThickness-${idx}`}
                       name="patThickness"
                       inputMode="decimal"
-                      label="Толщина" suffix="см"
-                      placeholder="2 или 1,8"
+                      label={tr.thickness} suffix={co.cm}
+                      placeholder={tr.thicknessPlaceholder}
                       value={p.thicknessMm}
                       onChange={setPat(id, "thicknessMm")}
                       error={e[`pattern-${idx}-thickness`]}
@@ -1080,7 +1082,7 @@ export default function IntakeForm({
                       id={`patSlabs-${idx}`}
                       name="patSlabs"
                       inputMode="numeric"
-                      label={<>Плит <Req /></>}
+                      label={<>{tr.slabsLabel} <Req /></>}
                       placeholder="50"
                       value={p.slabs}
                       onChange={setPat(id, "slabs")}
@@ -1091,8 +1093,8 @@ export default function IntakeForm({
                         id={`patArea-${idx}`}
                         name="patArea"
                         inputMode="decimal"
-                        label="м²"
-                        placeholder="авто"
+                        label={co.m2}
+                        placeholder={tr.auto}
                         value={patAreaOf(p)}
                         onChange={setPatArea(id)}
                         error={e[`pattern-${idx}-area`]}
@@ -1122,7 +1124,7 @@ export default function IntakeForm({
                       htmlFor={`patPhoto-${idx}`}
                       className="text-sm font-semibold text-ink"
                     >
-                      Фото узора
+                      {tr.patternPhoto}
                     </label>
                     <input
                       id={`patPhoto-${idx}`}
@@ -1133,7 +1135,7 @@ export default function IntakeForm({
                       className="block w-full rounded-card border border-dashed border-line-strong bg-marble p-3 text-sm text-ink-2 file:mr-3 file:rounded-field file:border file:border-line-strong file:bg-marble file:px-3 file:py-2 file:text-sm file:font-medium file:text-ink hover:file:bg-stone-100"
                     />
                     <p className="text-xs text-ink-2">
-                      Без фото придёт фотозапрос в Telegram.
+                      {tr.patternPhotoHint}
                     </p>
                   </div>
                 </div>
@@ -1141,16 +1143,16 @@ export default function IntakeForm({
             })}
 
             <Button variant="secondary" size="sm" onClick={addPat} className="self-start">
-              + Добавить узор
+              {tr.addPattern}
             </Button>
 
             {/* BUG-03 (ТЗ №4) → ТЗ №19 A1: живой ИТОГО по узорам. Он же —
                 количество партии (поля «Количество» выше только для чтения),
                 поэтому сверки «не сходится с партией» больше нет. */}
             <div className="flex items-center justify-between rounded-card border border-line bg-stone-100 px-3 py-2 text-sm">
-              <span className="font-semibold text-ink">Итого по узорам</span>
+              <span className="font-semibold text-ink">{tr.patternsTotal}</span>
               <span className="tnum text-ink-2">
-                {countRu(patTotals.slabs, "плита", "плиты", "плит")} · {patTotalArea.toFixed(2).replace(".", ",")} м²
+                {co.slabs(patTotals.slabs)} · {patTotalArea.toFixed(2).replace(".", ",")} {co.m2}
               </span>
             </div>
             <CrossError msg={e.patternsSum} />
@@ -1160,9 +1162,9 @@ export default function IntakeForm({
 
       {/* ── Локации ── */}
       <Card>
-        <h2 className="mb-1 text-base font-semibold text-ink"><Step n={patternsEnabled ? 4 : 5} />Локации</h2>
+        <h2 className="mb-1 text-base font-semibold text-ink"><Step n={patternsEnabled ? 4 : 5} />{tr.locations}</h2>
         <p className="mb-3 text-sm text-ink-2">
-          Куда разгрузили. Мест может быть несколько.
+          {tr.locationsHint}
         </p>
         <div className="mb-3">
           <CrossError msg={e.locations} />
@@ -1173,7 +1175,7 @@ export default function IntakeForm({
             return (
               <div key={id} className="rounded-card border border-line bg-marble p-3">
                 <div className="mb-2 flex items-center justify-between">
-                  <span className="text-base font-semibold text-ink">Локация {idx + 1}</span>
+                  <span className="text-base font-semibold text-ink">{tr.location(idx + 1)}</span>
                   {rowIds.length > 1 && (
                     <Button
                       variant="ghost"
@@ -1181,7 +1183,7 @@ export default function IntakeForm({
                       onClick={() => removeRow(id)}
                       className="text-carnelian hover:bg-carnelian-bg"
                     >
-                      Убрать
+                      {tr.remove}
                     </Button>
                   )}
                 </div>
@@ -1205,7 +1207,7 @@ export default function IntakeForm({
                     <div className="col-span-2">
                       <Field
                         id={`locPattern-${idx}`}
-                        label={<>Что здесь <Req /></>}
+                        label={<>{tr.whatHere} <Req /></>}
                         error={e[`loc-${idx}-pattern`]}
                       >
                         <select
@@ -1219,12 +1221,12 @@ export default function IntakeForm({
                             e[`loc-${idx}-pattern`] ? true : undefined
                           }
                         >
-                          <option value="">весь приход</option>
+                          <option value="">{tr.wholeArrival}</option>
                           {patRowIds.map((pid, pidx) => {
                             const desc = (pats[pid]?.description ?? "").trim();
                             return (
                               <option key={pid} value={String(pid)}>
-                                {`Узор ${pidx + 1}${desc ? ` — ${desc}` : ""}`}
+                                {tr.patternOption(pidx + 1, desc)}
                               </option>
                             );
                           })}
@@ -1248,16 +1250,16 @@ export default function IntakeForm({
                     const hint = e[`loc-${idx}-slabsHere`]
                       ? undefined
                       : whole
-                        ? "Пусто — здесь весь приход"
+                        ? tr.wholeHere
                         : auto !== null
-                          ? `Из узора: ${auto} пл.`
+                          ? tr.fromPattern(auto)
                           : undefined;
                     return (
                       <Field
                         id={`locSlabsHere-${idx}`}
                         name="locSlabsHere"
                         inputMode="numeric"
-                        label={optional ? "Плит здесь" : <>Плит здесь <Req /></>}
+                        label={optional ? tr.slabsHere : <>{tr.slabsHere} <Req /></>}
                         placeholder={auto !== null ? String(auto) : "25"}
                         value={loc.slabsHere}
                         onChange={setLoc(id, "slabsHere")}
@@ -1286,7 +1288,7 @@ export default function IntakeForm({
                       return (
                         <Field
                           id={`locAreaHereM2-${idx}`}
-                          label="м² здесь (авто)"
+                          label={tr.m2HereAuto}
                         >
                           <input
                             id={`locAreaHereM2-${idx}`}
@@ -1309,9 +1311,9 @@ export default function IntakeForm({
                           // приход»: площадь подставится из итога партии.
                           patternsEnabled &&
                           !(rowIds.length === 1 && loc.pattern === "") ? (
-                            <>м² здесь <Req /></>
+                            <>{tr.m2Here} <Req /></>
                           ) : (
-                            "м² здесь"
+                            tr.m2Here
                           )
                         }
                         placeholder="137,5"
@@ -1343,7 +1345,7 @@ export default function IntakeForm({
           onClick={addRow}
           className="mt-3 w-full border-dashed"
         >
-          + Добавить локацию
+          {tr.addLocation}
         </Button>
 
         {/* ТЗ №18 §4.4 — живой счётчик раскладки: сошлось/не сошлось видно
@@ -1367,13 +1369,16 @@ export default function IntakeForm({
               }`}
             >
               <p className={`font-medium ${converged ? "text-malachite" : "text-amber"}`}>
-                Разложено: {hasSlabsTgt ? `${placedSlabs} из ${tgtSlabs} ${ofSlabs(tgtSlabs)}` : ""}
+                {tr.placed} {hasSlabsTgt ? tr.ofSlabs(placedSlabs, tgtSlabs) : ""}
                 {hasSlabsTgt && hasAreaTgt ? " · " : ""}
                 {hasAreaTgt
-                  ? `${placedArea.toFixed(1).replace(".", ",")} из ${tgtArea.toFixed(1).replace(".", ",")} м²`
+                  ? tr.ofArea(
+                      placedArea.toFixed(1).replace(".", ","),
+                      tgtArea.toFixed(1).replace(".", ","),
+                    )
                   : ""}{" "}
                 {!converged && hasSlabsTgt && placedSlabs < tgtSlabs
-                  ? `— не размещено: ${tgtSlabs - placedSlabs}`
+                  ? tr.notPlaced(tgtSlabs - placedSlabs)
                   : null}
                 {!converged && (
                   <AlertTriangleIcon className="ml-1 inline align-[-2px]" />
@@ -1387,7 +1392,7 @@ export default function IntakeForm({
                 ))}
               {hasDup && (
                 <p className="mt-0.5 font-medium text-amber">
-                  Две строки с одинаковым местом и узором — объедините их.
+                  {tr.dupRows}
                 </p>
               )}
             </div>
@@ -1400,7 +1405,7 @@ export default function IntakeForm({
 
       {/* ── Детали ── */}
       <Card>
-        <h2 className="mb-3 text-base font-semibold text-ink"><Step n={patternsEnabled ? 5 : 6} />Детали</h2>
+        <h2 className="mb-3 text-base font-semibold text-ink"><Step n={patternsEnabled ? 5 : 6} />{tr.details}</h2>
         <div className="flex flex-col gap-4">
           <Field
             id="arrivedAt"
@@ -1408,14 +1413,14 @@ export default function IntakeForm({
             type="date"
             value={values.arrivedAt}
             onChange={setField("arrivedAt")}
-            label="Дата прихода"
+            label={tr.arrivedAt}
             error={e.arrivedAt}
           />
           <Field
             id="supplierNote"
             name="supplierNote"
-            label="Поставщик / документ"
-            placeholder="Инвойс TR-118"
+            label={tr.supplier}
+            placeholder={tr.supplierPlaceholder}
             value={values.supplierNote}
             onChange={setField("supplierNote")}
           />
@@ -1429,7 +1434,7 @@ export default function IntakeForm({
               htmlFor="batchPhoto"
               className="text-sm font-semibold text-ink"
             >
-              Фото партии
+              {tr.batchPhoto}
             </label>
             <input
               id="batchPhoto"
@@ -1441,7 +1446,7 @@ export default function IntakeForm({
               className="block w-full rounded-card border border-dashed border-line-strong bg-marble p-3 text-sm text-ink-2 file:mr-3 file:rounded-field file:border file:border-line-strong file:bg-marble file:px-3 file:py-2 file:text-sm file:font-medium file:text-ink hover:file:bg-stone-100"
             />
             <p className="text-xs text-ink-2">
-              Как пришла поставка. Необязательно, до {MAX_BATCH_PHOTOS} фото.
+              {tr.batchPhotoHint(MAX_BATCH_PHOTOS)}
             </p>
           </div>
         </div>
@@ -1458,7 +1463,7 @@ export default function IntakeForm({
           pending={pending}
           className="w-full md:w-auto"
         >
-          {pending ? "Сохранение…" : "Принять партию"}
+          {pending ? tr.saving : tr.accept}
         </Button>
       </div>
       </div>
@@ -1467,14 +1472,14 @@ export default function IntakeForm({
           локации. Только показ уже введённых значений — отправка, проверки
           и кнопка «Принять партию» остаются в форме, одна. */}
       <aside
-        aria-label="Сводка приёмки"
+        aria-label={tr.summaryAria}
         className="sticky top-6 hidden self-start xl:block"
       >
         <Card className="text-sm">
-          <h2 className="mb-3 text-base font-semibold text-ink">Сводка</h2>
+          <h2 className="mb-3 text-base font-semibold text-ink">{tr.summary}</h2>
           <dl className="flex flex-col gap-2.5">
             <div>
-              <dt className="text-xs font-medium text-ink-2">Вид</dt>
+              <dt className="text-xs font-medium text-ink-2">{tr.kind}</dt>
               <dd className="mt-0.5 text-ink">
                 {isNewType
                   ? values.newName.trim() || "—"
@@ -1483,22 +1488,22 @@ export default function IntakeForm({
             </div>
             <div className="flex gap-6">
               <div>
-                <dt className="text-xs font-medium text-ink-2">Плит</dt>
+                <dt className="text-xs font-medium text-ink-2">{tr.slabsLabel}</dt>
                 <dd className="tnum mt-0.5 text-ink">{effSlabsTotal || "—"}</dd>
               </div>
               <div>
-                <dt className="text-xs font-medium text-ink-2">Площадь, м²</dt>
+                <dt className="text-xs font-medium text-ink-2">{tr.areaM2}</dt>
                 <dd className="tnum mt-0.5 text-ink">{effAreaTotal || "—"}</dd>
               </div>
             </div>
             {patternsEnabled && (
               <div>
-                <dt className="text-xs font-medium text-ink-2">Узоры</dt>
+                <dt className="text-xs font-medium text-ink-2">{tr.patterns}</dt>
                 <dd className="tnum mt-0.5 text-ink">{patRowIds.length}</dd>
               </div>
             )}
             <div>
-              <dt className="text-xs font-medium text-ink-2">Локации</dt>
+              <dt className="text-xs font-medium text-ink-2">{tr.locations}</dt>
               <dd className="tnum mt-0.5 text-ink">
                 {rowIds.length}
                 {placement && (
@@ -1507,15 +1512,16 @@ export default function IntakeForm({
                       placement.converged ? "text-malachite" : "text-amber"
                     }`}
                   >
-                    Разложено:{" "}
+                    {tr.placed}{" "}
                     {placement.hasSlabsTgt
-                      ? `${placement.placedSlabs} из ${placement.tgtSlabs} ${ofSlabs(placement.tgtSlabs)}`
+                      ? tr.ofSlabs(placement.placedSlabs, placement.tgtSlabs)
                       : ""}
                     {placement.hasSlabsTgt && placement.hasAreaTgt ? " · " : ""}
                     {placement.hasAreaTgt
-                      ? `${placement.placedArea.toFixed(1).replace(".", ",")} из ${placement.tgtArea
-                          .toFixed(1)
-                          .replace(".", ",")} м²`
+                      ? tr.ofArea(
+                          placement.placedArea.toFixed(1).replace(".", ","),
+                          placement.tgtArea.toFixed(1).replace(".", ","),
+                        )
                       : ""}
                   </span>
                 )}

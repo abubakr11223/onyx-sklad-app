@@ -32,17 +32,15 @@ import { buttonClass } from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
 import NoAccess from "@/components/NoAccess";
 import PrintButton from "./PrintButton";
+import { getLocale } from "@/lib/i18n/server";
+import qrPrint from "@/i18n/qr-print";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Печать QR — Onyx" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: qrPrint[await getLocale()].metaTitle };
+}
 
 const LOGO_SRC = "/logo/onyx-sphere.jpg";
-
-const FORMAT_LABEL: Record<QrPrintFormat, string> = {
-  a4: "Лист A4 · 12 шт.",
-  stand: "Табличка A4",
-  label: "Этикетка 60×40",
-};
 
 // Бумага всегда белая, текст чёрный — это не экранная тема, а этикетка.
 const LABEL_CSS = `
@@ -118,7 +116,8 @@ type Props = {
 };
 
 export default async function QrPrintPage({ searchParams }: Props) {
-  const caps = await getCapabilities();
+  const [caps, locale] = await Promise.all([getCapabilities(), getLocale()]);
+  const m = qrPrint[locale];
   if (!caps.canPrintQr) {
     return (
       <main className="max-w-5xl p-4 pb-12 md:p-6 xl:p-8">
@@ -128,7 +127,7 @@ export default async function QrPrintPage({ searchParams }: Props) {
   }
 
   const params = parseQrPrintParams(await searchParams);
-  const labels = await loadQrLabels(db, params.codes);
+  const labels = await loadQrLabels(db, params.codes, locale);
   const base = publicBaseUrl();
   const svgs = await Promise.all(labels.map((l) => qrSvg(stoneCodeUrl(l.code, base))));
   const missing = params.codes.length - labels.length;
@@ -148,14 +147,14 @@ export default async function QrPrintPage({ searchParams }: Props) {
       <style>{LABEL_CSS + PRINT_CSS[format]}</style>
 
       <div className="mb-6 print:hidden">
-        <h1 className="text-display font-semibold text-ink">Печать QR</h1>
+        <h1 className="text-display font-semibold text-ink">{m.title}</h1>
         <p className="mt-1 text-sm text-ink-2">
           {labels.length > 0 ? (
             <>
-              Этикеток: <span className="tnum">{labels.length}</span>.
+              {m.labelsCount} <span className="tnum">{labels.length}</span>.
             </>
           ) : (
-            "Нет этикеток для печати."
+            m.noLabels
           )}
         </p>
 
@@ -172,7 +171,7 @@ export default async function QrPrintPage({ searchParams }: Props) {
                 f === format ? "border-honey bg-honey-soft" : "",
               )}
             >
-              {FORMAT_LABEL[f]}
+              {m.format[f]}
             </Link>
           ))}
         </div>
@@ -181,11 +180,9 @@ export default async function QrPrintPage({ searchParams }: Props) {
           <div className="mt-4">
             <Alert variant="warning">
               {[
-                missing > 0 ? `Не найдено кодов: ${missing}.` : null,
-                params.invalid > 0 ? `Не похожи на код ONX: ${params.invalid}.` : null,
-                params.truncated > 0
-                  ? `Сверх лимита отброшено: ${params.truncated} — напечатайте их отдельно.`
-                  : null,
+                missing > 0 ? m.missing(missing) : null,
+                params.invalid > 0 ? m.invalid(params.invalid) : null,
+                params.truncated > 0 ? m.truncated(params.truncated) : null,
               ]
                 .filter(Boolean)
                 .join(" ")}
@@ -194,8 +191,7 @@ export default async function QrPrintPage({ searchParams }: Props) {
         )}
         {params.codes.length === 0 && (
           <p className="mt-4 text-sm text-ink-2">
-            Откройте печать кнопкой «QR» в карточке камня, в «Шоу-руме» или
-            отметьте камни в «Поиске».
+            {m.howToOpen}
           </p>
         )}
       </div>
@@ -207,14 +203,14 @@ export default async function QrPrintPage({ searchParams }: Props) {
             className={`qr-sheet ${s < sheets.length - 1 ? "qr-page-break mb-6 print:mb-0" : ""}`}
           >
             {idx.map((i) => (
-              <QrLabelView key={labels[i].code} label={labels[i]} svg={svgs[i]} variant="a4" />
+              <QrLabelView key={labels[i].code} label={labels[i]} svg={svgs[i]} variant="a4" m={m} />
             ))}
           </div>
         ))
       ) : (
         <div className="qr-sheet">
           {labels.map((l, i) => (
-            <QrLabelView key={l.code} label={l} svg={svgs[i]} variant={format} />
+            <QrLabelView key={l.code} label={l} svg={svgs[i]} variant={format} m={m} />
           ))}
         </div>
       )}
@@ -226,13 +222,15 @@ function QrLabelView({
   label,
   svg,
   variant,
+  m,
 }: {
   label: QrLabel;
   svg: string;
   variant: QrPrintFormat;
+  m: (typeof qrPrint)["ru"];
 }) {
   return (
-    <section className={`qr-label qr-label--${variant}`} aria-label={`Этикетка ${label.code}`}>
+    <section className={`qr-label qr-label--${variant}`} aria-label={m.labelAria(label.code)}>
       {/* SVG собран библиотекой qrcode из нашей же ссылки — не пользовательский HTML. */}
       <div className="qr-code" dangerouslySetInnerHTML={{ __html: svg }} />
       <div className="qr-text">
@@ -249,7 +247,7 @@ function QrLabelView({
         )}
         <span className="qr-codeline">{label.code}</span>
         {variant === "stand" && (
-          <span className="qr-muted qr-hint">Наведите камеру телефона на QR</span>
+          <span className="qr-muted qr-hint">{m.standHint}</span>
         )}
       </div>
     </section>
