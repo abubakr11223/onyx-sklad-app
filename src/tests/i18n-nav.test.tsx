@@ -80,7 +80,8 @@ describe("Nav / BottomTabBar на узбекском", () => {
         <BottomTabBar caps={owner} user={user} />
       </LocaleProvider>,
     );
-    expect(screen.getByText("Jo‘natma")).toBeTruthy();
+    // Вкладки владельца (U1): Hisobot · Sotuv · Qarzlar · Qidiruv.
+    expect(screen.getByText("Qarzlar")).toBeTruthy();
     expect(screen.getByText("Yana")).toBeTruthy();
   });
 });

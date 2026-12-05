@@ -1,6 +1,7 @@
 // Onyx UI — Field (label + input + error). Извлечён из копипаст-паттерна полей
-// (аудит). Мобиль-first: input min-h-11 (44px), нативный контрол (слабая сеть —
-// без JS-виджетов). Правильный inputMode прокидывается для числовых полей.
+// (аудит). Касание-first: input min-h-11 (44px) и 16px на телефоне и планшете,
+// компактно (36px / 14px) только с мышью (`desk:`), нативный контрол (слабая
+// сеть — без JS-виджетов). Правильный inputMode прокидывается для числовых полей.
 //
 // Server-component-friendly. Основа для C2 (раскатка по формам).
 
@@ -8,13 +9,14 @@ import type { InputHTMLAttributes, ReactNode } from "react";
 
 /**
  * Классы нативного поля/селекта — держат стиль ввода в одном месте.
- * ТЗ №20 §7.2: 36px на десктопе (44px на телефоне — палец), marble, рамка
- * line-strong, радиус 6px; фокус — рамка honey + кольцо 3px honey-soft;
- * ошибка — рамка carnelian. 16px шрифт на телефоне — iOS не зумит поле.
+ * ТЗ №20 §7.2: 44px и 16px на касании (телефон, планшет — iOS не зумит поле),
+ * 36px / 14px только с мышью (`desk:` = hover + точный указатель, не ширина),
+ * marble, рамка line-strong, радиус 6px; фокус — рамка honey + кольцо 3px
+ * honey-soft; ошибка — рамка carnelian.
  */
 export const inputClass =
-  "min-h-11 md:min-h-9 w-full rounded-field border border-line-strong bg-marble px-3 " +
-  "text-base md:text-sm text-ink placeholder:text-ink-3 " +
+  "min-h-11 desk:min-h-9 w-full rounded-field border border-line-strong bg-marble px-3 " +
+  "text-base desk:text-sm text-ink placeholder:text-ink-3 " +
   "transition-[border-color,box-shadow] duration-150 " +
   "focus:border-honey focus:outline-none focus:ring-[3px] focus:ring-honey-soft " +
   "disabled:cursor-not-allowed disabled:opacity-40 " +
