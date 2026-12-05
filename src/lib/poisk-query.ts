@@ -47,6 +47,7 @@ import {
   getBatchReservationHolds,
 } from "./batch-remainders";
 import type { PatternStock } from "./pattern-stock";
+import { splitBatchByPatterns } from "./pattern-stock";
 import { formatDim, formatThickness, thicknessToNumber } from "./dimensions";
 
 /**
@@ -94,6 +95,19 @@ export interface BatchAvailable {
   batchId: string;
   slabs: number | null;
   areaM2: number | null;
+  /**
+   * F1: свободно партии по §3 ДО броней и брони партии — нужны, чтобы
+   * разложить смешанную партию на узоры + «не разнесено» (splitBatchByPatterns).
+   * Optional: каталог и старые фикстуры строят BatchAvailable без них.
+   */
+  free?: { slabs: number | null; areaM2: number | null };
+  held?: { slabs: number; areaM2: number };
+}
+
+/** F1: остаток вида, не разнесённый по узорам (после броней). */
+export interface UnassignedStock {
+  slabs: number;
+  areaM2: number;
 }
 
 /** /poisk kartochkasi uchun kerakli vid maydonlari (page.tsx:105-124). */
@@ -134,6 +148,11 @@ export interface PoiskTypeRow {
   remainderNegative: boolean;
   /** ТЗ №19 C3: свободно по каждой партии вида (порядок st.batches). */
   batchStock: BatchAvailable[];
+  /**
+   * F1: плиты/м² смешанных партий вне узоров (после броней). Ставит
+   * reconcileTypeWithPatterns; нет поля — партий с узорами нет.
+   */
+  unassigned?: UnassignedStock;
 }
 
 export interface FetchPoiskTypesPageArgs {
@@ -366,6 +385,8 @@ function availableFromFree(
       free.areaFreeM2 === null
         ? null
         : Math.max(0, free.areaFreeM2 - hold.reservedAreaM2),
+    free: { slabs: free.slabsFree, areaM2: free.areaFreeM2 },
+    held: { slabs: hold.reservedSlabs, areaM2: hold.reservedAreaM2 },
   };
 }
 
@@ -424,15 +445,19 @@ export type FormatPatternStock = Pick<
 >;
 
 /**
- * ТЗ №21 А1 — у партии с узорами остаток = сумма узоров (ТЗ №19 §D).
- * Итог вида в карточке Поиска («плит ~N», «≈ M м²») пересчитывается из
- * свободного остатка узоров — тем же числом, что и разбивка по размерам
- * (typeFormatSummary), поэтому общая цифра и разбивка совпадают.
+ * ТЗ №21 А1 + F1 — итог вида в карточке Поиска («плит ~N», «≈ M м²»).
+ * Партия с узорами = свободно узоров + «не разнесено по узорам»
+ * (splitBatchByPatterns — один расчёт с карточкой камня и каталогом). Раньше
+ * итог ЗАМЕНЯЛСЯ суммой узоров, и плиты вне узоров пропадали (Травертин:
+ * 6 вместо 38), хотя каталог их считал. Теперь, пока Σ узоров ≤ партии,
+ * итог Поиска = итог каталога (без выделенных плит — они строкой «отдельных
+ * плит»). Брони — как раньше: партийные снимаются с итога вида один раз.
+ * Остаток вне узоров возвращается в `unassigned` (строка в карточке).
  * Партии без узоров не меняются.
  */
 export type ReconcilePatternStock = Pick<
   PatternStock,
-  "batchId" | "availableSlabs" | "availableAreaM2"
+  "batchId" | "slabsFree" | "areaFreeM2" | "hold"
 >;
 
 export function reconcileTypeWithPatterns<
@@ -446,30 +471,86 @@ export function reconcileTypeWithPatterns<
     | "reservedSlabsSum"
     | "reservedAreaSum"
   >,
->(t: T, patternStock: ReadonlyMap<string, ReconcilePatternStock>): T {
-  const byBatch = new Map<string, { slabs: number; areaM2: number }>();
+>(
+  t: T,
+  patternStock: ReadonlyMap<string, ReconcilePatternStock>,
+): T & { unassigned?: UnassignedStock } {
+  const byBatch = new Map<string, ReconcilePatternStock[]>();
   for (const p of patternStock.values()) {
-    const cur = byBatch.get(p.batchId) ?? { slabs: 0, areaM2: 0 };
-    cur.slabs += Math.max(0, p.availableSlabs);
-    cur.areaM2 += Math.max(0, p.availableAreaM2);
-    byBatch.set(p.batchId, cur);
+    const arr = byBatch.get(p.batchId) ?? [];
+    arr.push(p);
+    byBatch.set(p.batchId, arr);
   }
   if (!t.batchStock.some((s) => byBatch.has(s.batchId))) return t;
-  const batchStock = t.batchStock.map((s) => {
-    const pat = byBatch.get(s.batchId);
-    return pat ? { batchId: s.batchId, slabs: pat.slabs, areaM2: pat.areaM2 } : s;
+
+  let slabsDelta = 0;
+  let areaDelta = 0;
+  let reservedSlabsDelta = 0;
+  let reservedAreaDelta = 0;
+  const unassigned: UnassignedStock = { slabs: 0, areaM2: 0 };
+  const batchStock = t.batchStock.map((s): BatchAvailable => {
+    const pats = byBatch.get(s.batchId);
+    if (!pats) return s;
+    // Без free/held (старые вызовы) — свободно = доступно, броней нет.
+    const free = s.free ?? { slabs: s.slabs, areaM2: s.areaM2 };
+    const held = s.held ?? { slabs: 0, areaM2: 0 };
+    const split = splitBatchByPatterns({ batchFree: free, batchHold: held, patterns: pats });
+    // buildTypeRows уже сложил §3 партии (и её брони), если величина ведётся.
+    if (free.slabs !== null) slabsDelta += split.totalFree.slabs - free.slabs;
+    else {
+      slabsDelta += split.totalFree.slabs;
+      reservedSlabsDelta += held.slabs;
+    }
+    if (free.areaM2 !== null) areaDelta += split.totalFree.areaM2 - free.areaM2;
+    else {
+      areaDelta += split.totalFree.areaM2;
+      reservedAreaDelta += held.areaM2;
+    }
+    unassigned.slabs += split.unassignedAvailable.slabs;
+    unassigned.areaM2 += split.unassignedAvailable.areaM2;
+    return {
+      batchId: s.batchId,
+      slabs: split.available.slabs,
+      areaM2: split.available.areaM2,
+      free: { slabs: split.totalFree.slabs, areaM2: split.totalFree.areaM2 },
+      held,
+    };
   });
-  const slabsFreeSum = batchStock.reduce((n, s) => n + (s.slabs ?? 0), 0);
-  const areaFreeSum = batchStock.reduce((n, s) => n + (s.areaM2 ?? 0), 0);
+  const slabsTotalSum = t.slabsTotalSum + slabsDelta;
+  const areaTotalSum = t.areaTotalSum + areaDelta;
+  const reservedSlabsSum = t.reservedSlabsSum + reservedSlabsDelta;
+  const reservedAreaSum = t.reservedAreaSum + reservedAreaDelta;
   return {
     ...t,
     batchStock,
-    slabsFreeSum,
-    areaFreeSum,
-    slabsTotalSum: slabsFreeSum + t.reservedSlabsSum,
-    areaTotalSum: areaFreeSum + t.reservedAreaSum,
+    slabsTotalSum,
+    areaTotalSum,
+    reservedSlabsSum,
+    reservedAreaSum,
+    slabsFreeSum: Math.max(0, slabsTotalSum - reservedSlabsSum),
+    areaFreeSum: Math.max(0, areaTotalSum - reservedAreaSum),
+    unassigned,
   };
 }
+
+/**
+ * F1: «не разнесено по узорам — 32 пл. · 182,2 м²» (только ненулевые части);
+ * нечего показать → null (строку не рисуем).
+ */
+export function formatUnassignedLine(
+  u: UnassignedStock | null | undefined,
+  locale: Locale = "ru",
+): string | null {
+  if (!u) return null;
+  const t = poisk[locale] ?? poisk.ru;
+  const parts: string[] = [];
+  if (u.slabs > 0) parts.push(t.slabsAbbr(u.slabs));
+  if (u.areaM2 >= 0.05) parts.push(t.areaM2(UNASSIGNED_M2_FMT.format(u.areaM2)));
+  return parts.length > 0 ? t.unassignedPatterns(parts.join(" · ")) : null;
+}
+
+/** м² как в карточке Поиска (page.tsx m2Fmt). */
+const UNASSIGNED_M2_FMT = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
 
 /** Один формат плиты вида: L×W×T (null — не указан) и свободных плит. */
 export interface TypeFormatEntry {

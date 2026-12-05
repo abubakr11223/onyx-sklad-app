@@ -53,6 +53,7 @@ import {
   loadBatchAvailability,
   typeFormatSummary,
   formatTypeFormatsLine,
+  formatUnassignedLine,
   reconcileTypeWithPatterns,
 } from "@/lib/poisk-query";
 import { loadPatternStock } from "@/lib/pattern-stock";
@@ -1140,7 +1141,8 @@ export default async function PoiskPage({
         ) : (
           <ul className="mt-3 space-y-2.5">
             {visibleTypesForDims.map((t0) => {
-              // ТЗ №21 А1 — итог вида = сумма узоров (как разбивка по размерам).
+              // ТЗ №21 А1 + F1 — итог вида = узоры + не разнесено по узорам
+              // (= итог каталога; выделенные плиты — строкой «отдельных плит»).
               const t = canSeeExact ? reconcileTypeWithPatterns(t0, patternStock) : t0;
               // BUG-03: bron bo'lsa — всего/свободно/бронь ajratib ko'rsatiladi;
               // bronsiz — oldingidek bitta son (свободно = всего).
@@ -1193,6 +1195,11 @@ export default async function PoiskPage({
                     typeFormatSummary(t.st.batches, t.batchStock, patternStock),
                     locale,
                   )
+                : null;
+              // F1: плиты смешанных партий вне узоров — своей строкой (итог
+              // выше их уже включает; продаются через «Выкупить целиком»).
+              const unassignedLine = canSeeExact
+                ? formatUnassignedLine(t.unassigned, locale)
                 : null;
 
               // E3: партии с остатком, но без единой локации.
@@ -1284,6 +1291,11 @@ export default async function PoiskPage({
                       {formatsLine && (
                         <p className="tnum mt-1 text-sm text-ink-2">
                           {formatsLine}
+                        </p>
+                      )}
+                      {unassignedLine && (
+                        <p className="tnum mt-1 text-sm text-ink-2">
+                          {unassignedLine}
                         </p>
                       )}
                       {(locLine || unlocatedBatches > 0) && (

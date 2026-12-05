@@ -20,6 +20,7 @@
 // Пока каждое движение несёт batchPatternId, Σ узоров = остаток партии (§D).
 // Расхождение (legacy-движения до ТЗ №19) показываем как «не разнесено по
 // узорам» — guard партии (sales.ts) при этом продолжает охранять деньги.
+// Раскладка «узоры + не разнесено» — splitBatchByPatterns (одна на всех).
 //
 // Локации: BatchLocation.slabsHere — ФИЗИЧЕСКОЕ распределение (его же правит
 // перенос в карточке камня). Списание уменьшает slabsHere той локации, откуда
@@ -488,6 +489,98 @@ export async function loadPatternStock(
     });
   }
   return out;
+}
+
+// ───────────── F1 — партия с узорами: узоры + «не разнесено по узорам» ─────────────
+
+/** Плиты и м² одной величиной (свободно / занято / доступно). */
+export interface SlabsArea {
+  slabs: number;
+  areaM2: number;
+}
+
+/** Вход для splitBatchByPatterns. */
+export interface BatchPatternSplitInput {
+  /**
+   * Свободно партии по формуле §3 ДО броней (freeRemainderFromAggregate —
+   * то же число, что у каталога). null — величина у партии не ведётся.
+   */
+  batchFree: { slabs: number | null; areaM2: number | null };
+  /** Все брони/образцы BATCH_VOLUME партии (с узором и без) — getBatchReservationHolds. */
+  batchHold: SlabsArea;
+  /** Узоры этой партии (loadPatternStock). */
+  patterns: readonly Pick<PatternStock, "slabsFree" | "areaFreeM2" | "hold">[];
+}
+
+/** Остаток партии с узорами, разложенный на узоры и «не разнесено». */
+export interface BatchPatternSplit {
+  /** До броней: Σ свободного по узорам (каждый узор не ниже 0). */
+  patternFree: SlabsArea;
+  /**
+   * До броней: max(0, партия − Σ узоров). Плиты партии, не попавшие ни в
+   * один узор (партии до ТЗ №19, движения без batchPatternId). Продаются
+   * только «Выкупить целиком».
+   */
+  unassignedFree: SlabsArea;
+  /** До броней: узоры + не разнесено (= свободно партии, пока Σ узоров ≤ партии). */
+  totalFree: SlabsArea;
+  /** После броней: Σ доступного по узорам (free − hold узора, не ниже 0). */
+  patternAvailable: SlabsArea;
+  /** После броней: не разнесено минус брони без узора, не ниже 0. */
+  unassignedAvailable: SlabsArea;
+  /** После броней по партии: max(0, totalFree − брони партии). */
+  available: SlabsArea;
+}
+
+/**
+ * Единый расчёт остатка смешанной партии (F1): свободно узоров + остаток,
+ * не разнесённый по узорам. Раньше «Поиск» брал только Σ узоров и терял
+ * плиты вне узоров (Травертин: 6 вместо 38), а каталог — партию целиком;
+ * теперь итог = узоры + не разнесено = свободно партии (как в каталоге).
+ * Если узоры показывают БОЛЬШЕ партии (рассинхрон legacy-данных), итог —
+ * Σ узоров (ТЗ №21 А1: итог = разбивка), не разнесено = 0.
+ * Брони: партийные (все BATCH_VOLUME) снимаются с итога; с «не разнесено» —
+ * только брони без узора (партийные − узоровые).
+ */
+export function splitBatchByPatterns(input: BatchPatternSplitInput): BatchPatternSplit {
+  const patternFree: SlabsArea = { slabs: 0, areaM2: 0 };
+  const patternHold: SlabsArea = { slabs: 0, areaM2: 0 };
+  const patternAvailable: SlabsArea = { slabs: 0, areaM2: 0 };
+  for (const p of input.patterns) {
+    patternFree.slabs += Math.max(0, p.slabsFree);
+    patternFree.areaM2 += Math.max(0, p.areaFreeM2);
+    patternHold.slabs += p.hold.slabs;
+    patternHold.areaM2 += p.hold.areaM2;
+    patternAvailable.slabs += Math.max(0, p.slabsFree - p.hold.slabs);
+    patternAvailable.areaM2 += Math.max(0, p.areaFreeM2 - p.hold.areaM2);
+  }
+  const { slabs: bSlabs, areaM2: bArea } = input.batchFree;
+  const unSlabs = bSlabs === null ? 0 : Math.max(0, bSlabs - patternFree.slabs);
+  const unAreaRaw = bArea === null ? 0 : Math.max(0, bArea - patternFree.areaM2);
+  // Дробный «шум» сложения м² (< 0,001) — не остаток.
+  const unArea = unAreaRaw < AREA_EPS ? 0 : unAreaRaw;
+  const unassignedFree: SlabsArea = { slabs: unSlabs, areaM2: unArea };
+  const totalFree: SlabsArea = {
+    slabs: patternFree.slabs + unSlabs,
+    areaM2: patternFree.areaM2 + unArea,
+  };
+  const looseHoldSlabs = Math.max(0, input.batchHold.slabs - patternHold.slabs);
+  const looseHoldArea = Math.max(0, input.batchHold.areaM2 - patternHold.areaM2);
+  const unAvailArea = Math.max(0, unArea - looseHoldArea);
+  return {
+    patternFree,
+    unassignedFree,
+    totalFree,
+    patternAvailable,
+    unassignedAvailable: {
+      slabs: Math.max(0, unSlabs - looseHoldSlabs),
+      areaM2: unAvailArea < AREA_EPS ? 0 : unAvailArea,
+    },
+    available: {
+      slabs: Math.max(0, totalFree.slabs - input.batchHold.slabs),
+      areaM2: Math.max(0, totalFree.areaM2 - input.batchHold.areaM2),
+    },
+  };
 }
 
 /** Узоры одной партии в порядке приёмки. */

@@ -130,6 +130,11 @@ async function main() {
       supplierNote: "Инвойс IT-2209, Carrara Trade S.p.A.",
       slabsTotal: 25,
       areaTotalM2: "130.000",
+      // Hajmdan sotuv (quyida, 2 plita / 10,4 m²) partiya hisoblagichida.
+      // Qaytgan 1 plita ombor qabulini kutadi (pending) — hisoblagich faqat
+      // qabuldan keyin kamayadi (sale-returns.ts restorePartsInTx).
+      slabsSoldDirect: 2,
+      areaSoldDirectM2: "10.400",
       purchasePrice: "33800.00",
       locations: {
         create: [{ block: "В", landmark: "3", slabsHere: 25, areaHereM2: "130.000" }],
@@ -149,12 +154,39 @@ async function main() {
     },
   });
 
+  // Uzor-guruhlar (TZ №3 / ТЗ №19) — batch1 ning HAMMA 40 plitasi / 220 m²
+  // uzorlarga taqsimlangan: 10 × 2,80×1,90 = 53,2 m² + 30 × 2,78×2,00 = 166,8 m².
+  // Aks holda /poisk «не разнесено по узорам» ko'rsatadi (F1).
+  const pattern = await prisma.batchPattern.create({
+    data: {
+      batchId: batch1.id,
+      description: "Тёмные прожилки",
+      slabsCount: 10,
+      lengthMm: 280,
+      widthMm: 190,
+      thicknessMm: "2.0",
+      areaM2: "53.200", // 10 × (2,80 × 1,90) m²
+    },
+  });
+  await prisma.batchPattern.create({
+    data: {
+      batchId: batch1.id,
+      description: "Светлый фон",
+      slabsCount: 30,
+      lengthMm: 278,
+      widthMm: 200,
+      thicknessMm: "2.0",
+      areaM2: "166.800", // 30 × (2,78 × 2,00) m²
+    },
+  });
+
   // ── Ajratilgan plitalar (ADR-004: faqat kerak bo'lganda) ──
   // ТЗ №12: lengthMm/widthMm/thicknessMm columns store **cm** (legacy names).
   // slab1 quyida faol bron oladi → statusi RESERVED (§2 o'tish №1 bilan izchil).
   const slab1 = await prisma.slab.create({
     data: {
       batchId: batch1.id,
+      batchPatternId: pattern.id, // 280×190 — «Тёмные прожилки»
       stoneTypeId: travertin.id,
       label: "Плита №1",
       status: "RESERVED",
@@ -190,7 +222,10 @@ async function main() {
     data: {
       stoneTypeId: travertin.id,
       batchId: batch1.id, // partiyadan to'g'ridan-to'g'ri boy (originSlabId = null)
+      batchPatternId: pattern.id,
       kind: "BROKEN",
+      // Quyida mijozga namuna sifatida berilgan (faol Sample) — samples.ts kabi.
+      status: "SAMPLE",
       sidesMm: [118, 64, 95, 61],
       boundingLengthMm: 118,
       boundingWidthMm: 64,
@@ -206,6 +241,8 @@ async function main() {
       stoneTypeId: calacatta.id,
       batchId: batch2.id,
       kind: "OFFCUT",
+      // Quyida vitrinadan sotilgan (SaleRecord PIECE) — sales.ts kabi SOLD.
+      status: "SOLD",
       sidesMm: [145, 80, 145, 80],
       boundingLengthMm: 145,
       boundingWidthMm: 80,
@@ -271,13 +308,17 @@ async function main() {
     },
   });
 
-  // Vitrinaga qo'yilgan qoldiq.
+  // Vitrinaga qo'yilgan qoldiq — keyin vitrinadan sotildi: sotuv joylashuvni
+  // yopadi (showroom.ts closeOpenShowroomPlacement).
+  const offcutSoldAt = new Date();
   await prisma.showroomPlacement.create({
     data: {
       targetType: "PIECE",
       pieceId: pieceOffcut.id,
       standNote: "Витрина у входа",
       sentById: warehouse.id,
+      sentAt: new Date(offcutSoldAt.getTime() - 7 * DAY_MS),
+      closedAt: offcutSoldAt,
     },
   });
 
@@ -326,19 +367,6 @@ async function main() {
     data: { blockId: blockA.id, number: "1" },
   });
 
-  // Uzor-guruh (TZ №3) — bitta partiya ichidagi bir xil naqshli plitalar.
-  const pattern = await prisma.batchPattern.create({
-    data: {
-      batchId: batch1.id,
-      description: "Тёмные прожилки",
-      slabsCount: 6,
-      lengthMm: 280,
-      widthMm: 190,
-      thicknessMm: "2.0",
-      areaM2: "31.920", // 6 × (2,80 × 1,90) m²
-    },
-  });
-
   // Sotuv zanjiri: sotuv → otgruzka → qator → qarz. Tiklashda bu zanjirning
   // TARTIBI muhim (ota-bola), shuning uchun mashqda tekshirilishi shart.
   const sale = await prisma.saleRecord.create({
@@ -351,7 +379,7 @@ async function main() {
       price: "1200.00",
       currency: "USD",
       paymentMethod: "CASH",
-      soldAt: new Date(),
+      soldAt: offcutSoldAt,
     },
   });
   const shipment = await prisma.shipment.create({

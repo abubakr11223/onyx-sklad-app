@@ -141,6 +141,9 @@ const ru = {
   formatUnknown: "формат не указан",
   slabsAbbr: (n: number) => `${n} пл.`,
   thicknessUnknown: "толщина не указана",
+  // F1 — плиты смешанной партии вне узоров (строка в карточке вида).
+  unassignedPatterns: (qty: string) => `не разнесено по узорам — ${qty}`,
+  areaM2: (area: string) => `${area} м²`,
 
 
   // /katalog — только сотруднику.
@@ -273,6 +276,8 @@ const uz: typeof ru = {
   formatUnknown: "format ko‘rsatilmagan",
   slabsAbbr: (n: number) => `${n} plita`,
   thicknessUnknown: "qalinlik ko‘rsatilmagan",
+  unassignedPatterns: (qty: string) => `naqshlarga taqsimlanmagan — ${qty}`,
+  areaM2: (area: string) => `${area} m²`,
 
 
   myCollections: "Mening to‘plamlarim",
