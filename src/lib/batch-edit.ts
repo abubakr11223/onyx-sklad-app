@@ -19,7 +19,12 @@ import {
   shareAreaM2,
   thicknessToNumber,
 } from "@/lib/dimensions";
-import { loadPatternStock } from "@/lib/pattern-stock";
+import {
+  computePatternFree,
+  EMPTY_PATTERN_AGGREGATE,
+  loadPatternStock,
+  type PatternStock,
+} from "@/lib/pattern-stock";
 import {
   EMPTY_AGGREGATE,
   EMPTY_HOLD,
@@ -566,6 +571,9 @@ export async function applyBatchEdit(
     );
     const agg = remMap.get(batch.id) ?? EMPTY_AGGREGATE;
     const hold = holdMap.get(batch.id) ?? EMPTY_HOLD;
+    // Остатки узоров (pattern-stock) — один раз за правку, под замком партии.
+    let stockCache: Promise<Map<string, PatternStock>> | null = null;
+    const patternStock = () => (stockCache ??= loadPatternStock(tx, [batch.id]));
 
     // ── W8-A — добавить / убрать узоры. Только владелец (тот же признак, что
     // и количество), только у партии с узорами (однородную в узоры здесь не
@@ -816,7 +824,7 @@ export async function applyBatchEdit(
       return old !== undefined && p.areaM2 < Number(old.areaM2) - 1e-9;
     });
     if (shrinking.length > 0) {
-      const stock = await loadPatternStock(tx, [batch.id]);
+      const stock = await patternStock();
       for (const [pi, p] of shrinking) {
         const ps = stock.get(p.id);
         if (!ps) continue;
@@ -883,71 +891,6 @@ export async function applyBatchEdit(
       }),
     };
 
-    // ── ТЗ №18 §4 — сверка раскладки при правке (та же, что в приёмке, но
-    // терпимо к незаполненным строкам: «плит здесь» в правке необязательно,
-    // старые партии заводились без раскладки). Строгая сверка — только когда
-    // раскладка задана полностью. ──
-    if (input.locations.length > 0) {
-      // §4.2 — по узору нельзя разложить больше, чем в узоре (новые значения).
-      for (const p of input.patterns) {
-        const placed = input.locations
-          .filter((l) => (l.batchPatternId ?? null) === p.id)
-          .reduce((s, l) => s + (l.slabsHere ?? 0), 0);
-        if (placed > p.slabsCount) {
-          throw new BatchEditError(
-            "INVALID_INPUT",
-            v.patOverPlaced(p.description, placed, p.slabsCount),
-            "locations",
-          );
-        }
-      }
-      for (const np of newPats) {
-        const placed = input.locations
-          .filter((l) => (l.newPatternKey ?? null) === np.key)
-          .reduce((s, l) => s + (l.slabsHere ?? 0), 0);
-        if (placed > np.slabsCount) {
-          throw new BatchEditError(
-            "INVALID_INPUT",
-            v.patOverPlaced(np.description, placed, np.slabsCount),
-            "locations",
-          );
-        }
-      }
-      // §4.3 — суммы сходятся с итогами партии (плиты и м²).
-      if (
-        qty.slabsTotal !== null &&
-        input.locations.every((l) => l.slabsHere !== null)
-      ) {
-        const sumSlabs = input.locations.reduce(
-          (s, l) => s + (l.slabsHere ?? 0),
-          0,
-        );
-        if (sumSlabs !== qty.slabsTotal) {
-          throw new BatchEditError(
-            "INVALID_INPUT",
-            b.slabsSumMismatch(sumSlabs, qty.slabsTotal),
-            "locations",
-          );
-        }
-      }
-      if (
-        qty.areaTotalM2 !== null &&
-        input.locations.every((l) => l.areaHereM2 !== null)
-      ) {
-        const sumArea = input.locations.reduce(
-          (s, l) => s + (l.areaHereM2 ?? 0),
-          0,
-        );
-        if (Math.abs(sumArea - qty.areaTotalM2) > 0.01) {
-          throw new BatchEditError(
-            "INVALID_INPUT",
-            b.areaSumMismatch(formatArea2(sumArea), formatArea2(qty.areaTotalM2)),
-            "locations",
-          );
-        }
-      }
-    }
-
     const proposed: BatchTotalsInput = {
       slabsTotal: qty.slabsTotal,
       areaTotalM2: qty.areaTotalM2,
@@ -956,6 +899,138 @@ export async function applyBatchEdit(
       slabsSoldDirect: batch.slabsSoldDirect,
       areaSoldDirectM2: curSoldArea,
     };
+
+    // ── ТЗ №18 §4 — сверка раскладки при правке (та же, что в приёмке, но
+    // терпимо к незаполненным строкам: «плит здесь» в правке необязательно,
+    // старые партии заводились без раскладки). Строгая сверка — только когда
+    // раскладка задана полностью.
+    // W10-A — локации держат то, что ФИЗИЧЕСКИ ещё на складе: продажа, бой и
+    // выделение плиты уменьшают slabsHere/areaHereM2 (takeFromLocationsInTx).
+    // Поэтому сверяем не с итогом приёмки, а с ОСТАТКОМ (до броней/образцов —
+    // они ещё лежат на месте): однородная партия — freeRemainderFromAggregate,
+    // партия с узорами — по каждому узору computePatternFree (pattern-stock).
+    // Новые значения итогов/узоров этой правки учитываются. ──
+    if (input.locations.length > 0) {
+      let remainSlabs: number | null;
+      let remainArea: number | null;
+      /** Итог (без вычета ушедшего) — пока ничего не ушло, текст ошибки прежний. */
+      let totalSlabs: number | null = qty.slabsTotal;
+      let totalArea: number | null = qty.areaTotalM2;
+      /** Остаток каждого узора: id (новый узор — key) → плиты / м²; total — плит в узоре. */
+      const patRemain = new Map<
+        string,
+        { description: string; slabs: number; area: number; total: number; totalArea: number }
+      >();
+      if (batch.patterns.length > 0) {
+        // Плиты/бой узора — это плиты/бой партии: у партии их нет → у узоров
+        // тоже (не читаем лишний раз).
+        const stock =
+          agg.slabCount + agg.pieceCount > 0 ? await patternStock() : null;
+        const proposedPat = new Map(input.patterns.map((p) => [p.id, p]));
+        for (const old of batch.patterns) {
+          if (removed.has(old.id)) continue;
+          const p = proposedPat.get(old.id);
+          const free = computePatternFree(
+            {
+              slabsCount: p?.slabsCount ?? old.slabsCount,
+              areaM2: p?.areaM2 ?? Number(old.areaM2),
+              slabsSold: old.slabsSold,
+              areaSoldM2: Number(old.areaSoldM2),
+              lengthMm: p ? p.lengthMm : old.lengthMm,
+              widthMm: p ? p.widthMm : old.widthMm,
+              areaManual: (input.canEditQuantity ? p?.areaManual : undefined) ?? old.areaManual,
+            },
+            stock?.get(old.id)?.movements ?? EMPTY_PATTERN_AGGREGATE,
+          );
+          patRemain.set(old.id, {
+            description: p?.description ?? old.description,
+            slabs: Math.max(0, free.slabsFree),
+            area: Math.max(0, free.areaFreeM2),
+            total: p?.slabsCount ?? old.slabsCount,
+            totalArea: p?.areaM2 ?? Number(old.areaM2),
+          });
+        }
+        for (const np of newPats) {
+          patRemain.set(np.key, {
+            description: np.description,
+            slabs: np.slabsCount,
+            area: np.areaM2,
+            total: np.slabsCount,
+            totalArea: np.areaM2,
+          });
+        }
+        remainSlabs = 0;
+        remainArea = 0;
+        totalSlabs = 0;
+        totalArea = 0;
+        for (const r of patRemain.values()) {
+          remainSlabs += r.slabs;
+          remainArea += r.area;
+          totalSlabs += r.total;
+          totalArea += r.totalArea;
+        }
+      } else {
+        const free = freeRemainderFromAggregate(proposed, agg);
+        remainSlabs = free.slabsFree === null ? null : Math.max(0, free.slabsFree);
+        remainArea = free.areaFreeM2 === null ? null : Math.max(0, free.areaFreeM2);
+      }
+
+      // §4.2 — по узору нельзя разложить больше, чем в нём осталось.
+      for (const [pid, r] of patRemain) {
+        const rows = input.locations.filter(
+          (l) => (l.batchPatternId ?? l.newPatternKey ?? null) === pid,
+        );
+        const placed = rows.reduce((s, l) => s + (l.slabsHere ?? 0), 0);
+        if (placed > r.slabs) {
+          throw new BatchEditError(
+            "INVALID_INPUT",
+            r.slabs === r.total
+              ? v.patOverPlaced(r.description, placed, r.total)
+              : b.patOverPlacedRemain(r.description, placed, r.slabs),
+            "locations",
+          );
+        }
+      }
+      // §4.3 — суммы по локациям сходятся с остатком партии (плиты и м²).
+      if (
+        qty.slabsTotal !== null &&
+        remainSlabs !== null &&
+        input.locations.every((l) => l.slabsHere !== null)
+      ) {
+        const sumSlabs = input.locations.reduce(
+          (s, l) => s + (l.slabsHere ?? 0),
+          0,
+        );
+        if (sumSlabs !== remainSlabs) {
+          throw new BatchEditError(
+            "INVALID_INPUT",
+            remainSlabs === totalSlabs
+              ? b.slabsSumMismatch(sumSlabs, remainSlabs)
+              : b.slabsRemainMismatch(sumSlabs, remainSlabs),
+            "locations",
+          );
+        }
+      }
+      if (
+        qty.areaTotalM2 !== null &&
+        remainArea !== null &&
+        input.locations.every((l) => l.areaHereM2 !== null)
+      ) {
+        const sumArea = input.locations.reduce(
+          (s, l) => s + (l.areaHereM2 ?? 0),
+          0,
+        );
+        if (Math.abs(sumArea - remainArea) > 0.01) {
+          throw new BatchEditError(
+            "INVALID_INPUT",
+            totalArea !== null && Math.abs(remainArea - totalArea) <= 1e-9
+              ? b.areaSumMismatch(formatArea2(sumArea), formatArea2(remainArea))
+              : b.areaRemainMismatch(formatArea2(sumArea), formatArea2(remainArea)),
+            "locations",
+          );
+        }
+      }
+    }
 
     if (qtyChanging || input.canEditQuantity) {
       const floor = assertQuantityAboveFloor(proposed, agg, hold, locale);

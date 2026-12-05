@@ -38,6 +38,7 @@ import {
 } from "@/lib/dimensions";
 import AreaHint from "./AreaHint";
 import { MAX_BATCH_PHOTOS } from "@/lib/photos";
+import { formatMegabytes, photoSubmitBlock, usePhotoShrink } from "@/lib/client-image";
 import { useLocale } from "@/lib/i18n/client";
 import priemka from "@/i18n/priemka";
 import common from "@/i18n/common";
@@ -189,6 +190,8 @@ export default function IntakeForm({
   canSeePrices?: boolean;
 }) {
   const [state, formAction, pending] = useActionState(submitIntake, initialState);
+  // W10-A — фото ужимаются в браузере сразу после выбора (лимит запроса).
+  const { shrinking, onPhotoChange } = usePhotoShrink();
   const locale = useLocale();
   const tr = priemka[locale];
   const co = common[locale];
@@ -737,6 +740,20 @@ export default function IntakeForm({
       return;
     }
     setOfflineMsg(null);
+    // W10-A — фото уже ужаты при выборе; вместе — не больше лимита запроса.
+    const photoBlock = photoSubmitBlock(ev.currentTarget, shrinking);
+    if (photoBlock) {
+      ev.preventDefault();
+      setClientErrors({
+        photos:
+          photoBlock.kind === "busy"
+            ? tr.photosBusy
+            : tr.photosTooBig(formatMegabytes(photoBlock.bytes)),
+      });
+      requestAnimationFrame(() =>
+        document.getElementById("batchPhoto")?.scrollIntoView?.({ block: "center" }),
+      );
+    }
   };
 
   // Ошибки уровня БД возвращает сервер через state — тоже показываем и фокусируем.
@@ -1290,6 +1307,7 @@ export default function IntakeForm({
                         type="file"
                         accept="image/*"
                         capture="environment"
+                        onChange={onPhotoChange}
                         className="block w-full rounded-card border border-dashed border-line-strong bg-marble p-3 text-sm text-ink-2 file:mr-3 file:rounded-field file:border file:border-line-strong file:bg-marble file:px-3 file:py-2 file:text-sm file:font-medium file:text-ink hover:file:bg-stone-100"
                       />
                       <p className="text-xs text-ink-2">
@@ -1614,11 +1632,17 @@ export default function IntakeForm({
               accept="image/*"
               capture="environment"
               multiple
+              onChange={onPhotoChange}
               className="block w-full rounded-card border border-dashed border-line-strong bg-marble p-3 text-sm text-ink-2 file:mr-3 file:rounded-field file:border file:border-line-strong file:bg-marble file:px-3 file:py-2 file:text-sm file:font-medium file:text-ink hover:file:bg-stone-100"
             />
             <p className="text-xs text-ink-2">
               {tr.batchPhotoHint(MAX_BATCH_PHOTOS)}
             </p>
+            {e.photos && (
+              <p role="alert" className="text-sm font-medium text-carnelian">
+                {e.photos}
+              </p>
+            )}
           </div>
         </div>
       </Card>

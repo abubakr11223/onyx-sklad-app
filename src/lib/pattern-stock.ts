@@ -304,6 +304,8 @@ export interface PatternStock {
   slabsFree: number;
   areaFreeM2: number;
   hold: PatternHold;
+  /** Движения узора (выделенные плиты, бой) — для пересчёта остатка при новых счётчиках. */
+  movements: PatternMovementAggregate;
   /** Можно продать/забронировать/выделить: free − hold, не меньше 0. */
   availableSlabs: number;
   availableAreaM2: number;
@@ -456,7 +458,8 @@ export async function loadPatternStock(
       widthMm: p.widthMm,
       areaManual: p.areaManual,
     };
-    const free = computePatternFree(counters, aggs.get(p.id) ?? EMPTY_PATTERN_AGGREGATE);
+    const movements = aggs.get(p.id) ?? { ...EMPTY_PATTERN_AGGREGATE };
+    const free = computePatternFree(counters, movements);
     const hold = holds.get(p.id) ?? { slabs: 0, areaM2: 0 };
     const locs = locationsForPattern(locByBatch.get(p.batchId) ?? [], p.id).map(
       (l) => ({
@@ -478,6 +481,7 @@ export async function loadPatternStock(
       slabsFree: free.slabsFree,
       areaFreeM2: free.areaFreeM2,
       hold,
+      movements,
       availableSlabs: Math.max(0, free.slabsFree - hold.slabs),
       availableAreaM2: Math.max(0, free.areaFreeM2 - hold.areaM2),
       locations: locs,

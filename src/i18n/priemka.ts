@@ -123,6 +123,9 @@ const ru = {
   supplierPlaceholder: "Инвойс TR-118",
   batchPhoto: "Фото партии",
   batchPhotoHint: (n: number) => `Как пришла поставка. Необязательно, до ${n} фото.`,
+  // W10-A — фото ужимаются в браузере; вместе не больше лимита запроса.
+  photosBusy: "Фото ещё сжимаются — подождите секунду и нажмите снова",
+  photosTooBig: (mb: string) => `Фото вместе ${mb} МБ — это слишком много. Выберите меньше снимков`,
   saving: "Сохранение…",
   accept: "Принять партию",
   summaryAria: "Сводка приёмки",
@@ -147,7 +150,7 @@ const ru = {
   patternsSub: "Узоры / подгруппы",
   thickShort: "Толщ., см",
   slabsSold: (n: number) => `Плиты (продано ${n})`,
-  m2Sold: (n: number) => `м² (продано ${n})`,
+  m2Sold: (area: string) => `м² (продано ${area})`,
   now: "Сейчас:",
   open: "открыть",
   noPhotoYet: "Фото ещё нет",
@@ -158,6 +161,12 @@ const ru = {
   removeBlocked: (kinds: string) => `Есть ${kinds} — убрать нельзя`,
   willRemove: "Будет убран при сохранении",
   goesWithLocs: (locs: string) => `Вместе с ним уйдут локации: ${locs}`,
+  // W10-A — локации держат то, что ещё лежит на складе (остаток).
+  placedRemain: (placed: number, total: number) =>
+    `Разложено ${placed} из ${total} ${ofSlabsRu(total)} (остаток)`,
+  placedRemainArea: (placed: string, total: string) => `${placed} из ${total} м²`,
+  patPlacedRemain: (n: number, desc: string, placed: number, total: number) =>
+    `Узор ${n}${desc ? ` «${desc}»` : ""}: разложено ${placed} из ${total} ${ofSlabsRu(total)} (остаток)`,
   undoRemove: "Вернуть",
   linkKind: {
     sale: "продажи",
@@ -262,6 +271,13 @@ const ru = {
       `Разложено ${sum} из ${total} плит — суммы по локациям должны сойтись`,
     areaSumMismatch: (sum: string, total: string) =>
       `По локациям ${sum} м², а в партии ${total} м² — суммы должны сойтись`,
+    // W10-A — после продажи/боя локации сверяются с остатком.
+    slabsRemainMismatch: (sum: number, total: number) =>
+      `Разложено ${sum} из ${total} ${ofSlabsRu(total)} (остаток) — по локациям должно быть столько, сколько осталось`,
+    areaRemainMismatch: (sum: string, total: string) =>
+      `По локациям ${sum} м², а осталось ${total} м² — суммы должны сойтись`,
+    patOverPlacedRemain: (desc: string, placed: number, total: number) =>
+      `Узор «${desc}»: разложено ${placed} пл., а осталось только ${total}`,
     lenWidthPair: "Длина и ширина — оба пусто или оба целые см > 0",
     patternNotInBatchPhoto: "Узор не принадлежит этой партии (фото)",
     noPatternPhotoFile: "Нет файла фото узора",
@@ -395,6 +411,8 @@ const uz: typeof ru = {
   supplierPlaceholder: "Invoys TR-118",
   batchPhoto: "Partiya fotosi",
   batchPhotoHint: (n: number) => `Yuk qanday kelgani. Ixtiyoriy, ${n} tagacha foto.`,
+  photosBusy: "Fotolar hali siqilmoqda — bir soniya kuting va yana bosing",
+  photosTooBig: (mb: string) => `Fotolar birga ${mb} MB — bu juda ko‘p. Kamroq surat tanlang`,
   saving: "Saqlanmoqda…",
   accept: "Partiyani qabul qilish",
   summaryAria: "Qabul xulosasi",
@@ -418,7 +436,7 @@ const uz: typeof ru = {
   patternsSub: "Naqshlar / kichik guruhlar",
   thickShort: "Qalinlik, sm",
   slabsSold: (n: number) => `Plitalar (sotilgan ${n})`,
-  m2Sold: (n: number) => `m² (sotilgan ${n})`,
+  m2Sold: (area: string) => `m² (sotilgan ${area})`,
   now: "Hozir:",
   open: "ochish",
   noPhotoYet: "Hozircha foto yo‘q",
@@ -429,6 +447,11 @@ const uz: typeof ru = {
     `${String(kinds).charAt(0).toUpperCase()}${String(kinds).slice(1)} bor — olib tashlab bo‘lmaydi`,
   willRemove: "Saqlanganda olib tashlanadi",
   goesWithLocs: (locs: string) => `U bilan birga joylar ham ketadi: ${locs}`,
+  placedRemain: (placed: number, total: number) =>
+    `Joylashtirildi ${placed} / ${total} plita (qoldiq)`,
+  placedRemainArea: (placed: string, total: string) => `${placed} / ${total} m²`,
+  patPlacedRemain: (n: number, desc: string, placed: number, total: number) =>
+    `Naqsh ${n}${desc ? ` «${desc}»` : ""}: ${placed} / ${total} plita joylashtirildi (qoldiq)`,
   undoRemove: "Qaytarish",
   linkKind: {
     sale: "sotuvlar",
@@ -530,6 +553,12 @@ const uz: typeof ru = {
       `${sum} / ${total} plita joylashtirildi — joylar bo‘yicha yig‘indilar mos kelishi kerak`,
     areaSumMismatch: (sum: string, total: string) =>
       `Joylar bo‘yicha ${sum} m², partiyada esa ${total} m² — yig‘indilar mos kelishi kerak`,
+    slabsRemainMismatch: (sum: number, total: number) =>
+      `${sum} / ${total} plita joylashtirildi (qoldiq) — joylarda qancha qolgan bo‘lsa, shuncha bo‘lishi kerak`,
+    areaRemainMismatch: (sum: string, total: string) =>
+      `Joylar bo‘yicha ${sum} m², qoldiq esa ${total} m² — yig‘indilar mos kelishi kerak`,
+    patOverPlacedRemain: (desc: string, placed: number, total: number) =>
+      `«${desc}» naqshi: ${placed} plita joylashtirildi, qoldiq esa faqat ${total}`,
     lenWidthPair: "Uzunlik va eni — ikkalasi bo‘sh yoki ikkalasi butun sm > 0",
     patternNotInBatchPhoto: "Naqsh bu partiyaga tegishli emas (foto)",
     noPatternPhotoFile: "Naqsh foto fayli yo‘q",

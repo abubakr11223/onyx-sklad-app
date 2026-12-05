@@ -22,6 +22,7 @@ import {
 import NoAccess from "@/components/NoAccess";
 import BatchEditForm from "../../BatchEditForm";
 import { thicknessToNumber } from "@/lib/dimensions";
+import { loadPatternStock } from "@/lib/pattern-stock";
 import { sortBlockOptions, sortLandmarks } from "@/lib/warehouse-grid";
 import { getLocale } from "@/lib/i18n/server";
 import priemka from "@/i18n/priemka";
@@ -112,7 +113,7 @@ export default async function PriemkaEditBatchPage({
 
   // W8-A — добавить / убрать узор: тот же признак, что и количество.
   const canEditQuantity = caps.canEditBatchQuantity;
-  const [remMap, holdMap, gridBlocks, removalBlocks] = await Promise.all([
+  const [remMap, holdMap, gridBlocks, removalBlocks, patStock] = await Promise.all([
     getBatchRemainders(db, [batch.id]),
     getBatchReservationHolds(db, [batch.id]),
     db.warehouseBlock.findMany({
@@ -124,6 +125,10 @@ export default async function PriemkaEditBatchPage({
     canEditQuantity && batch.patterns.length > 0
       ? patternRemovalBlocks(db, batch.patterns)
       : Promise.resolve(new Map<string, never[]>()),
+    // W10-A — остаток узоров (то, что ещё лежит в локациях).
+    batch.patterns.length > 0
+      ? loadPatternStock(db, [batch.id])
+      : Promise.resolve(new Map<string, never>()),
   ]);
   const agg = remMap.get(batch.id) ?? EMPTY_AGGREGATE;
   const hold = holdMap.get(batch.id) ?? EMPTY_HOLD;
@@ -140,6 +145,16 @@ export default async function PriemkaEditBatchPage({
   const freeNet = freeAfterVolumeHolds(free, hold);
   const hasMovements = batchHasMovements(totals, agg, hold);
   const minSlabs = minSlabsTotalFloor(totals, agg, hold);
+  // W10-A — сколько уже ушло со склада (продано, бой, выделено): локации
+  // держат «итог − ушло». Форма пересчитывает остаток при правке итога.
+  const goneSlabs =
+    totals.slabsTotal === null || free.slabsFree === null
+      ? null
+      : totals.slabsTotal - free.slabsFree;
+  const goneArea =
+    totals.areaTotalM2 === null || free.areaFreeM2 === null
+      ? null
+      : totals.areaTotalM2 - free.areaFreeM2;
   // OWNER-only quantity (placeholder access policy).
   // Согласовано 2026-08-12: количество меняют владелец и зав. складом
   // (canEditQuantity выше). Раньше здесь стояло `caps.canSeeHistory === true`
@@ -184,6 +199,8 @@ export default async function PriemkaEditBatchPage({
           batch.areaTotalM2 === null ? null : Number(batch.areaTotalM2)
         }
         areaManual={batch.areaManual}
+        goneSlabs={goneSlabs}
+        goneArea={goneArea}
         slabsSoldDirect={batch.slabsSoldDirect}
         areaSoldDirectM2={Number(batch.areaSoldDirectM2)}
         lengthMm={batch.lengthMm}
@@ -203,6 +220,15 @@ export default async function PriemkaEditBatchPage({
           slabsSold: p.slabsSold,
           areaSoldM2: Number(p.areaSoldM2),
           photoId: p.photos[0]?.id ?? null,
+          ...(() => {
+            const ps = patStock.get(p.id);
+            return ps
+              ? {
+                  goneSlabs: ps.slabsCount - ps.slabsFree,
+                  goneArea: ps.areaM2 - ps.areaFreeM2,
+                }
+              : { goneSlabs: 0, goneArea: 0 };
+          })(),
           removeBlockedText: (() => {
             const kinds = removalBlocks.get(p.id) ?? [];
             return kinds.length > 0
