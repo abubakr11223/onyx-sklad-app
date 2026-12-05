@@ -11,6 +11,10 @@
 // QR — inline-SVG с сервера (lib/qr.ts), тихая зона 4 модуля, без внешних
 // сервисов. Размер QR на бумаге — не меньше 30 мм (§8.3, «не меньше 3×3 см»).
 //
+// Язык: сама этикетка/табличка (то, что уходит на бумагу) — всегда по-русски
+// (QR_LABEL_LOCALE, решение владельца). Заголовок, кнопки, выбор формата и
+// предупреждения вокруг (print:hidden) — на языке сотрудника.
+//
 // Доступ (§15): весь персонал — canPrintQr. Партнёр — нет.
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -18,6 +22,7 @@ import { db } from "@/lib/db";
 import { getCapabilities } from "@/lib/session";
 import {
   QR_A4_PER_SHEET,
+  QR_LABEL_LOCALE,
   QR_PRINT_FORMATS,
   loadQrLabels,
   parseQrPrintParams,
@@ -127,7 +132,8 @@ export default async function QrPrintPage({ searchParams }: Props) {
   }
 
   const params = parseQrPrintParams(await searchParams);
-  const labels = await loadQrLabels(db, params.codes, locale);
+  // Данные этикетки (единицы, «Бой»/«Остаток») — для бумаги, всегда RU.
+  const labels = await loadQrLabels(db, params.codes, QR_LABEL_LOCALE);
   const base = publicBaseUrl();
   const svgs = await Promise.all(labels.map((l) => qrSvg(stoneCodeUrl(l.code, base))));
   const missing = params.codes.length - labels.length;
@@ -229,6 +235,8 @@ function QrLabelView({
   variant: QrPrintFormat;
   m: (typeof qrPrint)["ru"];
 }) {
+  // Печатный текст этикетки — на языке бумаги (RU), не сотрудника.
+  const printed = qrPrint[QR_LABEL_LOCALE];
   return (
     <section className={`qr-label qr-label--${variant}`} aria-label={m.labelAria(label.code)}>
       {/* SVG собран библиотекой qrcode из нашей же ссылки — не пользовательский HTML. */}
@@ -247,7 +255,7 @@ function QrLabelView({
         )}
         <span className="qr-codeline">{label.code}</span>
         {variant === "stand" && (
-          <span className="qr-muted qr-hint">{m.standHint}</span>
+          <span className="qr-muted qr-hint">{printed.standHint}</span>
         )}
       </div>
     </section>
