@@ -114,8 +114,7 @@ export default async function QrStonePage({
           Камень не найден
         </h1>
         <p className="mt-2 text-base text-ink-2">
-          Возможно, образец снят с каталога или ссылка устарела. Спросите
-          менеджера в шоу-руме — подберут похожий камень.
+          Ссылка устарела или образец снят. Спросите менеджера в шоу-руме.
         </p>
       </main>
     );
@@ -226,13 +225,7 @@ export default async function QrStonePage({
               {monogram}
             </span>
             <p className="text-center text-sm font-medium text-ink-2">
-              Фото и интерьеры ещё готовятся
-            </p>
-            <p className="max-w-sm text-center text-sm text-ink-2">
-              Камень в каталоге есть
-              {view.color ? ` — ${view.rockType}, ${view.color}` : ` — ${view.rockType}`}.
-              Попросите менеджера в шоу-руме показать образец вживую
-              {view.stockLabel === "в наличии" ? " — он в наличии на складе" : ""}.
+              Фото скоро появятся
             </p>
           </div>
         </div>
@@ -240,8 +233,7 @@ export default async function QrStonePage({
 
       {view.mediaMode === "warehouse_photos_only" && (
         <p className="mt-2 text-xs text-ink-2">
-          Показаны фото со склада. Виды в интерьере появятся, когда менеджер
-          сгенерирует их для этого камня.
+          Фото со склада. Фото в интерьере появятся позже.
         </p>
       )}
 
@@ -262,14 +254,9 @@ export default async function QrStonePage({
           <dt className="text-ink-2">Наличие</dt>
           <dd className="font-medium text-ink">{view.stockLabel}</dd>
         </dl>
-        {view.description ? (
+        {view.description && (
           <p className="mt-4 text-base leading-relaxed text-ink">
             {view.description}
-          </p>
-        ) : (
-          <p className="mt-4 text-sm text-ink-2">
-            Подробное описание появится позже. Менеджер расскажет о фактуре и
-            толщинах на месте.
           </p>
         )}
         {view.properties.length > 0 && (
@@ -299,12 +286,12 @@ export default async function QrStonePage({
       {(view.mediaMode === "no_photos" || !view.description) && (
         <Card className="mt-6 border-honey bg-honey-soft">
           <h2 className="text-base font-semibold text-ink">
-            Хотите увидеть камень вживую?
+            Посмотреть вживую
           </h2>
           <p className="mt-1 text-sm text-ink-2">
-            Подойдите к менеджеру в шоу-руме с названием{" "}
+            Назовите менеджеру в шоу-руме камень{" "}
             <span className="font-medium text-ink">«{view.name}»</span> — покажут
-            образец, наличие и цену.
+            образец и цену.
           </p>
           {botUser && (
             <a

@@ -8,7 +8,7 @@ import { getRealSessionUser } from "@/lib/session";
 import { db } from "@/lib/db";
 import { maskTelegramId } from "@/lib/public-lead";
 import { getWebhookInfo } from "@/lib/telegram";
-import { isOurWebhookUrl, missingUpdates, REQUIRED_UPDATES } from "@/lib/telegram-bot-setup";
+import { isOurWebhookUrl, missingUpdates } from "@/lib/telegram-bot-setup";
 import { formatTashkentDateTime } from "@/lib/datetime";
 import { appHosts } from "./hosts";
 import { fixBotUpdates } from "./actions";
@@ -22,15 +22,15 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Бот — Onyx" };
 
 const ERR: Record<string, string> = {
-  denied: "Только владелец.",
+  denied: "Доступно только владельцу.",
   info: "Telegram не ответил — попробуйте позже.",
   foreign: "Вебхук ведёт не на этот сайт — менять не стали.",
-  nosecret: "На сервере не задан TELEGRAM_WEBHOOK_SECRET — менять нельзя (сломается проверка).",
+  nosecret: "На сервере не задан секрет вебхука — изменить нельзя. Обратитесь к разработчику.",
   set: "Telegram не принял изменение — попробуйте позже.",
 };
 const OK: Record<string, string> = {
-  fixed: "Готово: Telegram теперь присылает нажатия кнопок. Проверьте «Менеджер связался» на новой заявке.",
-  already: "Нажатия кнопок уже включены — менять нечего.",
+  fixed: "Нажатия кнопок включены.",
+  already: "Нажатия кнопок уже включены.",
 };
 
 export default async function BotPage({
@@ -75,8 +75,7 @@ export default async function BotPage({
       </p>
       <h1 className="mt-1 text-display font-semibold text-ink">Бот</h1>
       <p className="mt-1 text-sm text-ink-2">
-        Куда Telegram присылает сообщения бота и нажатия кнопок. Нужно для «Менеджер связался»
-        под уведомлением о заявке.
+        Вебхук Telegram: без него не работает кнопка «Менеджер связался».
       </p>
 
       {sp.ok && OK[sp.ok] && (
@@ -86,7 +85,7 @@ export default async function BotPage({
       )}
       {sp.err && (
         <Alert variant="danger" className="mt-4">
-          {ERR[sp.err] ?? "Не удалось выполнить."}
+          {ERR[sp.err] ?? "Не удалось выполнить действие."}
         </Alert>
       )}
 
@@ -127,11 +126,9 @@ export default async function BotPage({
       </Card>
 
       <Card className="mt-4">
-        <h2 className="text-base font-semibold text-ink">Кто получает заявки и может нажать «Менеджер связался»</h2>
+        <h2 className="text-base font-semibold text-ink">Получатели заявок</h2>
         <p className="mt-1 text-sm text-ink-2">
-          Активные менеджеры и владелец с привязанным Telegram. Если человек получает
-          уведомления, но кнопка отвечает «Заявки берут менеджеры и владелец», — его Telegram
-          привязан к другому (или отключённому) аккаунту: проверьте в «Сотрудниках».
+          Активные менеджеры и владелец с привязанным Telegram.
         </p>
         <ul className="mt-3 divide-y divide-line rounded-card border border-line text-sm">
           {staff.map((u) => (
@@ -155,8 +152,7 @@ export default async function BotPage({
       {w && missing.length > 0 && ours && (
         <Card className="mt-4">
           <p className="text-sm text-ink-2">
-            Не хватает: {missing.join(", ")}. Кнопка ниже оставит адрес и секрет как есть и добавит
-            недостающие типы ({REQUIRED_UPDATES.join(", ")}).
+            Не хватает типов: {missing.join(", ")}. Адрес и секрет вебхука не изменятся.
           </p>
           <form action={fixBotUpdates} className="mt-3">
             <Button type="submit">Включить нажатия кнопок</Button>

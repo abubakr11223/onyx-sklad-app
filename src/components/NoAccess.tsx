@@ -16,7 +16,7 @@ export default async function NoAccess() {
     <div className="rounded-card border border-line bg-paper-2/60 p-6 text-center">
       <h1 className="text-display font-semibold text-ink">Нет доступа</h1>
       <p className="mt-2 text-base text-ink-2">
-        Эта страница доступна другой роли. Вам доступны разделы:
+        Эта страница закрыта для вашей роли. Доступные разделы:
       </p>
 
       <ul className="mx-auto mt-5 flex max-w-md flex-col gap-2">

@@ -175,12 +175,7 @@ export default async function Home() {
   return (
     <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
       <header className="mb-8">
-        <h1 className="text-display font-semibold text-ink">
-          Складская система
-        </h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Учёт натурального камня: партии, плиты, остатки, брони.
-        </p>
+        <h1 className="text-display font-semibold text-ink">Главная</h1>
       </header>
 
       {tiles.length > 0 && (
@@ -225,7 +220,7 @@ export default async function Home() {
             <Badge variant="warning">пора заказывать</Badge>
           </div>
           <p className="mt-1 text-sm text-ink-2">
-            Свободный остаток вида ниже минимального (без броней, шоу-рума и образцов).
+            Свободный остаток ниже порога (без броней, шоу-рума и образцов).
           </p>
           <div className="onyx-table-wrap mt-3">
           <table className="onyx-table">

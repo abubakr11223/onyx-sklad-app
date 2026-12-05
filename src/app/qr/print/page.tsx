@@ -119,7 +119,7 @@ export default async function QrPrintPage({ searchParams }: Props) {
         </h1>
         <p className="mt-2 text-sm text-ink-2">
           {labels.length > 0
-            ? `Этикеток: ${labels.length}. QR открывает карточку камня.`
+            ? `Этикеток: ${labels.length}.`
             : "Нет этикеток для печати."}
         </p>
 

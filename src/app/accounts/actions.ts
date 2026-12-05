@@ -625,7 +625,7 @@ export async function approveTelegramRequest(formData: FormData): Promise<void> 
   try {
     await sendMessage(
       req.telegramId,
-      `✅ Доступ открыт! Ваша роль: ${roleLabel(role as Role)}. Теперь задачи и фотозапросы будут приходить сюда.`,
+      `Доступ открыт. Ваша роль: ${roleLabel(role as Role)}. Задачи и фотозапросы будут приходить сюда.`,
     );
   } catch (err) {
     console.error("[accounts] tg approve notify xatosi:", err);
@@ -664,7 +664,7 @@ export async function rejectTelegramRequest(formData: FormData): Promise<void> {
   try {
     await sendMessage(
       req.telegramId,
-      "Заявка на доступ отклонена. Если это ошибка — обратитесь к вашему менеджеру.",
+      "Заявка на доступ отклонена. Если это ошибка, обратитесь к менеджеру.",
     );
   } catch (err) {
     console.error("[accounts] tg reject notify xatosi:", err);

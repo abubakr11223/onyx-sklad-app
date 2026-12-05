@@ -25,8 +25,7 @@ export default function OfflineBanner() {
       role="status"
       className="sticky top-0 z-50 border-b border-amber/25 bg-amber-bg px-4 py-2 text-center text-sm font-medium text-amber"
     >
-      Нет связи — работаем офлайн. Приёмка сохранится черновиком; продажа и бронь
-      будут доступны после восстановления связи.
+      Нет связи. Приёмка сохранится черновиком, продажа и бронь недоступны.
     </div>
   );
 }

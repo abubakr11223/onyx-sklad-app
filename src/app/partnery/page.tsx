@@ -24,20 +24,20 @@ export const metadata: Metadata = { title: "Партнёры — Onyx" };
 const ERROR_RU: Record<string, string> = {
   denied: "Недостаточно прав.",
   name: "Укажите имя.",
-  email: "Неверный логин (email).",
+  email: "Введите корректный email.",
   password: `Пароль — не короче ${MIN_PASSWORD_LENGTH} символов.`,
-  phone: "Неверный телефон.",
+  phone: "Проверьте номер телефона.",
   type: "Выберите тип партнёра.",
   manager: "Менеджер не найден или отключён.",
   email_taken: "Этот логин уже занят.",
-  phone_taken: "Этот телефон уже у другого аккаунта.",
+  phone_taken: "Этот телефон уже привязан к другому аккаунту.",
   notfound: "Партнёр не найден.",
 };
 const OK_RU: Record<string, string> = {
   created: "Партнёр заведён. Передайте ему логин и пароль.",
   updated: "Сохранено.",
   activated: "Партнёр снова может входить.",
-  deactivated: "Партнёр отключён — вход закрыт.",
+  deactivated: "Вход партнёра отключён.",
   password: "Пароль изменён.",
 };
 
@@ -96,7 +96,7 @@ export default async function PartnersPage({
 
   const managerOptions = (
     <>
-      <option value="">Не закреплён — уведомлять всех менеджеров</option>
+      <option value="">Не закреплён (заявки всем менеджерам)</option>
       {managers.map((m) => (
         <option key={m.id} value={m.id}>
           {m.name}
@@ -112,9 +112,7 @@ export default async function PartnersPage({
       <header className="mb-6">
         <h1 className="text-display font-semibold text-ink">Партнёры</h1>
         <p className="mt-1 text-sm text-ink-2">
-          Дизайнеры, прорабы и подрядчики. Партнёр видит каталог с остатками (плиты и м²),
-          скачивает текстуры для 3D и оставляет заявки на объём — они приходят закреплённому
-          менеджеру. Цен, клиентов и складских разделов партнёр не видит.
+          Партнёр видит каталог с остатками. Цены, клиенты и склад ему закрыты.
         </p>
       </header>
 
@@ -131,7 +129,7 @@ export default async function PartnersPage({
 
       <details className="mb-6 rounded-card border border-line bg-marble p-4" open={partners.length === 0}>
         <summary className={`${summaryClass} font-semibold text-ink`}>
-          + Завести партнёра
+          Новый партнёр
           <DisclosureChevron />
         </summary>
         <form action={createPartner} className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -199,7 +197,9 @@ export default async function PartnersPage({
 
       {partners.length === 0 ? (
         <Card>
-          <p className="text-sm text-ink-2">Партнёров пока нет.</p>
+          <p className="text-sm text-ink-2">
+            {typeFilter ? "Партнёров этого типа нет." : "Партнёров пока нет."}
+          </p>
         </Card>
       ) : (
         <ul className="space-y-3">
@@ -213,17 +213,17 @@ export default async function PartnersPage({
                       {[p.email, p.phone].filter(Boolean).join(" · ")}
                     </p>
                     <p className="mt-1 text-xs text-ink-2">
-                      Заявок: <span className="tnum">{requests.get(p.id) ?? 0}</span>
-                      {" · "}
-                      менеджер:{" "}
-                      {p.partnerManagerId ? (managerName.get(p.partnerManagerId) ?? "отключён") : "все"}
-                      {" · "}
                       <Link
                         href={`/zayavki?partner=${encodeURIComponent(p.id)}`}
                         className="text-gold-deep underline"
                       >
-                        заявки
+                        Заявок: <span className="tnum">{requests.get(p.id) ?? 0}</span>
                       </Link>
+                      {" · "}
+                      Менеджер:{" "}
+                      {p.partnerManagerId
+                        ? (managerName.get(p.partnerManagerId) ?? "отключён")
+                        : "не закреплён"}
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-1.5">

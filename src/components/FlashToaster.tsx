@@ -42,7 +42,7 @@ export default function FlashToaster() {
       // W9-A: photo=nodelivery must not look like success (was fixed "отправлен").
       if (r.key === "photo" && raw === "nodelivery") {
         toast(
-          "Запрос создан, но в Telegram никому не доставлен — нет складчиков с привязанным Telegram. Откройте «Запросы на фото» или «Сотрудники».",
+          "Запрос создан, но не доставлен: ни у одного складчика нет Telegram.",
           "danger",
         );
         continue;

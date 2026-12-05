@@ -120,8 +120,7 @@ export function LoginPageClient({
         )}
         {throttledError && (
           <div className="login-alert" role="alert">
-            Слишком много попыток входа. Подождите 15 минут и попробуйте снова —
-            пароль менять не нужно.
+            Слишком много попыток. Подождите 15 минут — пароль менять не нужно.
           </div>
         )}
         {magicError && (
@@ -153,7 +152,6 @@ export function LoginPageClient({
               id="login-password"
               name="password"
               type="password"
-              placeholder="Пароль"
               autoComplete="current-password"
               required
               aria-invalid={loginError ? true : undefined}

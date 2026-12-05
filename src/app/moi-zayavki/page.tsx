@@ -39,16 +39,12 @@ export default async function MyLeadsPage() {
     <main className="max-w-5xl p-4 pb-12 md:p-6 xl:p-8">
       <header className="mb-6">
         <h1 className="text-display font-semibold text-ink">Мои заявки</h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Заявки на объём, которые вы оставили в карточке камня. Менеджер свяжется с вами;
-          статус меняется здесь.
-        </p>
       </header>
 
       {leads.length === 0 ? (
         <Card>
           <p className="text-sm text-ink-2">
-            Заявок пока нет. Откройте камень в каталоге и нажмите «Заявка на объём».
+            Заявок пока нет. Заявку на объём можно оставить в карточке камня.
           </p>
           <Link href="/katalog" className={buttonClass("secondary", "md", "mt-3")}>
             Открыть каталог

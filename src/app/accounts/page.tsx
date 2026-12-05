@@ -57,33 +57,33 @@ export const metadata: Metadata = {
 const ERROR_RU: Record<string, string> = {
   denied: "Недостаточно прав.",
   name: "Укажите имя сотрудника.",
-  email: "Некорректный email (логин).",
+  email: "Введите корректный email.",
   email_taken: "Такой логин уже занят.",
-  password: `Пароль слишком короткий (минимум ${MIN_PASSWORD_LENGTH} символов).`,
-  role: "Недопустимая роль.",
+  password: `Пароль должен быть не короче ${MIN_PASSWORD_LENGTH} символов.`,
+  role: "Выберите роль из списка.",
   phone:
-    "Телефон: для роли «Склад» обязателен (9–15 цифр). Без него бот не привяжет аккаунт.",
+    "Укажите телефон (9–15 цифр). Складчику он обязателен: по нему привязывается Telegram.",
   phone_taken: "Этот телефон уже привязан к другому аккаунту.",
   notfound: "Аккаунт не найден.",
-  owner_protected: "Этот аккаунт защищён (владелец).",
+  owner_protected: "Аккаунт владельца здесь изменить нельзя.",
   self: "Нельзя деактивировать самого себя.",
-  confirm: "Деактивация требует подтверждения — раскройте карточку и подтвердите.",
+  confirm: "Подтвердите деактивацию в карточке сотрудника.",
   tg_taken: "Этот Telegram уже привязан к другому аккаунту.",
-  tg_format: "Telegram ID — только цифры (например 123456789).",
-  flag: "Некорректное значение флага.",
+  tg_format: "Telegram ID — только цифры, например 123456789.",
+  flag: "Не удалось сохранить настройку. Обновите страницу.",
 };
 
 const OK_RU: Record<string, string> = {
   created: "Аккаунт создан.",
   deleted: "Аккаунт деактивирован.",
-  reactivated: "Аккаунт снова активен — вход по прежнему логину и паролю открыт.",
+  reactivated: "Аккаунт снова активен.",
   role: "Роль обновлена.",
   password: "Пароль сброшен.",
   phone: "Телефон обновлён.",
   email: "Логин (email) обновлён.",
   telegram: "Telegram ID обновлён.",
-  purchase_price: "Право на закупочную цену / маржу обновлено.",
-  tg_approved: "Заявка одобрена — доступ открыт, пользователю отправлено уведомление.",
+  purchase_price: "Доступ к закупочной цене обновлён.",
+  tg_approved: "Заявка одобрена, доступ открыт.",
   tg_rejected: "Заявка отклонена.",
 };
 
@@ -165,20 +165,13 @@ export default async function AccountsPage({
         <h1 className="text-display font-semibold text-ink">
           Сотрудники
         </h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Аккаунты для входа по логину: менеджеры и складчики. Владелец —
-          корневой аккаунт.
-        </p>
         {/* ТЗ №20 L — партнёров (тип, закреплённый менеджер) ведут в «Партнёрах». */}
         <p className="mt-1 text-sm text-ink-2">
-          Дизайнеров, прорабов и подрядчиков удобнее вести в разделе{" "}
+          Партнёров ведите в разделе{" "}
           <a href="/partnery" className="font-semibold text-gold-deep underline">
             «Партнёры»
-          </a>{" "}
-          — там тип партнёра и закреплённый менеджер.
-        </p>
-        <p className="mt-1 text-sm text-ink-2">
-          Состояние Telegram-бота (вебхук, нажатия кнопок):{" "}
+          </a>
+          . Состояние Telegram-бота —{" "}
           <a href="/accounts/bot" className="font-semibold text-gold-deep underline">
             «Бот»
           </a>
@@ -189,18 +182,15 @@ export default async function AccountsPage({
       {/* W11-A — who receives photo tasks in Telegram (self-correcting panel). */}
       <Card className="mb-6 border-honey">
         <h2 className="mb-1 text-base font-semibold text-ink">
-          Telegram → фотозапросы
+          Фотозапросы в Telegram
         </h2>
         <p className="mb-3 text-sm text-ink-2">
-          Задачи уходят <strong>всем активным складчикам</strong> с Telegram ID
-          (кроме демо-аккаунтов — их рассылка отключена). Если ваш личный чат
-          привязан к демо-складчику, отвяжите одним нажатием.
+          Приходят всем активным складчикам с привязанным Telegram, кроме демо.
         </p>
         {linkedWarehouse.length === 0 ? (
           <Alert variant="danger">
-            Нет складчиков с Telegram. Фотозапросы никому не приходят. Создайте
-            складчика с <strong>телефоном</strong>, затем пусть он в боте нажмёт
-            /start и поделится контактом — либо одобрите заявку ниже.
+            Фотозапросы никому не приходят: ни у одного складчика нет Telegram.
+            Складчик привязывается сам — /start в боте и номер телефона.
           </Alert>
         ) : (
           <ul className="space-y-2">
@@ -265,78 +255,18 @@ export default async function AccountsPage({
           <Alert variant="danger" className="mt-3">
             {ownerChatOnWarehouse.length > 0 ? (
               <>
-                У складчика указан <strong>ваш</strong> Telegram ID — задачи
-                приходят вам. Нажмите «Отвязать Telegram» у этой строки, затем
-                привяжите реального складчика (телефон + /start в боте).
+                У складчика указан <strong>ваш</strong> Telegram ID — фотозапросы
+                приходят вам. Отвяжите его.
               </>
             ) : (
               <>
-                Демо-складчик всё ещё с Telegram ID (часто это личный чат
-                владельца после seed). Рассылка на демо <strong>отключена</strong>
-                , но ID лучше отвязать. Привяжите реального складчика.
+                У демо-складчика остался Telegram ID. Рассылка на демо отключена,
+                но ID лучше отвязать.
               </>
             )}
           </Alert>
         )}
       </Card>
-
-      {/* ── Короткая инструкция для владельца (передача проекта) ── */}
-      <details className="mb-6 rounded-card border border-line bg-marble p-4">
-        <summary className={`${summaryClass} font-semibold text-ink`}>
-          Как это работает — коротко
-          <DisclosureChevron />
-        </summary>
-        <div className="mt-3 flex flex-col gap-3 text-sm text-ink-2">
-          <p>
-            Здесь вы заводите аккаунты для входа. Каждый сотрудник входит по
-            своему <b>логину (email)</b> и <b>паролю</b>, которые задаёте вы.
-          </p>
-          <div>
-            <p className="mb-1 font-medium text-ink">Роли:</p>
-            <ul className="list-disc space-y-1 pl-5">
-              <li>
-                <b>Менеджер</b> — продажи и поиск: видит камень, цены, брони,
-                продаёт.
-              </li>
-              <li>
-                <b>Складчик</b> — приёмка и разбивка на складе. Получает
-                фотозапросы в <b>Telegram</b> — поэтому укажите ему{" "}
-                <b>телефон</b> (по нему привязывается бот через /start).
-              </li>
-              <li>
-                <b>Партнёр</b> — дизайнер/B2B: только заявки, без цен и склада.
-              </li>
-            </ul>
-          </div>
-          <div>
-            <p className="mb-1 font-medium text-ink">Что можно делать:</p>
-            <ul className="list-disc space-y-1 pl-5">
-              <li>
-                <b>Добавить сотрудника</b> — блок «Новый аккаунт»: имя, логин,
-                пароль (≥{MIN_PASSWORD_LENGTH} символов), роль, телефон.
-              </li>
-              <li>
-                <b>Забыл пароль</b> — «Задать пароль» в его карточке. Поменять
-                логин — «Сохранить логин».
-              </li>
-              <li>
-                <b>Уволился</b> — «Деактивировать»: вход закрыт, история цела.
-              </li>
-              <li>
-                <b>Свой логин и пароль</b> — блок «Мой аккаунт» вверху.
-              </li>
-              <li>
-                <b>Закупочная цена / маржа</b> — в карточке сотрудника чекбокс
-                «Видеть закупочную цену». Нужен менеджеру; складчик и
-                партнёр цены закупа не видят.
-              </li>
-            </ul>
-          </div>
-          <p className="text-ink-2">
-            Эту страницу видит только владелец. Сотрудники сюда не заходят.
-          </p>
-        </div>
-      </details>
 
       {okMsg && (
         <Alert variant="success" className="mb-4">
@@ -351,13 +281,9 @@ export default async function AccountsPage({
 
       {/* ── Мой аккаунт: владелец сам меняет свой логин и пароль (без разработчика) ── */}
       <Card className="mb-6">
-        <h2 className="mb-1 text-base font-semibold text-ink">
+        <h2 className="mb-4 text-base font-semibold text-ink">
           Мой аккаунт
         </h2>
-        <p className="mb-4 text-sm text-ink-2">
-          Ваш логин и пароль для входа. Меняйте прямо здесь — терминал и
-          разработчик не нужны.
-        </p>
         <div className="flex flex-col gap-3">
           <form action={changeEmail} className="flex flex-wrap items-end gap-2">
             <input type="hidden" name="userId" value={me.id} />
@@ -380,7 +306,7 @@ export default async function AccountsPage({
             <input
               type="password"
               name="password"
-              placeholder={`новый пароль (≥${MIN_PASSWORD_LENGTH})`}
+              placeholder={`Новый пароль, от ${MIN_PASSWORD_LENGTH} символов`}
               autoComplete="new-password"
               minLength={MIN_PASSWORD_LENGTH}
               required
@@ -402,20 +328,19 @@ export default async function AccountsPage({
               inputMode="numeric"
               pattern="[0-9]*"
               defaultValue={meRow?.telegramId ?? ""}
-              placeholder="Мой Telegram ID (пусто — отвязать)"
+              placeholder="Telegram ID (пусто — отвязать)"
               autoComplete="off"
               aria-label="Мой Telegram ID"
               className={`${inputClass} sm:max-w-xs`}
             />
             <Button type="submit" variant="secondary" size="sm">
-              Сохранить TG ID
+              Сохранить Telegram ID
             </Button>
           </form>
           {meRow?.telegramId ? (
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-xs text-ink-2">
-                Текущий: {meRow.telegramId}. На владельце TG не получает
-                фотозадачи (роль не «Склад»), но менеджер-уведомления — да.
+                Привязан: {meRow.telegramId}. Фотозапросы сюда не приходят.
               </p>
               <form action={unlinkTelegram}>
                 <input type="hidden" name="userId" value={me.id} />
@@ -451,7 +376,7 @@ export default async function AccountsPage({
             name="password"
             type="password"
             label="Пароль"
-            placeholder={`минимум ${MIN_PASSWORD_LENGTH} символов`}
+            placeholder={`Не короче ${MIN_PASSWORD_LENGTH} символов`}
             autoComplete="new-password"
             minLength={MIN_PASSWORD_LENGTH}
             required
@@ -477,7 +402,7 @@ export default async function AccountsPage({
             inputMode="tel"
             label="Телефон"
             placeholder="+998 90 123 45 67"
-            hint="Для роли «Склад» — обязательно: бот связывает аккаунт по этому номеру (/start → контакт). Без телефона складчик не привяжется к этой учётке."
+            hint="Складчику обязателен: по нему привязывается Telegram."
             autoComplete="off"
           />
           <Button type="submit" className="self-start">
@@ -493,11 +418,9 @@ export default async function AccountsPage({
             Заявки на доступ (Telegram)
           </h2>
           <p className="mb-4 text-sm text-ink-2">
-            Человек нажал /start в боте и ждёт доступа. Выберите роль и одобрите —
-            аккаунт создастся, а ему придёт уведомление в Telegram.{" "}
+            Выберите роль и одобрите — человек получит доступ и уведомление в боте.{" "}
             <strong className="text-ink">
-              Не одобряйте свою собственную заявку как «Склад» — иначе
-              фотозадачи пойдут в ваш личный чат.
+              Свою заявку не одобряйте с ролью складчика: фотозапросы пойдут вам.
             </strong>
           </p>
           <ul className="space-y-3">
@@ -587,17 +510,17 @@ export default async function AccountsPage({
                       )}
                     </p>
                     <p className="text-sm text-ink-2">
-                      {u.email ?? "— нет логина —"}
+                      {u.email ?? "нет логина"}
                     </p>
                     <p className="text-sm">
                       {u.phone ? (
                         <span className="tnum text-ink-2"><PhoneIcon className="mr-1 inline align-[-2px]" />{u.phone}</span>
                       ) : isWarehouseRole(u.role) ? (
                         <span className="text-warning">
-                          телефон не задан — Telegram не привяжется
+                          нет телефона — Telegram не привяжется
                         </span>
                       ) : (
-                        <span className="text-ink-2">телефон не задан</span>
+                        <span className="text-ink-2">нет телефона</span>
                       )}
                     </p>
                     <p className="text-sm">
@@ -626,9 +549,7 @@ export default async function AccountsPage({
                         </span>
                       ) : (
                         <span className="text-ink-2">
-                          Telegram не привязан — уведомления (долги, заявки) не
-                          придут. Как привязать: укажите телефон, затем напишите
-                          боту /start и поделитесь номером.
+                          Telegram не привязан — уведомления не придут
                         </span>
                       )}
                     </p>
@@ -723,7 +644,7 @@ export default async function AccountsPage({
                       <input
                         type="password"
                         name="password"
-                        placeholder={`новый пароль (≥${MIN_PASSWORD_LENGTH})`}
+                        placeholder={`Новый пароль, от ${MIN_PASSWORD_LENGTH} символов`}
                         autoComplete="new-password"
                         minLength={MIN_PASSWORD_LENGTH}
                         required
@@ -782,7 +703,7 @@ export default async function AccountsPage({
                           className={`${inputClass} sm:max-w-xs`}
                         />
                         <Button type="submit" variant="secondary" size="sm">
-                          Сохранить TG ID
+                          Сохранить Telegram ID
                         </Button>
                       </form>
                     )}
@@ -808,7 +729,7 @@ export default async function AccountsPage({
                             className="size-4 accent-gold-deep"
                           />
                           <span>
-                            Видеть закупочную цену / маржу
+                            Видит закупочную цену и маржу
                             <span className="ml-1 text-ink-2">
                               (сейчас: {u.canSeePurchasePrice ? "да" : "нет"})
                             </span>
@@ -832,9 +753,8 @@ export default async function AccountsPage({
                           <DisclosureChevron />
                         </summary>
                         <p className="mt-2 text-sm text-ink-2">
-                          Деактивировать сотрудника <b>{u.name}</b>? Вход будет
-                          закрыт, история сохранится. Позже можно снова
-                          активировать.
+                          Вход для <b>{u.name}</b> закроется, история сохранится.
+                          Вернуть доступ можно кнопкой «Активировать».
                         </p>
                         <form action={deleteAccount} className="mt-2">
                           <input type="hidden" name="userId" value={u.id} />
@@ -853,9 +773,6 @@ export default async function AccountsPage({
                     откроется по прежнему логину и паролю. */}
                 {!u.isActive && isManageable && (
                   <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">
-                    <p className="text-sm text-ink-2">
-                      Аккаунт деактивирован — вход закрыт, история цела.
-                    </p>
                     <form action={reactivateAccount}>
                       <input type="hidden" name="userId" value={u.id} />
                       <Button type="submit" variant="secondary" size="sm">
