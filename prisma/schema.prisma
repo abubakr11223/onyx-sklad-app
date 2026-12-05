@@ -136,6 +136,10 @@ enum AuditAction {
   /// Audit 2026-09-02 — butun baza tashqariga eksport qilindi. Bu eng katta
   /// o'qish amali; kalit sizib chiqsa, iz shu yerda qoladi.
   EXPORT
+  /// Импорт из Excel (/import): виды камня, остатки или клиенты. Одна запись
+  /// на файл; payload — тип, счётчики, sha256 файла (повтор файла остатков
+  /// отклоняется по нему).
+  IMPORT
 }
 
 /// data-model.md §1.12 / ADR-006.

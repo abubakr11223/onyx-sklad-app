@@ -191,6 +191,11 @@ export interface Capabilities {
    * менеджера. OWNER и MANAGER; склад и партнёр — нет.
    */
   canManagePartners: boolean;
+  /**
+   * Импорт из Excel (/import): камни, остатки, клиенты. Массовая запись в
+   * каталог, склад и справочник — только владелец.
+   */
+  canImportData: boolean;
 }
 
 /**
@@ -231,6 +236,7 @@ export interface Capabilities {
  * | canUploadTexture         | true  | true             | true      | false   |
  * | canDownloadTexture       | true  | true             | true      | true    |
  * | canManagePartners        | true  | true             | false     | false   |
+ * | canImportData            | true  | false            | false     | false   |
  *
  * (*) OWNER.canSeePurchasePrice — `opts` dan QAT'IY NAZAR har doim true
  * (schema: User.canSeePurchasePrice OWNER uchun e'tiborga olinmaydi).
@@ -276,6 +282,7 @@ export const DENY_ALL: Capabilities = {
   canUploadTexture: false,
   canDownloadTexture: false,
   canManagePartners: false,
+  canImportData: false,
 };
 
 export function capabilitiesFor(
@@ -318,6 +325,7 @@ export function capabilitiesFor(
         canUploadTexture: true,
         canDownloadTexture: true,
         canManagePartners: true, // ТЗ №20 L
+        canImportData: true, // импорт из Excel — только владелец
       };
     case "MANAGER":
       return {
@@ -356,6 +364,7 @@ export function capabilitiesFor(
         canUploadTexture: true,
         canDownloadTexture: true,
         canManagePartners: true, // ТЗ №20 L — заводит партнёров, закрепляется
+        canImportData: false,
       };
     case "WAREHOUSE":
     case "WAREHOUSE_LEAD":
@@ -400,6 +409,7 @@ export function capabilitiesFor(
         canUploadTexture: true, // ТЗ №20 J — складчик снимает плиту анфас
         canDownloadTexture: true,
         canManagePartners: false,
+        canImportData: false,
       };
     case "PARTNER":
       return {
@@ -436,6 +446,7 @@ export function capabilitiesFor(
         canUploadTexture: false,
         canDownloadTexture: true, // ТЗ №20 J — дизайнер закладывает камень в 3D-проект
         canManagePartners: false,
+        canImportData: false,
       };
     default:
       // Union'dan tashqari qiymat (kelajakdagi 5-chi rol / noto'g'ri cast) —

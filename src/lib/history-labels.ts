@@ -41,6 +41,7 @@ export const ACTION_VARIANT: Record<string, HistoryBadgeVariant> = {
   // Выгрузка всей базы — редкое и крупное действие: держим на виду,
   // чтобы чужая строчка в журнале сразу бросалась в глаза.
   EXPORT: "warning",
+  IMPORT: "success",
 };
 
 /** Подпись действия; неизвестное — как есть (лучше сырой код, чем пустота). */
@@ -746,6 +747,22 @@ export function describeHistoryEntry(
     case "STATUS_CHANGE":
       d = describeStatusChange(row, p, lk, locale);
       break;
+    case "IMPORT": {
+      // Импорт из Excel: «Остатки · ostatki.xlsx · добавлено 120 · пропущено 3 (…)».
+      const added = num(p.added) ?? 0;
+      const exists = num(p.exists) ?? 0;
+      const errors = num(p.errors) ?? 0;
+      d = {
+        summary: join([
+          t.importKind[str(p.kind) ?? ""] ?? null,
+          str(p.fileName),
+          t.importAdded(added),
+          exists + errors > 0 ? t.importSkipped(exists, errors) : null,
+        ]),
+        changes: [],
+      };
+      break;
+    }
     case "RESERVE":
     case "RESERVE_CANCEL":
     case "RESERVE_EXPIRE":

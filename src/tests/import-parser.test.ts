@@ -1,0 +1,192 @@
+// Импорт из Excel — разбор файла: заголовки (RU/UZ, регистр, «*», порядок),
+// числа с запятой/точкой, пустые строки, ошибки файла, шаблон.
+import { describe, expect, it } from "vitest";
+import ExcelJS from "exceljs";
+import importDict from "@/i18n/import";
+import {
+  IMPORT_KINDS,
+  MAX_IMPORT_BYTES,
+  MAX_IMPORT_ROWS,
+  matchHeaders,
+  normalizeHeader,
+  normalizeNumberCell,
+  type ImportKind,
+} from "@/lib/import/columns";
+import { buildTemplate, cellText, readSheetRows, templateFileName } from "@/lib/import/xlsx";
+import { parseImportFile } from "@/lib/import/run";
+
+async function xlsx(rows: (string | number | null)[][], sheet = "Лист1"): Promise<Uint8Array> {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet(sheet);
+  rows.forEach((r, i) => {
+    // null-строка = полностью пустая строка Excel
+    if (r.length > 0) ws.getRow(i + 1).values = r.map((c) => (c === null ? undefined : c)) as ExcelJS.CellValue[];
+  });
+  return new Uint8Array(await wb.xlsx.writeBuffer());
+}
+
+const RU_CLIENT_HEADERS = ["Имя или компания *", "Телефон *", "Тип", "Язык документов", "Примечание"];
+
+describe("normalizeNumberCell — запятая и точка", () => {
+  it.each([
+    ["12,5", "12.5"],
+    ["12.5", "12.5"],
+    ["1 234,5", "1234.5"],
+    ["1 234,75", "1234.75"],
+    ["  3 ", "3"],
+    ["", ""],
+    ["abc", "abc"],
+  ])("%j → %j", (raw, want) => {
+    expect(normalizeNumberCell(raw)).toBe(want);
+  });
+});
+
+describe("заголовки", () => {
+  it("normalizeHeader: регистр, «*», единицы после запятой, ё", () => {
+    expect(normalizeHeader("  ТОЛЩИНА, см * ")).toBe("толщина");
+    expect(normalizeHeader("Телефон*")).toBe("телефон");
+    expect(normalizeHeader("Mo’ljal")).toBe(normalizeHeader("Mo‘ljal"));
+  });
+
+  it("русские заголовки шаблона находятся в любом порядке и регистре", () => {
+    const m = matchHeaders("clients", ["примечание", "ТЕЛЕФОН", "имя или компания", "тип", "язык документов"]);
+    expect(m.missing).toEqual([]);
+    expect(m.index).toMatchObject({ note: 0, phone: 1, name: 2, type: 3, locale: 4 });
+  });
+
+  it("узбекские заголовки тоже принимаются", () => {
+    for (const kind of IMPORT_KINDS) {
+      const uzHeaders = Object.values(importDict.uz.columns[kind] as Record<string, string>);
+      const m = matchHeaders(kind, uzHeaders);
+      expect(m.missing, kind).toEqual([]);
+      expect(Object.keys(m.index).length).toBe(uzHeaders.length);
+    }
+  });
+
+  it("нет обязательной колонки → missing", () => {
+    const m = matchHeaders("stock", ["Вид камня", "Толщина, см", "Плит, шт"]);
+    expect(m.missing).toEqual(expect.arrayContaining(["length", "width", "block"]));
+    expect(m.missing).not.toContain("stone");
+  });
+});
+
+describe("cellText", () => {
+  it("числа, даты, rich text, формулы, ошибки", () => {
+    expect(cellText(12.5)).toBe("12.5");
+    expect(cellText(0.1 + 0.2)).toBe("0.3");
+    expect(cellText(null)).toBe("");
+    expect(cellText(true)).toBe("1");
+    expect(cellText(new Date(Date.UTC(2026, 11, 5)))).toBe("2026-12-05");
+    expect(cellText({ richText: [{ text: "Оникс " }, { text: "белый" }] })).toBe("Оникс белый");
+    expect(cellText({ formula: "A1*2", result: 4 } as ExcelJS.CellValue)).toBe("4");
+    expect(cellText({ text: "сайт", hyperlink: "https://x" })).toBe("сайт");
+    expect(cellText({ error: "#N/A" } as ExcelJS.CellValue)).toBe("");
+  });
+});
+
+describe("readSheetRows / parseImportFile", () => {
+  it("пустые строки пропускаются, номера строк — как в Excel, ячейки обрезаны", async () => {
+    const bytes = await xlsx([
+      [],
+      RU_CLIENT_HEADERS,
+      ["  Каримов   Азиз ", "+998 90 100-00-01", "", "", ""],
+      [],
+      [null, null, null],
+      ["ООО «Мрамор»", "+998 90 100-00-02", "Компания", "UZ", "  объект "],
+    ]);
+    const sheet = await readSheetRows(bytes);
+    expect(sheet.headers.slice(0, 2)).toEqual(["Имя или компания *", "Телефон *"]);
+    expect(sheet.rows.map((r) => r.row)).toEqual([3, 6]);
+
+    const parsed = await parseImportFile("clients", bytes);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.records).toHaveLength(2);
+    expect(parsed.records[0]).toEqual({
+      row: 3,
+      values: { name: "Каримов Азиз", phone: "+998 90 100-00-01", type: "", locale: "", note: "" },
+    });
+    expect(parsed.records[1].values.note).toBe("объект");
+  });
+
+  it("строка, заполненная только в чужой колонке, считается пустой", async () => {
+    const bytes = await xlsx([
+      [...RU_CLIENT_HEADERS, "Мои заметки"],
+      ["", "", "", "", "", "что-то своё"],
+      ["Азиз", "+998 90 100-00-01"],
+    ]);
+    const parsed = await parseImportFile("clients", bytes);
+    expect(parsed.ok && parsed.records.map((r) => r.row)).toEqual([3]);
+  });
+
+  it("числа из Excel (числовые ячейки) и текст с запятой читаются одинаково", async () => {
+    const bytes = await xlsx([
+      ["Вид камня *", "Толщина, см *", "Плит, шт", "Площадь, м²", "Длина плиты, см *", "Ширина плиты, см *", "Блок *"],
+      ["Оникс", 2, 10, 12.5, 280, 160, "A"],
+      ["Оникс", "2", "10", "12,5", "280", "160", "A"],
+    ]);
+    const parsed = await parseImportFile("stock", bytes);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const [a, b] = parsed.records;
+    expect(normalizeNumberCell(a.values.area)).toBe("12.5");
+    expect(normalizeNumberCell(b.values.area)).toBe("12.5");
+    expect(a.values.thickness).toBe("2");
+  });
+
+  it("ошибки файла: пустой, не xlsx, слишком большой, нет колонок, только заголовок, > 10 000 строк", async () => {
+    const e = importDict.ru.fileErr;
+    expect(await parseImportFile("clients", new Uint8Array())).toEqual({ ok: false, error: e.noFile });
+    expect(await parseImportFile("clients", new Uint8Array(MAX_IMPORT_BYTES + 1))).toEqual({
+      ok: false,
+      error: e.tooBig,
+    });
+    expect(await parseImportFile("clients", new TextEncoder().encode("name;phone\n"))).toEqual({
+      ok: false,
+      error: e.unreadable,
+    });
+
+    const noPhone = await parseImportFile("clients", await xlsx([["Имя или компания", "Примечание"], ["А", ""]]));
+    expect(noPhone).toEqual({ ok: false, error: e.missingColumns("«Телефон»") });
+
+    expect(await parseImportFile("clients", await xlsx([RU_CLIENT_HEADERS]))).toEqual({
+      ok: false,
+      error: e.empty,
+    });
+
+    const many: (string | number)[][] = [RU_CLIENT_HEADERS];
+    for (let i = 0; i <= MAX_IMPORT_ROWS; i++) many.push([`К${i}`, `+99890${String(i).padStart(7, "0")}`]);
+    const tooMany = await parseImportFile("clients", await xlsx(many));
+    expect(tooMany).toEqual({ ok: false, error: e.tooManyRows(MAX_IMPORT_ROWS + 1) });
+  }, 30_000);
+
+  it("ошибки файла на узбекском", async () => {
+    const r = await parseImportFile("clients", new Uint8Array(), "uz");
+    expect(r).toEqual({ ok: false, error: importDict.uz.fileErr.noFile });
+  });
+});
+
+describe("шаблон", () => {
+  it.each(IMPORT_KINDS)("%s: русский заголовок + лист «Пример», заголовки распознаются", async (kind) => {
+    const bytes = await buildTemplate(kind as ImportKind);
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(bytes as unknown as ArrayBuffer);
+    expect(wb.worksheets.map((w) => w.name)).toContain("Пример");
+
+    const sheet = await readSheetRows(bytes);
+    expect(sheet.headers).toEqual(Object.values(importDict.ru.columns[kind] as Record<string, string>));
+    expect(matchHeaders(kind as ImportKind, sheet.headers).missing).toEqual([]);
+    // Лист данных пуст — пустой шаблон не импортирует ничего.
+    expect(sheet.rows).toEqual([]);
+    expect(templateFileName(kind as ImportKind)).toMatch(/^onyx-[a-z]+\.xlsx$/);
+  });
+
+  it("примеры из шаблона проходят разбор (лист «Пример» — те же колонки)", async () => {
+    const bytes = await buildTemplate("clients");
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(bytes as unknown as ArrayBuffer);
+    const ex = wb.getWorksheet("Пример")!;
+    const header = (ex.getRow(1).values as ExcelJS.CellValue[]).slice(1).map(cellText);
+    expect(matchHeaders("clients", header).missing).toEqual([]);
+  });
+});

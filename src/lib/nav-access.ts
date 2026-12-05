@@ -49,6 +49,8 @@ export const NAV_REQUIRED_CAPABILITY: Record<string, keyof Capabilities | null> 
   // ТЗ №20 L — «Мои заявки» (только партнёр) и «Партнёры» (владелец, менеджер).
   "/moi-zayavki": "requestsRouteToManager",
   "/partnery": "canManagePartners",
+  // Импорт из Excel (камни, остатки, клиенты) — только владелец.
+  "/import": "canImportData",
 };
 
 /** Joriy huquqlar bilan `href` nav'da ko'rinishi kerakmi (SOF). */

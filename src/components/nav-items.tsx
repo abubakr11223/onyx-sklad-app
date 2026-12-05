@@ -203,6 +203,19 @@ function SummaryIcon({ className, ...props }: SVGProps<SVGSVGElement>) {
   );
 }
 
+// «Импорт из Excel» — лоток со стрелкой вниз. Локальная, как и остальные.
+function ImportIcon({ className, ...props }: SVGProps<SVGSVGElement>) {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"
+      width={20} height={20} aria-hidden="true" className={className} {...props}>
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <path d="m7 10 5 5 5-5" />
+      <path d="M12 15V3" />
+    </svg>
+  );
+}
+
 export type NavItem = {
   /** Ключ подписи в словаре src/i18n/nav.ts. */
   key: NavItemKey;
@@ -255,6 +268,8 @@ const NAV_DEFS: NavDef[] = [
   { key: "partnery", href: "/partnery", Icon: UsersIcon },
   { key: "podborki", href: "/podborki", Icon: BookmarkIcon },
   { key: "svodka", href: "/svodka", Icon: SummaryIcon },
+  // Импорт из Excel — владелец; группа «Контроль», на телефоне — в «Ещё».
+  { key: "import", href: "/import", Icon: ImportIcon },
 ];
 
 /** Разделы с русскими подписями (как раньше). Для языка — visibleNavItems(caps, locale). */
@@ -290,7 +305,7 @@ export const NAV_GROUPS: { key: NavGroupKey; title: string; hrefs: string[] }[] 
   {
     key: "control",
     title: navDict.ru.groups.control,
-    hrefs: ["/svodka", "/istoriya", "/zayavki", "/moi-zayavki", "/accounts"],
+    hrefs: ["/svodka", "/istoriya", "/zayavki", "/moi-zayavki", "/accounts", "/import"],
   },
 ];
 
