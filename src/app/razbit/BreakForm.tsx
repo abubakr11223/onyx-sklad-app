@@ -22,7 +22,10 @@ import {
   breakRenderedKeys,
 } from "./break-form-errors";
 import PiecePhoto, { EMPTY_PHOTO, type PiecePhotoValue } from "./PiecePhoto";
-import { BREAK_CAUSES } from "@/lib/breaking";
+import { BREAK_CAUSES, breakCauseLabel } from "@/lib/breaking";
+import { useLocale } from "@/lib/i18n/client";
+import razbit from "@/i18n/razbit";
+import common from "@/i18n/common";
 import { serializeOutline } from "@/lib/piece-outline";
 import SegmentedControl from "@/components/ui/SegmentedControl";
 import Badge from "@/components/ui/Badge";
@@ -167,6 +170,9 @@ export default function BreakForm({
   before?: ReactNode;
 }) {
   const [state, formAction, pending] = useActionState(submitBreak, initialState);
+  const locale = useLocale();
+  const m = razbit[locale];
+  const c = common[locale];
   // Обычный случай на складе — бой из партии; выделенная плита — реже.
   const [mode, setMode] = useState<"slab" | "direct">("direct");
   const [soldPart, setSoldPart] = useState(false);
@@ -286,7 +292,9 @@ export default function BreakForm({
       : selectedBatch
         ? `${selectedBatch.stoneName} · ${selectedBatch.arrived}`
         : null;
-  const summaryCause = BREAK_CAUSES.find((c) => c.code === breakCause)?.labelRu ?? null;
+  const summaryCause = BREAK_CAUSES.some((x) => x.code === breakCause)
+    ? breakCauseLabel(breakCause, locale)
+    : null;
 
   return (
     <div className="xl:grid xl:grid-cols-[minmax(0,760px)_320px] xl:items-start xl:gap-6">
@@ -305,7 +313,7 @@ export default function BreakForm({
       className="flex flex-col gap-6"
     >
       {topMessages.length > 0 && (
-        <Alert variant="danger" title="Проверьте данные">
+        <Alert variant="danger" title={m.checkData}>
           {topMessages.length === 1 ? (
             <p className="text-base font-semibold">{topMessages[0]}</p>
           ) : (
@@ -327,23 +335,23 @@ export default function BreakForm({
       <Card>
         <SegmentedControl
           className="mb-4"
-          label="Что разбиваем"
+          label={m.whatLabel}
           value={mode}
           onChange={setMode}
           options={[
-            { value: "direct", label: "Из партии" },
-            { value: "slab", label: "Плита" },
+            { value: "direct", label: m.fromBatch },
+            { value: "slab", label: m.slab },
           ]}
         />
 
         {mode === "slab" ? (
           slabs.length === 0 ? (
             <p className="text-sm text-ink-2">
-              Выделенных плит нет — выберите «Из партии».
+              {m.noSlabs}
             </p>
           ) : (
             <>
-          <Field id="slabId" label="Плита" required error={e.slabId}>
+          <Field id="slabId" label={m.slab} required error={e.slabId}>
             <select
               id="slabId"
               name="slabId"
@@ -354,14 +362,14 @@ export default function BreakForm({
               aria-describedby={e.slabId ? "slabId-error" : undefined}
             >
               <option value="" disabled>
-                — выберите плиту —
+                {m.pickSlab}
               </option>
               {[...slabGroups.entries()].map(([stone, group]) => (
                 <optgroup key={stone} label={stone}>
                   {group.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.label} — {formatLocation(s.block, s.landmark)}
-                      {s.reserved ? " · бронь" : ""}
+                      {s.label} — {formatLocation(s.block, s.landmark, locale)}
+                      {s.reserved ? m.reservedTag : ""}
                     </option>
                   ))}
                 </optgroup>
@@ -381,7 +389,7 @@ export default function BreakForm({
                 />
               ) : (
                 <div className="flex h-[72px] w-[72px] shrink-0 items-center justify-center rounded-field bg-stone-100 text-center text-xs text-ink-2">
-                  нет фото
+                  {m.noPhoto}
                 </div>
               )}
               <div className="min-w-0">
@@ -390,22 +398,27 @@ export default function BreakForm({
                   {selectedSlab.label}
                 </p>
                 <p className="mt-1 text-ink-2">
-                  Габарит:{" "}
+                  {m.gabarit}{" "}
                   <span className="font-mono text-ink">
-                    {formatGabarit(selectedSlab.lengthMm, selectedSlab.widthMm, selectedSlab.thicknessMm)}
+                    {formatGabarit(
+                      selectedSlab.lengthMm,
+                      selectedSlab.widthMm,
+                      selectedSlab.thicknessMm,
+                      locale,
+                    )}
                   </span>
                   {selectedSlab.areaM2 != null
-                    ? ` · ${selectedSlab.areaM2.toFixed(2)} м²`
+                    ? ` · ${selectedSlab.areaM2.toFixed(2)} ${c.m2}`
                     : ""}
                 </p>
                 <p className="mt-0.5 text-ink-2">
-                  Локация:{" "}
+                  {m.location}{" "}
                   <span className="font-mono text-ink">
-                    {formatLocation(selectedSlab.block, selectedSlab.landmark)}
+                    {formatLocation(selectedSlab.block, selectedSlab.landmark, locale)}
                   </span>
                 </p>
                 {selectedSlab.reserved && (
-                  <Badge variant="warning" className="mt-1.5">Есть бронь — менеджер будет уведомлён</Badge>
+                  <Badge variant="warning" className="mt-1.5">{m.reservedBadge}</Badge>
                 )}
               </div>
             </div>
@@ -414,7 +427,7 @@ export default function BreakForm({
           )
         ) : (
           <div className="flex flex-col gap-4">
-            <Field id="batchId" label="Партия" required error={e.batchId}>
+            <Field id="batchId" label={m.batch} required error={e.batchId}>
               <select
                 id="batchId"
                 name="batchId"
@@ -431,13 +444,13 @@ export default function BreakForm({
                 aria-describedby={e.batchId ? "batchId-error" : undefined}
               >
                 <option value="" disabled>
-                  — выберите партию —
+                  {m.pickBatch}
                 </option>
                 {[...batchGroups.entries()].map(([stone, group]) => (
                   <optgroup key={stone} label={stone}>
                     {group.map((b) => (
                       <option key={b.id} value={b.id}>
-                        {b.stoneName} · от {b.arrived} — {b.qty}
+                        {m.batchOption(b.stoneName, b.arrived, b.qty)}
                       </option>
                     ))}
                   </optgroup>
@@ -446,7 +459,7 @@ export default function BreakForm({
             </Field>
             {/* ТЗ №19 B3 — смешанная партия: бой списывается из узора. */}
             {(selectedBatch?.patterns?.length ?? 0) > 0 && (
-              <Field id="batchPatternId" label="Узор" required error={e.batchPatternId}>
+              <Field id="batchPatternId" label={m.pattern} required error={e.batchPatternId}>
                 <select
                   id="batchPatternId"
                   name="batchPatternId"
@@ -459,7 +472,7 @@ export default function BreakForm({
                   }}
                 >
                   <option value="" disabled>
-                    — из какого узора бой —
+                    {m.pickPattern}
                   </option>
                   {selectedBatch!.patterns!.map((p) => (
                     <option key={p.id} value={p.id} disabled={!p.hasFree}>
@@ -470,7 +483,7 @@ export default function BreakForm({
               </Field>
             )}
             {/* fixes0809 BUG-A: §3 — каждый прямой кусок всегда −1 свободная плита. */}
-            <p className="text-xs text-ink-2">Каждый кусок спишет 1 плиту из партии.</p>
+            <p className="text-xs text-ink-2">{m.eachPieceHint}</p>
           </div>
         )}
       </Card>
@@ -485,7 +498,7 @@ export default function BreakForm({
         return (
           <Card key={id}>
             <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-base font-semibold text-ink">Кусок {idx + 1}</h2>
+              <h2 className="text-base font-semibold text-ink">{m.piece(idx + 1)}</h2>
               {rowIds.length > 1 && (
                 <Button
                   variant="ghost"
@@ -493,7 +506,7 @@ export default function BreakForm({
                   onClick={() => removeRow(id)}
                   className="text-carnelian hover:bg-carnelian-bg"
                 >
-                  Убрать
+                  {m.remove}
                 </Button>
               )}
             </div>
@@ -518,12 +531,12 @@ export default function BreakForm({
               />
 
               <SegmentedControl
-                label={`Тип куска ${idx + 1}`}
+                label={m.pieceKind(idx + 1)}
                 value={row.kind}
                 onChange={(kind) => updateRow(id, (prev) => ({ ...prev, kind }))}
                 options={[
-                  { value: "BROKEN", label: "Бой" },
-                  { value: "OFFCUT", label: "Остаток" },
+                  { value: "BROKEN", label: m.kindBroken },
+                  { value: "OFFCUT", label: m.kindOffcut },
                 ]}
               />
               {e[`p-${idx}-kind`] && (
@@ -535,8 +548,8 @@ export default function BreakForm({
                   id={`pBoundLen-${idx}`}
                   name="pBoundLen"
                   inputMode="numeric"
-                  label={<>Длина <Req /></>}
-                  suffix="см"
+                  label={<>{m.length} <Req /></>}
+                  suffix={c.cm}
                   placeholder="118"
                   value={row.len}
                   onChange={setPiece(id, "len")}
@@ -546,8 +559,8 @@ export default function BreakForm({
                   id={`pBoundWidth-${idx}`}
                   name="pBoundWidth"
                   inputMode="numeric"
-                  label={<>Ширина <Req /></>}
-                  suffix="см"
+                  label={<>{m.width} <Req /></>}
+                  suffix={c.cm}
                   placeholder="64"
                   value={row.width}
                   onChange={setPiece(id, "width")}
@@ -557,9 +570,9 @@ export default function BreakForm({
                   id={`pThickness-${idx}`}
                   name="pThickness"
                   inputMode="decimal"
-                  label="Толщина"
-                  suffix="см"
-                  placeholder="2 или 1,8"
+                  label={m.thickness}
+                  suffix={c.cm}
+                  placeholder={m.thicknessPlaceholder}
                   value={row.thickness}
                   onChange={setPiece(id, "thickness")}
                   error={e[`p-${idx}-thicknessMm`]}
@@ -568,8 +581,8 @@ export default function BreakForm({
                   id={`pArea-${idx}`}
                   name="pArea"
                   inputMode="decimal"
-                  label={row.isRect ? "Площадь (авто)" : "Площадь"}
-                  suffix="м²"
+                  label={row.isRect ? m.areaAuto : m.area}
+                  suffix={c.m2}
                   placeholder="0,6"
                   value={row.area}
                   onChange={setPiece(id, "area")}
@@ -606,14 +619,14 @@ export default function BreakForm({
                       onChange={(ev) => setPieceRect(id, !ev.target.checked)}
                       className="h-5 w-5 accent-ink"
                     />
-                    Непрямоугольный
+                    {m.notRect}
                   </label>
                   {!row.isRect && (
                     <Field
                       id={`pSides-${idx}`}
                       inputMode="numeric"
-                      label="Стороны"
-                      suffix="см"
+                      label={m.sides}
+                      suffix={c.cm}
                       placeholder="118, 64, 95"
                       value={row.sides}
                       onChange={setPiece(id, "sides")}
@@ -631,12 +644,12 @@ export default function BreakForm({
         onClick={addRow}
         className="w-full border-dashed"
       >
-        + Ещё кусок
+        {m.addPiece}
       </Button>
 
       {/* TZ §5.6 — причина (AuditLog + экран успеха). */}
       <Card>
-        <Field id="breakCause" label="Причина" required error={e.breakCause}>
+        <Field id="breakCause" label={m.cause_} required error={e.breakCause}>
           <select
             id="breakCause"
             name="breakCause"
@@ -648,11 +661,11 @@ export default function BreakForm({
             aria-describedby={e.breakCause ? "breakCause-error" : undefined}
           >
             <option value="" disabled>
-              — выберите —
+              {m.pickCause}
             </option>
-            {BREAK_CAUSES.map((c) => (
-              <option key={c.code} value={c.code}>
-                {c.labelRu}
+            {BREAK_CAUSES.map((x) => (
+              <option key={x.code} value={x.code}>
+                {breakCauseLabel(x.code, locale)}
               </option>
             ))}
           </select>
@@ -662,8 +675,8 @@ export default function BreakForm({
             <Field
               id="breakCauseNote"
               name="breakCauseNote"
-              label="Пояснение"
-              placeholder="кратко, до 80 символов"
+              label={m.causeNote}
+              placeholder={m.causeNotePlaceholder}
             />
           </div>
         )}
@@ -681,22 +694,22 @@ export default function BreakForm({
               onChange={(ev) => setSoldPart(ev.target.checked)}
               className="h-6 w-6 accent-ink"
             />
-            Часть ушла клиенту (распил)
+            {m.soldPart}
           </label>
           {soldPart && (
             <div className="mt-3 flex flex-col gap-4">
               <Field
                 id="soldCustomerName"
                 name="soldCustomerName"
-                label={<>Кому <Req /></>}
-                placeholder="Клиент / заказ"
+                label={<>{m.soldTo} <Req /></>}
+                placeholder={m.soldToPlaceholder}
                 error={e.soldCustomerName}
               />
               <Field
                 id="soldPrice"
                 name="soldPrice"
                 inputMode="decimal"
-                label="Цена (если известна)"
+                label={m.soldPrice}
                 placeholder="250"
                 error={e.soldPrice}
               />
@@ -712,9 +725,7 @@ export default function BreakForm({
         {confirming ? (
           <div className="flex flex-col gap-3">
             <p className="text-sm font-medium text-ink">
-              {mode === "slab"
-                ? "Плита уйдёт в бой — вернуть нельзя. Записать?"
-                : "Бой спишется из партии. Записать?"}
+              {mode === "slab" ? m.confirmSlab : m.confirmBatch}
             </p>
             <div className="flex gap-2">
               <Button
@@ -722,14 +733,14 @@ export default function BreakForm({
                 onClick={() => setConfirming(false)}
                 className="flex-1 md:flex-none"
               >
-                Назад
+                {c.back}
               </Button>
               <Button
                 type="submit"
                 pending={pending}
                 className="min-h-14 flex-1 text-base md:min-h-9 md:flex-none md:text-sm"
               >
-                {pending ? "Запись…" : "Записать"}
+                {pending ? m.writing : m.write}
               </Button>
             </div>
           </div>
@@ -739,7 +750,7 @@ export default function BreakForm({
             onClick={() => setConfirming(true)}
             className="min-h-14 w-full text-base md:min-h-9 md:w-auto md:text-sm"
           >
-            Продолжить
+            {m.next}
           </Button>
         )}
       </div>
@@ -747,39 +758,38 @@ export default function BreakForm({
     </div>
     <aside className="sticky top-6 hidden flex-col gap-4 xl:flex">
       <Card>
-        <h2 className="text-base font-semibold text-ink">Сводка</h2>
+        <h2 className="text-base font-semibold text-ink">{m.summary}</h2>
         <dl className="mt-3 flex flex-col gap-3 text-sm">
           <div>
-            <dt className="text-xs font-medium text-ink-2">Что разбиваем</dt>
+            <dt className="text-xs font-medium text-ink-2">{m.whatLabel}</dt>
             <dd className="mt-0.5 text-ink">
-              {mode === "slab" ? "Плита" : "Из партии"}
+              {mode === "slab" ? m.slab : m.fromBatch}
               {summaryWhat ? (
                 <span className="block font-mono text-sm">{summaryWhat}</span>
               ) : (
-                <span className="block text-ink-2">ещё не выбрано</span>
+                <span className="block text-ink-2">{m.notChosen}</span>
               )}
             </dd>
           </div>
           <div className="flex justify-between gap-3">
-            <dt className="text-xs font-medium text-ink-2">Кусков</dt>
+            <dt className="text-xs font-medium text-ink-2">{m.piecesTitle}</dt>
             <dd className="tnum text-ink">
               {rowIds.length}
               {rowIds.length > 0 && (
                 <span className="text-ink-2">
-                  {" "}
-                  · бой {summaryBroken}, остаток {rowIds.length - summaryBroken}
+                  {m.piecesSplit(summaryBroken, rowIds.length - summaryBroken)}
                 </span>
               )}
             </dd>
           </div>
           <div className="flex justify-between gap-3">
-            <dt className="text-xs font-medium text-ink-2">Площадь, м²</dt>
+            <dt className="text-xs font-medium text-ink-2">{m.areaM2}</dt>
             <dd className="tnum text-ink">
               {summaryArea > 0 ? summaryArea.toFixed(3).replace(".", ",") : "—"}
             </dd>
           </div>
           <div className="flex justify-between gap-3">
-            <dt className="text-xs font-medium text-ink-2">Причина</dt>
+            <dt className="text-xs font-medium text-ink-2">{m.cause_}</dt>
             <dd className="text-right text-ink">{summaryCause ?? "—"}</dd>
           </div>
         </dl>

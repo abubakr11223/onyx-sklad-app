@@ -11,6 +11,8 @@
 
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { db } from "./db";
+import type { Locale } from "@/lib/i18n/locale";
+import stockLabels from "@/i18n/stock-labels";
 import { lockBatchForUpdate } from "./batch-lock";
 import { computeFreeRemainder } from "./inventory";
 import {
@@ -58,6 +60,8 @@ export interface SeparateSlabInput {
    * ошибка, если requirePattern (шоу-рум), иначе плита без узора (legacy).
    */
   batchPatternId?: string | null;
+  /** Язык текстов ошибок (SlabSeparationError.message); по умолчанию русский. */
+  locale?: Locale;
   requirePattern?: boolean;
 }
 
@@ -84,6 +88,7 @@ export async function separateSlabInTx(
   tx: SeparationTx,
   input: SeparateSlabInput,
 ): Promise<string> {
+  const t = stockLabels[input.locale ?? "ru"];
   // (1) §3 lock — ДО любых чтений остатка.
   await lockBatchForUpdate(tx, input.batchId);
 
@@ -109,7 +114,7 @@ export async function separateSlabInTx(
     },
   });
   if (!batch) {
-    throw new SlabSeparationError("BATCH_NOT_FOUND", "Партия не найдена");
+    throw new SlabSeparationError("BATCH_NOT_FOUND", t.sepBatchNotFound);
   }
 
   // (2) Guard §3 — свободный остаток С УЧЁТОМ новой выделяемой плиты.
@@ -131,13 +136,13 @@ export async function separateSlabInTx(
   if (after.slabsFree !== null && after.slabsFree < 0) {
     throw new SlabSeparationError(
       "INSUFFICIENT_REMAINDER",
-      "В партии не осталось свободных плит — выделять нечего",
+      t.sepNoFreeSlabs,
     );
   }
   if (after.areaFreeM2 !== null && after.areaFreeM2 < -1e-9) {
     throw new SlabSeparationError(
       "INSUFFICIENT_REMAINDER",
-      "Площадь партии исчерпана — выделять плиту нельзя",
+      t.sepAreaExhausted,
     );
   }
 
@@ -148,17 +153,17 @@ export async function separateSlabInTx(
   if (!patternId && stock.length > 1 && input.requirePattern) {
     throw new SlabSeparationError(
       "PATTERN_REQUIRED",
-      "В партии несколько узоров — выберите, из какого узора плита",
+      t.sepPatternRequired,
     );
   }
   const ps = patternId ? (stock.find((p) => p.id === patternId) ?? null) : null;
   if (patternId && !ps) {
-    throw new SlabSeparationError("BATCH_NOT_FOUND", "Узор не найден в этой партии");
+    throw new SlabSeparationError("BATCH_NOT_FOUND", t.sepPatternNotFound);
   }
   if (ps && ps.availableSlabs < 1) {
     throw new SlabSeparationError(
       "INSUFFICIENT_REMAINDER",
-      `В узоре «${ps.description}» нет свободных плит`,
+      t.sepPatternNoFree(ps.description),
     );
   }
   const candidateLocs = ps

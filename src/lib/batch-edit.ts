@@ -7,6 +7,8 @@
 //  • размеры, детали, локации, описание узоров → WAREHOUSE или OWNER
 // (узкое безопасное чтение; см. docs в result-batchedit.md)
 
+import type { Locale } from "@/lib/i18n/locale";
+import priemka from "@/i18n/priemka";
 import type { PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
 import { lockBatchForUpdate } from "@/lib/batch-lock";
@@ -117,11 +119,13 @@ export function assertQuantityAboveFloor(
   proposed: BatchTotalsInput,
   agg: BatchRemainderAggregate,
   hold: BatchReservationHold,
+  locale: Locale = "ru",
 ): { ok: true } | { ok: false; message: string; field: "slabsTotal" | "areaTotalM2" } {
+  const b = priemka[locale].be;
   if (proposed.slabsTotal === null && proposed.areaTotalM2 === null) {
     return {
       ok: false,
-      message: "Укажите хотя бы плиты или площадь партии",
+      message: b.qtyRequired,
       field: "slabsTotal",
     };
   }
@@ -133,7 +137,7 @@ export function assertQuantityAboveFloor(
   ) {
     return {
       ok: false,
-      message: "Количество плит — целое неотрицательное",
+      message: b.slabsNonNeg,
       field: "slabsTotal",
     };
   }
@@ -147,7 +151,7 @@ export function assertQuantityAboveFloor(
   ) {
     return {
       ok: false,
-      message: "Площадь — положительное число в допустимых пределах",
+      message: b.areaRange,
       field: "areaTotalM2",
     };
   }
@@ -161,8 +165,8 @@ export function assertQuantityAboveFloor(
       ok: false,
       message:
         floor !== null
-          ? `Нельзя меньше ${floor} плит: уже продано/забронировано/выделено/бой`
-          : "Остаток плит ушёл бы в минус — уменьшите меньше нельзя",
+          ? b.slabsFloor(floor)
+          : b.slabsNegative,
       field: "slabsTotal",
     };
   }
@@ -170,7 +174,7 @@ export function assertQuantityAboveFloor(
     return {
       ok: false,
       message:
-        "Площадь партии меньше уже проданного/забронированного/списанного — увеличьте м²",
+        b.areaFloor,
       field: "areaTotalM2",
     };
   }
@@ -203,6 +207,8 @@ export type FieldChange = {
 
 export type BatchEditInput = {
   batchId: string;
+  /** Язык текстов BatchEditError (экран правки); по умолчанию русский. */
+  locale?: Locale;
   /** Optimistic concurrency pins (from form load). */
   expected: {
     slabsTotal: number | null;
@@ -318,6 +324,9 @@ export async function applyBatchEdit(
   deps: { db?: PrismaClient } = {},
 ): Promise<{ batchId: string; changes: FieldChange[] }> {
   const client = deps.db ?? db;
+  const locale = input.locale ?? "ru";
+  const b = priemka[locale].be;
+  const v = priemka[locale].val;
 
   return client.$transaction(async (tx) => {
     await lockBatchForUpdate(tx, input.batchId);
@@ -373,7 +382,7 @@ export async function applyBatchEdit(
       },
     });
     if (!batch) {
-      throw new BatchEditError("NOT_FOUND", "Партия не найдена");
+      throw new BatchEditError("NOT_FOUND", b.notFound);
     }
 
     // Concurrency pin: counters or totals already moved → conflict.
@@ -387,7 +396,7 @@ export async function applyBatchEdit(
     ) {
       throw new BatchEditError(
         "CONFLICT",
-        "Партию только что изменили (продажа/правка) — обновите страницу и повторите",
+        b.changed,
       );
     }
 
@@ -441,7 +450,7 @@ export async function applyBatchEdit(
     if (qtyChanging && !input.canEditQuantity) {
       throw new BatchEditError(
         "FORBIDDEN_QTY",
-        "Менять количество партии может только владелец",
+        b.ownerQty,
         "slabsTotal",
       );
     }
@@ -453,7 +462,7 @@ export async function applyBatchEdit(
       if (!old) {
         throw new BatchEditError(
           "INVALID_INPUT",
-          "Узор не принадлежит этой партии",
+          b.patternNotInBatch,
           "patterns",
         );
       }
@@ -464,7 +473,7 @@ export async function applyBatchEdit(
       ) {
         throw new BatchEditError(
           "FORBIDDEN_QTY",
-          "Менять количество в узоре может только владелец",
+          b.ownerPatternQty,
           "patterns",
         );
       }
@@ -472,7 +481,7 @@ export async function applyBatchEdit(
       if (p.slabsCount < old.slabsSold) {
         throw new BatchEditError(
           "BELOW_FLOOR",
-          `Узор «${old.description}»: нельзя меньше ${old.slabsSold} плит (уже продано)`,
+          b.patSlabsFloor(old.description, old.slabsSold),
           "patterns",
         );
       }
@@ -480,7 +489,7 @@ export async function applyBatchEdit(
       if (p.areaM2 + 1e-9 < soldArea) {
         throw new BatchEditError(
           "BELOW_FLOOR",
-          `Узор «${old.description}»: нельзя меньше ${soldArea} м² (уже продано)`,
+          b.patAreaFloor(old.description, soldArea),
           "patterns",
         );
       }
@@ -494,7 +503,7 @@ export async function applyBatchEdit(
         if (!existingLocIds.has(l.id) || keptLocIds.has(l.id)) {
           throw new BatchEditError(
             "INVALID_INPUT",
-            "Локация не принадлежит этой партии — обновите страницу",
+            b.locNotInBatch,
             "locations",
           );
         }
@@ -503,7 +512,7 @@ export async function applyBatchEdit(
       if (l.batchPatternId && !existingPat.has(l.batchPatternId)) {
         throw new BatchEditError(
           "INVALID_INPUT",
-          "Узор в строке локации не принадлежит этой партии",
+          b.locPatternNotInBatch,
           "locations",
         );
       }
@@ -522,7 +531,7 @@ export async function applyBatchEdit(
         if (placed > p.slabsCount) {
           throw new BatchEditError(
             "INVALID_INPUT",
-            `Узор «${p.description}»: разложено ${placed} плит, а в узоре только ${p.slabsCount}`,
+            v.patOverPlaced(p.description, placed, p.slabsCount),
             "locations",
           );
         }
@@ -539,7 +548,7 @@ export async function applyBatchEdit(
         if (sumSlabs !== qty.slabsTotal) {
           throw new BatchEditError(
             "INVALID_INPUT",
-            `Разложено ${sumSlabs} из ${qty.slabsTotal} плит — суммы по локациям должны сойтись`,
+            b.slabsSumMismatch(sumSlabs, qty.slabsTotal),
             "locations",
           );
         }
@@ -555,7 +564,7 @@ export async function applyBatchEdit(
         if (Math.abs(sumArea - qty.areaTotalM2) > 0.01) {
           throw new BatchEditError(
             "INVALID_INPUT",
-            `По локациям ${sumArea.toFixed(2)} м², а в партии ${qty.areaTotalM2} м² — суммы должны сойтись`,
+            b.areaSumMismatch(sumArea.toFixed(2), qty.areaTotalM2),
             "locations",
           );
         }
@@ -572,7 +581,7 @@ export async function applyBatchEdit(
     };
 
     if (qtyChanging || input.canEditQuantity) {
-      const floor = assertQuantityAboveFloor(proposed, agg, hold);
+      const floor = assertQuantityAboveFloor(proposed, agg, hold, locale);
       if (!floor.ok) {
         throw new BatchEditError("BELOW_FLOOR", floor.message, floor.field);
       }
@@ -586,7 +595,7 @@ export async function applyBatchEdit(
     ) {
       throw new BatchEditError(
         "INVALID_INPUT",
-        "Длина и ширина — оба пусто или оба целые см > 0",
+        b.lenWidthPair,
         "lengthMm",
       );
     }
@@ -650,14 +659,14 @@ export async function applyBatchEdit(
       if (!existingPat.has(op.patternId)) {
         throw new BatchEditError(
           "INVALID_INPUT",
-          "Узор не принадлежит этой партии (фото)",
+          b.patternNotInBatchPhoto,
           "patterns",
         );
       }
       if (op.op === "set" && !op.storageKey) {
         throw new BatchEditError(
           "INVALID_INPUT",
-          "Нет файла фото узора",
+          b.noPatternPhotoFile,
           "patterns",
         );
       }
@@ -694,7 +703,7 @@ export async function applyBatchEdit(
     }
 
     if (changes.length === 0) {
-      throw new BatchEditError("NO_CHANGES", "Нет изменений для сохранения");
+      throw new BatchEditError("NO_CHANGES", b.noChanges);
     }
 
     // Conditional UPDATE — sold counters + previous totals (sale-path discipline).
@@ -725,7 +734,7 @@ export async function applyBatchEdit(
     if (updated.count === 0) {
       throw new BatchEditError(
         "CONFLICT",
-        "Партию только что изменили параллельно — обновите страницу и повторите",
+        b.changedParallel,
       );
     }
 
@@ -754,7 +763,7 @@ export async function applyBatchEdit(
       if (patUp.count === 0) {
         throw new BatchEditError(
           "CONFLICT",
-          "Узор изменили параллельно (продажа) — обновите страницу",
+          b.patternChangedParallel,
         );
       }
     }
@@ -809,7 +818,7 @@ export async function applyBatchEdit(
             if (!survivor) {
               throw new BatchEditError(
                 "INVALID_INPUT",
-                `На локацию «${formatLocation(del.block, del.landmark)}» есть фотозапрос — сначала закройте его или оставьте локацию в списке`,
+                b.locHasPhotoRequest(formatLocation(del.block, del.landmark, locale)),
                 "locations",
               );
             }
@@ -905,27 +914,31 @@ export function parseDateOnly(raw: string): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-export function parseLocationRow(raw: {
-  block: string;
-  landmark: string;
-  slabsHere: string;
-  areaHereM2: string;
-}):
+export function parseLocationRow(
+  raw: {
+    block: string;
+    landmark: string;
+    slabsHere: string;
+    areaHereM2: string;
+  },
+  locale: Locale = "ru",
+):
   | { ok: true; data: BatchEditInput["locations"][number] }
   | { ok: false; message: string } {
+  const b = priemka[locale].be;
   const block = normalizeBlockLetter(raw.block);
   // ТЗ №18 §2 — ориентир необязателен (пусто = адрес до уровня блока).
   const landmark = raw.landmark.trim();
   if (!block) {
-    return { ok: false, message: "Локация: укажите блок" };
+    return { ok: false, message: b.locBlock };
   }
   const slabsHere = parseQuantityField(raw.slabsHere, "int");
   if (slabsHere === undefined) {
-    return { ok: false, message: "Локация: плиты — целое ≥ 0 или пусто" };
+    return { ok: false, message: b.locSlabs };
   }
   const areaHere = parseQuantityField(raw.areaHereM2, "decimal");
   if (areaHere === undefined) {
-    return { ok: false, message: "Локация: м² — число или пусто" };
+    return { ok: false, message: b.locArea };
   }
   return {
     ok: true,

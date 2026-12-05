@@ -36,13 +36,15 @@ import EmptyState from "@/components/ui/EmptyState";
 import Badge from "@/components/ui/Badge";
 import { buttonClass } from "@/components/ui/Button";
 import CollapsibleList from "@/components/ui/CollapsibleList";
-import { countRu } from "@/lib/list-summary";
+import { getLocale } from "@/lib/i18n/server";
+import type { Locale } from "@/lib/i18n/locale";
+import istoriya from "@/i18n/istoriya";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "История — Onyx",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: istoriya[await getLocale()].metaTitle };
+}
 
 /** Сколько последних записей показываем (v1 — без пагинации, TZ §9). */
 const HISTORY_LIMIT = 100;
@@ -57,7 +59,9 @@ const dec = (v: { toString(): string } | null | undefined): number | null =>
  */
 async function loadHistoryLookups(
   rows: readonly HistoryRow[],
+  locale: Locale,
 ): Promise<HistoryLookups> {
+  const pieceOrOffcut = istoriya[locale].pieceOrOffcut;
   const r = collectHistoryRefs(rows);
   const stone = { select: { stoneType: { select: { name: true } } } };
   // ТЗ №21 А8 — вид камня для «Фотозапрос» и «Текстура 3D» (вместо id).
@@ -191,7 +195,7 @@ async function loadHistoryLookups(
               null,
             patternLabel: l.batchPattern?.description ?? null,
             location: l.locationSnapshot,
-            unitLabel: l.slab?.label ?? (l.piece ? "Бой/остаток" : null),
+            unitLabel: l.slab?.label ?? (l.piece ? pieceOrOffcut : null),
           })),
         },
       ]),
@@ -206,7 +210,7 @@ async function loadHistoryLookups(
             s.piece?.stoneType.name ??
             null,
           clientName: s.client.name,
-          unitLabel: s.slab?.label ?? (s.piece ? "Бой/остаток" : null),
+          unitLabel: s.slab?.label ?? (s.piece ? pieceOrOffcut : null),
           patternLabel: s.batchPattern?.description ?? null,
           qtySlabs: s.qtySlabs,
           qtyAreaM2: dec(s.qtyAreaM2),
@@ -218,7 +222,8 @@ async function loadHistoryLookups(
 
 export default async function IstoriyaPage() {
   // Ролевой гейт — ПЕРВЫМ делом (как /karta-sklada).
-  const caps = await getCapabilities();
+  const [caps, locale] = await Promise.all([getCapabilities(), getLocale()]);
+  const m = istoriya[locale];
   if (!caps.canSeeHistory) {
     return (
       <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
@@ -242,26 +247,26 @@ export default async function IstoriyaPage() {
       user: { select: { name: true, role: true } },
     },
   });
-  const lookups = await loadHistoryLookups(entries);
+  const lookups = await loadHistoryLookups(entries, locale);
 
   return (
     <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
       <header className="mb-6">
         <h1 className="text-display font-semibold text-ink">
-          История
+          {m.title}
         </h1>
         <p className="mt-1 text-sm text-ink-2">
-          Последние {HISTORY_LIMIT} действий, новые сверху.
+          {m.intro(HISTORY_LIMIT)}
         </p>
         <p className="mt-3">
           <Link href="/prodazha#sales" className={buttonClass("secondary", "sm")}>
-            Архив продаж →
+            {m.salesArchive}
           </Link>
         </p>
       </header>
 
       {entries.length === 0 ? (
-        <EmptyState title="Действий пока нет" />
+        <EmptyState title={m.empty} />
       ) : (
         // ТЗ №20 §8: плотная таблица (строка ~36px, 13px) — дата, кто,
         // действие, объект, было → стало (моно, «было» зачёркнуто ink-3).
@@ -270,18 +275,18 @@ export default async function IstoriyaPage() {
         {/* Телефон (<768px): карточки — таблица не помещается по ширине. */}
         <ul className="flex flex-col gap-2 lg:hidden">
           {entries.map((e) => {
-            const d = describeHistoryEntry(e, lookups);
+            const d = describeHistoryEntry(e, lookups, locale);
             const actor = e.user
-              ? `${e.user.name} · ${roleLabel(e.user.role as Role)}`
-              : "Система";
+              ? `${e.user.name} · ${roleLabel(e.user.role as Role, locale)}`
+              : m.system;
             return (
               <li key={e.id} className="rounded-card border border-line bg-marble p-3 text-[13px] leading-[18px]">
                 <div className="flex items-center justify-between gap-2">
-                  <Badge variant={actionVariant(e.action)}>{actionLabelRu(e.action)}</Badge>
+                  <Badge variant={actionVariant(e.action)}>{actionLabelRu(e.action, locale)}</Badge>
                   <span className="tnum text-ink-2">{formatTashkentDateTime(e.createdAt)}</span>
                 </div>
                 <p className="mt-2 font-medium text-ink">{d.summary}</p>
-                <Changes changes={d.changes} className="mt-1" />
+                <Changes changes={d.changes} className="mt-1" locale={locale} />
                 <p className="mt-1 text-ink-2">{actor}</p>
               </li>
             );
@@ -291,18 +296,18 @@ export default async function IstoriyaPage() {
           <table className="onyx-table text-[13px] leading-[18px]">
             <thead>
               <tr>
-                <th className="py-2 pl-3 pr-2">Когда</th>
-                <th className="hidden py-2 pr-2 lg:table-cell">Кто</th>
-                <th className="py-2 pr-2">Действие</th>
-                <th className="py-2 pr-3">Объект и изменения</th>
+                <th className="py-2 pl-3 pr-2">{m.colWhen}</th>
+                <th className="hidden py-2 pr-2 lg:table-cell">{m.colWho}</th>
+                <th className="py-2 pr-2">{m.colAction}</th>
+                <th className="py-2 pr-3">{m.colObject}</th>
               </tr>
             </thead>
             <tbody>
               {entries.map((e) => {
-                const d = describeHistoryEntry(e, lookups);
+                const d = describeHistoryEntry(e, lookups, locale);
                 const actor = e.user
-                  ? `${e.user.name} · ${roleLabel(e.user.role as Role)}`
-                  : "Система";
+                  ? `${e.user.name} · ${roleLabel(e.user.role as Role, locale)}`
+                  : m.system;
                 return (
                   <tr key={e.id} className="align-top">
                     <td className="tnum whitespace-nowrap py-2 pl-3 pr-2 text-ink-2">
@@ -311,12 +316,12 @@ export default async function IstoriyaPage() {
                     <td className="hidden py-2 pr-2 text-ink-2 lg:table-cell">{actor}</td>
                     <td className="py-2 pr-2">
                       <Badge variant={actionVariant(e.action)}>
-                        {actionLabelRu(e.action)}
+                        {actionLabelRu(e.action, locale)}
                       </Badge>
                     </td>
                     <td className="min-w-[14rem] py-2 pr-3">
                       <span className="font-medium text-ink">{d.summary}</span>
-                      <Changes changes={d.changes} className="mt-0.5" />
+                      <Changes changes={d.changes} className="mt-0.5" locale={locale} />
                     </td>
                   </tr>
                 );
@@ -338,7 +343,15 @@ const CHANGES_INLINE_MAX = 3;
  * узорами даёт по строке на поле каждого узора) — строка «8 изменений» и
  * полный список по шеврону, чтобы одна запись не растягивала журнал.
  */
-function Changes({ changes, className }: { changes: string[]; className: string }) {
+function Changes({
+  changes,
+  className,
+  locale,
+}: {
+  changes: string[];
+  className: string;
+  locale: Locale;
+}) {
   if (changes.length === 0) return null;
   const list = (
     <ul className="space-y-0.5">
@@ -354,7 +367,7 @@ function Changes({ changes, className }: { changes: string[]; className: string 
     <CollapsibleList
       className={className}
       count={changes.length}
-      summary={countRu(changes.length, "изменение", "изменения", "изменений")}
+      summary={istoriya[locale].changes(changes.length)}
     >
       {list}
     </CollapsibleList>

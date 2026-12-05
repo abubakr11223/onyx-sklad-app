@@ -12,6 +12,9 @@
  * Площадь — м², количество — плиты.
  */
 
+import type { Locale } from "@/lib/i18n/locale";
+import stockLabels from "@/i18n/stock-labels";
+
 export const DIM_UNIT = "см" as const;
 
 /**
@@ -84,17 +87,24 @@ export function thicknessToNumber(
 /** ТЗ №22 B4 — пометка для узора/партии, принятых без толщины. */
 export const THICKNESS_UNKNOWN_LABEL = "толщина не указана";
 
-/** «118×64 см» или «118×64×1,8 см». */
+/** «толщина не указана» на языке интерфейса. */
+export function thicknessUnknownLabel(locale: Locale = "ru"): string {
+  return stockLabels[locale].thicknessUnknown;
+}
+
+/** «118×64 см» или «118×64×1,8 см» (uz — «sm»). */
 export function formatGabarit(
   length: number | null | undefined,
   width: number | null | undefined,
   thickness?: number | null,
+  locale: Locale = "ru",
 ): string {
   if (length == null || width == null) return "—";
+  const unit = stockLabels[locale].dimUnit;
   if (thickness != null) {
-    return `${formatDim(length)}×${formatDim(width)}×${formatThickness(thickness)} ${DIM_UNIT}`;
+    return `${formatDim(length)}×${formatDim(width)}×${formatThickness(thickness)} ${unit}`;
   }
-  return `${formatDim(length)}×${formatDim(width)} ${DIM_UNIT}`;
+  return `${formatDim(length)}×${formatDim(width)} ${unit}`;
 }
 
 /** Площадь прямоугольника, м², из см. */

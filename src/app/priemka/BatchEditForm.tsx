@@ -22,7 +22,9 @@ import { batchEditErrorItems } from "./intake-form-errors";
 import WarehouseLocationSelect from "@/components/WarehouseLocationSelect";
 import { autoAreaM2Text, formatArea2 } from "@/lib/dimensions";
 import AreaHint from "./AreaHint";
-import { countRu } from "@/lib/list-summary";
+import { useLocale } from "@/lib/i18n/client";
+import priemka from "@/i18n/priemka";
+import common from "@/i18n/common";
 
 export type EditPattern = {
   id: string;
@@ -119,6 +121,9 @@ type PatRow = {
 
 export default function BatchEditForm(props: EditBatchProps) {
   const [state, action, pending] = useActionState(submitBatchEdit, initial);
+  const locale = useLocale();
+  const m = priemka[locale];
+  const c = common[locale];
   const e = state.errors;
 
   const [vals, setVals] = useState(() => ({
@@ -267,7 +272,7 @@ export default function BatchEditForm(props: EditBatchProps) {
         const banner = batchEditErrorItems(e);
         if (banner.length === 0) return null;
         return (
-          <Alert variant="danger" title="Проверьте данные">
+          <Alert variant="danger" title={m.checkData}>
             {banner.length === 1 ? (
               <p className="text-base font-semibold">{banner[0]}</p>
             ) : (
@@ -284,38 +289,41 @@ export default function BatchEditForm(props: EditBatchProps) {
       <Alert variant="info" title={props.stoneName}>
         {props.hasMovements ? (
           <p>
-            По партии уже есть продажи, брони или бой — количество не ниже занятого.
+            {m.hasMovements}
             {props.minSlabsHint !== null && (
-              <> Минимум плит: <strong>{props.minSlabsHint}</strong>.</>
+              <>
+                {" "}
+                {m.minSlabs} <strong>{props.minSlabsHint}</strong>.
+              </>
             )}
           </p>
         ) : null}
         {(props.freeSlabs !== null || props.freeArea !== null) && (
           <p className="mt-1 text-sm text-ink-2">
-            Свободно:{" "}
-            {props.freeSlabs !== null && countRu(props.freeSlabs, "плита", "плиты", "плит")}
+            {m.freeLabel}{" "}
+            {props.freeSlabs !== null && c.slabs(props.freeSlabs)}
             {props.freeSlabs !== null && props.freeArea !== null && " / "}
             {props.freeArea !== null &&
-              `${props.freeArea.toFixed(2).replace(".", ",")} м²`}
+              `${props.freeArea.toFixed(2).replace(".", ",")} ${c.m2}`}
             {(props.reservedSlabs > 0 || props.reservedArea > 0) &&
-              ` (в брони и образцах: ${props.reservedSlabs} пл. / ${props.reservedArea.toFixed(2).replace(".", ",")} м²)`}
+              m.inHolds(props.reservedSlabs, props.reservedArea.toFixed(2).replace(".", ","))}
           </p>
         )}
         {!props.canEditQuantity && (
           <p className="mt-1 text-sm font-medium text-amber">
-            Количество меняет только владелец.
+            {m.ownerOnlyQty}
           </p>
         )}
       </Alert>
 
       {/* ТЗ №22 A4 — размер до количества: площадь считается из него. */}
       <Card>
-        <h2 className="mb-3 text-base font-semibold text-ink">Размер плиты</h2>
+        <h2 className="mb-3 text-base font-semibold text-ink">{m.slabSize}</h2>
         <div className="grid grid-cols-3 gap-3">
           <Field
             id="lengthMm"
             name="lengthMm"
-            label="Длина" suffix="см"
+            label={m.length} suffix={c.cm}
             inputMode="numeric"
             value={vals.lengthMm}
             onChange={setVal("lengthMm")}
@@ -324,7 +332,7 @@ export default function BatchEditForm(props: EditBatchProps) {
           <Field
             id="widthMm"
             name="widthMm"
-            label="Ширина" suffix="см"
+            label={m.width} suffix={c.cm}
             inputMode="numeric"
             value={vals.widthMm}
             onChange={setVal("widthMm")}
@@ -337,14 +345,14 @@ export default function BatchEditForm(props: EditBatchProps) {
               // ТЗ №19 A3 — однородной партии толщина обязательна; с узорами
               // она задаётся в каждом узоре.
               hasPatterns ? (
-                "Толщина"
+                m.thickness
               ) : (
                 <>
-                  Толщина <span className="text-carnelian">*</span>
+                  {m.thickness} <span className="text-carnelian">*</span>
                 </>
               )
             }
-            suffix="см"
+            suffix={c.cm}
             inputMode="decimal"
             value={vals.thicknessMm}
             onChange={setVal("thicknessMm")}
@@ -354,17 +362,17 @@ export default function BatchEditForm(props: EditBatchProps) {
       </Card>
 
       <Card>
-        <h2 className="mb-3 text-base font-semibold text-ink">Количество</h2>
+        <h2 className="mb-3 text-base font-semibold text-ink">{m.quantity}</h2>
         {hasPatterns && (
           <p className="-mt-2 mb-3 text-sm text-ink-2">
-            Сумма узоров — правьте узоры ниже.
+            {m.sumEditHint}
           </p>
         )}
         <div className="grid grid-cols-2 gap-3">
           <Field
             id="slabsTotal"
             name="slabsTotal"
-            label={hasPatterns ? "Плиты (из узоров)" : "Плиты"}
+            label={hasPatterns ? m.slabsPluralFromPatterns : m.slabsPlural}
             inputMode="numeric"
             value={shownSlabsTotal}
             onChange={setVal("slabsTotal")}
@@ -374,17 +382,17 @@ export default function BatchEditForm(props: EditBatchProps) {
             error={e.slabsTotal}
             hint={
               props.minSlabsHint !== null && props.minSlabsHint > 0
-                ? `Не меньше ${props.minSlabsHint}`
+                ? m.notLess(props.minSlabsHint)
                 : undefined
             }
           />
           <Field
             id="areaTotalM2"
             name="areaTotalM2"
-            label={hasPatterns ? "Площадь, м² (из узоров)" : "Площадь, м²"}
+            label={hasPatterns ? m.areaFromPatterns : m.areaM2}
             inputMode="decimal"
             value={shownAreaTotal}
-            placeholder={hasPatterns ? undefined : "авто"}
+            placeholder={hasPatterns ? undefined : m.auto}
             onChange={(ev) => {
               // ТЗ №22 A3 — ввели руками → «Вручную»; очистили → «Авто».
               const v = ev.target.value;
@@ -412,13 +420,13 @@ export default function BatchEditForm(props: EditBatchProps) {
       </Card>
 
       <Card>
-        <h2 className="mb-3 text-base font-semibold text-ink">Детали</h2>
+        <h2 className="mb-3 text-base font-semibold text-ink">{m.details}</h2>
         <div className="flex flex-col gap-3">
           <Field
             id="arrivedAt"
             name="arrivedAt"
             type="date"
-            label="Дата прихода"
+            label={m.arrivedAt}
             value={vals.arrivedAt}
             onChange={setVal("arrivedAt")}
             error={e.arrivedAt}
@@ -426,7 +434,7 @@ export default function BatchEditForm(props: EditBatchProps) {
           <Field
             id="supplierNote"
             name="supplierNote"
-            label="Поставщик / документ"
+            label={m.supplier}
             value={vals.supplierNote}
             onChange={setVal("supplierNote")}
           />
@@ -438,7 +446,7 @@ export default function BatchEditForm(props: EditBatchProps) {
               htmlFor="batchPhoto"
               className="text-sm font-semibold text-ink"
             >
-              Фото партии
+              {m.batchPhoto}
             </label>
             {props.batchPhotos.length > 0 && (
               <ul className="mb-1 flex flex-wrap gap-2">
@@ -452,7 +460,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
                         src={`/api/photo/${ph.id}`}
-                        alt="Фото партии"
+                        alt={m.batchPhoto}
                         loading="lazy"
                         className="h-16 w-16 rounded-field object-cover"
                       />
@@ -472,8 +480,8 @@ export default function BatchEditForm(props: EditBatchProps) {
             />
             <p className="text-xs text-ink-2">
               {props.batchPhotos.length > 0
-                ? "Новые фото добавятся к существующим."
-                : "Как пришла поставка."}
+                ? m.newPhotosAdded
+                : m.howArrived}
             </p>
           </div>
         </div>
@@ -481,7 +489,7 @@ export default function BatchEditForm(props: EditBatchProps) {
 
       {props.patterns.length > 0 && (
         <Card>
-          <h2 className="mb-3 text-base font-semibold text-ink">Узоры / подгруппы</h2>
+          <h2 className="mb-3 text-base font-semibold text-ink">{m.patternsSub}</h2>
           <div className="flex flex-col gap-4">
             {props.patterns.map((p, i) => (
               <div
@@ -492,7 +500,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                 <Field
                   id={`patDesc-${i}`}
                   name="patDesc"
-                  label="Описание"
+                  label={m.description}
                   placeholder={`Узор ${i + 1}`}
                   value={patRows[i]?.description ?? ""}
                   onChange={setPat(i, "description")}
@@ -502,7 +510,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                   <Field
                     id={`patTh-${i}`}
                     name="patThickness"
-                    label="Толщ., см"
+                    label={m.thickShort}
                     inputMode="decimal"
                     value={patRows[i]?.thicknessMm ?? ""}
                     onChange={setPat(i, "thicknessMm")}
@@ -511,7 +519,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                   <Field
                     id={`patLen-${i}`}
                     name="patLength"
-                    label="Длина" suffix="см"
+                    label={m.length} suffix={c.cm}
                     inputMode="numeric"
                     value={patRows[i]?.lengthMm ?? ""}
                     onChange={setPat(i, "lengthMm")}
@@ -520,7 +528,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                   <Field
                     id={`patWid-${i}`}
                     name="patWidth"
-                    label="Ширина" suffix="см"
+                    label={m.width} suffix={c.cm}
                     inputMode="numeric"
                     value={patRows[i]?.widthMm ?? ""}
                     onChange={setPat(i, "widthMm")}
@@ -529,7 +537,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                   <Field
                     id={`patSlabs-${i}`}
                     name="patSlabs"
-                    label={`Плиты (продано ${p.slabsSold})`}
+                    label={m.slabsSold(p.slabsSold)}
                     inputMode="numeric"
                     value={patRows[i]?.slabsCount ?? ""}
                     onChange={setPat(i, "slabsCount")}
@@ -540,9 +548,9 @@ export default function BatchEditForm(props: EditBatchProps) {
                     <Field
                       id={`patArea-${i}`}
                       name="patArea"
-                      label={`м² (продано ${p.areaSoldM2})`}
+                      label={m.m2Sold(p.areaSoldM2)}
                       inputMode="decimal"
-                      placeholder="авто"
+                      placeholder={m.auto}
                       value={patRows[i] ? patAreaOf(patRows[i]) : ""}
                       onChange={setPatArea(i)}
                       readOnly={!props.canEditQuantity}
@@ -570,21 +578,21 @@ export default function BatchEditForm(props: EditBatchProps) {
                 </div>
                 {/* ТЗ №14 §3 — фото узора: тот же SAMPLE+batchPatternId путь, что приёмка. */}
                 <div className="mt-3 flex flex-col gap-1.5">
-                  <p className="text-sm font-semibold text-ink">Фото узора</p>
+                  <p className="text-sm font-semibold text-ink">{m.patternPhoto}</p>
                   {p.photoId ? (
                     <p className="text-sm text-ink-2">
-                      Сейчас:{" "}
+                      {m.now}{" "}
                       <a
                         href={`/api/photo/${p.photoId}`}
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex min-h-11 items-center font-medium text-honey-ink underline md:min-h-0"
                       >
-                        открыть
+                        {m.open}
                       </a>
                     </p>
                   ) : (
-                    <p className="text-sm text-ink-2">Фото ещё нет</p>
+                    <p className="text-sm text-ink-2">{m.noPhotoYet}</p>
                   )}
                   <input
                     id={`patPhoto-${i}`}
@@ -608,11 +616,11 @@ export default function BatchEditForm(props: EditBatchProps) {
                         value="1"
                         className="h-5 w-5 accent-ink"
                       />
-                      Снять фото с узора
+                      {m.removePatternPhoto}
                     </label>
                   )}
                   <p className="text-xs text-ink-2">
-                    Старое фото остаётся в архиве.
+                    {m.oldPhotoArchive}
                   </p>
                 </div>
               </div>
@@ -622,7 +630,7 @@ export default function BatchEditForm(props: EditBatchProps) {
       )}
 
       <Card>
-        <h2 className="mb-3 text-base font-semibold text-ink">Локации</h2>
+        <h2 className="mb-3 text-base font-semibold text-ink">{m.locations}</h2>
         <div className="flex flex-col gap-4">
           {locRows.map((loc, i) => (
             <div
@@ -631,7 +639,7 @@ export default function BatchEditForm(props: EditBatchProps) {
             >
               <div className="mb-2 flex items-center justify-between">
                 <span className="text-base font-semibold text-ink">
-                  Локация {i + 1}
+                  {m.location(i + 1)}
                 </span>
                 {locRows.length > 1 && (
                   <Button
@@ -642,7 +650,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                     }
                     className="text-carnelian hover:bg-carnelian-bg"
                   >
-                    Убрать
+                    {m.remove}
                   </Button>
                 )}
               </div>
@@ -670,7 +678,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                     Тот же селект, что в приёмке: список по описанию узора. */}
                 {props.patterns.length > 0 && (
                   <div className="col-span-2 sm:col-span-4">
-                    <Field id={`locPattern-${i}`} label="Что здесь">
+                    <Field id={`locPattern-${i}`} label={m.whatHere}>
                       <select
                         id={`locPattern-${i}`}
                         name="locPattern"
@@ -678,12 +686,12 @@ export default function BatchEditForm(props: EditBatchProps) {
                         onChange={(ev) => setLoc(i, "pattern")(ev.target.value)}
                         className={inputClass}
                       >
-                        <option value="">весь приход</option>
+                        <option value="">{m.wholeArrival}</option>
                         {patRows.map((p, pidx) => {
                           const desc = p.description.trim();
                           return (
                             <option key={p.id} value={p.id}>
-                              {`Узор ${pidx + 1}${desc ? ` — ${desc}` : ""}`}
+                              {m.patternOption(pidx + 1, desc)}
                             </option>
                           );
                         })}
@@ -694,7 +702,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                 <Field
                   id={`locSlabs-${i}`}
                   name="locSlabs"
-                  label="Плит здесь"
+                  label={m.slabsHere}
                   inputMode="numeric"
                   value={loc.slabsHere}
                   onChange={(ev) => setLoc(i, "slabsHere")(ev.target.value)}
@@ -702,7 +710,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                 <Field
                   id={`locArea-${i}`}
                   name="locArea"
-                  label="м² здесь"
+                  label={m.m2Here}
                   inputMode="decimal"
                   value={loc.areaHereM2}
                   onChange={(ev) => setLoc(i, "areaHereM2")(ev.target.value)}
@@ -719,16 +727,16 @@ export default function BatchEditForm(props: EditBatchProps) {
             setLocRows((rows) => [...rows, emptyLocRow(nextLocKey.current++)])
           }
         >
-          + Добавить локацию
+          {m.addLocation}
         </Button>
       </Card>
 
       <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 -mx-4 flex gap-2 border-t border-line bg-marble px-4 py-3 md:static md:mx-0 md:flex-row-reverse md:justify-start md:border-0 md:bg-transparent md:p-0">
         <Button type="submit" pending={pending} className="flex-1 md:flex-none">
-          {pending ? "Сохранение…" : "Сохранить"}
+          {pending ? m.saving : c.save}
         </Button>
         <a href="/priemka" className={buttonClass("secondary", "md", "flex-1 md:flex-none")}>
-          Отмена
+          {c.cancel}
         </a>
       </div>
     </form>

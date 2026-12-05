@@ -26,7 +26,9 @@
 // взяли плиту, возврат — увеличивает обратно (карта и карточка сходятся сами).
 
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { THICKNESS_UNKNOWN_LABEL, formatGabarit, thicknessToNumber } from "./dimensions";
+import { formatGabarit, thicknessToNumber } from "./dimensions";
+import type { Locale } from "@/lib/i18n/locale";
+import stockLabels from "@/i18n/stock-labels";
 import { formatLocation } from "./locations";
 
 const AREA_EPS = 0.001;
@@ -224,11 +226,13 @@ export function locationsForPattern<
 /** «Блок A1» / «Блок A1 · ориентир 2» / «Блок A1, A2» — для строки источника. */
 export function formatLocationsShort(
   locations: readonly { block: string; landmark: string; slabsHere: number | null }[],
+  locale: Locale = "ru",
 ): string {
+  const t = stockLabels[locale];
   const live = locations.filter((l) => l.slabsHere === null || l.slabsHere > 0);
-  if (live.length === 0) return "локация не указана";
-  if (live.length === 1) return formatLocation(live[0].block, live[0].landmark);
-  return `Блок ${live.map((l) => (l.landmark ? `${l.block}·${l.landmark}` : l.block)).join(", ")}`;
+  if (live.length === 0) return t.noLocation;
+  if (live.length === 1) return formatLocation(live[0].block, live[0].landmark, locale);
+  return t.block(live.map((l) => (l.landmark ? `${l.block}·${l.landmark}` : l.block)).join(", "));
 }
 
 /**
@@ -245,19 +249,23 @@ export function formatSourceLine(args: {
   slabsFree: number | null;
   areaFreeM2: number | null;
   locationText?: string | null;
+  /** Язык подписей («свободно», «пл.», «см»); по умолчанию русский. */
+  locale?: Locale;
 }): string {
+  const locale = args.locale ?? "ru";
+  const t = stockLabels[locale];
   const parts: string[] = [];
   if (args.stoneName) parts.push(args.stoneName);
   if (args.description) parts.push(args.description);
   if (args.lengthMm != null && args.widthMm != null) {
-    parts.push(formatGabarit(args.lengthMm, args.widthMm, args.thicknessMm));
+    parts.push(formatGabarit(args.lengthMm, args.widthMm, args.thicknessMm, locale));
   }
   // ТЗ №22 B4 — узор приняли без толщины: говорим прямо, а не молчим.
-  if (args.description && args.thicknessMm == null) parts.push(THICKNESS_UNKNOWN_LABEL);
+  if (args.description && args.thicknessMm == null) parts.push(t.thicknessUnknown);
   const qty: string[] = [];
-  if (args.slabsFree !== null) qty.push(`${Math.max(0, args.slabsFree)} пл.`);
-  if (args.areaFreeM2 !== null) qty.push(`${m2Fmt.format(Math.max(0, args.areaFreeM2))} м²`);
-  if (qty.length > 0) parts.push(`свободно ${qty.join(" / ")}`);
+  if (args.slabsFree !== null) qty.push(t.slabsShort(Math.max(0, args.slabsFree)));
+  if (args.areaFreeM2 !== null) qty.push(`${m2Fmt.format(Math.max(0, args.areaFreeM2))} ${t.m2}`);
+  if (qty.length > 0) parts.push(`${t.free} ${qty.join(" / ")}`);
   if (args.locationText) parts.push(args.locationText);
   return parts.join(" · ");
 }
@@ -477,22 +485,27 @@ export function checkPatternAvailable(
   qtySlabs: number | null,
   qtyAreaM2: number | null,
   released: PatternHold = { slabs: 0, areaM2: 0 },
+  locale: Locale = "ru",
 ): string | null {
+  const t = stockLabels[locale];
   const slabsAvail = p.slabsFree - (p.hold.slabs - released.slabs);
   const areaAvail = p.areaFreeM2 - (p.hold.areaM2 - released.areaM2);
   if (qtySlabs !== null && qtySlabs > slabsAvail) {
-    return `В узоре столько нет: свободно ${Math.max(0, slabsAvail)} плит`;
+    return t.patternShortSlabs(Math.max(0, slabsAvail));
   }
   if (qtyAreaM2 !== null && qtyAreaM2 > areaAvail + AREA_EPS) {
-    return `В узоре столько нет: свободно ≈${m2Fmt.format(Math.max(0, areaAvail))} м²`;
+    return t.patternShortArea(m2Fmt.format(Math.max(0, areaAvail)));
   }
   return null;
 }
 
 /** Текст места для задачи складчику / накладной («Блок A1 · ориентир —» если неизвестно). */
-export function allocationLocationText(a: LocationAllocation): string {
-  if (!a.block) return "локация не указана";
-  return formatLocation(a.block, a.landmark);
+export function allocationLocationText(
+  a: LocationAllocation,
+  locale: Locale = "ru",
+): string {
+  if (!a.block) return stockLabels[locale].noLocation;
+  return formatLocation(a.block, a.landmark, locale);
 }
 
 /**

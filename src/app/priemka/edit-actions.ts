@@ -16,7 +16,6 @@ import {
   parseQuantityField,
   parsePositiveInt,
   parsePositiveDecimal,
-  THICKNESS_REQUIRED_MSG,
 } from "@/lib/validators/intake";
 import { getCapabilities, currentActorId } from "@/lib/session";
 import { computeAreaM2, parseThicknessCm, roundArea2 } from "@/lib/dimensions";
@@ -26,6 +25,8 @@ import { ensureFormError } from "@/lib/form-errors";
 import { findUnknownLocations } from "@/lib/warehouse-grid";
 import { putPhotoBlob } from "@/lib/photo-blob";
 import { checkMinStockSafe } from "@/lib/min-stock-hook";
+import { getLocale } from "@/lib/i18n/server";
+import priemka from "@/i18n/priemka";
 
 export type BatchEditFormState = {
   errors: Record<string, string>;
@@ -38,14 +39,16 @@ export async function submitBatchEdit(
   _prev: BatchEditFormState,
   formData: FormData,
 ): Promise<BatchEditFormState> {
-  const caps = await getCapabilities();
+  const [caps, locale] = await Promise.all([getCapabilities(), getLocale()]);
+  const ea = priemka[locale].ea;
+  const v = priemka[locale].val;
   if (!caps.canManageWarehouse) {
-    return { errors: { form: "Править партию может только склад или владелец" } };
+    return { errors: { form: ea.denied } };
   }
 
   const actorId = await currentActorId();
   if (!actorId) {
-    return { errors: { form: "Пользователь не найден — войдите снова" } };
+    return { errors: { form: ea.noUser } };
   }
 
   // Access placeholder (ТЗ №14 §3.2): quantity → OWNER only; dims/details → warehouse.
@@ -58,7 +61,7 @@ export async function submitBatchEdit(
   const str = strOf(formData);
   const all = allOf(formData);
   const batchId = str("batchId");
-  if (!batchId) return { errors: { form: "Партия не указана" } };
+  if (!batchId) return { errors: { form: ea.noBatch } };
 
   const errors: Record<string, string> = {};
 
@@ -82,18 +85,18 @@ export async function submitBatchEdit(
   if (!Number.isSafeInteger(expSoldSlabs) || Number.isNaN(expSoldAreaVal)) {
     return {
       errors: {
-        form: "Форма устарела — откройте партию заново",
+        form: ea.stale,
       },
     };
   }
 
   const slabsTotal = parseQuantityField(str("slabsTotal"), "int");
   if (slabsTotal === undefined) {
-    errors.slabsTotal = "Укажите число плит целым числом или оставьте поле пустым";
+    errors.slabsTotal = ea.slabs;
   }
   let areaTotalM2 = parseQuantityField(str("areaTotalM2"), "decimal");
   if (areaTotalM2 === undefined) {
-    errors.areaTotalM2 = "Укажите площадь числом или оставьте поле пустым";
+    errors.areaTotalM2 = ea.area;
   }
   // ТЗ №22 — "0" = «Авто» (площадь = плит × размер, пересчитываем здесь),
   // "1" = «Вручную». Нет поля (старая форма) — признак не трогаем.
@@ -102,9 +105,9 @@ export async function submitBatchEdit(
     rawAreaManual === "0" ? false : rawAreaManual === "1" ? true : undefined;
 
   const lengthMm = parseOptionalCm(str("lengthMm"));
-  if (lengthMm === undefined) errors.lengthMm = "Укажите длину в см целым числом или оставьте поле пустым";
+  if (lengthMm === undefined) errors.lengthMm = ea.length;
   const widthMm = parseOptionalCm(str("widthMm"));
-  if (widthMm === undefined) errors.widthMm = "Укажите ширину в см целым числом или оставьте поле пустым";
+  if (widthMm === undefined) errors.widthMm = ea.width;
   // ТЗ №12 + решение владельца 2026-08-10: толщина ДРОБНАЯ (18 мм = 1,8 см).
   // ТЗ №19 A3 — толщина обязательна при сохранении: однородная партия — на
   // уровне партии; партия с узорами — в каждом узоре (ниже), партия может
@@ -112,9 +115,9 @@ export async function submitBatchEdit(
   const hasPatterns = all("patId").some((id) => id.trim() !== "");
   const thicknessMm = parseThicknessCm(str("thicknessMm"));
   if (thicknessMm === undefined) {
-    errors.thicknessMm = "Укажите толщину в см, например 2 или 1,8";
+    errors.thicknessMm = v.thicknessRequired;
   } else if (thicknessMm === null && !hasPatterns) {
-    errors.thicknessMm = THICKNESS_REQUIRED_MSG;
+    errors.thicknessMm = v.thicknessRequired;
   }
 
   // ТЗ №22 A — авто или пустая площадь при известных плитах и размере → считаем.
@@ -141,11 +144,11 @@ export async function submitBatchEdit(
     (expArea == null || Math.abs(areaTotalM2 - expArea) > 1e-9)
   ) {
     areaTotalM2 = roundArea2(areaTotalM2);
-    if (areaTotalM2 <= 0) errors.areaTotalM2 = "Площадь должна быть не меньше 0,01 м²";
+    if (areaTotalM2 <= 0) errors.areaTotalM2 = ea.areaMin;
   }
 
   const arrivedAt = parseDateOnly(str("arrivedAt"));
-  if (!arrivedAt) errors.arrivedAt = "Укажите дату прихода";
+  if (!arrivedAt) errors.arrivedAt = ea.arrivedAt;
 
   const supplierNote = str("supplierNote").trim() || null;
 
@@ -163,12 +166,15 @@ export async function submitBatchEdit(
     const block = locBlocks[i] ?? "";
     const landmark = locLms[i] ?? "";
     if (!block.trim() && !landmark.trim()) continue;
-    const parsed = parseLocationRow({
-      block,
-      landmark,
-      slabsHere: locSlabs[i] ?? "",
-      areaHereM2: locAreas[i] ?? "",
-    });
+    const parsed = parseLocationRow(
+      {
+        block,
+        landmark,
+        slabsHere: locSlabs[i] ?? "",
+        areaHereM2: locAreas[i] ?? "",
+      },
+      locale,
+    );
     if (!parsed.ok) {
       errors[`loc-${i}`] = parsed.message;
       continue;
@@ -202,15 +208,15 @@ export async function submitBatchEdit(
     // Толщина узор-подгруппы — дробная (ТЗ №12); ТЗ №22 B4 — необязательна.
     const th = parseThicknessCm(pTh[i] ?? "");
     if (th === undefined) {
-      errors[`pat-${i}-th`] = "Укажите толщину узора в см, например 2 или 1,8";
+      errors[`pat-${i}-th`] = ea.patThickness;
     }
     const len = parseOptionalCm(pLen[i] ?? "");
-    if (len === undefined) errors[`pat-${i}-len`] = "Укажите длину узора в см или оставьте поле пустым";
+    if (len === undefined) errors[`pat-${i}-len`] = ea.patLength;
     const wid = parseOptionalCm(pWid[i] ?? "");
-    if (wid === undefined) errors[`pat-${i}-wid`] = "Укажите ширину узора в см или оставьте поле пустым";
+    if (wid === undefined) errors[`pat-${i}-wid`] = ea.patWidth;
     const sc = parsePositiveInt(pSlabs[i] ?? "");
     if (sc === null || sc === undefined) {
-      errors[`pat-${i}-slabs`] = "Укажите число плит узора целым числом больше нуля";
+      errors[`pat-${i}-slabs`] = ea.patSlabs;
     }
     // ТЗ №22 B2 — м² узора: «Авто» ("0") или пусто → плит × длина × ширина.
     let patManual: boolean | undefined =
@@ -229,7 +235,7 @@ export async function submitBatchEdit(
       }
     }
     if (ar === null || ar === undefined) {
-      errors[`pat-${i}-area`] = "Укажите площадь узора числом больше нуля";
+      errors[`pat-${i}-area`] = ea.patArea;
     }
     if (
       description &&
@@ -263,9 +269,9 @@ export async function submitBatchEdit(
     } else if (hasFile && file instanceof File) {
       if (file.size > MAX_PATTERN_PHOTO_BYTES) {
         errors[`pat-${i}-photo`] =
-          "Фото узора больше 15 МБ — выберите снимок меньше";
+          ea.patPhotoSize;
       } else if (!file.type.startsWith("image/")) {
-        errors[`pat-${i}-photo`] = "Выберите для узора файл изображения";
+        errors[`pat-${i}-photo`] = ea.patPhotoType;
       } else {
         // Blob put BEFORE domain TX (network). DB Photo.create is inside applyBatchEdit.
         try {
@@ -283,7 +289,7 @@ export async function submitBatchEdit(
           });
         } catch {
           errors[`pat-${i}-photo`] =
-            "Не удалось загрузить фото узора — попробуйте ещё раз";
+            ea.patPhotoUpload;
         }
       }
     }
@@ -294,15 +300,15 @@ export async function submitBatchEdit(
   for (const u of await findUnknownLocations(locations)) {
     errors[`loc-${u.index}`] =
       u.reason === "block"
-        ? `Блока «${u.block}» нет в карте склада. Выберите из списка.`
-        : `В блоке «${u.block}» нет ориентира «${u.landmark}». Выберите из списка.`;
+        ? ea.unknownBlock(u.block)
+        : ea.unknownLandmark(u.block, u.landmark);
   }
 
   if (Object.keys(errors).length > 0) {
     return { errors: ensureFormError(errors) };
   }
   if (slabsTotal === undefined || areaTotalM2 === undefined) {
-    return { errors: { form: "Проверьте количество" } };
+    return { errors: { form: ea.checkQty } };
   }
   if (
     lengthMm === undefined ||
@@ -310,7 +316,7 @@ export async function submitBatchEdit(
     thicknessMm === undefined ||
     !arrivedAt
   ) {
-    return { errors: { form: "Проверьте размеры и дату" } };
+    return { errors: { form: ea.checkDims } };
   }
 
   try {
@@ -340,6 +346,7 @@ export async function submitBatchEdit(
       patternPhotoOps: photoOps.length > 0 ? photoOps : undefined,
       actorId,
       canEditQuantity,
+      locale,
     });
 
     // ТЗ №16 B / §106 — «фото партии должно быть доступно и в редактировании».

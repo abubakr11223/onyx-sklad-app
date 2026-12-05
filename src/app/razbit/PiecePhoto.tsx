@@ -17,6 +17,9 @@ import Field from "@/components/ui/Field";
 import Button, { ButtonSpinner } from "@/components/ui/Button";
 import { CameraIcon } from "@/components/ui/Icons";
 import { outlinePiecePhoto } from "./photo-actions";
+import { useLocale } from "@/lib/i18n/client";
+import razbit from "@/i18n/razbit";
+import common from "@/i18n/common";
 
 export interface PiecePhotoValue {
   /** Ключ фото в хранилище ("" — фото нет). */
@@ -81,6 +84,8 @@ export default function PiecePhoto({
   /** Ошибка сторон с сервера (p-i-sidesMm), когда есть контур. */
   sidesError?: string;
 }) {
+  const locale = useLocale();
+  const m = razbit[locale];
   const fileRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [uploadError, setUploadError] = useState("");
@@ -109,7 +114,7 @@ export default function PiecePhoto({
         preview: URL.createObjectURL(blob),
       });
     } catch {
-      setUploadError("Нет связи — попробуйте ещё раз или введите размеры без фото");
+      setUploadError(m.offline);
     } finally {
       setBusy(false);
     }
@@ -153,7 +158,7 @@ export default function PiecePhoto({
           className="min-h-14 w-full text-base md:min-h-11"
         >
           {busy ? <ButtonSpinner /> : <CameraIcon />}
-          {busy ? "Обводим контур…" : "Сфотографировать кусок"}
+          {busy ? m.outlining : m.takePhoto}
         </Button>
         {message && <p className="text-xs font-medium text-carnelian">{message}</p>}
       </div>
@@ -184,12 +189,12 @@ export default function PiecePhoto({
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={value.preview}
-              alt={`Фото куска ${index + 1}`}
+              alt={m.piecePhotoAlt(index + 1)}
               className="h-[72px] w-[72px] shrink-0 rounded-field object-cover"
             />
           ) : (
             <div className="flex h-[72px] w-[72px] shrink-0 items-center justify-center rounded-field bg-stone-100 text-xs text-ink-2">
-              фото
+              {m.photo}
             </div>
           )}
           <div className="flex flex-col">
@@ -200,7 +205,7 @@ export default function PiecePhoto({
               disabled={busy}
               onClick={() => fileRef.current?.click()}
             >
-              {busy ? "Обводим контур…" : "Переснять"}
+              {busy ? m.outlining : m.retake}
             </Button>
             <Button
               variant="ghost"
@@ -209,14 +214,14 @@ export default function PiecePhoto({
               disabled={busy}
               onClick={clear}
             >
-              Убрать фото
+              {m.removePhoto}
             </Button>
           </div>
         </div>
       </div>
 
       {!value.outline && (
-        <p className="text-sm text-ink-2">Контур не получился — введите размеры вручную.</p>
+        <p className="text-sm text-ink-2">{m.noOutline}</p>
       )}
       {message && <p className="text-xs font-medium text-carnelian">{message}</p>}
 
@@ -228,8 +233,8 @@ export default function PiecePhoto({
                 key={i}
                 id={`pSide-${index}-${i + 1}`}
                 inputMode="numeric"
-                label={<>Сторона {i + 1} <span className="text-carnelian">*</span></>}
-                suffix="см"
+                label={<>{m.side(i + 1)} <span className="text-carnelian">*</span></>}
+                suffix={common[locale].cm}
                 value={value.sides[i] ?? ""}
                 onChange={(ev) => setSide(i, ev.target.value)}
                 aria-invalid={sidesError && !(value.sides[i] ?? "").trim() ? true : undefined}
