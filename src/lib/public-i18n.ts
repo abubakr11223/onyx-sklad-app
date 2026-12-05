@@ -208,8 +208,12 @@ const RU = {
   showroom3dMetaTitle: "Шоу-рум 3D — Onyx",
   // Видит только сотрудник (вошёл и открыл публичную страницу).
   staffPieces: "бой/остатки",
-  staffHiddenFlagOff: "Скрыт из каталога — клиенты не видят",
-  staffHiddenNoPhoto: "Нет фото — клиенты не видят",
+  // Короткая метка на плитке (влезает в компактную плитку на 390 px) +
+  // полное пояснение — во всплывающей подсказке (title) той же метки.
+  staffHiddenFlagOff: "Скрыт из каталога",
+  staffHiddenNoPhoto: "Нет фото · скрыт",
+  staffHiddenFlagOffHint: "Скрыт из каталога — клиенты этот камень не видят",
+  staffHiddenNoPhotoHint: "Нет фото — клиенты этот камень не видят",
   staffCollectionNote: "Так подборку видит клиент. Отметки «Нравится» — в «Подборках».",
 } as const;
 
@@ -343,8 +347,10 @@ const UZ: PublicDict = {
   collectionMetaTitle: "Toshlar to‘plami — Onyx",
   showroom3dMetaTitle: "Shou-rum 3D — Onyx",
   staffPieces: "siniq/qoldiq",
-  staffHiddenFlagOff: "Yashirin — mijoz ko‘rmaydi",
-  staffHiddenNoPhoto: "Fotosiz — mijoz ko‘rmaydi",
+  staffHiddenFlagOff: "Katalogda yashirin",
+  staffHiddenNoPhoto: "Rasm yo‘q · yashirin",
+  staffHiddenFlagOffHint: "Katalogda yashirin — mijozlar bu toshni ko‘rmaydi",
+  staffHiddenNoPhotoHint: "Rasm yo‘q — mijozlar bu toshni ko‘rmaydi",
   staffCollectionNote: "Mijoz to‘plamni shunday ko‘radi. «Yoqdi» belgilari — «To‘plamlar»da.",
 };
 
