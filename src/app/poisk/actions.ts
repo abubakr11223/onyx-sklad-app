@@ -35,17 +35,17 @@ export async function requestPhoto(formData: FormData): Promise<void> {
   // R2 — DEFENSE-IN-DEPTH: запрос фото — canRequestPhoto (OWNER/MANAGER). Склад
   // видит наличие, но не шлёт фотозапросы. Прямой POST блокируется на сервере.
   if (!(await getCapabilities()).canRequestPhoto) {
-    redirect(`${next}?photoErr=${encodeURIComponent("Нет доступа: запрос фото доступен менеджеру")}`);
+    redirect(`${next}?photoErr=${encodeURIComponent("Запросить фото может только менеджер или владелец")}`);
   }
 
   if (!batchId) {
-    redirect(`${next}?photoErr=${encodeURIComponent("Не указана партия")}`);
+    redirect(`${next}?photoErr=${encodeURIComponent("Партия не выбрана — откройте карточку камня заново")}`);
   }
 
   const managerId = await currentActorId();
   if (!managerId) {
     redirect(
-      `${next}?photoErr=${encodeURIComponent("Менеджер не найден — выполните заполнение базы (seed)")}`,
+      `${next}?photoErr=${encodeURIComponent("Учётная запись не найдена — войдите снова")}`,
     );
   }
 

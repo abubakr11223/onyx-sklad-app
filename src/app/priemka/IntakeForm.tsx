@@ -32,6 +32,10 @@ import WarehouseLocationSelect from "@/components/WarehouseLocationSelect";
 import { autoAreaM2Text, formatArea2 } from "@/lib/dimensions";
 import AreaHint from "./AreaHint";
 import { MAX_BATCH_PHOTOS } from "@/lib/photos";
+import { countRu, pluralRu } from "@/lib/list-summary";
+
+/** «из 21 плиты», «из 40 плит» — родительный падеж после «из N». */
+const ofSlabs = (n: number): string => pluralRu(n, "плиты", "плит", "плит");
 
 /** W7-A2 — mint client mutationId (crypto.randomUUID when available). */
 function newMutationId(): string {
@@ -626,7 +630,7 @@ export default function IntakeForm({
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       ev.preventDefault();
       setOfflineMsg(
-        "Нет связи — данные сохранены как черновик. Нажмите «Принять партию» ещё раз, когда связь появится.",
+        "Нет связи. Данные сохранены — нажмите «Принять партию», когда связь появится.",
       );
       return;
     }
@@ -694,7 +698,7 @@ export default function IntakeForm({
               );
               if (placed === total) return null;
               const desc = p.description.trim();
-              return `Узор ${pidx + 1}${desc ? ` «${desc}»` : ""}: размещено ${placed} из ${total} плит`;
+              return `Узор ${pidx + 1}${desc ? ` «${desc}»` : ""}: размещено ${placed} из ${total} ${ofSlabs(total)}`;
             })
             .filter((x): x is string => x !== null)
         : [];
@@ -754,7 +758,7 @@ export default function IntakeForm({
       {offlineMsg && <Alert variant="warning">{offlineMsg}</Alert>}
       {draftRestored && (
         <Alert variant="success">
-          Восстановлен незаконченный черновик приёмки.{" "}
+          Восстановлен черновик приёмки.{" "}
           <button
             type="button"
             onClick={clearDraft}
@@ -788,7 +792,7 @@ export default function IntakeForm({
               id="newName"
               name="newName"
               label={<>Название <Req /></>}
-              placeholder="Например: Травертин Noce"
+              placeholder="Травертин Noce"
               value={values.newName}
               onChange={setField("newName")}
               error={e.newName}
@@ -815,7 +819,7 @@ export default function IntakeForm({
             <Field
               id="newDescription"
               label="Описание"
-              hint="Необязательно. Коротко для каталога и QR-карточки."
+              hint="Необязательно. Для каталога и QR-карточки."
               error={e.newDescription}
             >
               <textarea
@@ -834,12 +838,12 @@ export default function IntakeForm({
                 id="newBasePrice"
                 name="newBasePrice"
                 label="Базовая цена, $/м²"
-                placeholder="например 95"
+                placeholder="95"
                 inputMode="decimal"
                 value={values.newBasePrice}
                 onChange={setField("newBasePrice")}
                 error={e.newBasePrice}
-                hint="Необязательно. Закупочную цену на приёмке не спрашиваем."
+                hint="Необязательно"
               />
             )}
           </div>
@@ -871,13 +875,9 @@ export default function IntakeForm({
           считается из него, когда введены плиты. ── */}
       {!patternsEnabled && (
         <Card>
-          <h2 className="mb-1 text-base font-semibold text-ink">
-            <Step n={2} />Размер плиты <span className="text-carnelian">*</span>
+          <h2 className="mb-3 text-base font-semibold text-ink">
+            <Step n={2} />Размер плиты
           </h2>
-          <p className="mb-4 text-sm text-ink-2">
-            Длина, ширина и толщина обязательны (см). Без них партию не
-            принять — по габариту и толщине ищут и продают плиты.
-          </p>
           <div className="grid grid-cols-3 gap-3">
             <Field
               id="lengthMm"
@@ -915,14 +915,12 @@ export default function IntakeForm({
 
       {/* ── Количество ── */}
       <Card>
-        <h2 className="mb-1 text-base font-semibold text-ink">
+        <h2 className={`${patternsEnabled ? "mb-1" : "mb-3"} text-base font-semibold text-ink`}>
           <Step n={patternsEnabled ? 2 : 3} />Количество
         </h2>
-        <p className="mb-4 text-sm text-ink-2">
-          {patternsEnabled
-            ? "Считается из узоров ниже — вводить не нужно."
-            : "Введите плиты — площадь посчитается по размеру. Её можно поправить вручную."}
-        </p>
+        {patternsEnabled && (
+          <p className="mb-4 text-sm text-ink-2">Сумма узоров ниже.</p>
+        )}
         {patternsEnabled ? (
           // ТЗ №19 A1 — только чтение: = ИТОГО по узорам (складчик не
           // вводит одно и то же дважды и не ловит «не сходится»).
@@ -968,7 +966,7 @@ export default function IntakeForm({
                 name="areaTotalM2"
                 inputMode="decimal"
                 label="Площадь" suffix="м²"
-                placeholder="посчитается автоматически"
+                placeholder="авто"
                 value={effAreaTotal}
                 onChange={(ev) => {
                   // ТЗ №22 A3 — ввели число руками → «Вручную» (расчёт его
@@ -1015,9 +1013,7 @@ export default function IntakeForm({
 
         {!patternsEnabled ? (
           <p className="mt-2 text-sm text-ink-2">
-            Однородная партия — оставьте выключенным (быстрый путь). Если узоров
-            несколько — отметьте, заполните таблицу; фото каждого узора запросим у
-            складчика в Telegram.
+            Для однородной партии оставьте выключенным.
           </p>
         ) : (
           <div className="mt-4 flex flex-col gap-4">
@@ -1025,11 +1021,6 @@ export default function IntakeForm({
             {/* BUG-02 (ТЗ №4): фото узора не грузится здесь — после приёмки
                 система САМА отправит складчику фотозапрос по каждому узору в
                 Telegram, и фото привяжется к подгруппе (см. карточку камня). */}
-            <p className="rounded-card bg-honey-soft px-3 py-2 text-sm text-ink-2">
-              Фото узоров грузить здесь не нужно: после приёмки система
-              автоматически запросит у складчика фото каждого узора в Telegram —
-              оно привяжется к подгруппе.
-            </p>
             <CrossError msg={e.patternsTotals} />
             <CrossError msg={e.patterns} />
 
@@ -1049,7 +1040,7 @@ export default function IntakeForm({
                     id={`patDescription-${idx}`}
                     name="patDescription"
                     label="Описание узора"
-                    placeholder={`светлый с прожилками (иначе «Узор ${idx + 1}»)`}
+                    placeholder="светлый с прожилками"
                     value={p.description}
                     onChange={setPat(id, "description")}
                     error={e[`pattern-${idx}-description`]}
@@ -1142,8 +1133,7 @@ export default function IntakeForm({
                       className="block w-full rounded-card border border-dashed border-line-strong bg-marble p-3 text-sm text-ink-2 file:mr-3 file:rounded-field file:border file:border-line-strong file:bg-marble file:px-3 file:py-2 file:text-sm file:font-medium file:text-ink hover:file:bg-stone-100"
                     />
                     <p className="text-xs text-ink-2">
-                      Снимок подгруппы — по нему узор покажут клиенту. Можно
-                      пропустить: тогда придёт фотозапрос в Telegram.
+                      Без фото придёт фотозапрос в Telegram.
                     </p>
                   </div>
                 </div>
@@ -1158,9 +1148,9 @@ export default function IntakeForm({
                 количество партии (поля «Количество» выше только для чтения),
                 поэтому сверки «не сходится с партией» больше нет. */}
             <div className="flex items-center justify-between rounded-card border border-line bg-stone-100 px-3 py-2 text-sm">
-              <span className="font-semibold text-ink">ИТОГО по узорам = партия</span>
+              <span className="font-semibold text-ink">Итого по узорам</span>
               <span className="tnum text-ink-2">
-                {patTotals.slabs} плит · {patTotalArea.toFixed(2).replace(".", ",")} м²
+                {countRu(patTotals.slabs, "плита", "плиты", "плит")} · {patTotalArea.toFixed(2).replace(".", ",")} м²
               </span>
             </div>
             <CrossError msg={e.patternsSum} />
@@ -1172,7 +1162,7 @@ export default function IntakeForm({
       <Card>
         <h2 className="mb-1 text-base font-semibold text-ink"><Step n={patternsEnabled ? 4 : 5} />Локации</h2>
         <p className="mb-3 text-sm text-ink-2">
-          Куда разгрузили. Одна партия может лежать в нескольких местах — это норма.
+          Куда разгрузили. Мест может быть несколько.
         </p>
         <div className="mb-3">
           <CrossError msg={e.locations} />
@@ -1258,9 +1248,9 @@ export default function IntakeForm({
                     const hint = e[`loc-${idx}-slabsHere`]
                       ? undefined
                       : whole
-                        ? "Пусто — здесь лежит весь приход."
+                        ? "Пусто — здесь весь приход"
                         : auto !== null
-                          ? `Из узора: ${auto} пл. Узор в двух местах — поправьте.`
+                          ? `Из узора: ${auto} пл.`
                           : undefined;
                     return (
                       <Field
@@ -1296,7 +1286,7 @@ export default function IntakeForm({
                       return (
                         <Field
                           id={`locAreaHereM2-${idx}`}
-                          label="м² здесь (расчёт)"
+                          label="м² здесь (авто)"
                         >
                           <input
                             id={`locAreaHereM2-${idx}`}
@@ -1377,16 +1367,14 @@ export default function IntakeForm({
               }`}
             >
               <p className={`font-medium ${converged ? "text-malachite" : "text-amber"}`}>
-                Разложено: {hasSlabsTgt ? `${placedSlabs} из ${tgtSlabs} плит` : ""}
+                Разложено: {hasSlabsTgt ? `${placedSlabs} из ${tgtSlabs} ${ofSlabs(tgtSlabs)}` : ""}
                 {hasSlabsTgt && hasAreaTgt ? " · " : ""}
                 {hasAreaTgt
                   ? `${placedArea.toFixed(1).replace(".", ",")} из ${tgtArea.toFixed(1).replace(".", ",")} м²`
                   : ""}{" "}
-                {converged
-                  ? "✓"
-                  : hasSlabsTgt && placedSlabs < tgtSlabs
-                    ? `— не размещено ${tgtSlabs - placedSlabs} плит`
-                    : null}
+                {!converged && hasSlabsTgt && placedSlabs < tgtSlabs
+                  ? `— не размещено: ${tgtSlabs - placedSlabs}`
+                  : null}
                 {!converged && (
                   <AlertTriangleIcon className="ml-1 inline align-[-2px]" />
                 )}
@@ -1399,8 +1387,7 @@ export default function IntakeForm({
                 ))}
               {hasDup && (
                 <p className="mt-0.5 font-medium text-amber">
-                  Одинаковые «блок + ориентир + узор» в двух строках — скорее
-                  всего опечатка, сложите в одну строку.
+                  Две строки с одинаковым местом и узором — объедините их.
                 </p>
               )}
             </div>
@@ -1428,7 +1415,7 @@ export default function IntakeForm({
             id="supplierNote"
             name="supplierNote"
             label="Поставщик / документ"
-            placeholder="Инвойс TR-118, контейнер…"
+            placeholder="Инвойс TR-118"
             value={values.supplierNote}
             onChange={setField("supplierNote")}
           />
@@ -1454,8 +1441,7 @@ export default function IntakeForm({
               className="block w-full rounded-card border border-dashed border-line-strong bg-marble p-3 text-sm text-ink-2 file:mr-3 file:rounded-field file:border file:border-line-strong file:bg-marble file:px-3 file:py-2 file:text-sm file:font-medium file:text-ink hover:file:bg-stone-100"
             />
             <p className="text-xs text-ink-2">
-              Общий вид поставки — как камень пришёл. До {MAX_BATCH_PHOTOS} фото.
-              Необязательно, но помогает при споре с поставщиком.
+              Как пришла поставка. Необязательно, до {MAX_BATCH_PHOTOS} фото.
             </p>
           </div>
         </div>
@@ -1523,7 +1509,7 @@ export default function IntakeForm({
                   >
                     Разложено:{" "}
                     {placement.hasSlabsTgt
-                      ? `${placement.placedSlabs} из ${placement.tgtSlabs} плит`
+                      ? `${placement.placedSlabs} из ${placement.tgtSlabs} ${ofSlabs(placement.tgtSlabs)}`
                       : ""}
                     {placement.hasSlabsTgt && placement.hasAreaTgt ? " · " : ""}
                     {placement.hasAreaTgt

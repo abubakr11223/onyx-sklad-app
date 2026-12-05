@@ -14,7 +14,7 @@ import {
   type BulkCloseScope,
 } from "./bulk-close";
 import Button from "@/components/ui/Button";
-import Alert from "@/components/ui/Alert";
+import { countRu } from "@/lib/list-summary";
 
 export default function BulkClosePanel({
   pendingAll,
@@ -53,12 +53,6 @@ export default function BulkClosePanel({
       </summary>
 
       <div className="border-t border-warning/25 px-4 pb-4 pt-3">
-        <Alert variant="warning" className="mb-3">
-          Закрытие ставит статус «готово» — склад больше не сможет прикрепить
-          фото к этим запросам. Удаления нет, но ждать фото по ним уже нельзя.
-          Автоматического сгорания нет — только эта кнопка.
-        </Alert>
-
         <form action={bulkClosePhotoRequests} className="flex flex-col gap-3">
           <input
             type="hidden"
@@ -89,7 +83,7 @@ export default function BulkClosePanel({
                   Только старше {defaultDays} дней
                 </span>
                 <span className="block text-ink-2">
-                  Безопаснее: свежие задачи не трогаем ({pendingOlder} шт.)
+                  Свежие не трогаем: {pendingOlder} шт.
                 </span>
               </span>
             </label>
@@ -107,7 +101,7 @@ export default function BulkClosePanel({
                   Все открытые ({pendingAll})
                 </span>
                 <span className="block text-ink-2">
-                  В том числе сегодняшние — только если очередь точно мусор
+                  Включая сегодняшние
                 </span>
               </span>
             </label>
@@ -124,10 +118,7 @@ export default function BulkClosePanel({
               className="mt-1"
             />
             <span>
-              Понимаю: закрою{" "}
-              <strong className="tnum">{closeCount}</strong>{" "}
-              {closeCount === 1 ? "запрос" : "запросов"} — фото к ним больше не
-              привяжутся.
+              Понимаю: фото к закрытым запросам больше не привяжутся.
             </span>
           </label>
 
@@ -141,7 +132,7 @@ export default function BulkClosePanel({
               ? scope === "older"
                 ? `Нет запросов старше ${defaultDays} дн.`
                 : "Нет открытых запросов"
-              : `Закрыть ${closeCount} ${closeCount === 1 ? "запрос" : "запросов"}`}
+              : `Закрыть ${countRu(closeCount, "запрос", "запроса", "запросов")}`}
           </Button>
         </form>
       </div>

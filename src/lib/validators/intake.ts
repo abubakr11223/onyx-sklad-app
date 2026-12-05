@@ -212,7 +212,7 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** ТЗ №19 A3 — общее сообщение «толщина обязательна» (партия и узор). */
 export const THICKNESS_REQUIRED_MSG =
-  "Укажите толщину, см (например 2 или 1,8) — без неё камень не найти и не продать";
+  "Укажите толщину в см, например 2 или 1,8";
 
 /**
  * ТЗ №19 A1 — ИТОГО по узорам: количество партии с узорами вычисляется, а не
@@ -478,7 +478,7 @@ export function validateIntake(input: IntakeInput): IntakeResult {
   // §3 — «Что здесь» (узор) в строке; §5 — м² считается, где размеры известны.
   const locations: ValidIntakeLocation[] = [];
   if (input.locations.length === 0) {
-    errors.locations = "Добавьте хотя бы одну локацию (блок + ориентир)";
+    errors.locations = "Добавьте хотя бы одну локацию";
   }
   // Все ли узор-строки прошли (только тогда пересчитываем м² и сверяем суммы).
   const patternsAllValid =
@@ -489,7 +489,7 @@ export function validateIntake(input: IntakeInput): IntakeResult {
     // ТЗ №7 §2 (BUG-01) — единый алфавит/регистр буквы блока (кир/лат дубли).
     const block = normalizeBlockLetter(loc.block);
     const landmark = loc.landmark.trim();
-    if (!block) errors[`loc-${i}-block`] = "Укажите блок (например «А»)";
+    if (!block) errors[`loc-${i}-block`] = "Выберите блок";
     // ТЗ №18 §2 — ориентир необязателен: пусто = «камень лежит в этом блоке,
     // точная позиция не указана». Блок по-прежнему обязателен.
 
@@ -573,7 +573,7 @@ export function validateIntake(input: IntakeInput): IntakeResult {
         rawPat === ""
       ) {
         errors[`loc-${i}-areaHereM2`] =
-          "Для «весь приход» укажите м² здесь — без него итог не сверить";
+          "Укажите м² здесь для строки «весь приход»";
         areaHereM2 = undefined;
       } else if (
         areaHereM2 === null &&
@@ -630,21 +630,21 @@ export function validateIntake(input: IntakeInput): IntakeResult {
         typeof areaTotalM2 === "number"
       ) {
         if (sumSlabsLoc !== slabsTotal) {
-          errors.locationsSum = `Разложено ${sumSlabsLoc} из ${slabsTotal} плит — приёмка не завершена, пока не разложено всё`;
+          errors.locationsSum = `Разложено ${sumSlabsLoc} из ${slabsTotal} плит — разложите остальные по локациям`;
         } else if (Math.abs(sumAreaLoc - areaTotalM2) > 0.01) {
-          errors.locationsSum = `По локациям ${sumAreaLoc.toFixed(2)} м², а в партии ${areaTotalM2} м² — суммы должны сойтись`;
+          errors.locationsSum = `По локациям ${sumAreaLoc.toFixed(2)} м², а в партии ${areaTotalM2} м² — исправьте площадь по локациям`;
         }
       }
     } else if (!input.patternsEnabled) {
       // Без узоров: сверяем то, что задано на партии (минимум одно есть).
       if (typeof slabsTotal === "number" && sumSlabsLoc !== slabsTotal) {
-        errors.locationsSum = `Разложено ${sumSlabsLoc} из ${slabsTotal} плит — приёмка не завершена, пока не разложено всё`;
+        errors.locationsSum = `Разложено ${sumSlabsLoc} из ${slabsTotal} плит — разложите остальные по локациям`;
       } else if (
         slabsTotal === null &&
         typeof areaTotalM2 === "number" &&
         Math.abs(sumAreaLoc - areaTotalM2) > 0.01
       ) {
-        errors.locationsSum = `По локациям ${sumAreaLoc.toFixed(2)} м², а в партии ${areaTotalM2} м² — суммы должны сойтись`;
+        errors.locationsSum = `По локациям ${sumAreaLoc.toFixed(2)} м², а в партии ${areaTotalM2} м² — исправьте площадь по локациям`;
       }
     }
   }

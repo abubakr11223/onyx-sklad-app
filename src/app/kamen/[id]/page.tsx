@@ -215,7 +215,7 @@ function SlabLocationForm({
       <input type="hidden" name="next" value={backTo} />
       <label className="text-ink-2">Блок</label>
       <input name="block" defaultValue={block} className={inlineInput + " w-16"} />
-      <label className="text-ink-2">ориентир</label>
+      <label className="text-ink-2">Ориентир</label>
       <input
         name="landmark"
         defaultValue={landmark}
@@ -298,8 +298,8 @@ function AddLocationForm({
       <input type="hidden" name="batchId" value={batchId} />
       <input type="hidden" name="next" value={backTo} />
       <label className="text-ink-2">Блок</label>
-      <input name="block" placeholder="А" className={inlineInput + " w-16"} />
-      <label className="text-ink-2">ориентир</label>
+      <input name="block" placeholder="A1" className={inlineInput + " w-16"} />
+      <label className="text-ink-2">Ориентир</label>
       <input name="landmark" placeholder="2" className={inlineInput + " w-20"} />
       <input
         name="slabsHere"
@@ -597,7 +597,7 @@ export default async function KamenPage({
           Камень не найден
         </h1>
         <p className="mt-1 text-sm text-ink-2">
-          Возможно, он архивирован или ссылка устарела.
+          Возможно, он в архиве или ссылка устарела.
         </p>
         <Link
           href="/poisk"
@@ -803,9 +803,7 @@ export default async function KamenPage({
       )}
       {photoNoDelivery && (
         <Alert variant="warning" className="mt-4">
-          Запрос сохранён, но пока не доставлен: ни один складчик не подключён к
-          Telegram-боту. Он придёт автоматически, как только складчик привяжет
-          Telegram (/start у бота).
+          Запрос сохранён, но не доставлен: ни у одного складчика нет Telegram.
         </Alert>
       )}
       {photoErr && (
@@ -858,18 +856,18 @@ export default async function KamenPage({
       {cardErr && (
         <Alert variant="danger" className="mt-4">
           {cardErr === "denied"
-            ? "Недостаточно прав (правит только владелец)."
+            ? "Карточку правит только владелец."
             : cardErr === "name_taken"
-              ? "Камень с таким названием уже есть."
+              ? "Камень с таким названием уже есть — выберите другое."
               : cardErr === "name"
                 ? "Укажите название."
                 : cardErr === "rockType"
                   ? "Укажите породу."
                   : cardErr === "basePrice"
-                    ? "Некорректная цена продажи."
+                    ? "Укажите цену продажи числом, например 95."
                     : cardErr === "purchasePrice"
-                      ? "Некорректная закупочная цена."
-                      : "Не удалось сохранить карточку."}
+                      ? "Укажите закупочную цену числом, например 60."
+                      : "Не удалось сохранить карточку — попробуйте ещё раз."}
         </Alert>
       )}
 
@@ -922,7 +920,7 @@ export default async function KamenPage({
                   name="basePrice"
                   inputMode="decimal"
                   defaultValue={basePrice ?? ""}
-                  placeholder="напр. 95"
+                  placeholder="95"
                   className={inputClass}
                 />
               </label>
@@ -932,7 +930,7 @@ export default async function KamenPage({
                   name="purchasePrice"
                   inputMode="decimal"
                   defaultValue={purchasePrice ?? ""}
-                  placeholder="напр. 60"
+                  placeholder="60"
                   className={inputClass}
                 />
               </label>
@@ -970,8 +968,7 @@ export default async function KamenPage({
       <Card className="mt-6">
         <h2 className="text-base font-semibold text-ink">QR для шоу-рума</h2>
         <p className="mt-1 text-sm text-ink-2">
-          Публичная страница вида камня — для клиента (без остатков и цен).
-          Разместите QR на образце: ссылка открывает эту карточку.
+          Страница для клиента, без остатков и цен.
         </p>
         <Link
           href={`/q/${st.qrSlug}`}
@@ -984,27 +981,26 @@ export default async function KamenPage({
 
       {/* §6.7 «B» — AI-интерьеры камня (генерирует OWNER/MANAGER по фото). */}
       <Card className="mt-6">
-        <h2 className="text-base font-semibold text-ink">Интерьеры (AI)</h2>
+        <h2 className="text-base font-semibold text-ink">Интерьеры (ИИ)</h2>
         <p className="mt-1 text-sm text-ink-2">
-          Как этот камень смотрится в интерьере — ресепшен, ванная, гостиная.
           Клиент видит их на QR-странице.
         </p>
         {aiOk && (
           <Alert variant="success" className="mt-3">
-            Готово: сгенерировано интерьеров — {aiOk}.
+            Создано интерьеров: {aiOk}.
           </Alert>
         )}
         {aiErr && (
           <Alert variant="danger" className="mt-3">
             {aiErr === "nophoto"
-              ? "Нужно хотя бы одно фото камня (образец/плита) — по нему рисуем интерьеры."
+              ? "Сначала добавьте хотя бы одно фото камня."
               : aiErr === "denied"
-                ? "Недостаточно прав (генерируют владелец/менеджер)."
+                ? "Интерьеры создают только владелец и менеджер."
                 : aiErr.startsWith("failed:")
-                  ? `Не удалось сгенерировать. Причина: ${aiErr.slice(7)}`
+                  ? `Не удалось создать интерьеры: ${aiErr.slice(7)}`
                   : aiErr === "failed"
-                    ? "Не удалось сгенерировать — попробуйте позже."
-                    : "Не удалось выполнить."}
+                    ? "Не удалось создать интерьеры — попробуйте позже."
+                    : "Не удалось создать интерьеры — попробуйте ещё раз."}
           </Alert>
         )}
         {interiors.length > 0 ? (
@@ -1020,7 +1016,7 @@ export default async function KamenPage({
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={`/api/photo/${p.id}`}
-                  alt="AI-интерьер"
+                  alt="Интерьер"
                   loading="lazy"
                   className="aspect-square w-full rounded-card object-cover"
                 />
@@ -1028,15 +1024,15 @@ export default async function KamenPage({
             ))}
           </div>
         ) : (
-          <p className="mt-3 text-sm text-ink-2">Интерьеры ещё не созданы.</p>
+          <p className="mt-3 text-sm text-ink-2">Интерьеров пока нет</p>
         )}
         {canGenAI && (
           <form action={generateInteriors} className="mt-3">
             <input type="hidden" name="stoneTypeId" value={st.id} />
             <Button type="submit" variant="secondary" size="sm">
               {interiors.length > 0
-                ? "Перегенерировать интерьеры"
-                : "Сгенерировать интерьеры"}
+                ? "Создать заново"
+                : "Создать интерьеры"}
             </Button>
           </form>
         )}
@@ -1046,8 +1042,7 @@ export default async function KamenPage({
       <Card className="mt-6" id="interior">
         <h2 className="text-base font-semibold text-ink">В интерьере</h2>
         <p className="mt-1 text-sm text-ink-2">
-          Фото готовых работ с этим камнем (до {INTERIOR_MAX}). Клиент видит их в
-          карточке по QR и в каталоге — первым фото, если нет фото узора.
+          Фото готовых работ, до {INTERIOR_MAX}. Видны клиенту в каталоге и по QR.
         </p>
         {intDel && (
           <Alert variant="success" className="mt-3">
@@ -1057,7 +1052,7 @@ export default async function KamenPage({
         {intErr && (
           <Alert variant="danger" className="mt-3">
             {intErr === "denied"
-              ? "Недостаточно прав (фото готовых работ загружают владелец и менеджер)."
+              ? "Фото готовых работ загружают только владелец и менеджер."
               : "Не удалось выполнить — попробуйте ещё раз."}
           </Alert>
         )}
@@ -1087,7 +1082,7 @@ export default async function KamenPage({
             ))}
           </div>
         ) : (
-          <p className="mt-3 text-sm text-ink-2">Фото готовых работ ещё нет.</p>
+          <p className="mt-3 text-sm text-ink-2">Фото готовых работ пока нет</p>
         )}
         {caps.canUploadInterior && (
           <InteriorUploader stoneTypeId={st.id} remaining={INTERIOR_MAX - ownInteriors.length} />
@@ -1134,12 +1129,10 @@ export default async function KamenPage({
               )}
             </div>
             <p className="mt-1 text-sm text-ink-2">
-              Фото плиты анфас: ровно, без бликов, JPG, не меньше 4000 px по длинной
-              стороне. Дизайнеры скачивают его для 3D-проектов, клиент видит камень
-              в 3D-интерьере.
+              Фото плиты анфас, без бликов: JPG от 4000 px по длинной стороне.
             </p>
             {rows.length === 0 ? (
-              <p className="mt-3 text-sm text-ink-2">Партий нет — текстуру загрузить некуда.</p>
+              <p className="mt-3 text-sm text-ink-2">Партий нет — текстуру не к чему привязать.</p>
             ) : (
               <ul className="mt-3 divide-y divide-line rounded-card border border-line">
                 {rows.map((r) => (
@@ -1213,8 +1206,7 @@ export default async function KamenPage({
           <Card className="mt-6" id="traits">
             <h2 className="text-base font-semibold text-ink">Признаки для ИИ-поиска</h2>
             <p className="mt-1 text-sm text-ink-2">
-              Цвет, тон, рисунок и прожилки. ИИ выставляет их по фото узора; если ошибся —
-              поправьте, и ИИ больше не будет менять этот узор.
+              ИИ ставит их по фото узора. Ручную правку ИИ не меняет.
             </p>
             {trOk && (
               <Alert variant="success" className="mt-3">
@@ -1223,7 +1215,7 @@ export default async function KamenPage({
             )}
             {trErr && (
               <Alert variant="danger" className="mt-3">
-                {trErr === "denied" ? "Недостаточно прав." : "Не удалось сохранить признаки."}
+                {trErr === "denied" ? "Недостаточно прав для правки признаков." : "Не удалось сохранить признаки — попробуйте ещё раз."}
               </Alert>
             )}
             <ul className="mt-3 divide-y divide-line rounded-card border border-line">
@@ -1342,7 +1334,7 @@ export default async function KamenPage({
         </p>
         {remainderNegative && (
           <p className="mt-1 text-xs text-ink-2">
-            Свободный остаток ушёл в минус — данные требуют сверки.
+            Свободный остаток ушёл в минус — сверьте партии.
           </p>
         )}
         {slabsUnknown && !slabsKnown && (
@@ -1570,8 +1562,7 @@ export default async function KamenPage({
             </p>
           ) : (
             <p className="mt-1 text-sm text-ink-2">
-              Не отслеживается. Когда свободный остаток вида упадёт ниже порога,
-              владелец получит сообщение в Telegram.
+              Не задан. Ниже порога владелец получит сообщение в Telegram.
             </p>
           )}
           {minOk && (
@@ -1582,14 +1573,14 @@ export default async function KamenPage({
           {minErr && (
             <Alert variant="danger" className="mt-3">
               {minErr === "denied"
-                ? "Недостаточно прав: порог задают владелец и зав. складом."
+                ? "Порог задают только владелец и зав. складом."
                 : minErr === "unit"
                   ? "Выберите единицу: плиты или м²."
                   : minErr === "qtySlabs"
-                    ? "Количество плит — целое число больше нуля, например 10."
+                    ? "Укажите число плит целым числом больше нуля, например 10."
                     : minErr === "qtyArea"
-                      ? "Площадь — число больше нуля, например 25,5."
-                      : "Не удалось сохранить порог."}
+                      ? "Укажите площадь числом больше нуля, например 25,5."
+                      : "Не удалось сохранить порог — попробуйте ещё раз."}
             </Alert>
           )}
           {canSetMin && (
@@ -1606,7 +1597,7 @@ export default async function KamenPage({
                   name="minStockQty"
                   inputMode="decimal"
                   defaultValue={minThreshold ? String(minThreshold.qty) : ""}
-                  placeholder="пусто — не следить"
+                  placeholder="не задан"
                   className={inputClass + " tnum"}
                 />
               </label>
@@ -1642,11 +1633,11 @@ export default async function KamenPage({
           </Badge>
         </div>
         <p className="mt-1 text-sm text-ink-2">
-          Клиенты видят вид в{" "}
+          В{" "}
           <Link href="/katalog" className="font-semibold text-gold-deep underline">
             каталоге
-          </Link>
-          , если флаг включён и у камня есть хотя бы одно фото.
+          </Link>{" "}
+          камень виден, только если у него есть фото.
         </p>
         {catOk && (
           <Alert variant="success" className="mt-3">
@@ -1656,8 +1647,8 @@ export default async function KamenPage({
         {catErr && (
           <Alert variant="danger" className="mt-3">
             {catErr === "denied"
-              ? "Недостаточно прав: показ в каталоге меняет владелец."
-              : "Не удалось сохранить настройку каталога."}
+              ? "Показ в каталоге меняет только владелец."
+              : "Не удалось сохранить настройку — попробуйте ещё раз."}
           </Alert>
         )}
         {canToggleCat && (
@@ -1684,11 +1675,11 @@ export default async function KamenPage({
                 {formatPriceHint(st.priceHintUzsM2, st.priceHintUsdM2)}
               </span>
             ) : (
-              <span className="text-ink-2">Не задан.</span>
+              <span className="text-ink-2">Не задан</span>
             )}
           </p>
           <p className="mt-1 text-sm text-ink-2">
-            В продаже — только подсказка: цену менеджер вводит сам.
+            Подсказка в продаже, цену менеджер вводит сам.
           </p>
           {hintOk && (
             <Alert variant="success" className="mt-3">
@@ -1698,12 +1689,12 @@ export default async function KamenPage({
           {hintErr && (
             <Alert variant="danger" className="mt-3">
               {hintErr === "denied"
-                ? "Недостаточно прав: ориентир задаёт владелец."
+                ? "Ориентир цены задаёт только владелец."
                 : hintErr === "uzs"
-                  ? "Сумма в сумах — число больше нуля, например 450 000."
+                  ? "Укажите сумму в сумах числом больше нуля, например 450 000."
                   : hintErr === "usd"
-                    ? "Сумма в долларах — число больше нуля, например 35,5."
-                    : "Не удалось сохранить ориентир."}
+                    ? "Укажите сумму в долларах числом больше нуля, например 35,5."
+                    : "Не удалось сохранить ориентир — попробуйте ещё раз."}
             </Alert>
           )}
           {canSetHint && (
@@ -1720,7 +1711,7 @@ export default async function KamenPage({
                   name="priceHintUzsM2"
                   inputMode="decimal"
                   defaultValue={st.priceHintUzsM2 !== null ? String(st.priceHintUzsM2) : ""}
-                  placeholder="пусто — не задан"
+                  placeholder="не задан"
                   className={inputClass + " tnum"}
                 />
               </label>
@@ -1731,7 +1722,7 @@ export default async function KamenPage({
                   name="priceHintUsdM2"
                   inputMode="decimal"
                   defaultValue={st.priceHintUsdM2 !== null ? String(st.priceHintUsdM2) : ""}
-                  placeholder="пусто — не задан"
+                  placeholder="не задан"
                   className={inputClass + " tnum"}
                 />
               </label>
@@ -1844,7 +1835,7 @@ export default async function KamenPage({
                   ? b.thicknessMm == null
                   : b.patterns.some((p) => p.thicknessMm == null)) && (
                   <p className="mt-1 text-sm font-medium text-warning">
-                    толщина не указана — укажите в правке партии
+                    Толщина не указана — укажите её в правке партии
                   </p>
                 )}
                 {b.locations.length === 0 ? (
@@ -1882,7 +1873,7 @@ export default async function KamenPage({
                               defaultValue={loc.block}
                               className={inlineInput + " w-16"}
                             />
-                            <label className="text-ink-2">ориентир</label>
+                            <label className="text-ink-2">Ориентир</label>
                             <input
                               name="landmark"
                               defaultValue={loc.landmark}
@@ -1895,7 +1886,7 @@ export default async function KamenPage({
                               className={inlineInput + " w-32"}
                             />
                             {loc.slabsHere !== null && (
-                              <span className="text-ink-2">~{loc.slabsHere} плит</span>
+                              <span className="text-ink-2">~{countRu(loc.slabsHere, "плита", "плиты", "плит")}</span>
                             )}
                             {loc.areaHereM2 !== null && (
                               <span className="text-ink-2">
@@ -1909,7 +1900,7 @@ export default async function KamenPage({
                         ) : (
                           <>
                             {formatLocation(loc.block, loc.landmark)}
-                            {loc.slabsHere !== null && <> · ~{loc.slabsHere} плит</>}
+                            {loc.slabsHere !== null && <> · ~{countRu(loc.slabsHere, "плита", "плиты", "плит")}</>}
                             {loc.areaHereM2 !== null && (
                               <> · ≈{m2Fmt.format(Number(loc.areaHereM2))} м²</>
                             )}
@@ -2041,8 +2032,8 @@ export default async function KamenPage({
                     </div>
                     {unassigned !== 0 && (
                       <p className="mb-2 text-sm text-warning">
-                        Остаток партии и сумма узоров расходятся на {Math.abs(unassigned)} пл.
-                        — движения до учёта по узорам; сверьте в правке партии.
+                        Остаток партии и сумма узоров расходятся на {Math.abs(unassigned)} пл. —
+                        сверьте в правке партии.
                       </p>
                     )}
                     {/* W1-B — узоры свёрнуты в строку-сводку; сетка с фото — по
@@ -2145,7 +2136,7 @@ export default async function KamenPage({
                                   ) : (
                                     <>толщина не указана · </>
                                   )}
-                                  свободно {clamped.slabsRemaining} плит ·{" "}
+                                  свободно {countRu(clamped.slabsRemaining, "плита", "плиты", "плит")} ·{" "}
                                   {m2Fmt.format(clamped.areaRemainingM2)} м²
                                 </p>
                                 {ps && (
@@ -2179,12 +2170,9 @@ export default async function KamenPage({
       <Card className="mt-4">
         <h2 className="text-base font-semibold text-ink">Фото</h2>
         {photoItems.length === 0 ? (
-          <p className="mt-2 text-sm text-ink-2">Фото пока нет.</p>
+          <p className="mt-2 text-sm text-ink-2">Фото пока нет</p>
         ) : (
           <>
-            <p className="mt-1 text-xs text-ink-2">
-              Фото уже есть — склад повторно не снимаем.
-            </p>
             {/* Клиентский лайтбокс: клик по миниатюре → фото во весь экран.
                 Миниатюры и прокси /api/photo/[id] — без изменений. */}
             <PhotoLightbox photos={photoItems} />

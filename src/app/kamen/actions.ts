@@ -64,7 +64,7 @@ export async function updateLocation(formData: FormData): Promise<void> {
   // POST от менеджера/партнёра блокируется на сервере, а не только скрытием UI.
   await requireCapabilityOrRedirect(
     "canManageWarehouse",
-    `${next}?locErr=${encodeURIComponent("Нет доступа: локацию меняет склад")}`,
+    `${next}?locErr=${encodeURIComponent("Локацию меняет только склад")}`,
   );
 
   const locationId = String(formData.get("locationId") ?? "").trim();
@@ -138,7 +138,7 @@ export async function addLocation(formData: FormData): Promise<void> {
   // R2 — DEFENSE-IN-DEPTH (первый оператор): локацию заводит только склад.
   await requireCapabilityOrRedirect(
     "canManageWarehouse",
-    `${next}?locErr=${encodeURIComponent("Нет доступа: локацию меняет склад")}`,
+    `${next}?locErr=${encodeURIComponent("Локацию меняет только склад")}`,
   );
 
   const batchId = String(formData.get("batchId") ?? "").trim();
@@ -223,16 +223,16 @@ export async function moveQty(formData: FormData): Promise<void> {
   // R2 — DEFENSE-IN-DEPTH (первый оператор): перенос делает только склад.
   await requireCapabilityOrRedirect(
     "canManageWarehouse",
-    `${next}?locErr=${encodeURIComponent("Нет доступа: локацию меняет склад")}`,
+    `${next}?locErr=${encodeURIComponent("Локацию меняет только склад")}`,
   );
 
   const sourceId = String(formData.get("sourceLocationId") ?? "").trim();
   const destId = String(formData.get("destLocationId") ?? "").trim();
   if (!sourceId || !destId) {
-    redirect(`${next}?locErr=${encodeURIComponent("Укажите источник и приёмник")}`);
+    redirect(`${next}?locErr=${encodeURIComponent("Выберите, куда перенести")}`);
   }
   if (sourceId === destId) {
-    redirect(`${next}?locErr=${encodeURIComponent("Источник и приёмник совпадают")}`);
+    redirect(`${next}?locErr=${encodeURIComponent("Выберите другую локацию для переноса")}`);
   }
 
   const qtySlabsRaw = String(formData.get("qtySlabs") ?? "");
@@ -260,7 +260,7 @@ export async function moveQty(formData: FormData): Promise<void> {
     }
     // Перенос ТОЛЬКО в пределах одной партии (иначе исказится распределение).
     if (source.batchId !== dest.batchId) {
-      redirect(`${next}?locErr=${encodeURIComponent("Локации из разных партий")}`);
+      redirect(`${next}?locErr=${encodeURIComponent("Переносить можно только внутри одной партии")}`);
     }
 
     const sourceSlabs = source.slabsHere;
@@ -324,7 +324,7 @@ export async function updateSlabLocation(formData: FormData): Promise<void> {
   // R2 — DEFENSE-IN-DEPTH (первый оператор): локацию плиты правит только склад.
   await requireCapabilityOrRedirect(
     "canManageWarehouse",
-    `${next}?locErr=${encodeURIComponent("Нет доступа: локацию меняет склад")}`,
+    `${next}?locErr=${encodeURIComponent("Локацию меняет только склад")}`,
   );
 
   const slabId = String(formData.get("slabId") ?? "").trim();
@@ -400,18 +400,18 @@ export async function setNeedsCheck(formData: FormData): Promise<void> {
   // прямой POST от менеджера/партнёра блокируется на сервере, а не только UI.
   await requireCapabilityOrRedirect(
     "canManageWarehouse",
-    `${next}?checkErr=${encodeURIComponent("Нет доступа: отметку ставит склад")}`,
+    `${next}?checkErr=${encodeURIComponent("Отметку ставит только склад")}`,
   );
 
   const entityTypeRaw = String(formData.get("entityType") ?? "").trim();
   if (!isValidCheckEntity(entityTypeRaw)) {
-    redirect(`${next}?checkErr=${encodeURIComponent("Неизвестный объект")}`);
+    redirect(`${next}?checkErr=${encodeURIComponent("Не удалось определить камень — обновите страницу")}`);
   }
   const entityType: CheckEntity = entityTypeRaw;
 
   const entityId = String(formData.get("entityId") ?? "").trim();
   if (!entityId) {
-    redirect(`${next}?checkErr=${encodeURIComponent("Объект не указан")}`);
+    redirect(`${next}?checkErr=${encodeURIComponent("Не удалось определить камень — обновите страницу")}`);
   }
 
   // Желаемое новое значение (скрытое поле несёт ПРОТИВОПОЛОЖНОЕ текущему).
@@ -454,7 +454,7 @@ export async function setNeedsCheck(formData: FormData): Promise<void> {
     const before = await loadBefore();
     if (before === null) {
       // 404: транзакция откатится, наружу — дружелюбный checkErr (не throw).
-      redirect(`${next}?checkErr=${encodeURIComponent("Объект не найден — обновите страницу")}`);
+      redirect(`${next}?checkErr=${encodeURIComponent("Камень не найден — обновите страницу")}`);
     }
 
     // No-op: значение уже такое (двойной клик / гонка) → не трогаем строку и НЕ

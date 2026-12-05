@@ -22,6 +22,7 @@ import { batchEditErrorItems } from "./intake-form-errors";
 import WarehouseLocationSelect from "@/components/WarehouseLocationSelect";
 import { autoAreaM2Text, formatArea2 } from "@/lib/dimensions";
 import AreaHint from "./AreaHint";
+import { countRu } from "@/lib/list-summary";
 
 export type EditPattern = {
   id: string;
@@ -283,39 +284,33 @@ export default function BatchEditForm(props: EditBatchProps) {
       <Alert variant="info" title={props.stoneName}>
         {props.hasMovements ? (
           <p>
-            По партии уже есть движения (продажа / бронь / бой / выделение).
-            Количество можно менять
-            {props.canEditQuantity ? "" : " только владельцу"}, но не ниже
-            уже занятого.
+            По партии уже есть продажи, брони или бой — количество не ниже занятого.
             {props.minSlabsHint !== null && (
               <> Минимум плит: <strong>{props.minSlabsHint}</strong>.</>
             )}
           </p>
-        ) : (
-          <p>Движений нет — правки свободны (в пределах вашей роли).</p>
-        )}
+        ) : null}
         {(props.freeSlabs !== null || props.freeArea !== null) && (
           <p className="mt-1 text-sm text-ink-2">
-            Сейчас свободно:{" "}
-            {props.freeSlabs !== null && `${props.freeSlabs} плит`}
+            Свободно:{" "}
+            {props.freeSlabs !== null && countRu(props.freeSlabs, "плита", "плиты", "плит")}
             {props.freeSlabs !== null && props.freeArea !== null && " / "}
             {props.freeArea !== null &&
-              `${props.freeArea.toFixed(2)} м²`}
+              `${props.freeArea.toFixed(2).replace(".", ",")} м²`}
             {(props.reservedSlabs > 0 || props.reservedArea > 0) &&
-              ` (в брони/образцах: ${props.reservedSlabs} пл. / ${props.reservedArea.toFixed(2)} м²)`}
+              ` (в брони и образцах: ${props.reservedSlabs} пл. / ${props.reservedArea.toFixed(2).replace(".", ",")} м²)`}
           </p>
         )}
         {!props.canEditQuantity && (
           <p className="mt-1 text-sm font-medium text-amber">
-            Количество (плиты/м² и счётчики узоров) меняет только владелец.
-            Размеры, дата, поставщик, локации — можно.
+            Количество меняет только владелец.
           </p>
         )}
       </Alert>
 
       {/* ТЗ №22 A4 — размер до количества: площадь считается из него. */}
       <Card>
-        <h2 className="mb-3 text-base font-semibold text-ink">Размеры плиты, см</h2>
+        <h2 className="mb-3 text-base font-semibold text-ink">Размер плиты</h2>
         <div className="grid grid-cols-3 gap-3">
           <Field
             id="lengthMm"
@@ -342,13 +337,14 @@ export default function BatchEditForm(props: EditBatchProps) {
               // ТЗ №19 A3 — однородной партии толщина обязательна; с узорами
               // она задаётся в каждом узоре.
               hasPatterns ? (
-                "Толщина, см"
+                "Толщина"
               ) : (
                 <>
-                  Толщина, см <span className="text-carnelian">*</span>
+                  Толщина <span className="text-carnelian">*</span>
                 </>
               )
             }
+            suffix="см"
             inputMode="decimal"
             value={vals.thicknessMm}
             onChange={setVal("thicknessMm")}
@@ -361,7 +357,7 @@ export default function BatchEditForm(props: EditBatchProps) {
         <h2 className="mb-3 text-base font-semibold text-ink">Количество</h2>
         {hasPatterns && (
           <p className="-mt-2 mb-3 text-sm text-ink-2">
-            Партия с узорами: плиты и площадь — сумма узоров. Правьте узоры ниже.
+            Сумма узоров — правьте узоры ниже.
           </p>
         )}
         <div className="grid grid-cols-2 gap-3">
@@ -377,7 +373,7 @@ export default function BatchEditForm(props: EditBatchProps) {
             className={hasPatterns ? "tnum bg-stone-100 text-ink-2" : undefined}
             error={e.slabsTotal}
             hint={
-              props.minSlabsHint !== null
+              props.minSlabsHint !== null && props.minSlabsHint > 0
                 ? `Не меньше ${props.minSlabsHint}`
                 : undefined
             }
@@ -388,7 +384,7 @@ export default function BatchEditForm(props: EditBatchProps) {
             label={hasPatterns ? "Площадь, м² (из узоров)" : "Площадь, м²"}
             inputMode="decimal"
             value={shownAreaTotal}
-            placeholder={hasPatterns ? undefined : "посчитается автоматически"}
+            placeholder={hasPatterns ? undefined : "авто"}
             onChange={(ev) => {
               // ТЗ №22 A3 — ввели руками → «Вручную»; очистили → «Авто».
               const v = ev.target.value;
@@ -477,7 +473,7 @@ export default function BatchEditForm(props: EditBatchProps) {
             <p className="text-xs text-ink-2">
               {props.batchPhotos.length > 0
                 ? "Новые фото добавятся к существующим."
-                : "Общий вид поставки — как камень пришёл."}
+                : "Как пришла поставка."}
             </p>
           </div>
         </div>
@@ -612,13 +608,11 @@ export default function BatchEditForm(props: EditBatchProps) {
                         value="1"
                         className="h-5 w-5 accent-ink"
                       />
-                      Снять фото с узора (само фото не удаляется)
+                      Снять фото с узора
                     </label>
                   )}
                   <p className="text-xs text-ink-2">
-                    Новое фото добавляется к узору (старое остаётся в архиве).
-                    «Снять» отвязывает SAMPLE-фото от узора, файл в хранилище
-                    сохраняется.
+                    Старое фото остаётся в архиве.
                   </p>
                 </div>
               </div>
@@ -725,7 +719,7 @@ export default function BatchEditForm(props: EditBatchProps) {
             setLocRows((rows) => [...rows, emptyLocRow(nextLocKey.current++)])
           }
         >
-          + Локация
+          + Добавить локацию
         </Button>
       </Card>
 

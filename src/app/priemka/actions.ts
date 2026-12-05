@@ -125,7 +125,7 @@ export async function submitIntake(
   // TZ §3: MANAGER складом не управляет. Прямой POST блокируется на сервере.
   const caps = await getCapabilities();
   if (!caps.canManageWarehouse) {
-    return { errors: { form: "Нет доступа: приёмку оформляет склад" } };
+    return { errors: { form: "Приёмку оформляет только склад" } };
   }
 
   const result = validateIntake(readInput(formData));
@@ -187,7 +187,7 @@ export async function submitIntake(
     ) {
       return {
         errors: {
-          form: "Не удалось сохранить (конфликт уникальности) — попробуйте ещё раз",
+          form: "Не удалось сохранить — попробуйте ещё раз",
         },
       };
     } else {

@@ -4,7 +4,7 @@
 import Link from "next/link";
 import { formatTashkentDate } from "@/lib/datetime";
 import { formatGabarit, THICKNESS_UNKNOWN_LABEL } from "@/lib/dimensions";
-import { formatQtyParts, patternSummaryLine } from "@/lib/list-summary";
+import { countRu, formatQtyParts, patternSummaryLine } from "@/lib/list-summary";
 import CollapsibleList from "@/components/ui/CollapsibleList";
 import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
@@ -89,14 +89,9 @@ export default function BatchList({
   return (
     <Card className="mt-6">
       <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h2 className="text-base font-semibold text-ink">
-            Ранее принятые партии
-          </h2>
-          <p className="mt-1 text-sm text-ink-2">
-            Исправить количество, размеры, узоры или локацию после приёмки.
-          </p>
-        </div>
+        <h2 className="text-base font-semibold text-ink">
+          Ранее принятые партии
+        </h2>
         <Badge variant="neutral">{batches.length} в списке</Badge>
       </div>
 
@@ -107,7 +102,7 @@ export default function BatchList({
             name="q"
             label="Поиск"
             defaultValue={q}
-            placeholder="вид, поставщик, дата…"
+            placeholder="вид камня или поставщик"
           />
         </div>
         <div className="flex gap-2">
@@ -125,7 +120,7 @@ export default function BatchList({
       {batches.length === 0 ? (
         <EmptyState
           bare
-          title={q ? "Ничего не найдено — измените запрос." : "Пока нет принятых партий."}
+          title={q ? "Ничего не найдено" : "Принятых партий пока нет"}
         />
       ) : (
         <>
@@ -145,7 +140,7 @@ export default function BatchList({
               <tbody>
                 {batches.map((b) => {
                   const qty = [
-                    b.slabsTotal !== null && `${b.slabsTotal} плит`,
+                    b.slabsTotal !== null && countRu(b.slabsTotal, "плита", "плиты", "плит"),
                     b.areaTotalM2 !== null && `${m2Fmt.format(b.areaTotalM2)} м²`,
                   ]
                     .filter(Boolean)
@@ -182,7 +177,7 @@ export default function BatchList({
         <ul className="flex flex-col gap-3 lg:hidden">
           {batches.map((b) => {
             const qty = [
-              b.slabsTotal !== null && `${b.slabsTotal} плит`,
+              b.slabsTotal !== null && countRu(b.slabsTotal, "плита", "плиты", "плит"),
               b.areaTotalM2 !== null &&
                 `${m2Fmt.format(b.areaTotalM2)} м²`,
             ]

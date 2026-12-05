@@ -66,7 +66,7 @@ describe("IntakeForm — черновик и hydrated-гейт", () => {
 
     // Черновик восстановлен в поля формы.
     await screen.findByDisplayValue("STARY-CHERNOVIK-12345");
-    expect(screen.getByText(/восстановлен незаконченный черновик/i)).toBeTruthy();
+    expect(screen.getByText(/восстановлен черновик/i)).toBeTruthy();
 
     // localStorage не был затёрт пустым состоянием до восстановления —
     // финальное содержимое по-прежнему содержит данные старого черновика.
@@ -83,7 +83,7 @@ describe("IntakeForm — черновик и hydrated-гейт", () => {
     render(<IntakeForm stoneTypes={[]} defaultDate="2026-07-25" />);
 
     expect(
-      screen.queryByText(/восстановлен незаконченный черновик/i),
+      screen.queryByText(/восстановлен черновик/i),
     ).toBeNull();
     // Gate microtask tugaguncha kutamiz, keyin user input (draftReady=true).
     await flushDraftGate();
@@ -135,7 +135,7 @@ describe("IntakeForm — черновик и hydrated-гейт", () => {
     });
     expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
     expect(
-      screen.queryByText(/восстановлен незаконченный черновик/i),
+      screen.queryByText(/восстановлен черновик/i),
     ).toBeNull();
   });
 
@@ -239,7 +239,7 @@ describe("IntakeForm — черновик и hydrated-гейт", () => {
       /Светлый травертин/i,
     ) as HTMLTextAreaElement;
     expect(desc.value).toBe("");
-    expect((screen.getByPlaceholderText("например 95") as HTMLInputElement).value)
+    expect((screen.getByPlaceholderText("95") as HTMLInputElement).value)
       .toBe("");
     for (const ph of ["280", "160", "2 или 1,8"]) {
       expect((screen.getByPlaceholderText(ph) as HTMLInputElement).value).toBe("");
@@ -296,7 +296,7 @@ describe("IntakeForm — черновик и hydrated-гейт", () => {
     // Повторный mount: режим «Новый вид» активен, поля видны сразу.
     render(<IntakeForm stoneTypes={[]} defaultDate="2026-07-25" />);
     await screen.findByDisplayValue("Оникс Round-Trip");
-    expect(screen.getByText(/восстановлен незаконченный черновик/i)).toBeTruthy();
+    expect(screen.getByText(/восстановлен черновик/i)).toBeTruthy();
   });
 
   it("W3-T6: «Очистить и начать заново» удаляет черновик вместе с isNewType", async () => {
@@ -346,7 +346,7 @@ describe("IntakeForm — черновик и hydrated-гейт", () => {
     // Gate ochilgach ham default forma draft yozilmasligi kerak.
     expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
     expect(
-      screen.queryByText(/восстановлен незаконченный черновик/i),
+      screen.queryByText(/восстановлен черновик/i),
     ).toBeNull();
   });
 });

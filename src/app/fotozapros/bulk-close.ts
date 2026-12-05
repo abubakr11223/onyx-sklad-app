@@ -54,14 +54,14 @@ export function parseBulkCloseForm(
   if (confirm !== BULK_CLOSE_CONFIRM_TOKEN) {
     return {
       ok: false,
-      error: "Подтверждение не принято — откройте блок и отметьте галочку",
+      error: "Подтверждение не получено — отметьте «Понимаю» и повторите",
     };
   }
   const ack = String(formData.get("ack") ?? "").trim();
   if (ack !== "1" && ack !== "on" && ack !== "true") {
     return {
       ok: false,
-      error: "Отметьте «Понимаю» — иначе закрытие не выполнится",
+      error: "Отметьте «Понимаю», чтобы закрыть запросы",
     };
   }
 
@@ -77,13 +77,13 @@ export function parseBulkCloseForm(
   const daysRaw = String(formData.get("olderThanDays") ?? "").trim();
   if (daysRaw !== "") {
     if (!/^\d+$/.test(daysRaw)) {
-      return { ok: false, error: "Число дней — целое положительное" };
+      return { ok: false, error: "Укажите число дней целым числом больше нуля" };
     }
     const n = Number(daysRaw);
     if (!Number.isSafeInteger(n) || n < 1 || n > BULK_CLOSE_MAX_DAYS) {
       return {
         ok: false,
-        error: `Число дней — от 1 до ${BULK_CLOSE_MAX_DAYS}`,
+        error: `Укажите число дней от 1 до ${BULK_CLOSE_MAX_DAYS}`,
       };
     }
     olderThanDays = n;
