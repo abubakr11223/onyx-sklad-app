@@ -32,6 +32,9 @@ export type BatchEditFormState = {
   errors: Record<string, string>;
 };
 
+/** W8-A — patId / locPattern нового узора (ещё нет id в БД): «new:<n>». */
+const NEW_PAT_PREFIX = "new:";
+
 /** Same limit as intake pattern photo (priemka/actions). */
 const MAX_PATTERN_PHOTO_BYTES = 15 * 1024 * 1024;
 
@@ -186,10 +189,13 @@ export async function submitBatchEdit(
       errors[key] = parsed.message;
       continue;
     }
+    // W8-A — «Что здесь» = новый узор этой же правки: value «new:…».
+    const pat = (locPatterns[i] ?? "").trim();
     locations.push({
       ...parsed.data,
       id: (locIds[i] ?? "").trim() || null,
-      batchPatternId: (locPatterns[i] ?? "").trim() || null,
+      batchPatternId: pat && !pat.startsWith(NEW_PAT_PREFIX) ? pat : null,
+      newPatternKey: pat.startsWith(NEW_PAT_PREFIX) ? pat : null,
     });
   }
 
@@ -204,8 +210,23 @@ export async function submitBatchEdit(
   const pAreaManual = all("patAreaManual");
   const patPhotoFiles = formData.getAll("patPhoto");
   const patterns: BatchEditInput["patterns"] = [];
+  // W8-A — новые узоры (patId «new:…») и убранные (patRemove). Только у
+  // владельца; домен (applyBatchEdit) перепроверяет и отказывает сам.
+  const newPatterns: NonNullable<BatchEditInput["newPatterns"]> = [];
+  const removePatternIds = all("patRemove")
+    .map((x) => x.trim())
+    .filter(Boolean);
   type PhotoOp = NonNullable<BatchEditInput["patternPhotoOps"]>[number];
+  if (
+    !canEditQuantity &&
+    (removePatternIds.length > 0 || pIds.some((x) => x.trim().startsWith(NEW_PAT_PREFIX)))
+  ) {
+    const msg = priemka[locale].be.ownerPatternAddRemove;
+    return { errors: { patterns: msg, form: msg } };
+  }
+
   const photoOps: PhotoOp[] = [];
+  const newPhotoByKey = new Map<string, { storageKey: string; takenAt: Date }>();
 
   for (let i = 0; i < pIds.length; i++) {
     const id = (pIds[i] ?? "").trim();
@@ -249,7 +270,29 @@ export async function submitBatchEdit(
     if ((ar === null || ar === undefined) && !areaDerived) {
       errors[`pat-${i}-area`] = ea.patArea;
     }
+    const isNew = id.startsWith(NEW_PAT_PREFIX);
     if (
+      description &&
+      th !== undefined &&
+      len !== undefined &&
+      wid !== undefined &&
+      sc !== null &&
+      sc !== undefined &&
+      ar !== null &&
+      ar !== undefined &&
+      isNew
+    ) {
+      newPatterns.push({
+        key: id,
+        description,
+        thicknessMm: th,
+        lengthMm: len,
+        widthMm: wid,
+        slabsCount: sc,
+        areaM2: ar,
+        areaManual: patManual,
+      });
+    } else if (
       description &&
       th !== undefined &&
       len !== undefined &&
@@ -272,7 +315,7 @@ export async function submitBatchEdit(
     }
 
     // Photo: clear checkbox wins over new file if both set (explicit remove).
-    const clear = formData.get(`patPhotoClear-${id}`) === "1";
+    const clear = !isNew && formData.get(`patPhotoClear-${id}`) === "1";
     const file = patPhotoFiles[i];
     const hasFile =
       file instanceof File && file.size > 0 && file.type.startsWith("image/");
@@ -289,16 +332,20 @@ export async function submitBatchEdit(
         try {
           const buf = Buffer.from(await file.arrayBuffer());
           const { storageKey } = await putPhotoBlob({
-            pathPrefix: `patterns/${batchId}/${id}-${Date.now()}`,
+            pathPrefix: `patterns/${batchId}/${isNew ? `new-${Date.now()}-${i}` : `${id}-${Date.now()}`}`,
             bytes: buf,
             mediaType: file.type || "image/jpeg",
           });
-          photoOps.push({
-            patternId: id,
-            op: "set",
-            storageKey,
-            takenAt: new Date(),
-          });
+          if (isNew) {
+            newPhotoByKey.set(id, { storageKey, takenAt: new Date() });
+          } else {
+            photoOps.push({
+              patternId: id,
+              op: "set",
+              storageKey,
+              takenAt: new Date(),
+            });
+          }
         } catch {
           errors[`pat-${i}-photo`] =
             ea.patPhotoUpload;
@@ -356,6 +403,14 @@ export async function submitBatchEdit(
       locations,
       patterns,
       patternPhotoOps: photoOps.length > 0 ? photoOps : undefined,
+      newPatterns:
+        newPatterns.length > 0
+          ? newPatterns.map((np) => {
+              const photo = newPhotoByKey.get(np.key);
+              return photo ? { ...np, photo } : np;
+            })
+          : undefined,
+      removePatternIds: removePatternIds.length > 0 ? removePatternIds : undefined,
       actorId,
       canEditQuantity,
       locale,

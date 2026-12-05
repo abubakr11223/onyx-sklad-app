@@ -10,6 +10,8 @@ const ru = {
   editMap: "Редактировать карту",
   empty: "Пусто",
   slabsApprox: (n: number) => `~${n} ${pluralRu(n, "плита", "плиты", "плит")}`,
+  // W8-A — что лежит на месте: узор партии (номер как в правке партии).
+  pattern: (n: number) => `Узор ${n}`,
 
   errors: {
     denied: "Редактировать карту может только владелец или зав. складом.",
@@ -77,6 +79,7 @@ const uz: typeof ru = {
   editMap: "Xaritani tahrirlash",
   empty: "Bo‘sh",
   slabsApprox: (n: number) => `~${n} plita`,
+  pattern: (n: number) => `${n}-naqsh`,
 
   errors: {
     denied: "Xaritani faqat egasi yoki ombor mudiri tahrirlaydi.",

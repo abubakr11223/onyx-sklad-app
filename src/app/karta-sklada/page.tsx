@@ -20,6 +20,7 @@ import { inputClass } from "@/components/ui/Field";
 import { FlagIcon } from "@/components/ui/Icons";
 import ConfirmSubmitButton from "@/components/ConfirmSubmitButton";
 import { compareBlockCodes } from "@/lib/warehouse-grid";
+import { formatDim, formatThickness, thicknessToNumber } from "@/lib/dimensions";
 import { getLocale } from "@/lib/i18n/server";
 import karta from "@/i18n/karta";
 import common from "@/i18n/common";
@@ -44,9 +45,32 @@ const collator = new Intl.Collator("ru-RU", { numeric: true, sensitivity: "base"
 type StoneHere = {
   stoneTypeId: string;
   name: string;
+  /** W8-A — место привязано к узору: «Узор 2»; "" — нет. */
+  pattern: string;
+  /**
+   * W8-A — размер: узора («280×160 · 2 см») или однородной партии; "" — не
+   * задан / «весь приход» партии с узорами (размеры у узоров разные).
+   */
+  size: string;
   slabsHere: number | null;
   areaHereM2: number | null;
 };
+
+/** «280×160 · 2 см» (размеры в БД — см, колонки *Mm по историческим причинам). */
+function sizeLine(
+  length: number | null,
+  width: number | null,
+  thickness: { toString(): string } | null,
+  cm: string,
+): string {
+  const th = thicknessToNumber(thickness);
+  return [
+    length !== null && width !== null ? `${formatDim(length)}×${formatDim(width)}` : "",
+    th !== null ? `${formatThickness(th)} ${cm}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 /**
  * Список камня внутри одной ячейки карты. Вынесен из разметки флажка, потому
@@ -78,6 +102,13 @@ function StoneList({
               className="flex min-h-11 flex-wrap items-center gap-x-2 text-ink hover:text-gold-deep hover:underline"
             >
               <span className="font-medium">{s.name}</span>
+              {(s.pattern || s.size) && (
+                <span className="text-sm text-ink-2">
+                  {s.pattern}
+                  {s.pattern && s.size && " · "}
+                  {s.size && <span className="tnum font-mono">{s.size}</span>}
+                </span>
+              )}
               {qty.length > 0 && <Badge variant="neutral">{qty.join(" · ")}</Badge>}
             </Link>
           </li>
@@ -123,8 +154,20 @@ export default async function KartaSkladaPage({
         landmark: true,
         slabsHere: true,
         areaHereM2: true,
+        batchPatternId: true,
+        batchPattern: {
+          select: { lengthMm: true, widthMm: true, thicknessMm: true },
+        },
         batch: {
-          select: { stoneTypeId: true, stoneType: { select: { name: true } } },
+          select: {
+            stoneTypeId: true,
+            stoneType: { select: { name: true } },
+            lengthMm: true,
+            widthMm: true,
+            thicknessMm: true,
+            // Номер узора «Узор N» — по порядку приёмки, как в правке партии.
+            patterns: { orderBy: { createdAt: "asc" }, select: { id: true } },
+          },
         },
       },
     }),
@@ -171,9 +214,24 @@ export default async function KartaSkladaPage({
       b = { blockId: null, areaM2: null, note: null, isFull: false, sortOrder: 1e9, landmarks: new Map(), noLandmark: [] };
       map.set(loc.block, b);
     }
+    // W8-A — место привязано к узору → номер и размер узора; однородная
+    // партия → её размер. «Весь приход» партии с узорами — без размера
+    // (размеры у узоров разные).
+    let pattern = "";
+    let size = "";
+    if (loc.batchPatternId && loc.batchPattern) {
+      const n = loc.batch.patterns.findIndex((p) => p.id === loc.batchPatternId) + 1;
+      const bp = loc.batchPattern;
+      pattern = n > 0 ? m.pattern(n) : "";
+      size = sizeLine(bp.lengthMm, bp.widthMm, bp.thicknessMm, c.cm);
+    } else if (loc.batch.patterns.length === 0) {
+      size = sizeLine(loc.batch.lengthMm, loc.batch.widthMm, loc.batch.thicknessMm, c.cm);
+    }
     const stone: StoneHere = {
       stoneTypeId: loc.batch.stoneTypeId,
       name: loc.batch.stoneType.name,
+      pattern,
+      size,
       slabsHere: loc.slabsHere,
       areaHereM2: loc.areaHereM2 === null ? null : Number(loc.areaHereM2),
     };
