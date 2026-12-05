@@ -1516,10 +1516,23 @@ export function areaForHomogeneousSlabs(
   return v > 0 ? v : null;
 }
 
-function homogeneousUnitAreaM2(batch: BatchForVolume): number {
-  if (batch.lengthMm && batch.widthMm) return (batch.lengthMm * batch.widthMm) / 10_000;
-  const area = toNum(batch.areaTotalM2);
-  return batch.slabsTotal && area ? area / batch.slabsTotal : 0;
+/**
+ * Площадь одной плиты однородной партии. Габарит — только если площадь
+ * партии и есть плит × габарит; если м² вписаны руками (обмер меньше
+ * номинала) — средняя по приёмке, как у узоров (patternUnitAreaM2).
+ */
+export function homogeneousUnitAreaM2(
+  batch: Pick<BatchForVolume, "lengthMm" | "widthMm" | "slabsTotal" | "areaTotalM2">,
+): number {
+  const area = toNum(batch.areaTotalM2) ?? 0;
+  const avg = batch.slabsTotal && area > 0 ? area / batch.slabsTotal : 0;
+  const nominal =
+    batch.lengthMm && batch.widthMm && batch.lengthMm > 0 && batch.widthMm > 0
+      ? (batch.lengthMm * batch.widthMm) / 10_000
+      : 0;
+  if (nominal <= 0) return avg;
+  if (avg <= 0) return nominal;
+  return Math.abs(avg - nominal) > 1e-9 ? avg : nominal;
 }
 
 async function loadBatchStockLocations(
