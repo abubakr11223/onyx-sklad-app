@@ -18,7 +18,9 @@ export function isImportKind(v: unknown): v is ImportKind {
 /** Колонки каждого вида импорта в порядке шаблона. */
 export const IMPORT_COLUMNS = {
   stones: ["name", "rockType", "color", "description", "basePrice"],
-  stock: ["stone", "thickness", "slabs", "area", "length", "width", "block", "landmark", "note"],
+  stock: [
+    "stone", "thickness", "slabs", "area", "length", "width", "block", "landmark", "note", "arrivedAt",
+  ],
   clients: ["name", "phone", "type", "locale", "note"],
 } as const satisfies Record<ImportKind, readonly string[]>;
 

@@ -16,7 +16,12 @@ export interface SheetRows {
   rows: { row: number; cells: string[] }[];
 }
 
-/** Дата ячейки → «ГГГГ-ММ-ДД» (Excel хранит даты как дату, не текст). */
+/**
+ * Дата ячейки → «ГГГГ-ММ-ДД» (Excel хранит даты как дату, не текст).
+ * exceljs переводит серийный номер Excel в Date как полночь UTC, поэтому
+ * берём дату по UTC (toISOString), а не по поясу сервера: в поясе с минусом
+ * getDate() дал бы предыдущий день (05.12 → 04.12).
+ */
 function isoDate(d: Date): string {
   return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
 }
@@ -93,8 +98,8 @@ const EXAMPLES: { [K in ImportKind]: (string | number)[][] } = {
     ["Оникс Медовый", "оникс", "медовый", "", ""],
   ],
   stock: [
-    ["Травертин Classic", 2, 12, "", 280, 160, "A1", "1", "поставщик Ахмад"],
-    ["Оникс Медовый", 1.8, "", 24.5, 300, 180, "B2", "", ""],
+    ["Травертин Classic", 2, 12, "", 280, 160, "A1", "1", "поставщик Ахмад", "15.10.2026"],
+    ["Оникс Медовый", 1.8, "", 24.5, 300, 180, "B2", "", "", ""],
   ],
   clients: [
     ["Алиев Тимур", "+998 90 123-45-67", "Частный", "RU", ""],
@@ -102,10 +107,14 @@ const EXAMPLES: { [K in ImportKind]: (string | number)[][] } = {
   ],
 };
 
-/** Колонки, где Excel не должен превращать текст в число (телефон, ориентир, блок). */
+/**
+ * Колонки, где Excel не должен превращать текст в число (телефон, ориентир,
+ * блок) или в дату по своей локали (дата прихода: «05.12.2026» в Excel с
+ * американской локалью стал бы 12 мая). Дату разбираем сами.
+ */
 const TEXT_COLUMNS: Record<ImportKind, readonly string[]> = {
   stones: ["name", "rockType", "color", "description"],
-  stock: ["stone", "block", "landmark", "note"],
+  stock: ["stone", "block", "landmark", "note", "arrivedAt"],
   clients: ["name", "phone", "type", "locale", "note"],
 };
 
@@ -167,6 +176,7 @@ export async function buildTemplate(kind: ImportKind): Promise<Uint8Array> {
   ex.addRow([t.notes.common]);
   if (kind !== "clients") ex.addRow([t.notes.numbers]);
   ex.addRow([t.notes[kind]]);
+  if (kind === "stock") ex.addRow([t.notes.arrivedAt]);
 
   const buf = await wb.xlsx.writeBuffer();
   return new Uint8Array(buf as ArrayBuffer);
