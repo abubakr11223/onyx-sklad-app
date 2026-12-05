@@ -15,6 +15,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { cookies, headers } from "next/headers";
+import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { DENY_ALL, capabilitiesFor } from "@/lib/permissions";
@@ -24,6 +25,7 @@ import {
   loadCardFacts,
   viewerForRole,
   type CardAvailability,
+  type CardFacts,
   type CardView,
   type StaffCardView,
 } from "@/lib/public-card";
@@ -51,6 +53,7 @@ import SimilarStones from "./SimilarStones";
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
 import { buttonClass } from "@/components/ui/Button";
+import { CameraIcon } from "@/components/ui/Icons";
 
 export const dynamic = "force-dynamic";
 
@@ -100,17 +103,29 @@ function kindLabel(kind: StoneCodeKind, t: PublicDict): string | null {
   }
 }
 
-function Photos({ ids, name, t }: { ids: string[]; name: string; t: PublicDict }) {
+function Photos({
+  ids,
+  name,
+  t,
+  request,
+}: {
+  ids: string[];
+  name: string;
+  t: PublicDict;
+  /** Сотруднику с правом запроса фото — ссылка на «Запросить фото» (§5.5). */
+  request?: { href: string; label: string } | null;
+}) {
   if (ids.length === 0) {
+    // U2-B (skill §5.5) — нейтральная заглушка «нет фото», не буква-монограмма.
     return (
-      <div className="flex aspect-[16/10] w-full flex-col items-center justify-center gap-3 rounded-card border border-line bg-honey-soft px-4">
-        <span
-          aria-hidden
-          className="flex h-16 w-16 items-center justify-center rounded-card bg-honey-soft text-3xl font-semibold text-gold-deep"
-        >
-          {name.trim().charAt(0).toUpperCase() || "·"}
-        </span>
+      <div className="flex min-h-40 w-full flex-col items-center justify-center gap-2 rounded-card border border-dashed border-line-strong bg-stone-100 px-4 py-6">
+        <CameraIcon className="h-8 w-8 text-ink-3" />
         <p className="text-center text-sm font-medium text-ink-2">{t.noPhotos}</p>
+        {request && (
+          <Link href={request.href} className={buttonClass("secondary", "md", "mt-1")}>
+            {request.label}
+          </Link>
+        )}
       </div>
     );
   }
@@ -160,6 +175,44 @@ function Facts({ view, t }: { view: CardView; t: PublicDict }) {
         </div>
       ))}
     </dl>
+  );
+}
+
+/** Текстовая ссылка блока «Склад»: зона касания 44px, с мышью — по тексту. */
+const staffLink =
+  "inline-flex min-h-11 items-center font-semibold text-gold-deep underline desk:min-h-0 " +
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold";
+
+/** Кнопка роли наверху карточки (U2-B): href + подпись; первая — главная. */
+type RoleAction = {
+  href: string;
+  label: string;
+  /** Обычный переход (не клиентский): нужен, чтобы сработал якорь :target. */
+  hard?: boolean;
+};
+
+/**
+ * U2-B — действия роли сразу под названием, большими кнопками:
+ * склад — «Отгрузить» (если есть задача на этот камень), «Разбить»,
+ * «Переместить»; менеджер — «Продать», «Забронировать». Первая — главная.
+ */
+function RoleActions({ actions }: { actions: RoleAction[] }) {
+  if (actions.length === 0) return null;
+  return (
+    <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+      {actions.map((a, i) => {
+        const cls = buttonClass(i === 0 ? "primary" : "secondary", "lg", "w-full sm:w-auto");
+        return a.hard ? (
+          <a key={a.href + a.label} href={a.href} className={cls}>
+            {a.label}
+          </a>
+        ) : (
+          <Link key={a.href + a.label} href={a.href} className={cls}>
+            {a.label}
+          </Link>
+        );
+      })}
+    </div>
   );
 }
 
@@ -249,36 +302,27 @@ function StaffBlock({ view, locale }: { view: StaffCardView; locale: PublicLocal
           </p>
         )}
 
-        <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-sm">
-          <Link href={a.fullCardHref} className="font-semibold text-gold-deep underline">
+        <div className="mt-2 flex flex-wrap gap-x-4 text-sm">
+          <Link href={a.fullCardHref} className={staffLink}>
             {m.fullCard}
           </Link>
           {a.reservationsHref && (
-            <Link href={a.reservationsHref} className="font-semibold text-gold-deep underline">
+            <Link href={a.reservationsHref} className={staffLink}>
               {m.allReservations}
             </Link>
           )}
           {a.historyHref && (
-            <Link href={a.historyHref} className="font-semibold text-gold-deep underline">
+            <Link href={a.historyHref} className={staffLink}>
               {m.history}
             </Link>
           )}
         </div>
       </Card>
 
-      {/* W1-C — камень на витрине: «Продать» уже стоит наверху карточки. */}
-      {((a.sellHref && !a.sellFromShowroom) || a.reserveHref || a.showroomHref || a.collectionHref) && (
+      {/* U2-B — «Продать» / «Забронировать» стоят наверху карточки (RoleActions);
+          здесь остаются «В шоу-рум» и «В подборку». */}
+      {(a.showroomHref || a.collectionHref) && (
         <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-          {a.sellHref && !a.sellFromShowroom && (
-            <Link href={a.sellHref} className={buttonClass("primary", "md", "w-full sm:w-auto")}>
-              {m.sell}
-            </Link>
-          )}
-          {a.reserveHref && (
-            <Link href={a.reserveHref} className={buttonClass("secondary", "md", "w-full sm:w-auto")}>
-              {m.reserve}
-            </Link>
-          )}
           {a.showroomHref && (
             <Link href={a.showroomHref} className={buttonClass("secondary", "md", "w-full sm:w-auto")}>
               {m.toShowroom}
@@ -345,6 +389,66 @@ function partnerRequestTexts(t: PublicDict, locale: PublicLocale): PartnerReques
     },
     errFallback: t.partnerLeadErr,
   };
+}
+
+/**
+ * U2-B — открытая отгрузка, в которой есть этот камень (код плиты, куска,
+ * узора, партии или вида). Ссылка ведёт к её карточке в «Отгрузках»: список
+ * сужен по клиенту (у шоу-рума — по типу), якорь #s-<id> подсвечивает её.
+ */
+async function pendingShipmentFor(facts: CardFacts): Promise<string | null> {
+  const ids = facts.ids;
+  const line: Prisma.ShipmentLineWhereInput =
+    facts.kind === "SLAB" && ids.slabId
+      ? { slabId: ids.slabId }
+      : facts.kind === "PIECE" && ids.pieceId
+        ? { pieceId: ids.pieceId }
+        : facts.kind === "PATTERN" && ids.batchPatternId
+          ? {
+              OR: [
+                { batchPatternId: ids.batchPatternId },
+                { slab: { batchPatternId: ids.batchPatternId } },
+                { piece: { batchPatternId: ids.batchPatternId } },
+              ],
+            }
+          : facts.kind === "BATCH" && ids.batchId
+            ? {
+                OR: [
+                  { batchId: ids.batchId },
+                  { slab: { batchId: ids.batchId } },
+                  { piece: { batchId: ids.batchId } },
+                ],
+              }
+            : {
+                OR: [
+                  { batch: { stoneTypeId: facts.stoneTypeId } },
+                  { slab: { stoneTypeId: facts.stoneTypeId } },
+                  { piece: { stoneTypeId: facts.stoneTypeId } },
+                ],
+              };
+  const ship = await db.shipment.findFirst({
+    where: {
+      kind: { in: ["SALE", "SAMPLE", "SHOWROOM"] },
+      cancelledAt: null,
+      completedAt: null,
+      lines: { some: line },
+    },
+    orderBy: [{ isUrgent: "desc" }, { createdAt: "asc" }, { id: "asc" }],
+    select: {
+      id: true,
+      kind: true,
+      client: { select: { name: true } },
+      saleRecord: { select: { customerName: true } },
+      sample: { select: { client: { select: { name: true } } } },
+    },
+  });
+  if (!ship) return null;
+  const p = new URLSearchParams({ today: "0" });
+  const client =
+    ship.client?.name ?? ship.sample?.client?.name ?? ship.saleRecord?.customerName ?? "";
+  if (ship.kind === "SHOWROOM") p.set("kind", "SHOWROOM");
+  else if (client.trim()) p.set("client", client.trim());
+  return `/otgruzki?${p.toString()}#s-${ship.id}`;
 }
 
 export default async function StoneByCodePage({
@@ -418,6 +522,49 @@ export default async function StoneByCodePage({
     }
   }
 
+  // U2-B — кнопки роли наверху карточки.
+  const roleActions: RoleAction[] = [];
+  if (view.viewer === "staff") {
+    const bc = kamen[locale].byCode;
+    const a = view.actions;
+    const byName = encodeURIComponent(view.name);
+    if (caps.canSell || caps.canReserve) {
+      // Менеджер (и владелец): «Продать» (на витрине — продажа из шоу-рума,
+      // W1-C) и «Забронировать» — те же ссылки, что и раньше.
+      if (a.sellHref) roleActions.push({ href: a.sellHref, label: bc.sell });
+      if (a.reserveHref) roleActions.push({ href: a.reserveHref, label: bc.reserve });
+    } else if (caps.canManageWarehouse || caps.canConfirmShipment) {
+      // Склад. «Отгрузить» — только если по этому камню ждёт отгрузка:
+      // открывает её карточку в «Отгрузках» (там фото и подтверждение).
+      if (caps.canConfirmShipment) {
+        const ship = await pendingShipmentFor(facts);
+        // Обычный переход: карточка задачи подсвечивается якорем (:target).
+        if (ship) roleActions.push({ href: ship, label: bc.ship, hard: true });
+      }
+      if (caps.canManageWarehouse) {
+        if (view.availability === "IN_STOCK") {
+          roleActions.push({ href: `/razbit?q=${byName}`, label: bc.split });
+        }
+        // Перенос между местами — существующие формы склада в карточке вида:
+        // «Локации» партии (перенос A→B) и локация плиты. У куска такой
+        // формы нет — кнопки тоже нет.
+        if (facts.kind !== "PIECE") {
+          roleActions.push({
+            href: `/kamen/${facts.stoneTypeId}#${facts.kind === "SLAB" ? "slabs" : "locations"}`,
+            label: bc.move,
+          });
+        }
+      }
+    }
+  }
+  const photoRequest =
+    view.viewer === "staff" && caps.canRequestPhoto
+      ? {
+          href: `/kamen/${facts.stoneTypeId}#photo-request`,
+          label: kamen[locale].byCode.requestPhoto,
+        }
+      : null;
+
   // /api/texture вернул сюда: файла текстуры нет в хранилище.
   const textureMissing = sp.tex === "missing";
   const kLabel = kindLabel(view.kind, t);
@@ -433,7 +580,7 @@ export default async function StoneByCodePage({
         {viewer !== "staff" && <LocaleSwitch locale={locale} back={back} t={t} />}
       </div>
 
-      <Photos ids={view.photoIds} name={view.name} t={t} />
+      <Photos ids={view.photoIds} name={view.name} t={t} request={photoRequest} />
 
       <header className="mt-4">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -449,26 +596,19 @@ export default async function StoneByCodePage({
         )}
       </header>
 
-      {/* W1-C — продажа по QR в шоу-руме: менеджер отсканировал камень на
-          витрине — главная кнопка сразу под названием. Ведёт в существующий
-          диалог «Продать из шоу-рума» (/shourum?sell=…). Клиент, партнёр и
-          роли без canSell этой кнопки не видят (sellHref = null). */}
-      {view.viewer === "staff" && view.actions.sellFromShowroom && view.actions.sellHref && (
-        <Link
-          href={view.actions.sellHref}
-          className={buttonClass("primary", "md", "mt-4 w-full sm:w-auto")}
-        >
-          {kamen[locale].byCode.sell}
-        </Link>
-      )}
+      {/* W1-C — продажа по QR в шоу-руме: «Продать» ведёт в существующий
+          диалог «Продать из шоу-рума» (/shourum?sell=…). U2-B — все действия
+          роли (склад / менеджер) — большими кнопками сразу под названием.
+          Клиент и партнёр их не видят. */}
+      <RoleActions actions={roleActions} />
 
       {/* ТЗ №20 J (§11.3) — «Показать в интерьере» (есть текстура для 3D). */}
       {view.has3d && (
         <Link
           href={`/k/${view.code}/3d`}
           className={buttonClass(
-            // Одна главная кнопка на экран: при «Продать» (W1-C) 3D — вторичная.
-            view.viewer === "staff" && view.actions.sellFromShowroom ? "secondary" : "primary",
+            // Одна главная кнопка на экран: при кнопках роли 3D — вторичная.
+            roleActions.length > 0 ? "secondary" : "primary",
             "md",
             "mt-4 w-full sm:w-auto",
           )}
@@ -562,7 +702,7 @@ export default async function StoneByCodePage({
       {/* ТЗ №20 I (§10.2) — до 6 похожих в наличии (во всех трёх видах). */}
       <SimilarStones stoneTypeId={facts.stoneTypeId} viewer={viewer} locale={locale} />
       <p className="mt-3">
-        <Link href="/katalog" className="text-sm font-semibold text-gold-deep underline">
+        <Link href="/katalog" className={`text-sm ${staffLink}`}>
           {t.catalogLink}
         </Link>
       </p>
