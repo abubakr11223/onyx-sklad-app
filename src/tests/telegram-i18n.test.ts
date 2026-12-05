@@ -167,6 +167,7 @@ describe("привязанный сотрудник — на его языке",
     await handleUpdate(text("salom"), deps());
     const [, body, opts] = sendMessage.mock.calls[0];
     expect(body).toContain("Onyx bot: topshiriq bo‘yicha foto yuboring");
+    expect(body).toContain("/til — bot tili (o‘zbekcha / ruscha).");
     expect(CYRILLIC.test(body as string)).toBe(false);
     expect(opts.reply_markup.inline_keyboard[0].map((b: { text: string }) => b.text)).toEqual([
       "📖 Katalog",
@@ -178,6 +179,7 @@ describe("привязанный сотрудник — на его языке",
     userFindFirst.mockResolvedValue({ id: "w1", role: "WAREHOUSE", locale: "ru" });
     await handleUpdate(text("привет"), deps());
     expect(sent()[0]).toContain("Onyx bot: отправьте фото по заданию");
+    expect(sent()[0]).toContain("/til — язык бота (русский / узбекский).");
     expect(sent()[0]).not.toContain("topshiriq");
   });
 

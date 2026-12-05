@@ -203,6 +203,14 @@ const RU = {
   chipVein: "прожилки",
   chipSize: "размер",
   chipThickness: "толщина",
+  // Заголовки вкладки.
+  collectionMetaTitle: "Подборка камней — Onyx",
+  showroom3dMetaTitle: "Шоу-рум 3D — Onyx",
+  // Видит только сотрудник (вошёл и открыл публичную страницу).
+  staffPieces: "бой/остатки",
+  staffHiddenFlagOff: "Скрыт из каталога — клиенты не видят",
+  staffHiddenNoPhoto: "Нет фото — клиенты не видят",
+  staffCollectionNote: "Так подборку видит клиент. Отметки «Нравится» — в «Подборках».",
 } as const;
 
 export type PublicDict = { [K in keyof typeof RU]: string };
@@ -332,6 +340,12 @@ const UZ: PublicDict = {
   chipVein: "tomirlar",
   chipSize: "o‘lcham",
   chipThickness: "qalinlik",
+  collectionMetaTitle: "Toshlar to‘plami — Onyx",
+  showroom3dMetaTitle: "Shou-rum 3D — Onyx",
+  staffPieces: "siniq/qoldiq",
+  staffHiddenFlagOff: "Yashirin — mijoz ko‘rmaydi",
+  staffHiddenNoPhoto: "Fotosiz — mijoz ko‘rmaydi",
+  staffCollectionNote: "Mijoz to‘plamni shunday ko‘radi. «Yoqdi» belgilari — «To‘plamlar»da.",
 };
 
 const DICTS: Record<PublicLocale, PublicDict> = { ru: RU, uz: UZ };

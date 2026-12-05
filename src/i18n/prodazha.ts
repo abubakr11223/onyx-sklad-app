@@ -46,13 +46,6 @@ const ru = {
   batchFrom: (date: string) => `Партия от ${date}`,
   freeLabel: (s: string) => `свободно: ${s}`,
   noData: "нет данных",
-  /** Статус отгрузки в истории продаж; ru-страница по-прежнему зовёт shipmentStatusLabelRu (lib/shipments). */
-  shipStatus: {
-    OPEN: "К отгрузке",
-    PARTIAL: "Отгружено частично",
-    DONE: "Отгружено",
-    CANCELLED: "Отменено",
-  },
   approxSlabs: (n: number) => `~${n} пл.`,
   patternsNote:
     " · часть объёма продана до учёта по узорам — сверьте узоры в карточке камня",
@@ -304,12 +297,6 @@ const uz: typeof ru = {
   batchFrom: (date: string) => `${date} partiyasi`,
   freeLabel: (s: string) => `bo‘sh: ${s}`,
   noData: "ma’lumot yo‘q",
-  shipStatus: {
-    OPEN: "Jo‘natishga",
-    PARTIAL: "Qisman jo‘natilgan",
-    DONE: "Jo‘natilgan",
-    CANCELLED: "Bekor qilingan",
-  },
   approxSlabs: (n: number) => `~${n} plita`,
   patternsNote:
     " · hajmning bir qismi naqshlar hisobidan oldin sotilgan — naqshlarni tosh kartochkasida solishtiring",

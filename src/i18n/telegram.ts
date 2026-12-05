@@ -93,6 +93,7 @@ const ru = {
   unknownHelp:
     "Onyx bot: отправьте фото по заданию (лучше ответом/reply на сообщение бота). " +
     "/start — привязка номера. /login — вход на сайт. " +
+    "/til — язык бота (русский / узбекский). " +
     "/katalog — каталог камней. /naiti — ИИ-поиск (текст или фото с подписью /naiti). " +
     "Код с этикетки (ONX-…) — карточка камня.",
   katalog: "Каталог камней — откройте кнопкой ниже. Ссылку на каталог можно переслать клиенту.",
@@ -238,6 +239,38 @@ const ru = {
   // ── Остаток ниже порога (владельцу) ──
   lowStock: (name: string, left: string, threshold: string) =>
     `${name}: осталось ${left} (порог ${threshold})`,
+
+  // ── Резервная копия (владельцу: cron/backup, cron/expire-reservations) ──
+  backup: {
+    captionTitle: (day: string) => `Onyx — резервная копия ${day}`,
+    captionTotal: (n: number) => `Всего записей: ${n}`,
+    tables: {
+      stoneType: "Виды камня",
+      batch: "Партии",
+      batchLocation: "Локации",
+      slab: "Плиты",
+      piece: "Куски",
+      saleRecord: "Продажи",
+      debt: "Долги",
+      client: "Клиенты",
+      user: "Аккаунты",
+    },
+    unencrypted: (fields: string) => `⚠️ Без шифрования: ${fields} не сохранены.`,
+    notCreated: (day: string) => `⚠️ Onyx: резервная копия ${day} НЕ создана.`,
+    error: (error: string) => `Ошибка: ${error}`,
+    checkLogs: "Проверьте логи Vercel (cron/backup).",
+    oversize: (day: string, mb: string) =>
+      `⚠️ Onyx: резервная копия ${day} слишком большая для Telegram (${mb} МБ, лимит 50 МБ) — файл НЕ отправлен.`,
+    downloadManually: (path: string) => `Скачайте копию вручную: ${path}`,
+    needAuthHeader: "(нужен заголовок Authorization: Bearer <CRON_SECRET>)",
+    notDelivered: (day: string, failed: number, total: number) =>
+      `⚠️ Onyx: резервная копия ${day} не доставлена (${failed} из ${total} чатов — ошибка отправки файла).`,
+    detailsInLogs: "Подробности — в логах Vercel (cron/backup).",
+    staleTitle: "⚠️ Onyx: резервные копии не приходят.",
+    staleNever: "ни одной резервной копии ещё не было",
+    staleLast: (at: string, hours: number | null) => `последняя копия: ${at} UTC (${hours} ч назад)`,
+    staleCheck: "Проверьте, работает ли ежедневная задача (cron) и приходит ли файл в Telegram.",
+  },
 };
 
 const uz: typeof ru = {
@@ -317,6 +350,7 @@ const uz: typeof ru = {
   unknownHelp:
     "Onyx bot: topshiriq bo‘yicha foto yuboring (yaxshisi bot xabariga javob/reply qilib). " +
     "/start — raqamni ulash. /login — saytga kirish. " +
+    "/til — bot tili (o‘zbekcha / ruscha). " +
     "/katalog — toshlar katalogi. /naiti — AI qidiruv (matn yoki /naiti izohli foto). " +
     "Yorliqdagi kod (ONX-…) — tosh kartochkasi.",
   katalog: "Toshlar katalogi — pastdagi tugma bilan oching. Katalog havolasini mijozga yuborish mumkin.",
@@ -450,6 +484,37 @@ const uz: typeof ru = {
 
   lowStock: (name: string, left: string, threshold: string) =>
     `${name}: ${left} qoldi (chegara ${threshold})`,
+
+  backup: {
+    captionTitle: (day: string) => `Onyx — zaxira nusxa ${day}`,
+    captionTotal: (n: number) => `Jami yozuvlar: ${n}`,
+    tables: {
+      stoneType: "Tosh turlari",
+      batch: "Partiyalar",
+      batchLocation: "Joylar",
+      slab: "Plitalar",
+      piece: "Bo‘laklar",
+      saleRecord: "Sotuvlar",
+      debt: "Qarzlar",
+      client: "Mijozlar",
+      user: "Akkauntlar",
+    },
+    unencrypted: (fields: string) => `⚠️ Shifrsiz: ${fields} saqlanmadi.`,
+    notCreated: (day: string) => `⚠️ Onyx: ${day} zaxira nusxasi YARATILMADI.`,
+    error: (error: string) => `Xato: ${error}`,
+    checkLogs: "Vercel loglarini tekshiring (cron/backup).",
+    oversize: (day: string, mb: string) =>
+      `⚠️ Onyx: ${day} zaxira nusxasi Telegram uchun juda katta (${mb} MB, chegara 50 MB) — fayl YUBORILMADI.`,
+    downloadManually: (path: string) => `Nusxani qo‘lda yuklab oling: ${path}`,
+    needAuthHeader: "(Authorization: Bearer <CRON_SECRET> sarlavhasi kerak)",
+    notDelivered: (day: string, failed: number, total: number) =>
+      `⚠️ Onyx: ${day} zaxira nusxasi yetkazilmadi (${total} ta chatdan ${failed} tasida fayl yuborishda xato).`,
+    detailsInLogs: "Tafsilotlar — Vercel loglarida (cron/backup).",
+    staleTitle: "⚠️ Onyx: zaxira nusxalar kelmayapti.",
+    staleNever: "hali birorta ham zaxira nusxa bo‘lmagan",
+    staleLast: (at: string, hours: number | null) => `oxirgi nusxa: ${at} UTC (${hours} soat oldin)`,
+    staleCheck: "Kunlik vazifa (cron) ishlayotganini va fayl Telegram’ga kelayotganini tekshiring.",
+  },
 };
 
 const telegram: Record<Locale, typeof ru> = { ru, uz };

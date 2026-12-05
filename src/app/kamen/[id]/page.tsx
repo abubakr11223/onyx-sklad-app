@@ -92,8 +92,9 @@ import {
   loadStockLevels,
   thresholdOf,
 } from "@/lib/min-stock";
-import { volumeRequestErrorText } from "@/lib/partners";
+import { leadErrorText, photoErrorText } from "@/lib/flash-errors";
 import { getLocale } from "@/lib/i18n/server";
+import type { Locale } from "@/lib/i18n/locale";
 import common from "@/i18n/common";
 import kamen, { type KamenMessages } from "@/i18n/kamen";
 import poisk from "@/i18n/poisk";
@@ -253,12 +254,14 @@ function MoveQtyForm({
   backTo,
   m,
   c,
+  locale,
 }: {
   sourceId: string;
   others: Array<{ id: string; block: string; landmark: string }>;
   backTo: string;
   m: KamenMessages;
   c: CommonMessages;
+  locale: Locale;
 }) {
   return (
     <form action={moveQty} className="mt-1 flex flex-wrap items-center gap-1.5">
@@ -275,7 +278,7 @@ function MoveQtyForm({
         </option>
         {others.map((o) => (
           <option key={o.id} value={o.id}>
-            {formatLocation(o.block, o.landmark)}
+            {formatLocation(o.block, o.landmark, locale)}
           </option>
         ))}
       </select>
@@ -838,7 +841,7 @@ export default async function KamenPage({
       )}
       {photoErr && (
         <Alert variant="danger" className="mt-4">
-          {photoErr}
+          {photoErrorText(photoErr, locale)}
         </Alert>
       )}
 
@@ -874,11 +877,7 @@ export default async function KamenPage({
       )}
       {leadErr && (
         <Alert variant="danger" className="mt-4">
-          {leadErr === "denied"
-            ? c.forbidden
-            : leadErr === "stone"
-              ? m.leadStone
-              : (volumeRequestErrorText(leadErr, locale) ?? leadErr)}
+          {leadErrorText(leadErr, locale)}
         </Alert>
       )}
       {/* OWN-02: результат правки карточки. */}
@@ -1384,6 +1383,7 @@ export default async function KamenPage({
                   ? formatQtyParts(
                       null,
                       areas.reduce((acc, x) => acc + Number(x.areaM2), 0),
+                      locale,
                     )
                   : null,
               ]
@@ -1406,7 +1406,7 @@ export default async function KamenPage({
                         {m2Fmt.format(Number(s.areaM2))} {c.m2}
                       </>
                     )}{" "}
-                    · {formatLocation(s.block, s.landmark)}
+                    · {formatLocation(s.block, s.landmark, locale)}
                     {s.needsCheck && <NeedsCheckBadge m={m} />}
                     {caps.canPrintQr && <QrLink codes={[s.code]} />}
                     {/* §6.1 шаг 8: клиент выбрал плиту №N → продажа с preselect.
@@ -1506,6 +1506,7 @@ export default async function KamenPage({
                         (acc, p) => acc + (p.areaM2 === null ? 0 : Number(p.areaM2)),
                         0,
                       ),
+                      locale,
                     )
                   : null,
               ]
@@ -1526,7 +1527,7 @@ export default async function KamenPage({
                   {p.areaM2 !== null && (
                     <> · ≈{m2Fmt.format(Number(p.areaM2))} {c.m2}</>
                   )}{" "}
-                  · {formatLocation(p.block, p.landmark)}
+                  · {formatLocation(p.block, p.landmark, locale)}
                   {p.needsCheck && <NeedsCheckBadge m={m} />}
                   {caps.canPrintQr && <QrLink codes={[p.code]} />}
                   {/* SK-2: пометку «проверить» переключает только склад. */}
@@ -1684,9 +1685,9 @@ export default async function KamenPage({
         <Card className="mt-4">
           <h2 className="text-base font-semibold text-ink">{m.hintTitle}</h2>
           <p className="mt-1 text-sm text-ink-2">
-            {formatPriceHint(st.priceHintUzsM2, st.priceHintUsdM2) ? (
+            {formatPriceHint(st.priceHintUzsM2, st.priceHintUsdM2, locale) ? (
               <span className="tnum font-semibold text-ink">
-                {formatPriceHint(st.priceHintUzsM2, st.priceHintUsdM2)}
+                {formatPriceHint(st.priceHintUzsM2, st.priceHintUsdM2, locale)}
               </span>
             ) : (
               <span className="text-ink-2">{m.notSet}</span>
@@ -1862,6 +1863,7 @@ export default async function KamenPage({
                         slabs: l.slabsHere,
                         areaM2: toNum(l.areaHereM2),
                       })),
+                      locale,
                     )}
                   >
                   <ul className="space-y-2 text-ink-2">
@@ -1908,7 +1910,7 @@ export default async function KamenPage({
                           </form>
                         ) : (
                           <>
-                            {formatLocation(loc.block, loc.landmark)}
+                            {formatLocation(loc.block, loc.landmark, locale)}
                             {loc.slabsHere !== null && <> · ~{m.slabsCount(loc.slabsHere)}</>}
                             {loc.areaHereM2 !== null && (
                               <> · ≈{m2Fmt.format(Number(loc.areaHereM2))} {c.m2}</>
@@ -1933,6 +1935,7 @@ export default async function KamenPage({
                             backTo={"/kamen/" + id}
                             m={m}
                             c={c}
+                            locale={locale}
                           />
                         )}
                       </li>
@@ -2023,6 +2026,7 @@ export default async function KamenPage({
                       areaM2: clampedById.get(pat.id)?.areaRemainingM2 ?? null,
                     })),
                     { qtyPrefix: m.freeLower },
+                    locale,
                   );
                   return (
                   <div className="mt-3 border-t border-line pt-3">
@@ -2151,7 +2155,7 @@ export default async function KamenPage({
                                 </p>
                                 {ps && (
                                   <p className="text-xs text-ink-2">
-                                    {formatLocationsShort(ps.locations)}
+                                    {formatLocationsShort(ps.locations, locale)}
                                   </p>
                                 )}
                               </>
@@ -2226,7 +2230,7 @@ export default async function KamenPage({
                           />
                           <input type="hidden" name="next" value={"/kamen/" + id} />
                           <span className="text-ink-2">
-                            {formatLocation(loc.block, loc.landmark)}
+                            {formatLocation(loc.block, loc.landmark, locale)}
                           </span>
                           <Button type="submit" variant="secondary" size="sm">
                             <CameraIcon width={16} height={16} />

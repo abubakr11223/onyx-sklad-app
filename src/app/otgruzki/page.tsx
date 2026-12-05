@@ -162,7 +162,7 @@ export default async function OtgruzkiPage({
       : []
     ).map((l) => [
       l.id,
-      locale === "ru" ? formatLocation(l.block, l.landmark) : t.location(l.block, l.landmark ?? ""),
+      formatLocation(l.block, l.landmark, locale),
     ]),
   );
 

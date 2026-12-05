@@ -511,7 +511,7 @@ export async function loadCardFacts(
       free = { slabs: 1, areaM2: toNum(s.areaM2) ?? 0 };
     }
     inShowroom = s?.status === "SHOWROOM";
-    unitLocation = s ? formatLocation(s.block, s.landmark) : null;
+    unitLocation = s ? formatLocation(s.block, s.landmark, locale) : null;
   } else if (hit.kind === "PIECE" && pieceId) {
     const p = await db.piece.findUnique({
       where: { id: pieceId },
@@ -523,7 +523,7 @@ export async function loadCardFacts(
       free = { slabs: 0, areaM2: toNum(p.areaM2) ?? 0 };
     }
     inShowroom = p?.status === "SHOWROOM";
-    unitLocation = p ? formatLocation(p.block, p.landmark) : null;
+    unitLocation = p ? formatLocation(p.block, p.landmark, locale) : null;
   } else {
     const unitWhere: UnitScope = scope.unit ?? { stoneTypeId };
     const [levelSum, pieceCount, showroomSlabs, showroomPieces, sepSlabs] =
@@ -648,7 +648,7 @@ export async function loadCardFacts(
         freeAreaM2: lvl.areaM2,
         heldSlabs: 0,
         heldAreaM2: 0,
-        location: formatLocationsShort(b.locations),
+        location: formatLocationsShort(b.locations, locale),
       });
       continue;
     }
@@ -670,7 +670,7 @@ export async function loadCardFacts(
         freeAreaM2: p.availableAreaM2,
         heldSlabs: p.hold.slabs,
         heldAreaM2: p.hold.areaM2,
-        location: formatLocationsShort(p.locations),
+        location: formatLocationsShort(p.locations, locale),
       });
     }
   }

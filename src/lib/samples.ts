@@ -505,6 +505,8 @@ export async function issueSample(
             ps,
             qs != null && qs > 0 ? qs : null,
             qa != null && qa > 0 ? qa : null,
+            undefined,
+            input.locale,
           );
           if (err) {
             throw new SampleLogicError({ code: "INSUFFICIENT_REMAINDER", message: err });

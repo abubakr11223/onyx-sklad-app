@@ -305,7 +305,7 @@ export async function submitBatchEdit(
   }
 
   if (Object.keys(errors).length > 0) {
-    return { errors: ensureFormError(errors) };
+    return { errors: ensureFormError(errors, undefined, locale) };
   }
   if (slabsTotal === undefined || areaTotalM2 === undefined) {
     return { errors: { form: ea.checkQty } };

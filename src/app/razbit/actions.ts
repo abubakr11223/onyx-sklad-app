@@ -300,7 +300,7 @@ export async function submitBreak(
   }
 
   if (Object.keys(errors).length > 0 || !causeParsed.ok || !mutationId) {
-    return { errors: ensureFormError(errors) };
+    return { errors: ensureFormError(errors, undefined, locale) };
   }
 
   // ── Идемпотентность: двойное касание не должно записать бой дважды ──

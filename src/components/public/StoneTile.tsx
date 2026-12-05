@@ -24,6 +24,9 @@ export type StoneTileTexts = Pick<
   | "m2"
   | "noPhotos"
   | "photoAlt"
+  | "staffPieces"
+  | "staffHiddenFlagOff"
+  | "staffHiddenNoPhoto"
 >;
 
 export default function StoneTile({
@@ -104,7 +107,7 @@ export default function StoneTile({
               {item.freeSlabs} {t.slabsShort} · {m2Fmt.format(item.freeAreaM2)} {t.m2}
             </span>
             {item.viewer === "staff" && item.freePieces > 0 && (
-              <span className="tnum"> · бой/остатки: {item.freePieces}</span>
+              <span className="tnum"> · {t.staffPieces}: {item.freePieces}</span>
             )}
           </p>
         )}
@@ -112,8 +115,8 @@ export default function StoneTile({
           <p>
             <Badge variant="warning">
               {item.hiddenReason === "flagOff"
-                ? "Скрыт из каталога — клиенты не видят"
-                : "Нет фото — клиенты не видят"}
+                ? t.staffHiddenFlagOff
+                : t.staffHiddenNoPhoto}
             </Badge>
           </p>
         )}

@@ -514,7 +514,7 @@ export async function listShowroom(
   const locale = args?.locale ?? "ru";
   const t = shourum[locale];
   const where = (block: string, landmark: string | null) =>
-    locale === "ru" ? formatLocation(block, landmark) : t.location(block, landmark ?? "");
+    formatLocation(block, landmark, locale);
   const take = Math.min(MAX_SHOWROOM_PAGE, args?.take ?? MAX_SHOWROOM_PAGE);
   const rows = await database.showroomPlacement.findMany({
     where: { closedAt: null },

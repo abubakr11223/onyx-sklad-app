@@ -23,6 +23,7 @@ import {
   staleBackupMessage,
 } from "@/lib/backup-status";
 import { sendMessage } from "@/lib/telegram";
+import { userLocale } from "@/lib/i18n/locale";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -109,10 +110,11 @@ async function checkBackupAlive(): Promise<BackupCheck> {
   try {
     const owners = await db.user.findMany({
       where: { role: "OWNER", telegramId: { not: null } },
-      select: { telegramId: true },
+      select: { telegramId: true, locale: true },
     });
-    const text = staleBackupMessage(lastOkAt, nowIso);
     for (const o of owners) {
+      // Каждому владельцу — на его языке (User.locale).
+      const text = staleBackupMessage(lastOkAt, nowIso, userLocale(o));
       const r = await sendMessage(o.telegramId as string, text);
       if (r.ok) notified += 1;
     }

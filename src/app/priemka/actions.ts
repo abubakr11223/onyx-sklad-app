@@ -133,16 +133,16 @@ export async function submitIntake(
 
   const result = validateIntake(readInput(formData), locale);
   if (!result.ok) {
-    return { errors: ensureFormError({ ...result.errors }) };
+    return { errors: ensureFormError({ ...result.errors }, undefined, locale) };
   }
   const data = result.data;
 
   // ТЗ №17 §6 — локация только из карты склада. Форма даёт селекты, но прямой
   // POST их обходит: без этой проверки справочник по-прежнему засорялся бы
   // блоками-опечатками, которые приёмка создаёт сама.
-  const gridErrors = await validateLocationsAgainstGrid(data.locations);
+  const gridErrors = await validateLocationsAgainstGrid(data.locations, locale);
   if (Object.keys(gridErrors).length > 0) {
-    return { errors: ensureFormError(gridErrors) };
+    return { errors: ensureFormError(gridErrors, undefined, locale) };
   }
 
   // W7-A2 — same logical intake must carry the same mutationId (client UUID).
@@ -184,7 +184,7 @@ export async function submitIntake(
     if (e instanceof IntakeConcurrentClaimError) {
       summary = e.winner;
     } else if (e instanceof IntakeFieldError) {
-      return { errors: ensureFormError({ [e.field]: e.message }) };
+      return { errors: ensureFormError({ [e.field]: e.message }, undefined, locale) };
     } else if (
       e instanceof Prisma.PrismaClientKnownRequestError &&
       e.code === "P2002"

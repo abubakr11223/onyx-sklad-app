@@ -17,6 +17,9 @@
 // vaqtda o'lsa — buni faqat odam sezadi, shuning uchun hujjatga haftalik
 // «oxirgi fayl qaysi sanada?» tekshiruvi ham yozilgan.
 
+import type { Locale } from "@/lib/i18n/locale";
+import telegram from "@/i18n/telegram";
+
 /** AppConfig kaliti — oxirgi MUVAFFAQIYATLI zaxira vaqti (ISO). */
 export const LAST_BACKUP_OK_KEY = "lastBackupOkAt";
 
@@ -102,16 +105,17 @@ export async function readLastBackupOk(
   }
 }
 
-/** Egaga ketadigan ogohlantirish matni (ruscha — ilovadagi boshqa xabarlar kabi). */
-export function staleBackupMessage(last: string | null, nowIso: string): string {
+/** Egaga ketadigan ogohlantirish matni — egasining tilida (User.locale). */
+export function staleBackupMessage(
+  last: string | null,
+  nowIso: string,
+  locale: Locale = "ru",
+): string {
+  const t = (telegram[locale] ?? telegram.ru).backup;
   const h = hoursSince(last, nowIso);
   const when =
     last === null
-      ? "ни одной резервной копии ещё не было"
-      : `последняя копия: ${last.slice(0, 16).replace("T", " ")} UTC (${h} ч назад)`;
-  return [
-    "⚠️ Onyx: резервные копии не приходят.",
-    when,
-    "Проверьте, работает ли ежедневная задача (cron) и приходит ли файл в Telegram.",
-  ].join("\n");
+      ? t.staleNever
+      : t.staleLast(last.slice(0, 16).replace("T", " "), h);
+  return [t.staleTitle, when, t.staleCheck].join("\n");
 }

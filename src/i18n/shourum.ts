@@ -193,7 +193,7 @@ const uz: typeof ru = {
   sendTitle: "Shourumga yuborish",
   sourceLabel: "Qayerdan yuborish",
   srcBatch: "Partiyadan",
-  srcSlab: "Tayyor plita",
+  srcSlab: "Plita",
   srcPiece: "Siniq",
   srcBatchHint: "Plita partiyadan ajratiladi va darhol vitrinaga ketadi.",
   pickBatch: "Partiyani tanlang…",

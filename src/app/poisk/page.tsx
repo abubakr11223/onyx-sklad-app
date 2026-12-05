@@ -176,7 +176,7 @@ export function formatTypeLocations(
   }
   if (unique.length === 0) return null;
 
-  const labels = unique.map((l) => formatLocation(l.block, l.landmark));
+  const labels = unique.map((l) => formatLocation(l.block, l.landmark, locale));
   if (labels.length <= maxPoints) return labels.join(" · ");
   const rest = labels.length - maxPoints;
   return `${labels.slice(0, maxPoints).join(" · ")} · ${poisk[locale].andMore(rest)}`;
@@ -585,7 +585,7 @@ export default async function PoiskPage({
   // однородная партия — строка на партию, как раньше.
   const batchHits =
     hasDims && lenMm !== null && widMm !== null
-      ? sizeSearchHits(fittingBatches, lenMm, widMm, patternFree, homogeneousFree)
+      ? sizeSearchHits(fittingBatches, lenMm, widMm, patternFree, homogeneousFree, locale)
       : [];
 
   // Камни, у которых есть целая плита/узор/партия под размер (фильтр списка видов).
@@ -787,7 +787,7 @@ export default async function PoiskPage({
                   {canSeeExact && (
                     <>
                       {" "}
-                      · <span className="font-mono text-ink">{formatLocation(s.block, s.landmark)}</span>
+                      · <span className="font-mono text-ink">{formatLocation(s.block, s.landmark, locale)}</span>
                     </>
                   )}
                 </div>
@@ -813,7 +813,7 @@ export default async function PoiskPage({
                   {canSeeExact && (
                     <>
                       {" "}
-                      · <span className="font-mono text-ink">{formatLocation(p.block, p.landmark)}</span>
+                      · <span className="font-mono text-ink">{formatLocation(p.block, p.landmark, locale)}</span>
                     </>
                   )}
                 </div>
@@ -880,7 +880,7 @@ export default async function PoiskPage({
                   {/* §4.6 — lokatsiya faqat canSeeExactRemainder. */}
                   {canSeeExact && (
                     <div className="font-mono text-base text-ink">
-                      {formatLocation(p.block, p.landmark)}
+                      {formatLocation(p.block, p.landmark, locale)}
                     </div>
                   )}
                 </li>
@@ -955,7 +955,7 @@ export default async function PoiskPage({
                   </div>
                   {canSeeExact && (
                     <div className="font-mono text-base text-ink">
-                      {formatLocation(s.block, s.landmark)}
+                      {formatLocation(s.block, s.landmark, locale)}
                     </div>
                   )}
                 </li>

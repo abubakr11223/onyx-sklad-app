@@ -61,7 +61,8 @@ function safeNext(raw: unknown): string {
 export async function updateLocation(formData: FormData): Promise<void> {
   const next = safeNext(formData.get("next"));
   // Текст ошибки — на языке сотрудника (?locErr / ?checkErr показываются как есть).
-  const ae = kamen[await getLocale()].actErr;
+  const locale = await getLocale();
+  const ae = kamen[locale].actErr;
 
   // R2 — DEFENSE-IN-DEPTH (первый оператор): править локацию может только склад
   // (canManageWarehouse: OWNER/WAREHOUSE). Сайт открыт («kodsiz»), поэтому прямой
@@ -80,7 +81,7 @@ export async function updateLocation(formData: FormData): Promise<void> {
     block: String(formData.get("block") ?? ""),
     landmark: String(formData.get("landmark") ?? ""),
     note: String(formData.get("note") ?? ""),
-  });
+  }, locale);
   if (!result.ok) {
     redirect(`${next}?locErr=${encodeURIComponent(result.error)}`);
   }
@@ -139,7 +140,8 @@ export async function updateLocation(formData: FormData): Promise<void> {
 export async function addLocation(formData: FormData): Promise<void> {
   const next = safeNext(formData.get("next"));
   // Текст ошибки — на языке сотрудника (?locErr / ?checkErr показываются как есть).
-  const ae = kamen[await getLocale()].actErr;
+  const locale = await getLocale();
+  const ae = kamen[locale].actErr;
 
   // R2 — DEFENSE-IN-DEPTH (первый оператор): локацию заводит только склад.
   await requireCapabilityOrRedirect(
@@ -158,7 +160,7 @@ export async function addLocation(formData: FormData): Promise<void> {
     slabsHere: String(formData.get("slabsHere") ?? ""),
     areaHereM2: String(formData.get("areaHereM2") ?? ""),
     note: String(formData.get("note") ?? ""),
-  });
+  }, locale);
   if (!result.ok) {
     redirect(`${next}?locErr=${encodeURIComponent(result.error)}`);
   }
@@ -226,7 +228,8 @@ export async function addLocation(formData: FormData): Promise<void> {
 export async function moveQty(formData: FormData): Promise<void> {
   const next = safeNext(formData.get("next"));
   // Текст ошибки — на языке сотрудника (?locErr / ?checkErr показываются как есть).
-  const ae = kamen[await getLocale()].actErr;
+  const locale = await getLocale();
+  const ae = kamen[locale].actErr;
 
   // R2 — DEFENSE-IN-DEPTH (первый оператор): перенос делает только склад.
   await requireCapabilityOrRedirect(
@@ -276,6 +279,7 @@ export async function moveQty(formData: FormData): Promise<void> {
     const result = validateQtyMove(
       { qtySlabs: qtySlabsRaw, qtyAreaM2: qtyAreaM2Raw },
       { slabsHere: sourceSlabs, areaHereM2: sourceArea },
+      locale,
     );
     if (!result.ok) {
       redirect(`${next}?locErr=${encodeURIComponent(result.error)}`);
@@ -329,7 +333,8 @@ export async function moveQty(formData: FormData): Promise<void> {
 export async function updateSlabLocation(formData: FormData): Promise<void> {
   const next = safeNext(formData.get("next"));
   // Текст ошибки — на языке сотрудника (?locErr / ?checkErr показываются как есть).
-  const ae = kamen[await getLocale()].actErr;
+  const locale = await getLocale();
+  const ae = kamen[locale].actErr;
 
   // R2 — DEFENSE-IN-DEPTH (первый оператор): локацию плиты правит только склад.
   await requireCapabilityOrRedirect(
@@ -345,7 +350,7 @@ export async function updateSlabLocation(formData: FormData): Promise<void> {
   const result = validateSlabLocation({
     block: String(formData.get("block") ?? ""),
     landmark: String(formData.get("landmark") ?? ""),
-  });
+  }, locale);
   if (!result.ok) {
     redirect(`${next}?locErr=${encodeURIComponent(result.error)}`);
   }
@@ -405,7 +410,8 @@ export async function updateSlabLocation(formData: FormData): Promise<void> {
 export async function setNeedsCheck(formData: FormData): Promise<void> {
   const next = safeNext(formData.get("next"));
   // Текст ошибки — на языке сотрудника (?locErr / ?checkErr показываются как есть).
-  const ae = kamen[await getLocale()].actErr;
+  const locale = await getLocale();
+  const ae = kamen[locale].actErr;
 
   // R2 — DEFENSE-IN-DEPTH (первый оператор): пометку ставит только склад
   // (canManageWarehouse: OWNER/WAREHOUSE). Сайт открыт («kodsiz»), поэтому

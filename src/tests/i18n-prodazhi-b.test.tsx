@@ -22,7 +22,7 @@ import { RATING_PERIODS, ratingPeriodLabel } from "@/lib/svodka-ratings";
 import { photoKindLabel, photoKindLabelRu, qrStockLabelText } from "@/lib/qr-showroom";
 import { otgruzkiMessage } from "@/i18n/otgruzki";
 import { shourumMessage } from "@/i18n/shourum";
-import { dolzhnikiMessage } from "@/i18n/dolzhniki";
+import { planClientPayment } from "@/lib/payments";
 import svodka from "@/i18n/svodka";
 
 afterEach(cleanup);
@@ -74,14 +74,12 @@ describe("dolzhniki — uz", () => {
     expect(rows[0].label).toBe("Naqd");
   });
 
-  it("тексты ошибок платежей переводятся, незнакомые — как есть", () => {
-    expect(dolzhnikiMessage("Сумма платежа — положительное число", "uz")).toBe(
-      "To‘lov summasi — musbat son",
-    );
-    expect(dolzhnikiMessage("Сумма платежа — положительное число", "ru")).toBe(
-      "Сумма платежа — положительное число",
-    );
-    expect(dolzhnikiMessage("что-то новое", "uz")).toBe("что-то новое");
+  it("ошибки раскладки платежа — сразу на языке интерфейса (payments.ts)", () => {
+    expect(planClientPayment([], 0, "uz")).toEqual({ ok: false, message: "To‘lov summasi — musbat son" });
+    expect(planClientPayment([], 0)).toEqual({
+      ok: false,
+      message: "Сумма платежа — положительное число",
+    });
   });
 });
 
@@ -109,7 +107,7 @@ describe("shourum — uz", () => {
       </LocaleProvider>,
     );
     expect(screen.getByText("Partiyadan")).toBeTruthy();
-    expect(screen.getByText("Tayyor plita")).toBeTruthy();
+    expect(screen.getByText("Plita")).toBeTruthy();
     expect(screen.queryByText("Из партии")).toBeNull();
   });
 

@@ -38,7 +38,6 @@ const ru = {
   locOk: "Локация обновлена.",
   checkOk: "Отметка «проверить» обновлена.",
   leadOk: "Заявка принята — менеджер свяжется с вами.",
-  leadStone: "Камень не найден.",
   cardOk: "Карточка обновлена.",
   cardErr: {
     denied: "Карточку правит только владелец.",
@@ -311,6 +310,32 @@ const ru = {
     slabsAbbr: (n: number) => `${n} пл.`,
     volume: "объём",
   },
+
+  // /k/<код> — блок сотрудника (карточка по QR).
+  byCode: {
+    metaTitle: "Камень по коду — Onyx",
+    eyebrow: "Onyx · карточка по коду",
+    openSearch: "Открыть «Поиск»",
+    warehouse: "Склад",
+    free: "Свободно:",
+    pieces: "бой/остатки:",
+    location: "Локация:",
+    thPattern: "Узор / партия",
+    thSlabs: "Плит",
+    thHeld: "В брони",
+    thWhere: "Где",
+    reservations: "Брони:",
+    until: (date: string) => `до ${date}`,
+    othersReservations: "Брони других менеджеров — детали у них.",
+    priceHint: "Ориентир цены:",
+    fullCard: "Полная карточка вида",
+    allReservations: "Все брони",
+    history: "История",
+    sell: "Продать",
+    reserve: "Забронировать",
+    toShowroom: "В шоу-рум",
+    toCollection: "В подборку",
+  },
 };
 
 const uz: typeof ru = {
@@ -341,7 +366,6 @@ const uz: typeof ru = {
   locOk: "Joy yangilandi.",
   checkOk: "«Tekshirish» belgisi yangilandi.",
   leadOk: "Ariza qabul qilindi — menejer siz bilan bog‘lanadi.",
-  leadStone: "Tosh topilmadi.",
   cardOk: "Kartochka yangilandi.",
   cardErr: {
     denied: "Kartochkani faqat egasi tahrirlaydi.",
@@ -591,6 +615,31 @@ const uz: typeof ru = {
     piece: "bo‘lak",
     slabsAbbr: (n: number) => `${n} plita`,
     volume: "hajm",
+  },
+
+  byCode: {
+    metaTitle: "Kod bo‘yicha tosh — Onyx",
+    eyebrow: "Onyx · kod bo‘yicha kartochka",
+    openSearch: "«Qidiruv»ni ochish",
+    warehouse: "Ombor",
+    free: "Bo‘sh:",
+    pieces: "siniq/qoldiq:",
+    location: "Joy:",
+    thPattern: "Naqsh / partiya",
+    thSlabs: "Plita",
+    thHeld: "Bronda",
+    thWhere: "Qayerda",
+    reservations: "Bronlar:",
+    until: (date: string) => `${date} gacha`,
+    othersReservations: "Boshqa menejerlarning bronlari — tafsilotlari ularda.",
+    priceHint: "Taxminiy narx:",
+    fullCard: "Tosh turining to‘liq kartochkasi",
+    allReservations: "Barcha bronlar",
+    history: "Tarix",
+    sell: "Sotish",
+    reserve: "Bron qilish",
+    toShowroom: "Shourumga",
+    toCollection: "To‘plamga",
   },
 };
 

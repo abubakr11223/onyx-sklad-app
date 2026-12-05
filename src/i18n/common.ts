@@ -85,6 +85,14 @@ const ru = {
   flashPhotoSent: "Запрос на фото отправлен складчикам",
   flashPhotoNoDelivery: "Запрос создан, но не доставлен: ни у одного складчика нет Telegram.",
   flashLeadSent: "Запрос отправлен менеджеру",
+  flashLeadStone: "Камень не найден.",
+  flashPhotoErr: {
+    denied: "Запросить фото может только менеджер или владелец",
+    noBatch: "Партия не выбрана — откройте карточку камня заново",
+    noUser: "Учётная запись не найдена — войдите снова",
+    notFound: "Партия не найдена",
+    badLocation: "Локация не относится к этой партии",
+  },
 
   // «Клиенту» — отправить фото (SharePhotoButton).
   shareToClient: "Клиенту",
@@ -103,6 +111,13 @@ const ru = {
   locLandmarkHint: "Ориентир можно не указывать — тогда камень числится за блоком целиком.",
   locNoLandmark: "— без ориентира —",
   locBlockFirst: "— сначала блок —",
+  /** Проверка локаций по карте склада (src/lib/warehouse-grid.ts). */
+  locGridNoBlock: (block: string) =>
+    `Блока «${block}» нет в карте склада. Выберите из списка — новый блок заводит владелец или зав. складом.`,
+  locGridNoLandmark: (block: string, landmark: string) =>
+    `В блоке «${block}» нет ориентира «${landmark}». Выберите из списка.`,
+  /** Запасной текст ensureFormError (src/lib/form-errors.ts). */
+  formCheck: "Проверьте поля формы",
 };
 
 const uz: typeof ru = {
@@ -177,6 +192,14 @@ const uz: typeof ru = {
   flashPhotoSent: "Foto so‘rov omborchilarga yuborildi",
   flashPhotoNoDelivery: "So‘rov yaratildi, lekin yetkazilmadi: birorta omborchida Telegram yo‘q.",
   flashLeadSent: "So‘rov menejerga yuborildi",
+  flashLeadStone: "Tosh topilmadi.",
+  flashPhotoErr: {
+    denied: "Foto so‘rashni faqat menejer yoki egasi qila oladi",
+    noBatch: "Partiya tanlanmagan — tosh kartochkasini qayta oching",
+    noUser: "Hisob topilmadi — qaytadan kiring",
+    notFound: "Partiya topilmadi",
+    badLocation: "Bu joy ushbu partiyaga tegishli emas",
+  },
 
   shareToClient: "Mijozga",
   shareCopied: "Havola nusxalandi",
@@ -187,12 +210,17 @@ const uz: typeof ru = {
 
   locBlock: "Blok",
   locGridEmpty: "Ombor xaritasi bo‘sh — bloklarni egasi yoki ombor mudiri qo‘shadi.",
-  locPickBlock: "— blokni tanlang —",
+  locPickBlock: "— tanlang —",
   locNotOnMap: "(xaritada yo‘q)",
   locLandmark: "Mo‘ljal",
   locLandmarkHint: "Mo‘ljalni ko‘rsatmasa ham bo‘ladi — unda tosh butun blokka yoziladi.",
   locNoLandmark: "— mo‘ljalsiz —",
-  locBlockFirst: "— avval blok —",
+  locBlockFirst: "Avval blok",
+  locGridNoBlock: (block: string) =>
+    `«${block}» bloki ombor xaritasida yo‘q. Ro‘yxatdan tanlang — yangi blokni egasi yoki ombor mudiri qo‘shadi.`,
+  locGridNoLandmark: (block: string, landmark: string) =>
+    `«${block}» blokida «${landmark}» mo‘ljali yo‘q. Ro‘yxatdan tanlang.`,
+  formCheck: "Forma maydonlarini tekshiring",
 };
 
 const common: Record<Locale, typeof ru> = { ru, uz };
