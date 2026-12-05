@@ -151,6 +151,13 @@ export interface QrLabel {
   thickness: string | null;
 }
 
+/**
+ * Решение владельца: напечатанная этикетка / табличка — ВСЕГДА по-русски,
+ * какой бы язык ни был у сотрудника. Это язык только самой бумаги (единицы,
+ * «Бой»/«Остаток», подсказка таблички); экран вокруг — на языке сотрудника.
+ */
+export const QR_LABEL_LOCALE: Locale = "ru";
+
 /** Строки этикетки из сырых полей. Пустое не печатаем (никаких «—» на бумаге). */
 export function formatQrLabel(input: QrLabelInput, locale: Locale = "ru"): QrLabel {
   const unit = stockLabels[locale].dimUnit;
