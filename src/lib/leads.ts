@@ -212,6 +212,49 @@ export async function recordPassiveView(
   return { id: created.id, created: true };
 }
 
+/**
+ * ТЗ №20 J (§11.2) — партнёр скачал текстуру → «Интерес: скачал текстуру».
+ * Как и просмотр: не больше одного ОТКРЫТОГО интереса на (партнёр, код
+ * текстуры). Повторное скачивание того же архива лишь освежает строку —
+ * иначе каждый клик давал новую строку в «Заявках» и новое сообщение
+ * менеджеру. Уведомлять — только при `created: true`.
+ */
+export async function recordTextureDownload(
+  db: Db,
+  input: { createdById: string; stoneTypeId: string; stoneCode: string },
+): Promise<{ id: string; created: boolean }> {
+  const open = await db.lead.findFirst({
+    where: {
+      createdById: input.createdById,
+      kind: "TEXTURE_DOWNLOAD",
+      stoneCode: input.stoneCode,
+      status: { in: ["NEW", "CONTACTED"] },
+    },
+    select: { id: true },
+    orderBy: { createdAt: "desc" },
+  });
+  if (open) {
+    await db.lead.update({
+      where: { id: open.id },
+      data: { updatedAt: new Date() },
+      select: { id: true },
+    });
+    return { id: open.id, created: false };
+  }
+  const created = await db.lead.create({
+    data: {
+      createdById: input.createdById,
+      source: "PARTNER",
+      kind: "TEXTURE_DOWNLOAD",
+      stoneTypeId: input.stoneTypeId,
+      stoneCode: input.stoneCode,
+      status: "NEW",
+    },
+    select: { id: true },
+  });
+  return { id: created.id, created: true };
+}
+
 /** Строка лида для страницы /zayavki (имена связей — плоско, только нужное). */
 export interface LeadListItem {
   id: string;
@@ -224,7 +267,15 @@ export interface LeadListItem {
   createdAt: Date;
   updatedAt: Date;
   /** null — заявка клиента без входа (source = QR_CATALOG). */
-  createdBy: { name: string; role: string; partnerType: PartnerType | null } | null;
+  createdBy: {
+    name: string;
+    role: string;
+    partnerType: PartnerType | null;
+    /** Телефон партнёра — менеджеру перезвонить (§6.8 шаг 6). */
+    phone: string | null;
+    /** Закреплённый менеджер партнёра (ему уходят уведомления). */
+    partnerManager: { id: string; name: string } | null;
+  } | null;
   stoneType: { id: string; name: string } | null;
   assignedManager: { name: string } | null;
   // ТЗ №20 H — заявка с карточки по QR.
@@ -255,7 +306,15 @@ const leadListSelect = {
   note: true,
   createdAt: true,
   updatedAt: true,
-  createdBy: { select: { name: true, role: true, partnerType: true } },
+  createdBy: {
+    select: {
+      name: true,
+      role: true,
+      partnerType: true,
+      phone: true,
+      partnerManager: { select: { id: true, name: true } },
+    },
+  },
   stoneType: { select: { id: true, name: true } },
   assignedManager: { select: { name: true } },
   source: true,
@@ -381,10 +440,18 @@ export function leadsPageWhere(args: {
   partnerType?: PartnerType;
   /** ТЗ №20 L — заявки одного партнёра (ссылка из «Партнёров»). */
   partnerId?: string;
+  /**
+   * «Мои партнёры»: заявки партнёров, закреплённых за этим менеджером
+   * (partnerManagerId) — те же, что приходят ему в Telegram.
+   */
+  partnerManagerId?: string;
 }): Prisma.LeadWhereInput | undefined {
   const parts: Prisma.LeadWhereInput[] = [];
   if (args.status) parts.push({ status: args.status });
   if (args.partnerId) parts.push({ createdById: args.partnerId });
+  if (args.partnerManagerId) {
+    parts.push({ createdBy: { role: "PARTNER", partnerManagerId: args.partnerManagerId } });
+  }
   if (args.partnerType) parts.push({ createdBy: { role: "PARTNER", partnerType: args.partnerType } });
   const base: Prisma.LeadWhereInput | undefined =
     parts.length === 0 ? undefined : parts.length === 1 ? parts[0] : { AND: parts };
@@ -405,6 +472,7 @@ export async function listLeadsPage(
     pageSize?: number;
     partnerType?: PartnerType;
     partnerId?: string;
+    partnerManagerId?: string;
   } = {},
 ): Promise<{ items: LeadListItem[]; nextCursor: string | null }> {
   const pageSize = Math.min(
@@ -426,6 +494,7 @@ export async function listLeadsPage(
       cursor,
       partnerType: opts.partnerType,
       partnerId: opts.partnerId,
+      partnerManagerId: opts.partnerManagerId,
     }),
     orderBy: LEADS_ORDER_BY,
     take: pageSize + 1,

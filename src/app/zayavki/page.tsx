@@ -9,7 +9,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { db } from "@/lib/db";
-import { getCapabilities } from "@/lib/session";
+import { getCapabilities, getCurrentUser } from "@/lib/session";
+import { loadStockLevels } from "@/lib/min-stock";
 import { formatTashkentDateTime } from "@/lib/datetime";
 import {
   LEAD_KIND_RU,
@@ -23,7 +24,14 @@ import {
   listLeadsPage,
 } from "@/lib/leads";
 import { advanceLead } from "./actions";
-import { PARTNER_TYPES, PARTNER_TYPE_RU, formatDueDate, isPartnerType } from "@/lib/partners";
+import {
+  PARTNER_TYPES,
+  PARTNER_TYPE_RU,
+  formatDueDate,
+  freeStockText,
+  isPartnerType,
+  volumeAvailability,
+} from "@/lib/partners";
 import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
@@ -82,9 +90,10 @@ export default async function ZayavkiPage({
     after?: string;
     type?: string;
     partner?: string;
+    mine?: string;
   }>;
 }) {
-  const caps = await getCapabilities();
+  const [caps, me] = await Promise.all([getCapabilities(), getCurrentUser()]);
   const canSell = caps.canSell;
   if (!caps.canSeeLeads) {
     return (
@@ -106,6 +115,9 @@ export default async function ZayavkiPage({
   // ТЗ №20 L — фильтр по типу партнёра и по конкретному партнёру.
   const partnerType = isPartnerType(sp.type) ? sp.type : undefined;
   const partnerId = /^[a-z0-9]{10,40}$/i.test(sp.partner ?? "") ? sp.partner : undefined;
+  // «Мои партнёры» — заявки партнёров, закреплённых за мной (partnerManagerId):
+  // те же, что приходят мне в Telegram.
+  const mine = sp.mine === "1" && !!me;
 
   const page = await listLeadsPage(db, {
     status,
@@ -113,8 +125,19 @@ export default async function ZayavkiPage({
     pageSize: LEADS_PAGE_SIZE,
     partnerType,
     partnerId,
+    partnerManagerId: mine ? me!.id : undefined,
   });
   const leads = page.items;
+
+  // §6.8 шаг 3 — свободно сейчас по виду у открытых заявок на объём (общий
+  // расчёт остатка min-stock.ts; один запрос на страницу).
+  const stockTypeIds = leads
+    .filter((l) => l.kind === "REQUEST" && l.status !== "CLOSED" && l.stoneType)
+    .map((l) => l.stoneType!.id);
+  const free = await loadStockLevels(db, stockTypeIds).catch((e) => {
+    console.warn("[zayavki] loadStockLevels:", e);
+    return new Map<string, { slabs: number; areaM2: number }>();
+  });
 
   // Ссылка «Показать ещё» несёт фильтр, но НЕ несёт ok/error: флеш-сообщение
   // о прошлом действии не должно всплывать заново на второй странице.
@@ -123,6 +146,7 @@ export default async function ZayavkiPage({
     if (status) p.set("status", status);
     if (partnerType) p.set("type", partnerType);
     if (partnerId) p.set("partner", partnerId);
+    if (mine) p.set("mine", "1");
     if (over.after) p.set("after", over.after);
     const s = p.toString();
     return "/zayavki" + (s ? `?${s}` : "");
@@ -135,10 +159,7 @@ export default async function ZayavkiPage({
           Заявки
         </h1>
         <p className="mt-1 text-sm text-ink-2">
-          Запросы и просмотры дизайнеров-партнёров и заявки клиентов с
-          карточки по QR («QR / каталог»). «Заявка» — явный запрос; «Интерес
-          (посмотрел)» — партнёр открыл карточку, объём не заказывал. Ни один
-          интерес не теряется.
+          Заявки и интересы партнёров, заявки клиентов с QR.
         </p>
       </header>
 
@@ -180,6 +201,13 @@ export default async function ZayavkiPage({
             ))}
           </select>
         </label>
+        <label className="flex flex-col gap-1 text-sm text-ink-2">
+          Партнёры
+          <select name="mine" defaultValue={mine ? "1" : ""} className={inputClass}>
+            <option value="">Все</option>
+            <option value="1">Мои</option>
+          </select>
+        </label>
         {partnerId && <input type="hidden" name="partner" value={partnerId} />}
         <Button type="submit" variant="secondary" size="sm">
           Показать
@@ -198,6 +226,17 @@ export default async function ZayavkiPage({
         <ul className="space-y-3">
           {leads.map((l) => {
             const nextStatuses = LEAD_STATUS_FLOW[l.status];
+            const freeHere =
+              l.kind === "REQUEST" && l.stoneType ? free.get(l.stoneType.id) : undefined;
+            const freeShort =
+              !!freeHere &&
+              volumeAvailability(
+                {
+                  requestedSlabs: l.requestedSlabs,
+                  requestedAreaM2: l.requestedAreaM2 == null ? null : Number(l.requestedAreaM2),
+                },
+                freeHere,
+              ) === "short";
             return (
               <li key={l.id}>
                 <Card>
@@ -237,8 +276,16 @@ export default async function ZayavkiPage({
                         ) : (
                           <>
                             {l.createdBy?.name ?? "—"}
-                            {l.createdBy?.partnerType && (
-                              <> ({PARTNER_TYPE_RU[l.createdBy.partnerType].toLowerCase()})</>
+                            {l.createdBy?.phone && (
+                              <>
+                                {" · "}
+                                <a
+                                  href={`tel:${l.createdBy.phone.replace(/[^\d+]/g, "")}`}
+                                  className="tnum text-gold-deep hover:underline"
+                                >
+                                  {l.createdBy.phone}
+                                </a>
+                              </>
                             )}
                           </>
                         )}
@@ -246,10 +293,18 @@ export default async function ZayavkiPage({
                           <> · ведёт: {l.assignedManager.name}</>
                         )}
                       </p>
+                      {l.createdBy?.role === "PARTNER" && (
+                        <p className="text-xs text-ink-2">
+                          Менеджер партнёра: {l.createdBy.partnerManager?.name ?? "не закреплён"}
+                        </p>
+                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {l.source === "QR_CATALOG" && (
                         <Badge variant="neutral">{LEAD_SOURCE_RU.QR_CATALOG}</Badge>
+                      )}
+                      {l.createdBy?.partnerType && (
+                        <Badge variant="info">{PARTNER_TYPE_RU[l.createdBy.partnerType]}</Badge>
                       )}
                       <Badge variant={KIND_VARIANT[l.kind]}>
                         {LEAD_KIND_RU[l.kind]}
@@ -291,6 +346,13 @@ export default async function ZayavkiPage({
                             .filter(Boolean)
                             .join(" · ")
                         )}
+                      </p>
+                    )}
+                    {freeHere && (
+                      <p>
+                        <span className="text-ink-2">Свободно сейчас:</span>{" "}
+                        <span className="tnum text-ink">{freeStockText(freeHere)}</span>
+                        {freeShort && <span className="font-medium text-danger"> — меньше запроса</span>}
                       </p>
                     )}
                     {l.contact && (

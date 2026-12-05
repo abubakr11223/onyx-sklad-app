@@ -121,6 +121,112 @@ export function formatDueDate(d: Date | null): string | null {
   return d ? dayFmt.format(d) : null;
 }
 
+// ───────────── §6.8 шаг 3–4: «Система проверяет наличие» ─────────────
+
+/** Свободный остаток вида (тот же формат, что loadStockLevels в min-stock.ts). */
+export interface FreeStock {
+  slabs: number;
+  areaM2: number;
+}
+
+export type VolumeAvailability = "enough" | "short";
+
+/**
+ * Хватает ли свободного остатка на запрос. Проверяется каждое указанное
+ * поле (плиты и/или м²); не указанное не мешает. Остаток считают общие
+ * помощники (min-stock.ts) — здесь только сравнение.
+ */
+export function volumeAvailability(
+  req: { requestedSlabs: number | null; requestedAreaM2: number | null },
+  free: FreeStock,
+): VolumeAvailability {
+  const EPS = 0.0005;
+  if (req.requestedSlabs != null && req.requestedSlabs > Math.floor(free.slabs)) return "short";
+  if (req.requestedAreaM2 != null && req.requestedAreaM2 > free.areaM2 + EPS) return "short";
+  return "enough";
+}
+
+/** «12 плит · 60 м²» — свободно сейчас (для менеджера). */
+export function freeStockText(free: FreeStock): string {
+  return `${Math.max(0, Math.floor(free.slabs))} плит · ${m2Fmt.format(Math.max(0, free.areaM2))} м²`;
+}
+
+/** Повторная отправка той же заявки в этом окне — та же заявка (двойной тап). */
+export const VOLUME_REQUEST_DEDUPE_MS = 2 * 60_000;
+
+type RequestDb = Pick<PrismaClient, "lead" | "auditLog">;
+
+/**
+ * «Заявка на объём» партнёра: Lead(REQUEST, NEW) + «История» (LEAD_CREATE).
+ * Защита от двойного тапа на сервере: такая же заявка того же партнёра
+ * (камень, объём, объект, срок, комментарий) за последние 2 минуты — не
+ * создаётся второй раз, возвращается прежняя (`created: false`, без
+ * повторного уведомления). Вызывать внутри транзакции.
+ */
+export async function createVolumeRequest(
+  db: RequestDb,
+  args: {
+    partnerId: string;
+    stoneTypeId: string | null;
+    stoneCode: string | null;
+    contact: string | null;
+    value: VolumeRequestInput;
+  },
+  now: Date = new Date(),
+): Promise<{ id: string; created: boolean }> {
+  const v = args.value;
+  const dup = await db.lead.findFirst({
+    where: {
+      createdById: args.partnerId,
+      kind: "REQUEST",
+      stoneTypeId: args.stoneTypeId,
+      requestedSlabs: v.requestedSlabs,
+      requestedAreaM2: v.requestedAreaM2,
+      siteText: v.siteText,
+      dueDate: v.dueDate,
+      note: v.note,
+      createdAt: { gte: new Date(now.getTime() - VOLUME_REQUEST_DEDUPE_MS) },
+    },
+    select: { id: true },
+  });
+  if (dup) return { id: dup.id, created: false };
+
+  const created = await db.lead.create({
+    data: {
+      createdById: args.partnerId,
+      stoneTypeId: args.stoneTypeId,
+      kind: "REQUEST",
+      requestedSlabs: v.requestedSlabs,
+      requestedAreaM2: v.requestedAreaM2,
+      contact: args.contact,
+      note: v.note,
+      siteText: v.siteText,
+      dueDate: v.dueDate,
+      stoneCode: args.stoneCode,
+      status: "NEW",
+    },
+    select: { id: true },
+  });
+  // «История»: заявка партнёра (§15 «… и заявки — в Истории»).
+  await db.auditLog.create({
+    data: {
+      userId: args.partnerId,
+      action: "LEAD_CREATE",
+      entityType: "Lead",
+      entityId: created.id,
+      payload: {
+        stoneTypeId: args.stoneTypeId,
+        stoneCode: args.stoneCode,
+        requestedSlabs: v.requestedSlabs,
+        requestedAreaM2: v.requestedAreaM2,
+        siteText: v.siteText,
+        dueDate: v.dueDate?.toISOString() ?? null,
+      },
+    },
+  });
+  return { id: created.id, created: true };
+}
+
 // ───────────────────────── Telegram ─────────────────────────
 
 export interface PartnerLeadFacts {
@@ -135,6 +241,10 @@ export interface PartnerLeadFacts {
   dueDate: Date | null;
   note: string | null;
   contact: string | null;
+  /** Телефон партнёра из «Партнёров» — менеджеру перезвонить (§6.8 шаг 6). */
+  partnerPhone?: string | null;
+  /** Свободно сейчас по виду — для заявки (§6.8 шаг 3). */
+  free?: FreeStock | null;
 }
 
 function who(f: Pick<PartnerLeadFacts, "partnerName" | "partnerType">): string {
@@ -144,14 +254,20 @@ function who(f: Pick<PartnerLeadFacts, "partnerName" | "partnerType">): string {
 /** Текст уведомления менеджеру о заявке или интересе партнёра. */
 export function formatPartnerLeadNotification(f: PartnerLeadFacts): string {
   const stone = [f.stoneName ?? "камень не указан", f.stoneCode].filter(Boolean).join(" ");
-  if (f.kind === "VIEW") return `Интерес партнёра: ${who(f)} смотрит ${stone}`;
+  const phone = f.partnerPhone ? `\nТелефон: ${f.partnerPhone}` : "";
+  if (f.kind === "VIEW") return `Интерес партнёра: ${who(f)} смотрит ${stone}${phone}`;
   if (f.kind === "TEXTURE_DOWNLOAD") {
-    return `Интерес партнёра: ${who(f)} скачал текстуру ${stone} — закладывает в 3D-проект`;
+    return `Интерес партнёра: ${who(f)} скачал текстуру ${stone} — закладывает в 3D-проект${phone}`;
   }
   const lines = [
     `Заявка партнёра: ${stone}, ${volumeText(f.requestedSlabs, f.requestedAreaM2)}`,
     `Партнёр: ${who(f)}`,
   ];
+  if (f.partnerPhone) lines.push(`Телефон: ${f.partnerPhone}`);
+  if (f.free) {
+    const short = volumeAvailability(f, f.free) === "short";
+    lines.push(`Свободно сейчас: ${freeStockText(f.free)}${short ? " — меньше запроса" : ""}`);
+  }
   if (f.siteText) lines.push(`Объект: ${f.siteText}`);
   const due = formatDueDate(f.dueDate);
   if (due) lines.push(`Срок: ${due}`);
@@ -202,6 +318,7 @@ export async function notifyPartnerLeadSafe(
   db: NotifyDb,
   send: SendFn,
   leadId: string,
+  extra: { free?: FreeStock | null } = {},
 ): Promise<number> {
   try {
     const lead = await db.lead.findUnique({
@@ -217,12 +334,14 @@ export async function notifyPartnerLeadSafe(
         note: true,
         contact: true,
         stoneCode: true,
-        createdBy: { select: { name: true, role: true, partnerType: true } },
+        createdBy: { select: { name: true, role: true, partnerType: true, phone: true } },
         stoneType: { select: { name: true, code: true } },
       },
     });
     if (!lead || !lead.createdById || lead.createdBy?.role !== "PARTNER") return 0;
     const text = formatPartnerLeadNotification({
+      partnerPhone: lead.createdBy.phone ?? null,
+      free: lead.kind === "REQUEST" ? (extra.free ?? null) : null,
       kind: lead.kind,
       partnerName: lead.createdBy.name,
       partnerType: lead.createdBy.partnerType,
@@ -261,6 +380,24 @@ export interface MyLeadRow {
 }
 
 export const MY_LEADS_LIMIT = 100;
+
+/**
+ * Закреплённый менеджер партнёра — партнёру в «Мои заявки» (кому звонить).
+ * Отключённый или сменивший роль менеджер не показывается (заявки тогда идут
+ * всем менеджерам — см. partnerLeadRecipients).
+ */
+export async function loadMyManager(
+  db: Pick<PrismaClient, "user">,
+  partnerId: string,
+): Promise<{ name: string; phone: string | null } | null> {
+  const p = await db.user.findUnique({
+    where: { id: partnerId },
+    select: { partnerManager: { select: { name: true, phone: true, isActive: true, role: true } } },
+  });
+  const m = p?.partnerManager;
+  if (!m || !m.isActive || (m.role !== "MANAGER" && m.role !== "OWNER")) return null;
+  return { name: m.name, phone: m.phone };
+}
 
 /** Только свои явные заявки (интересы партнёру не показываем — это служебное). */
 export async function loadMyLeads(

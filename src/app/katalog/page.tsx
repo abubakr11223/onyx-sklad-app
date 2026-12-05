@@ -38,6 +38,7 @@ import StoneTile from "@/components/public/StoneTile";
 import Alert from "@/components/ui/Alert";
 import Button, { buttonClass } from "@/components/ui/Button";
 import { inputClass } from "@/components/ui/Field";
+import { DisclosureChevron, summaryClass } from "@/components/ui/Icons";
 
 export const dynamic = "force-dynamic";
 
@@ -154,7 +155,17 @@ export default async function CatalogPage({
       />
 
       {/* Фильтры: GET-форма — состояние в адресе, кнопка «назад» работает. */}
-      <form method="get" action="/katalog" className="rounded-card border border-line bg-marble p-4">
+      {/* Клиенту и партнёру (телефон) фильтры свёрнуты, пока не заданы: камни
+          видны сразу (ТЗ §6.8 шаг 1 «сразу видит камни в наличии»). */}
+      <details
+        open={viewer === "staff" || anyFilter || halfSize}
+        className="rounded-card border border-line bg-marble"
+      >
+      <summary className={`${summaryClass} min-h-11 px-4 text-sm font-semibold text-ink`}>
+        {[t.searchLabel, t.rockType, t.color, t.filterSize].join(" · ")}
+        <DisclosureChevron />
+      </summary>
+      <form method="get" action="/katalog" className="border-t border-line p-4">
         {/* ТЗ №20 K — правка фильтров не теряет признаки ИИ-запроса. */}
         {["ai", "tone", "pat", "vein", "tcolor"].map((k) =>
           one(k) ? <input key={k} type="hidden" name={k} value={one(k)} /> : null,
@@ -245,6 +256,7 @@ export default async function CatalogPage({
           </div>
         </div>
       </form>
+      </details>
 
       {halfSize && (
         <Alert variant="info" className="mt-4">
