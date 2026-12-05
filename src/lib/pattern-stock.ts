@@ -50,6 +50,11 @@ export interface PatternCountersInput {
   /** Габарит плиты узора, см (null — не указан, берём среднюю площадь). */
   lengthMm: number | null;
   widthMm: number | null;
+  /**
+   * ТЗ №22 — м² узора введены руками (true) или посчитаны из размера (false).
+   * Нет поля — решает сверка площади с габаритом (см. patternUnitAreaM2).
+   */
+  areaManual?: boolean;
 }
 
 /** Агрегат движений узора (как BatchRemainderAggregate, но по batchPatternId). */
@@ -72,14 +77,26 @@ export const EMPTY_PATTERN_AGGREGATE: PatternMovementAggregate = {
 };
 
 /**
- * Площадь одной плиты узора S, м². По габариту (длина × ширина), иначе
- * средняя по приёмке (areaM2 / slabsCount). 0 — посчитать нельзя.
+ * Площадь одной плиты узора S, м².
+ *
+ * W7-A B2 — по габариту (длина × ширина) только у авто-узора, чья площадь и
+ * есть плит × габарит. Если м² узора введены руками (areaManual) или
+ * areaM2 / slabsCount не совпадает с габаритом (обмер меньше номинала,
+ * округление до 0,01), S = areaM2 / slabsCount: иначе узор «5 плит, 21 м²»
+ * при габарите 4,48 м² терял свободную плиту (floor(21 / 4,48) = 4), а
+ * авто-узор 275×185×3 = 15,26 м² — тоже (floor(15,26 / 5,0875) = 2).
+ * Без габарита — та же средняя по приёмке. 0 — посчитать нельзя.
  */
 export function patternUnitAreaM2(p: PatternCountersInput): number {
-  if (p.lengthMm && p.widthMm && p.lengthMm > 0 && p.widthMm > 0) {
-    return (p.lengthMm * p.widthMm) / 10_000;
-  }
-  return p.slabsCount > 0 ? p.areaM2 / p.slabsCount : 0;
+  const avg = p.slabsCount > 0 && p.areaM2 > 0 ? p.areaM2 / p.slabsCount : 0;
+  const nominal =
+    p.lengthMm && p.widthMm && p.lengthMm > 0 && p.widthMm > 0
+      ? (p.lengthMm * p.widthMm) / 10_000
+      : 0;
+  if (nominal <= 0) return avg;
+  if (avg <= 0) return nominal;
+  if (p.areaManual === true || Math.abs(avg - nominal) > 1e-9) return avg;
+  return nominal;
 }
 
 /** Свободный (до броней/образцов) остаток узора. */
@@ -326,6 +343,7 @@ export async function loadPatternStock(
       thicknessMm: true,
       slabsCount: true,
       areaM2: true,
+      areaManual: true,
       slabsSold: true,
       areaSoldM2: true,
     },
@@ -436,6 +454,7 @@ export async function loadPatternStock(
       areaSoldM2: toNum(p.areaSoldM2) ?? 0,
       lengthMm: p.lengthMm,
       widthMm: p.widthMm,
+      areaManual: p.areaManual,
     };
     const free = computePatternFree(counters, aggs.get(p.id) ?? EMPTY_PATTERN_AGGREGATE);
     const hold = holds.get(p.id) ?? { slabs: 0, areaM2: 0 };

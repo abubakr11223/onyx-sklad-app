@@ -5,7 +5,13 @@
 import { normalizeBlockLetter } from "@/lib/block-letter";
 import { MAX_DECIMAL_12_3, parseBoundedDecimal } from "@/lib/decimal";
 import { parseMoneyField } from "@/lib/stone-edit";
-import { computeAreaM2, parseThicknessCm, roundArea2 } from "@/lib/dimensions";
+import {
+  computeAreaM2,
+  formatArea2,
+  parseThicknessCm,
+  roundArea2,
+  shareAreaM2,
+} from "@/lib/dimensions";
 import type { Locale } from "@/lib/i18n/locale";
 import priemka from "@/i18n/priemka";
 
@@ -486,6 +492,10 @@ export function validateIntake(input: IntakeInput, locale: Locale = "ru"): Intak
   const patternsAllValid =
     !input.patternsEnabled ||
     (input.patterns.length > 0 && patterns.length === input.patterns.length);
+  // W7-A B7 — пока узоры с ошибками, производные ошибки локаций («сколько
+  // плит здесь», «м² для весь приход») не показываем: их значения подставятся
+  // из узоров, когда узоры станут верными. Настоящая ошибка — в узоре.
+  const patternsPending = input.patternsEnabled && !patternsAllValid;
   let allRowsValid = input.locations.length > 0;
   input.locations.forEach((loc, i) => {
     // ТЗ №7 §2 (BUG-01) — единый алфавит/регистр буквы блока (кир/лат дубли).
@@ -535,7 +545,9 @@ export function validateIntake(input: IntakeInput, locale: Locale = "ru"): Intak
         (key) => patterns[Number(key)]?.slabs ?? null,
       );
     }
-    if (slabsHere === null && slabsRequired) {
+    const derivedPending =
+      patternsPending && (patternIdx !== null || wholeBatchRow);
+    if (slabsHere === null && slabsRequired && !derivedPending) {
       errors[`loc-${i}-slabsHere`] = v.slabsHereRequired;
     } else if (slabsHere === undefined) {
       errors[`loc-${i}-slabsHere`] = v.positiveInt;
@@ -554,8 +566,7 @@ export function validateIntake(input: IntakeInput, locale: Locale = "ru"): Intak
       typeof slabsHere === "number"
     ) {
       const p = patterns[patternIdx];
-      areaHereM2 =
-        Math.round(((p.areaM2 * slabsHere) / p.slabs) * 1000) / 1000;
+      areaHereM2 = shareAreaM2(p.areaM2, p.slabs, slabsHere);
     } else {
       areaHereM2 = parsePositiveDecimal(loc.areaHereM2);
       // §5 — единственная локация: вся площадь партии лежит здесь.
@@ -566,13 +577,26 @@ export function validateIntake(input: IntakeInput, locale: Locale = "ru"): Intak
       ) {
         areaHereM2 = areaTotalM2;
       }
+      // W7-A B8 — однородная партия в нескольких местах: пусто = авто,
+      // м² здесь = плит здесь × м² одной плиты (площадь партии / плит).
+      // Введённое руками — как ввели (сверка суммы ниже).
+      if (
+        areaHereM2 === null &&
+        !input.patternsEnabled &&
+        typeof slabsHere === "number" &&
+        typeof slabsTotal === "number" &&
+        typeof areaTotalM2 === "number"
+      ) {
+        areaHereM2 = shareAreaM2(areaTotalM2, slabsTotal, slabsHere);
+      }
       if (areaHereM2 === undefined) {
         errors[`loc-${i}-areaHereM2`] = v.positiveDec;
       } else if (
         areaHereM2 === null &&
         input.patternsEnabled &&
         patternIdx === null &&
-        rawPat === ""
+        rawPat === "" &&
+        !(patternsPending && wholeBatchRow)
       ) {
         errors[`loc-${i}-areaHereM2`] =
           v.areaHereWhole;
@@ -634,19 +658,28 @@ export function validateIntake(input: IntakeInput, locale: Locale = "ru"): Intak
         if (sumSlabsLoc !== slabsTotal) {
           errors.locationsSum = v.slabsNotPlaced(sumSlabsLoc, slabsTotal);
         } else if (Math.abs(sumAreaLoc - areaTotalM2) > 0.01) {
-          errors.locationsSum = v.areaMismatch(sumAreaLoc.toFixed(2), areaTotalM2);
+          errors.locationsSum = v.areaMismatch(
+            formatArea2(sumAreaLoc),
+            formatArea2(areaTotalM2),
+          );
         }
       }
     } else if (!input.patternsEnabled) {
       // Без узоров: сверяем то, что задано на партии (минимум одно есть).
+      // W7-A B8 — м² сверяем, когда партия задана только площадью или когда
+      // мест несколько и м² есть во всех строках (пустые посчитаны выше).
       if (typeof slabsTotal === "number" && sumSlabsLoc !== slabsTotal) {
         errors.locationsSum = v.slabsNotPlaced(sumSlabsLoc, slabsTotal);
       } else if (
-        slabsTotal === null &&
         typeof areaTotalM2 === "number" &&
+        (slabsTotal === null ||
+          (locations.length > 1 && locations.every((l) => l.areaHereM2 !== null))) &&
         Math.abs(sumAreaLoc - areaTotalM2) > 0.01
       ) {
-        errors.locationsSum = v.areaMismatch(sumAreaLoc.toFixed(2), areaTotalM2);
+        errors.locationsSum = v.areaMismatch(
+          formatArea2(sumAreaLoc),
+          formatArea2(areaTotalM2),
+        );
       }
     }
   }

@@ -12,7 +12,14 @@ import priemka from "@/i18n/priemka";
 import type { PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
 import { lockBatchForUpdate } from "@/lib/batch-lock";
-import { thicknessToNumber } from "@/lib/dimensions";
+import {
+  computeAreaM2,
+  formatArea2,
+  roundArea2,
+  shareAreaM2,
+  thicknessToNumber,
+} from "@/lib/dimensions";
+import { loadPatternStock } from "@/lib/pattern-stock";
 import {
   EMPTY_AGGREGATE,
   EMPTY_HOLD,
@@ -428,6 +435,31 @@ export async function applyBatchEdit(
       }),
     };
 
+    // W7-A B3 — авто-узор (areaManual = false): сменили размер → м² узора
+    // пересчитываем здесь же, кто бы ни правил размер (размеры правит и
+    // склад). Плиты — новые у владельца, текущие у остальных (количество
+    // меняет только владелец). Ручные / старые узоры (areaManual ≠ false) —
+    // как были. Пересчитанные id — в autoPatArea (это не «правка количества»).
+    const autoPatArea = new Map<string, number>();
+    const oldPatById = new Map(batch.patterns.map((p) => [p.id, p]));
+    input = {
+      ...input,
+      patterns: input.patterns.map((p) => {
+        const old = oldPatById.get(p.id);
+        if (!old || old.areaManual !== false) return p;
+        // Владелец сам выбрал «Вручную/Авто» (форма уже посчитала авто).
+        if (input.canEditQuantity && p.areaManual !== undefined) return p;
+        const sizeChanged = p.lengthMm !== old.lengthMm || p.widthMm !== old.widthMm;
+        if (!sizeChanged) return p;
+        const slabs = input.canEditQuantity ? p.slabsCount : old.slabsCount;
+        const a = computeAreaM2(p.lengthMm, p.widthMm, slabs);
+        if (a === null) return p;
+        const r = roundArea2(a);
+        autoPatArea.set(p.id, r);
+        return { ...p, areaM2: r };
+      }),
+    };
+
     const derived = patternDerivedTotals(
       batch.patterns.map((p) => ({
         id: p.id,
@@ -436,18 +468,54 @@ export async function applyBatchEdit(
       })),
       input.patterns,
     );
-    const qty: { slabsTotal: number | null; areaTotalM2: number | null } =
+    // Не-владелец: плиты партии те же; м² партии сдвигаются ровно на
+    // пересчёт авто-узоров (итог = Σ узоров сохраняется), остальное — как было.
+    let autoDelta = 0;
+    for (const [id, r] of autoPatArea) {
+      autoDelta += r - Number(oldPatById.get(id)!.areaM2);
+    }
+    let qty: { slabsTotal: number | null; areaTotalM2: number | null } =
       derived === null
         ? { slabsTotal: input.slabsTotal, areaTotalM2: input.areaTotalM2 }
         : input.canEditQuantity
           ? derived
-          : { slabsTotal: batch.slabsTotal, areaTotalM2: curArea };
+          : {
+              slabsTotal: batch.slabsTotal,
+              areaTotalM2:
+                curArea === null
+                  ? null
+                  : Math.round((curArea + autoDelta) * 1000) / 1000,
+            };
+    // Пересчёт м² из-за размера (не ручная правка количества) — разрешён всем,
+    // кто правит размеры.
+    let autoQty = derived !== null && !input.canEditQuantity && autoPatArea.size > 0;
+
+    // W7-A B3 (однородная партия) — то же для площади партии «Авто»: склад
+    // сменил длину/ширину → м² = плит × новый размер. Форма склада показывает
+    // этот пересчёт; прислать можно текущую площадь или пересчитанную.
+    if (
+      derived === null &&
+      !input.canEditQuantity &&
+      batch.areaManual === false &&
+      batch.slabsTotal !== null &&
+      (input.lengthMm !== batch.lengthMm || input.widthMm !== batch.widthMm) &&
+      input.slabsTotal === batch.slabsTotal
+    ) {
+      const a = computeAreaM2(input.lengthMm, input.widthMm, batch.slabsTotal);
+      if (a !== null) {
+        const r = roundArea2(a);
+        if (sameNum(input.areaTotalM2, curArea) || sameNum(input.areaTotalM2, r)) {
+          qty = { slabsTotal: batch.slabsTotal, areaTotalM2: r };
+          autoQty = true;
+        }
+      }
+    }
 
     const qtyChanging =
       batch.slabsTotal !== qty.slabsTotal ||
       !sameNum(curArea, qty.areaTotalM2);
 
-    if (qtyChanging && !input.canEditQuantity) {
+    if (qtyChanging && !input.canEditQuantity && !autoQty) {
       throw new BatchEditError(
         "FORBIDDEN_QTY",
         b.ownerQty,
@@ -457,7 +525,7 @@ export async function applyBatchEdit(
 
     // Pattern quantity changes also require owner.
     const existingPat = new Map(batch.patterns.map((p) => [p.id, p]));
-    for (const p of input.patterns) {
+    for (const [pi, p] of input.patterns.entries()) {
       const old = existingPat.get(p.id);
       if (!old) {
         throw new BatchEditError(
@@ -467,14 +535,16 @@ export async function applyBatchEdit(
         );
       }
       const oldArea = Number(old.areaM2);
+      const areaChangedByHand =
+        Math.abs(oldArea - p.areaM2) > 1e-9 && !autoPatArea.has(p.id);
       if (
-        (old.slabsCount !== p.slabsCount || Math.abs(oldArea - p.areaM2) > 1e-9) &&
+        (old.slabsCount !== p.slabsCount || areaChangedByHand) &&
         !input.canEditQuantity
       ) {
         throw new BatchEditError(
           "FORBIDDEN_QTY",
           b.ownerPatternQty,
-          "patterns",
+          old.slabsCount !== p.slabsCount ? `pat-${pi}-slabs` : `pat-${pi}-area`,
         );
       }
       // Pattern sold floor
@@ -482,16 +552,40 @@ export async function applyBatchEdit(
         throw new BatchEditError(
           "BELOW_FLOOR",
           b.patSlabsFloor(old.description, old.slabsSold),
-          "patterns",
+          `pat-${pi}-slabs`,
         );
       }
       const soldArea = Number(old.areaSoldM2);
       if (p.areaM2 + 1e-9 < soldArea) {
         throw new BatchEditError(
           "BELOW_FLOOR",
-          b.patAreaFloor(old.description, soldArea),
-          "patterns",
+          b.patAreaFloor(old.description, formatArea2(soldArea)),
+          `pat-${pi}-area`,
         );
+      }
+    }
+
+    // W7-A B3 — м² узора уменьшаются (новый размер или ручная правка): не
+    // ниже уже занятого — продано, выделено/бой и в бронях/образцах этого
+    // узора. Остаток узора — из общего расчёта (pattern-stock), не свой.
+    const shrinking = [...input.patterns.entries()].filter(([, p]) => {
+      const old = existingPat.get(p.id);
+      return old !== undefined && p.areaM2 < Number(old.areaM2) - 1e-9;
+    });
+    if (shrinking.length > 0) {
+      const stock = await loadPatternStock(tx, [batch.id]);
+      for (const [pi, p] of shrinking) {
+        const ps = stock.get(p.id);
+        if (!ps) continue;
+        const old = existingPat.get(p.id)!;
+        const used = Number(old.areaM2) - (ps.areaFreeM2 - ps.hold.areaM2);
+        if (p.areaM2 + 1e-9 < used) {
+          throw new BatchEditError(
+            "BELOW_FLOOR",
+            b.patAreaHeld(old.description, formatArea2(p.areaM2), formatArea2(used)),
+            autoPatArea.has(p.id) ? `pat-${pi}-len` : `pat-${pi}-area`,
+          );
+        }
       }
     }
 
@@ -517,6 +611,30 @@ export async function applyBatchEdit(
         );
       }
     }
+
+    // ── W7-A B6 — м² в строке локации: пусто → авто, как в приёмке: доля
+    // м² узора (строка с узором) или партии (однородная партия) по плитам.
+    // «Весь приход» в партии с узорами считать не из чего — как ввели.
+    const finalPat = new Map(
+      batch.patterns.map((p) => [p.id, { slabs: p.slabsCount, area: Number(p.areaM2) }]),
+    );
+    for (const p of input.patterns) {
+      finalPat.set(p.id, { slabs: p.slabsCount, area: p.areaM2 });
+    }
+    input = {
+      ...input,
+      locations: input.locations.map((l) => {
+        if (l.areaHereM2 !== null || l.slabsHere === null) return l;
+        let a: number | null = null;
+        if (l.batchPatternId) {
+          const fp = finalPat.get(l.batchPatternId);
+          a = fp ? shareAreaM2(fp.area, fp.slabs, l.slabsHere) : null;
+        } else if (batch.patterns.length === 0) {
+          a = shareAreaM2(qty.areaTotalM2, qty.slabsTotal, l.slabsHere);
+        }
+        return a === null ? l : { ...l, areaHereM2: a };
+      }),
+    };
 
     // ── ТЗ №18 §4 — сверка раскладки при правке (та же, что в приёмке, но
     // терпимо к незаполненным строкам: «плит здесь» в правке необязательно,
@@ -564,7 +682,7 @@ export async function applyBatchEdit(
         if (Math.abs(sumArea - qty.areaTotalM2) > 0.01) {
           throw new BatchEditError(
             "INVALID_INPUT",
-            b.areaSumMismatch(sumArea.toFixed(2), qty.areaTotalM2),
+            b.areaSumMismatch(formatArea2(sumArea), formatArea2(qty.areaTotalM2)),
             "locations",
           );
         }
@@ -924,21 +1042,21 @@ export function parseLocationRow(
   locale: Locale = "ru",
 ):
   | { ok: true; data: BatchEditInput["locations"][number] }
-  | { ok: false; message: string } {
+  | { ok: false; message: string; field: "block" | "slabs" | "area" } {
   const b = priemka[locale].be;
   const block = normalizeBlockLetter(raw.block);
   // ТЗ №18 §2 — ориентир необязателен (пусто = адрес до уровня блока).
   const landmark = raw.landmark.trim();
   if (!block) {
-    return { ok: false, message: b.locBlock };
+    return { ok: false, message: b.locBlock, field: "block" };
   }
   const slabsHere = parseQuantityField(raw.slabsHere, "int");
   if (slabsHere === undefined) {
-    return { ok: false, message: b.locSlabs };
+    return { ok: false, message: b.locSlabs, field: "slabs" };
   }
   const areaHere = parseQuantityField(raw.areaHereM2, "decimal");
   if (areaHere === undefined) {
-    return { ok: false, message: b.locArea };
+    return { ok: false, message: b.locArea, field: "area" };
   }
   return {
     ok: true,

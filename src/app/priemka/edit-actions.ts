@@ -176,7 +176,14 @@ export async function submitBatchEdit(
       locale,
     );
     if (!parsed.ok) {
-      errors[`loc-${i}`] = parsed.message;
+      // W7-A B5 — ошибка у своего поля строки (блок / плиты / м²).
+      const key =
+        parsed.field === "slabs"
+          ? `loc-${i}-slabs`
+          : parsed.field === "area"
+            ? `loc-${i}-area`
+            : `loc-${i}`;
+      errors[key] = parsed.message;
       continue;
     }
     locations.push({
@@ -234,7 +241,12 @@ export async function submitBatchEdit(
         patManual = true;
       }
     }
-    if (ar === null || ar === undefined) {
+    // W7-A B7 — «Авто» не из чего посчитать, потому что ошибка в размере или
+    // плитах: настоящая ошибка — там, вторую строку про м² не показываем.
+    const areaDerived =
+      patManual === false &&
+      (len === undefined || wid === undefined || sc === null || sc === undefined);
+    if ((ar === null || ar === undefined) && !areaDerived) {
       errors[`pat-${i}-area`] = ea.patArea;
     }
     if (

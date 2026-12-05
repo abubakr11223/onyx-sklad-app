@@ -127,9 +127,11 @@ export function areaDiscrepancyPct(
 
 /**
  * ТЗ №22 A1 — площадь из размеров: плит × длина × ширина (см) / 10 000, м².
- * null — пока ВСЕ три не заданы положительными числами (поле площади пустое).
- * Внутри не округляет (округление — только при показе и сохранении, roundArea2).
- * Принимает и запятую, и точку.
+ * null — пока ВСЕ три не заданы положительными ЦЕЛЫМИ числами (поле площади
+ * пустое). W7-A B9: плиты — штуки, длина и ширина — целые см (как в
+ * parsePositiveInt приёмки); «2,5» плиты или «280,5» см → null, а не площадь
+ * из дроби. Внутри не округляет (округление — только при показе и
+ * сохранении, roundArea2).
  */
 export function computeAreaM2(
   lengthCm: string | number | null | undefined,
@@ -137,13 +139,39 @@ export function computeAreaM2(
   slabs: string | number | null | undefined,
 ): number | null {
   const nums = [lengthCm, widthCm, slabs].map((raw) => {
-    if (typeof raw === "number") return raw;
-    const s = (raw ?? "").trim().replace(",", ".");
-    return /^\d+(\.\d+)?$/.test(s) ? Number(s) : 0;
+    if (typeof raw === "number") return Number.isInteger(raw) ? raw : NaN;
+    const s = (raw ?? "").trim();
+    return /^\d+$/.test(s) ? Number(s) : NaN;
   });
-  if (nums.some((n) => !Number.isFinite(n) || !(n > 0))) return null;
+  if (nums.some((n) => !Number.isSafeInteger(n) || n <= 0)) return null;
   const [L, W, N] = nums;
   return areaM2FromCm(L, W) * N;
+}
+
+/**
+ * W7-A B6/B8 — м² в одной локации: доля площади партии/узора по числу плит
+ * (area × slabsHere / slabs), 3 знака (Decimal(12,3)). Доля, а не
+ * «плит × L × W»: для авто-площади это то же число (площадь = плит × L × W),
+ * а для ручной — ровно площадь/плит; и сумма по локациям сходится с итогом
+ * без накопления округлений. null — посчитать не из чего.
+ */
+export function shareAreaM2(
+  areaM2: number | null | undefined,
+  slabs: number | null | undefined,
+  slabsHere: number | null | undefined,
+): number | null {
+  if (
+    typeof areaM2 !== "number" ||
+    typeof slabs !== "number" ||
+    typeof slabsHere !== "number" ||
+    !Number.isFinite(areaM2) ||
+    !(areaM2 > 0) ||
+    !(slabs > 0) ||
+    !(slabsHere >= 0)
+  ) {
+    return null;
+  }
+  return Math.round(((areaM2 * slabsHere) / slabs) * 1000) / 1000;
 }
 
 /** ТЗ №22 — округление площади до 2 знаков (показ и сохранение). */

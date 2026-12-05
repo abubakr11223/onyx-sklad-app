@@ -241,7 +241,7 @@ describe("IntakeForm — черновик и hydrated-гейт", () => {
     expect(desc.value).toBe("");
     expect((screen.getByPlaceholderText("95") as HTMLInputElement).value)
       .toBe("");
-    for (const ph of ["280", "160", "2 или 1,8"]) {
+    for (const ph of ["280", "160", "1,8"]) {
       expect((screen.getByPlaceholderText(ph) as HTMLInputElement).value).toBe("");
     }
 

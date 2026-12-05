@@ -79,9 +79,9 @@ describe("приёмка (priemka)", () => {
 
   it("parseLocationRow (правка партии) — uz", () => {
     const r = parseLocationRow({ block: "", landmark: "", slabsHere: "", areaHereM2: "" }, "uz");
-    expect(r).toEqual({ ok: false, message: "Joy: blokni kiriting" });
+    expect(r).toEqual({ ok: false, message: "Joy: blokni kiriting", field: "block" });
     const ru = parseLocationRow({ block: "", landmark: "", slabsHere: "", areaHereM2: "" });
-    expect(ru).toEqual({ ok: false, message: "Локация: укажите блок" });
+    expect(ru).toEqual({ ok: false, message: "Локация: укажите блок", field: "block" });
   });
 
   it("AreaHint рисуется на узбекском внутри LocaleProvider", () => {
