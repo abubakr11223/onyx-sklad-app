@@ -296,7 +296,7 @@ export default function ShowroomSellDialog({
             </Alert>
           )}
           {bannerMessages.length > 0 && (
-            <Alert variant="danger" title="Проверьте форму">
+            <Alert variant="danger" title="Продажа не оформлена">
               {bannerMessages.map((msg) => (
                 <p key={msg} className="text-sm">
                   {msg}
@@ -466,8 +466,7 @@ export default function ShowroomSellDialog({
                 {nameHint && nameHint.length > 0 && (
                   <Alert variant="warning" title="Есть клиент с таким именем" className="mt-1">
                     <p className="text-sm">
-                      Проверьте телефон: если это он — выберите. Если другой человек —
-                      «Всё равно создать».
+                      Если это другой человек — нажмите «Всё равно создать».
                     </p>
                     <ul className="mt-2 flex flex-col gap-2">
                       {nameHint.map((c) => (
@@ -620,7 +619,7 @@ export default function ShowroomSellDialog({
                   value={debtDueDate}
                   onChange={(ev) => setDebtDueDate(ev.target.value)}
                   error={e.debtDueDate}
-                  hint="Необязательно, но желательно"
+                  hint="Необязательно"
                 />
                 <Field
                   id={`sell-debtComment-${unitId}`}

@@ -123,9 +123,9 @@ describe("findOwnActiveVolumeReservations — свои активные брон
 
 describe("formatHoldQty — компактный объём hold'а", () => {
   it("плиты / м² / оба / ноль", () => {
-    expect(formatHoldQty(3, 0)).toBe("3 плит");
+    expect(formatHoldQty(3, 0)).toBe("3 пл.");
     expect(formatHoldQty(0, 12.5)).toBe("≈12,5 м²");
-    expect(formatHoldQty(3, 12.5)).toBe("3 плит · ≈12,5 м²");
+    expect(formatHoldQty(3, 12.5)).toBe("3 пл. · ≈12,5 м²");
     expect(formatHoldQty(0, 0)).toBe("0");
   });
 });

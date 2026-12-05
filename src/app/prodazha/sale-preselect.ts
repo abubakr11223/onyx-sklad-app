@@ -96,7 +96,7 @@ export function resolveSalePreselect(args: {
       ok: false,
       reason: "needs_check",
       message:
-        "Этот камень помечен «требует проверки» — сначала снимите пометку на складе, затем продавайте.",
+        "Камень помечен «требует проверки» — сначала снимите пометку на складе.",
     };
   }
 
@@ -106,8 +106,8 @@ export function resolveSalePreselect(args: {
       reason: "sold",
       message:
         args.kind === "SLAB"
-          ? "Эта плита уже продана — выбрать другую."
-          : "Этот кусок уже продан — выбрать другой.",
+          ? "Эта плита уже продана — выберите другую."
+          : "Этот кусок уже продан — выберите другой.",
     };
   }
 
@@ -135,7 +135,7 @@ export function resolveSalePreselect(args: {
       ok: false,
       reason: "sample",
       message:
-        "Камень выдан как образец — продажа через «Образцы» (оформить продажу) или сначала верните образец.",
+        "Камень выдан как образец — продайте его в разделе «Образцы».",
     };
   } else if (unit.status === "SHOWROOM") {
     // TZ №15: not ordinarily sellable from /prodazha picker — use /shourum.
@@ -144,7 +144,7 @@ export function resolveSalePreselect(args: {
       ok: false,
       reason: "showroom",
       message:
-        "Камень в шоу-руме — продажа через раздел «Шоу-рум» («Продать из шоу-рума»).",
+        "Камень в шоу-руме — продайте его в разделе «Шоу-рум».",
     };
   } else if (unit.status !== "AVAILABLE") {
     return {
@@ -154,8 +154,8 @@ export function resolveSalePreselect(args: {
         unit.status === "BROKEN_OFFCUT"
           ? "Плита уже переведена в бой/остаток — продажа целиком недоступна."
           : unit.status === "RETURNED"
-            ? "Камень в статусе «возврат» — сначала проверка, затем продажа."
-            : "Камень недоступен для продажи (статус: " + unit.status + ").",
+            ? "Камень в статусе «возврат» — сначала подтвердите проверку."
+            : "Камень недоступен для продажи.",
     };
   }
 
@@ -182,7 +182,7 @@ export function salePreselectAlert(
   }
   return {
     variant: "danger",
-    title: "Не удалось открыть выбран",
+    title: "Не удалось выбрать камень",
     body: result.message ?? "Ссылка на продажу недействительна.",
   };
 }

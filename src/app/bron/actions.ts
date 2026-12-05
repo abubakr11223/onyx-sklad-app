@@ -100,7 +100,7 @@ export async function createReservation(
   const managerId = await currentActorId();
   if (!managerId) {
     return {
-      errors: { form: "Менеджер не найден — выполните заполнение базы (seed)" },
+      errors: { form: "Менеджер не найден — войдите снова" },
       alternatives: emptyAlts(),
     };
   }
@@ -206,7 +206,7 @@ export async function cancelReservationAction(formData: FormData): Promise<void>
 
   const managerId = await currentActorId();
   if (!managerId) {
-    redirect(`/bron?err=${encodeURIComponent("Менеджер не найден (seed)")}`);
+    redirect(`/bron?err=${encodeURIComponent("Менеджер не найден — войдите снова")}`);
   }
 
   let errMsg: string | null = null;

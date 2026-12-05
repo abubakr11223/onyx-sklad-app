@@ -35,6 +35,7 @@ import {
   type RatingSort,
 } from "@/lib/svodka-ratings";
 import type { MoneyCurrency } from "@/lib/clients";
+import { countRu } from "@/lib/list-summary";
 
 export const dynamic = "force-dynamic";
 
@@ -344,8 +345,8 @@ function RatingSection({
           </div>
         )}
         <p className="text-xs text-ink-2">
-          Период: {periodCaption(period)}.{scopeOwn ? " Только ваши клиенты." : ""} Возвраты
-          не входят; сум и $ не складываются. Долг — текущий остаток.
+          Период: {periodCaption(period)}.{scopeOwn ? " Только ваши клиенты." : ""} Без
+          возвратов. Долг — текущий остаток.
         </p>
       </Card>
       {rows.length === 0 ? (
@@ -440,9 +441,7 @@ function ManagersSection({ rows, period }: { rows: ManagerSalesRow[]; period: Ra
     <section className="mb-6">
       <h2 className="mb-1 text-base font-semibold text-ink">Продажи по менеджерам</h2>
       <p className="mb-2 text-xs text-ink-2">
-        Период: {periodCaption(period)} (переключатель — в рейтинге выше). «Сумма» — продажи
-        периода без возвратов; «Собрано» — платежи за период минус возвраты денег, по продажам
-        менеджера; продажа в долг попадает в «собрано» по мере оплаты.
+        Период: {periodCaption(period)}. «Собрано» — платежи за период минус возвраты денег.
       </p>
       {rows.length === 0 ? (
         <p className="text-sm text-ink-2">Нет продаж и платежей за период.</p>
@@ -521,9 +520,7 @@ function AiQueriesSection({
     <section className="mb-6">
       <h2 className="mb-1 text-base font-semibold text-ink">ИИ-поиск: что ищут</h2>
       <p className="mb-2 text-xs text-ink-2">
-        Период: {periodCaption(period)} (переключатель — в рейтинге выше). Запросов: {data.total}, из
-        них по фото: {data.photoCount}. «Нет на складе» — в последний раз по запросу не нашлось
-        камня в наличии.
+        Период: {periodCaption(period)}. Запросов: {data.total}, из них по фото: {data.photoCount}.
       </p>
       {data.rows.length === 0 ? (
         <p className="text-sm text-ink-2">За период текстовых ИИ-запросов не было.</p>
@@ -596,15 +593,13 @@ function PartnersSection({ rows, period }: { rows: PartnerSummaryRow[]; period: 
     <section className="mb-6">
       <h2 className="mb-1 text-base font-semibold text-ink">Партнёры</h2>
       <p className="mb-2 text-xs text-ink-2">
-        Период: {periodCaption(period)} (переключатель — в рейтинге выше). «Заявки» — заявки на
-        объём; «Интересы» — просмотры карточек и скачанные текстуры; «Продажи» — оформленные из
-        заявок партнёра (сумма без возвратов, сум и $ отдельно).
+        Период: {periodCaption(period)}. «Интересы» — просмотры карточек и скачанные текстуры.
       </p>
       {rows.length === 0 ? (
         <p className="text-sm text-ink-2">
           Партнёров пока нет —{" "}
           <Link href="/partnery" className="text-honey-ink underline">
-            завести
+            добавить
           </Link>
           .
         </p>
@@ -693,8 +688,7 @@ function TopScansSection({ rows, period }: { rows: TopScanRow[]; period: RatingP
     <section className="mb-6">
       <h2 className="mb-1 text-base font-semibold text-ink">Чаще всего сканируют</h2>
       <p className="mb-2 text-xs text-ink-2">
-        Период: {periodCaption(period)} (переключатель — в рейтинге выше). Открытия
-        карточки по QR клиентами и партнёрами; сотрудники не считаются.
+        Период: {periodCaption(period)}. Сканы сотрудников не считаются.
       </p>
       {rows.length === 0 ? (
         <p className="text-sm text-ink-2">За период карточки по QR не открывали.</p>
@@ -852,9 +846,6 @@ export default async function SvodkaPage({
       <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
         <header className="mb-4">
           <h1 className="text-display font-semibold text-ink">Сводка</h1>
-          <p className="mt-1 text-sm text-ink-2">
-            Рейтинг ваших клиентов. Возвраты не входят. UZS и USD — отдельно.
-          </p>
         </header>
         <RatingSection {...ratingProps} />
       </main>
@@ -871,9 +862,6 @@ export default async function SvodkaPage({
     <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
       <header className="mb-4">
         <h1 className="text-display font-semibold text-ink">Сводка владельца</h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Топы и B2B/B2C за период. Возвраты не входят. UZS и USD — отдельно.
-        </p>
       </header>
 
       <Card className="mb-4">
@@ -905,8 +893,7 @@ export default async function SvodkaPage({
           <Button type="submit">Показать</Button>
         </form>
         <p className="mt-2 text-xs text-ink-2">
-          Период: {ruDate(period.fromISO)} — {ruDate(period.toISO)}. По
-          умолчанию — текущий месяц.
+          Период: {ruDate(period.fromISO)} — {ruDate(period.toISO)}.
         </p>
       </Card>
 
@@ -929,7 +916,7 @@ export default async function SvodkaPage({
             <KpiMoney rows={segments.b2b.totals} />
             <p className="mt-1 text-sm text-ink-2">
               {formatVolumeLine(segments.b2b.volume) ?? "объём: —"} ·{" "}
-              {segments.b2b.volume.saleCount} продаж
+              {countRu(segments.b2b.volume.saleCount, "продажа", "продажи", "продаж")}
             </p>
           </Card>
           <Card>
@@ -942,14 +929,15 @@ export default async function SvodkaPage({
             <KpiMoney rows={segments.b2c.totals} />
             <p className="mt-1 text-sm text-ink-2">
               {formatVolumeLine(segments.b2c.volume) ?? "объём: —"} ·{" "}
-              {segments.b2c.volume.saleCount} продаж
+              {countRu(segments.b2c.volume.saleCount, "продажа", "продажи", "продаж")}
             </p>
           </Card>
         {segments.unlinked.volume.saleCount > 0 && (
           <p className="text-sm text-ink-2 sm:col-span-3">
             Без карточки клиента:{" "}
             <MoneyLines rows={segments.unlinked.totals} /> ·{" "}
-            {segments.unlinked.volume.saleCount} продаж (не в B2B/B2C)
+            {countRu(segments.unlinked.volume.saleCount, "продажа", "продажи", "продаж")} (не в
+            B2B/B2C)
           </p>
         )}
       </section>
@@ -1041,11 +1029,9 @@ export default async function SvodkaPage({
         )}
       </section>
 
-      <p className="text-center text-xs text-ink-2">
-        {formatCurrencySummaryLine(grandTotals)
-          ? "Суммы пересчитываются из продаж; возврат уменьшает итоги."
-          : "Нет данных за выбранный период."}
-      </p>
+      {!formatCurrencySummaryLine(grandTotals) && (
+        <p className="text-center text-xs text-ink-2">Нет данных за выбранный период.</p>
+      )}
     </main>
   );
 }

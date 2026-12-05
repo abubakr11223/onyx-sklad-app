@@ -16,7 +16,7 @@ import ConfirmSubmitButton from "@/components/ConfirmSubmitButton";
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
 import Alert from "@/components/ui/Alert";
-import Button, { buttonClass } from "@/components/ui/Button";
+import Button from "@/components/ui/Button";
 
 export const dynamic = "force-dynamic";
 
@@ -53,7 +53,7 @@ export default async function CollectionStaffPage({
       </p>
       <header className="mb-4">
         <p className="text-xs font-medium text-ink-2">
-          Подборка для клиента
+          Подборка
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <h1 className="text-display font-semibold text-ink">{c.title}</h1>
@@ -69,7 +69,7 @@ export default async function CollectionStaffPage({
               ·{" "}
             </>
           ) : null}
-          Собрал(а): {c.managerName} · {formatTashkentDate(c.createdAt)}
+          Менеджер: {c.managerName} · {formatTashkentDate(c.createdAt)}
           {c.closedAt && <> · закрыта {formatTashkentDate(c.closedAt)}</>}
         </p>
       </header>
@@ -88,8 +88,7 @@ export default async function CollectionStaffPage({
       <Card className="mb-4">
         <h2 className="text-base font-semibold text-ink">Ссылка для клиента</h2>
         <p className="mt-1 text-sm text-ink-2">
-          Бессрочная, без входа. Клиент видит камни без цен и остатков, ставит «Нравится» и
-          оставляет заявку.{" "}
+          Без входа и срока. Клиент видит камни без цен, ставит «Нравится» и оставляет заявку.{" "}
           <Link href={path} className="font-semibold text-gold-deep underline">
             Открыть как клиент
           </Link>
@@ -109,8 +108,15 @@ export default async function CollectionStaffPage({
           <h2 className="text-base font-semibold text-ink">
             Камни <span className="tnum">({c.items.length})</span>
           </h2>
-          <p className="text-sm text-ink-2">
-            Нравится клиенту: <span className="tnum font-semibold text-ink">{likes}</span>
+          <p className="flex flex-wrap items-baseline gap-x-4 text-sm text-ink-2">
+            <span>
+              Нравится клиенту: <span className="tnum font-semibold text-ink">{likes}</span>
+            </span>
+            {open && c.items.length > 0 && (
+              <Link href="/katalog" className="font-semibold text-gold-deep underline">
+                Добавить из каталога
+              </Link>
+            )}
           </p>
         </div>
         {c.items.length === 0 ? (
@@ -185,8 +191,8 @@ export default async function CollectionStaffPage({
         </h2>
         <p className="mt-1 text-sm text-ink-2">
           {open
-            ? "Клиент по ссылке увидит «Подборка закрыта, свяжитесь с менеджером». Открыть снова можно в любой момент."
-            : "Клиент видит «Подборка закрыта, свяжитесь с менеджером». Можно открыть снова — ссылка та же."}
+            ? "Клиент увидит, что подборка закрыта. Открыть снова можно в любой момент."
+            : "Клиент видит, что подборка закрыта. После открытия ссылка останется прежней."}
         </p>
         <form action={setCollectionClosedAction} className="mt-3">
           <input type="hidden" name="collectionId" value={c.id} />
@@ -201,13 +207,6 @@ export default async function CollectionStaffPage({
             </Button>
           )}
         </form>
-        {open && (
-          <p className="mt-3 text-sm">
-            <Link href="/katalog" className={buttonClass("ghost", "sm")}>
-              Добавить камни из каталога
-            </Link>
-          </p>
-        )}
       </Card>
     </main>
   );

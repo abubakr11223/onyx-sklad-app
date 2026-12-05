@@ -31,8 +31,32 @@ import {
   parseReturnParts,
 } from "@/lib/sale-returns";
 import { formatLocation } from "@/lib/locations";
+import CollapsibleList from "@/components/ui/CollapsibleList";
+import { countRu, formatQtyParts } from "@/lib/list-summary";
+import type { ShipmentListLine } from "@/lib/shipments";
 
 export const dynamic = "force-dynamic";
+
+const m2Fmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 });
+
+/** Сводка строк задачи в архиве: «3 строки · 12 пл. · 40,5 м²». */
+function shipmentLinesSummary(lines: ReadonlyArray<ShipmentListLine>): string {
+  const sum = (pick: (l: ShipmentListLine) => number | null): number | null =>
+    lines.reduce<number | null>((acc, l) => {
+      const v = pick(l);
+      return v == null ? acc : (acc ?? 0) + v;
+    }, null);
+  const area = sum((l) => l.qtyOrderedAreaM2);
+  return [
+    countRu(lines.length, "строка", "строки", "строк"),
+    formatQtyParts(
+      sum((l) => l.qtyOrderedSlabs),
+      area === null ? null : Math.round(area * 1000) / 1000,
+    ),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
 export const metadata: Metadata = { title: "Отгрузки — Onyx" };
 
 type SP = Record<string, string | string[] | undefined>;
@@ -135,15 +159,11 @@ export default async function OtgruzkiPage({
     <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
       <header className="mb-6">
         <h1 className="text-display font-semibold text-ink">Отгрузки</h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Продажа уже списала камень. Здесь — факт выдачи со склада.
-        </p>
       </header>
 
       {ok === "shipped" && (
         <Alert variant="success" title="Готово" className="mb-3">
-          Отгрузка подтверждена. Статус единицы на складе не менялся (уже
-          продана).
+          Отгрузка подтверждена.
         </Alert>
       )}
       {ok === "return" && (
@@ -159,7 +179,7 @@ export default async function OtgruzkiPage({
       {/* Фото не обязано ронять отгрузку: камень уже выдан физически. Неудача
           с картинкой — предупреждение, а не ошибка (ТЗ №15 §3.3). */}
       {first(sp.warn) && (
-        <Alert variant="warning" title="Обратите внимание" className="mb-3">
+        <Alert variant="warning" title="Фото не приложено" className="mb-3">
           {first(sp.warn)}
         </Alert>
       )}
@@ -191,7 +211,6 @@ export default async function OtgruzkiPage({
               id="f-client"
               name="client"
               label="Клиент"
-              placeholder="имя содержит…"
               defaultValue={filters.client ?? ""}
             />
           </div>
@@ -299,8 +318,8 @@ export default async function OtgruzkiPage({
                         </p>
                         <p className="text-sm text-ink-2">
                           {r.destination === "REMAINDER"
-                            ? "Куда: в бой/остаток (куски, «проверить»)"
-                            : "Куда: в тот же узор / то же место"}
+                            ? "Куда: в бой и остатки, с пометкой «проверить»"
+                            : "Куда: в тот же узор и место"}
                         </p>
                         {r.reason && (
                           <p className="text-sm text-ink-2">
@@ -405,9 +424,9 @@ export default async function OtgruzkiPage({
                         Заказано:{" "}
                         {[
                           s.qtyOrderedSlabs != null &&
-                            `${s.qtyOrderedSlabs} плит`,
+                            `${s.qtyOrderedSlabs} пл.`,
                           s.qtyOrderedAreaM2 != null &&
-                            `${s.qtyOrderedAreaM2} м²`,
+                            `${m2Fmt.format(s.qtyOrderedAreaM2)} м²`,
                         ]
                           .filter(Boolean)
                           .join(" · ")}
@@ -418,9 +437,9 @@ export default async function OtgruzkiPage({
                             · отгружено:{" "}
                             {[
                               s.qtyShippedSlabs > 0 &&
-                                `${s.qtyShippedSlabs} плит`,
+                                `${s.qtyShippedSlabs} пл.`,
                               s.qtyShippedAreaM2 > 0 &&
-                                `${s.qtyShippedAreaM2} м²`,
+                                `${m2Fmt.format(s.qtyShippedAreaM2)} м²`,
                             ]
                               .filter(Boolean)
                               .join(" · ")}
@@ -494,8 +513,15 @@ export default async function OtgruzkiPage({
 
                 {/* ТЗ №19 C1 — продажа затронула два узора/места: строка на
                     каждое, складчик отмечает каждую отдельно. */}
-                {s.lines.length > 1 && (
-                  <ul className="mt-3 flex flex-col gap-2 border-t border-line pt-3">
+                {s.lines.length > 1 && (() => {
+                  const linesList = (
+                  <ul
+                    className={
+                      tab === "archive"
+                        ? "flex flex-col gap-2"
+                        : "mt-3 flex flex-col gap-2 border-t border-line pt-3"
+                    }
+                  >
                     {s.lines.map((l) => (
                       <li
                         key={l.id}
@@ -507,11 +533,11 @@ export default async function OtgruzkiPage({
                           )}
                           <p className="tnum text-ink">
                             {[
-                              l.qtyOrderedSlabs != null && `${l.qtyOrderedSlabs} плит`,
-                              l.qtyOrderedAreaM2 != null && `${l.qtyOrderedAreaM2} м²`,
+                              l.qtyOrderedSlabs != null && `${l.qtyOrderedSlabs} пл.`,
+                              l.qtyOrderedAreaM2 != null && `${m2Fmt.format(l.qtyOrderedAreaM2)} м²`,
                             ]
                               .filter(Boolean)
-                              .join(" / ")}
+                              .join(" · ")}
                           </p>
                           {l.locationSnapshot && (
                             <p className="font-mono text-base font-medium text-ink">{l.locationSnapshot}</p>
@@ -535,7 +561,20 @@ export default async function OtgruzkiPage({
                       </li>
                     ))}
                   </ul>
-                )}
+                  );
+                  // В архиве строки только для справки — свёрнуты в сводку.
+                  return tab === "archive" ? (
+                    <CollapsibleList
+                      className="mt-3 border-t border-line pt-3 text-sm"
+                      count={s.lines.length}
+                      summary={shipmentLinesSummary(s.lines)}
+                    >
+                      {linesList}
+                    </CollapsibleList>
+                  ) : (
+                    linesList
+                  );
+                })()}
 
                 {tab === "open" &&
                   caps.canConfirmShipment &&
@@ -594,9 +633,6 @@ export default async function OtgruzkiPage({
                       />
                       <Button type="submit" className="w-full sm:w-auto">
                         Отгрузить
-                        {s.targetType === "BATCH_VOLUME"
-                          ? " (полностью или частично)"
-                          : ""}
                       </Button>
                     </form>
                   )}

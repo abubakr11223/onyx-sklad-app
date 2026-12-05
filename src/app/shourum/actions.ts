@@ -25,10 +25,10 @@ function redir(err: string): never {
 export async function sendToShowroomAction(formData: FormData): Promise<void> {
   const caps = await getCapabilities();
   if (!caps.canSendToShowroom) {
-    redir("Нет доступа: отправить в шоу-рум");
+    redir("Нет доступа к отправке в шоу-рум");
   }
   const actorId = await currentActorId();
-  if (!actorId) redir("Нет пользователя");
+  if (!actorId) redir("Нет пользователя — войдите снова");
   const str = strOf(formData);
   const standNote = str("standNote");
 
@@ -118,7 +118,7 @@ export async function returnFromShowroomAction(
     redir("Нет доступа");
   }
   const actorId = await currentActorId();
-  if (!actorId) redir("Нет пользователя");
+  if (!actorId) redir("Нет пользователя — войдите снова");
   const str = strOf(formData);
   const targetType = str("targetType");
   const unitId = str("unitId");
@@ -192,11 +192,11 @@ export async function sellFromShowroomAction(
   // Role gate unchanged: продажа из шоу-рума — canSell (OWNER/MANAGER).
   const caps = await getCapabilities();
   if (!caps.canSell) {
-    return sellFieldFail({ form: "Нет доступа: продажа" });
+    return sellFieldFail({ form: "Нет доступа к продаже" });
   }
   const actorId = await currentActorId();
   if (!actorId) {
-    return sellFieldFail({ form: "Нет пользователя" });
+    return sellFieldFail({ form: "Нет пользователя — войдите снова" });
   }
 
   const str = strOf(formData);
@@ -286,9 +286,9 @@ export async function sampleFromShowroomAction(
   formData: FormData,
 ): Promise<void> {
   const caps = await getCapabilities();
-  if (!caps.canSell) redir("Нет доступа: образец");
+  if (!caps.canSell) redir("Нет доступа к выдаче образца");
   const actorId = await currentActorId();
-  if (!actorId) redir("Нет пользователя");
+  if (!actorId) redir("Нет пользователя — войдите снова");
   const str = strOf(formData);
   const targetType = str("targetType");
   const unitId = str("unitId");

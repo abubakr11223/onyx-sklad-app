@@ -11,7 +11,7 @@ import { formatDebtMoney, formatCurrencySummaryLine } from "@/lib/debts-ui";
 import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
-import Button from "@/components/ui/Button";
+import Button, { buttonClass } from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
 import { inputClass } from "@/components/ui/Field";
 import { returnSampleAction, extendSampleAction } from "./actions";
@@ -87,15 +87,12 @@ export default async function ObraztsyPage({
     <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
       <header className="mb-4">
         <h1 className="text-display font-semibold text-ink">Образцы</h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Камень на руках у клиента. Не продаётся повторно, пока активен.
-        </p>
       </header>
 
       {ok && (
         <Alert variant="success" title="Готово" className="mb-3">
           {ok === "issued"
-            ? "Образец выдан — камень списан, запись в «Активные». Склад подтвердит физическую выдачу в «Отгрузки»."
+            ? "Образец выдан. Склад подтвердит выдачу в «Отгрузках»."
             : ok === "returned"
               ? "Образец возвращён на склад."
               : ok === "sold"
@@ -103,7 +100,7 @@ export default async function ObraztsyPage({
                 : ok === "extended"
                   ? "Срок возврата продлён."
                   : // Unknown ok code — never empty green banner (silent success class)
-                    "Операция выполнена."}
+                    "Изменения сохранены."}
         </Alert>
       )}
       {err && (
@@ -162,7 +159,20 @@ export default async function ObraztsyPage({
       </div>
 
       {groups.size === 0 ? (
-        <EmptyState title="Образцов нет.">Выдайте из раздела «Продажа».</EmptyState>
+        tab === "closed" ? (
+          <EmptyState title="Закрытых образцов нет." />
+        ) : (
+          <EmptyState
+            title="Активных образцов нет."
+            action={
+              <Link href="/prodazha" className={buttonClass("secondary", "sm")}>
+                Выдать образец
+              </Link>
+            }
+          >
+            Образец выдаётся в «Продаже»: «Выдать как образец».
+          </EmptyState>
+        )
       ) : (
         <div className="flex flex-col gap-4">
           {[...groups.entries()].map(([clientId, list]) => (
@@ -199,7 +209,9 @@ export default async function ObraztsyPage({
                           <Badge variant="danger">просрочен</Badge>
                         )}
                         {s.status !== "ACTIVE" && (
-                          <Badge variant="neutral">{s.status}</Badge>
+                          <Badge variant="neutral">
+                            {s.status === "SOLD" ? "продан" : "возвращён"}
+                          </Badge>
                         )}
                       </span>
                     </div>
@@ -267,9 +279,6 @@ export default async function ObraztsyPage({
         </div>
       )}
 
-      <p className="mt-6 text-center text-sm text-ink-2">
-        Выдача образца — в «Продажа» → «Выдать как образец».
-      </p>
     </main>
   );
 }

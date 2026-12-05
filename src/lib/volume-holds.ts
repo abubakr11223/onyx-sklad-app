@@ -101,12 +101,12 @@ export function findOwnActiveVolumeReservations<
 const areaFmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
 
 /**
- * «3 плит · ≈12,5 м²» / «10 м²» / «0» — компактный объём hold'а для UI
+ * «3 пл. · ≈12,5 м²» / «10 м²» / «0» — компактный объём hold'а для UI
  * и сообщений об ошибке. Нули по измерению опускаются; оба нуля → «0».
  */
 export function formatHoldQty(slabs: number, areaM2: number): string {
   const parts: string[] = [];
-  if (slabs > 0) parts.push(`${slabs} плит`);
+  if (slabs > 0) parts.push(`${slabs} пл.`);
   if (areaM2 > 0) parts.push(`≈${areaFmt.format(areaM2)} м²`);
   return parts.length > 0 ? parts.join(" · ") : "0";
 }

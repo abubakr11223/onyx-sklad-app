@@ -77,16 +77,16 @@ export default function ReturnSaleForm(p: ReturnSaleFormProps) {
         <p className="text-xs font-semibold text-ink-2">
           Возврат · {p.title} · продано{" "}
           {[
-            p.soldSlabs !== null && `${p.soldSlabs} плит`,
+            p.soldSlabs !== null && `${p.soldSlabs} пл.`,
             p.soldAreaM2 !== null && `${m2Fmt.format(p.soldAreaM2)} м²`,
           ]
             .filter(Boolean)
-            .join(" / ")}
+            .join(" · ")}
         </p>
         <div className="grid grid-cols-2 gap-2">
           {p.soldSlabs !== null && (
             <label className="block text-sm text-ink-2">
-              Вернуть плит (пусто = всё, ост. {p.remSlabs})
+              Плит (из {p.remSlabs})
               <input
                 name="qtySlabs"
                 inputMode="numeric"
@@ -99,7 +99,7 @@ export default function ReturnSaleForm(p: ReturnSaleFormProps) {
           )}
           {p.soldAreaM2 !== null && (
             <label className="block text-sm text-ink-2">
-              м² (пусто = {bySlabs ? "по плитам" : "всё"}, ост. {m2Fmt.format(p.remAreaM2 ?? 0)})
+              м² (из {m2Fmt.format(p.remAreaM2 ?? 0)})
               <input
                 name="qtyAreaM2"
                 inputMode="decimal"
@@ -125,7 +125,7 @@ export default function ReturnSaleForm(p: ReturnSaleFormProps) {
               />
               <input type="hidden" name="refund" value={normalizeMoneyForSubmit(shownRefund)} />
               <span className="mt-1 block text-xs text-ink-2">
-                не больше {money(leftCents)}; при долге сначала уменьшается долг
+                Не больше {money(leftCents)}; сначала гасится долг
               </span>
             </label>
             <label className="block text-sm text-ink-2">
@@ -144,7 +144,7 @@ export default function ReturnSaleForm(p: ReturnSaleFormProps) {
           <legend className="mb-1 text-ink-2">Куда камень</legend>
           <label className="mr-4 inline-flex items-center gap-1">
             <input type="radio" name="destination" value="SAME_PATTERN" defaultChecked /> в тот же
-            узор/локацию
+            узор и место
           </label>
           {bySlabs && (
             <label className="inline-flex items-center gap-1">
@@ -157,8 +157,8 @@ export default function ReturnSaleForm(p: ReturnSaleFormProps) {
           <input name="reason" maxLength={500} className={inputClass + " mt-1"} />
         </label>
         <p className="text-xs text-ink-2">
-          Не отгруженный камень вернётся в остаток сразу; отгруженный — после приёма
-          складом в «Отгрузках».
+          Неотгруженный камень вернётся в остаток сразу, отгруженный — после приёма
+          складом.
         </p>
         <Button type="submit" variant="secondary" size="sm">
           Оформить возврат

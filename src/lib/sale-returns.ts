@@ -269,11 +269,11 @@ export function parseReturnParts(raw: unknown): ReturnPart[] {
 export function formatReturnQty(slabs: number | null, areaM2: number | null): string {
   const m2 = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 });
   return [
-    slabs !== null && slabs > 0 && `${slabs} плит`,
+    slabs !== null && slabs > 0 && `${slabs} пл.`,
     areaM2 !== null && areaM2 > EPS && `${m2.format(areaM2)} м²`,
   ]
     .filter(Boolean)
-    .join(" / ");
+    .join(" · ");
 }
 
 /** «Возврат частичный: 3 из 10 плит» (или м²) — null, если возвратов не было. */
@@ -285,7 +285,9 @@ export function partialReturnLabel(s: {
 }): string | null {
   const m2 = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 });
   if (s.qtySlabs !== null && (s.returnedSlabs ?? 0) > 0) {
-    return `Возврат частичный: ${s.returnedSlabs} из ${s.qtySlabs} плит`;
+    // «из 1 плиты», «из 21 плиты», «из 10 плит» — родительный падеж.
+    const word = s.qtySlabs % 10 === 1 && s.qtySlabs % 100 !== 11 ? "плиты" : "плит";
+    return `Возврат частичный: ${s.returnedSlabs} из ${s.qtySlabs} ${word}`;
   }
   const ra = num(s.returnedAreaM2);
   if (s.qtySlabs === null && s.qtyAreaM2 !== null && ra > EPS) {

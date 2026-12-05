@@ -105,15 +105,14 @@ export default function ReserveForm({
 
   const freeParts: string[] = [];
   if (batchOption?.freeSlabs != null)
-    freeParts.push(`плит ~${batchOption.freeSlabs}`);
+    freeParts.push(`~${batchOption.freeSlabs} пл.`);
   if (batchOption?.freeAreaM2 != null)
     freeParts.push(`≈${m2Fmt.format(batchOption.freeAreaM2)} м²`);
 
   if (stones.length === 0) {
     return (
       <p className="text-ink-2">
-        Нет камня, доступного для брони: все плиты и остатки заняты, свободного
-        объёма в партиях нет.
+        Свободного камня для брони нет.
       </p>
     );
   }
@@ -157,8 +156,7 @@ export default function ReserveForm({
       {alternatives.length > 0 && (
         <Alert variant="info" title="Похожие варианты в наличии">
           <p className="mb-2 text-sm text-ink-2">
-            Выбранный камень недоступен. Можно предложить клиенту другое — нажмите,
-            чтобы подставить в форму (бронь не создаётся сама).
+            Выбранный камень недоступен. Нажмите на вариант, чтобы подставить его в форму.
           </p>
           <ul className="flex flex-col gap-1.5">
             {alternatives.map((a) => (
@@ -258,8 +256,7 @@ export default function ReserveForm({
         <div className="rounded-card border border-amber/25 bg-amber-bg p-4">
           <p className="mb-3 text-sm text-amber">
             Свободно под бронь:{" "}
-            {freeParts.length > 0 ? freeParts.join(" · ") : "нет данных"}. Укажите,
-            сколько плит бронируете — «свободно» уменьшится, факт остатка нет.
+            {freeParts.length > 0 ? freeParts.join(" · ") : "нет данных"}
           </p>
           <div className="grid grid-cols-2 gap-3">
             <Field
@@ -277,7 +274,7 @@ export default function ReserveForm({
               name="qtyAreaM2"
               inputMode="decimal"
               label="м²"
-              placeholder="55 или 12,5"
+              placeholder="12,5"
               value={values.qtyAreaM2}
               onChange={(ev) => setValue("qtyAreaM2")(ev.target.value)}
               error={e.qtyAreaM2}

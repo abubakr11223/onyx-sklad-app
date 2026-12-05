@@ -31,6 +31,7 @@ import Button, { buttonClass } from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
 import Field, { inputClass } from "@/components/ui/Field";
 import { addDebtPaymentAction } from "./actions";
+import { countRu } from "@/lib/list-summary";
 import { DisclosureChevron, summaryClass } from "@/components/ui/Icons";
 
 export const dynamic = "force-dynamic";
@@ -133,14 +134,14 @@ function DebtPaymentForm({ d, returnTo }: { d: DebtListItem; returnTo: string })
         />
       </label>
       <Button type="submit" size="sm" variant="primary">
-        Внести
+        Внести платёж
       </Button>
       {d.clientId && (
         <Link
           href={`/dolzhniki/klient/${d.clientId}?currency=${d.currency}`}
           className="text-xs text-honey-ink hover:underline"
         >
-          Внести платёж клиента
+          Платёж по всем долгам клиента
         </Link>
       )}
     </form>
@@ -394,10 +395,6 @@ export default async function DolzhnikiPage({
         <h1 className="text-display font-semibold text-ink">
           Должники
         </h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Продажи «в долг»: кто должен, сколько, когда вернуть. Суммы — по
-          валютам отдельно (сум и $ не складываются).
-        </p>
       </header>
 
       {ok && (
@@ -407,7 +404,7 @@ export default async function DolzhnikiPage({
       )}
       {err && (
         <Alert variant="danger" className="mb-4">
-          {ERR_RU[err] ?? "Ошибка."}
+          {ERR_RU[err] ?? "Не удалось выполнить действие."}
         </Alert>
       )}
 
@@ -445,8 +442,7 @@ export default async function DolzhnikiPage({
           </p>
           {overdueCount > 0 && (
             <p className="mt-0.5 text-xs text-carnelian">
-              {overdueCount}{" "}
-              {overdueCount === 1 ? "долг" : "долгов"}
+              {countRu(overdueCount, "долг", "долга", "долгов")}
             </p>
           )}
         </Card>
@@ -458,10 +454,7 @@ export default async function DolzhnikiPage({
           <h2 className="text-sm font-semibold text-ink">
             Выручка по способам оплаты
           </h2>
-          <p className="mt-0.5 text-xs text-ink-2">
-            Все невозвращённые продажи с указанным способом. По валютам
-            отдельно.
-          </p>
+          <p className="mt-0.5 text-xs text-ink-2">Продажи без возвратов.</p>
           <ul className="mt-2 space-y-1 text-sm text-ink">
             {revenueLines.map((r) => (
               <li key={r.methodRu} className="flex flex-wrap justify-between gap-2">
