@@ -30,6 +30,7 @@ import { formatDim, formatThickness } from "./dimensions";
 import { loadQrLabels } from "./qr";
 import { reservationListScope } from "./reservations";
 import { loadTexturesForHit } from "./texture-store";
+import { showroomSellHref } from "./showroom-sell-link";
 
 export type CardViewer = "client" | "partner" | "staff";
 
@@ -172,6 +173,8 @@ export interface PartnerCardView extends CardBase {
 export interface StaffActions {
   /** null — у роли нет права (кнопку не рисуем). */
   sellHref: string | null;
+  /** W1-C — единица стоит в шоу-руме: «Продать» ведёт в продажу из шоу-рума. */
+  sellFromShowroom: boolean;
   reserveHref: string | null;
   showroomHref: string | null;
   fullCardHref: string;
@@ -213,8 +216,17 @@ type CardCaps = Pick<
 export function staffActionsFor(f: CardFacts, caps: CardCaps): StaffActions {
   const byName = encodeURIComponent(f.name);
   let sell = `/prodazha?catalogQ=${byName}`;
-  let showroom = "/shourum";
-  if (f.kind === "SLAB" && f.ids.slabId) {
+  let showroom: string | null = "/shourum";
+  const unitId = f.kind === "SLAB" ? f.ids.slabId : f.kind === "PIECE" ? f.ids.pieceId : null;
+  const onShowroom =
+    (f.kind === "SLAB" || f.kind === "PIECE") && unitId !== null && f.unitStatus === "SHOWROOM";
+  if (onShowroom && (f.kind === "SLAB" || f.kind === "PIECE") && unitId) {
+    // W1-C — камень уже на витрине: «Продать» открывает продажу из шоу-рума
+    // (тот же диалог и та же транзакция, что в разделе «Шоу-рум»); /prodazha
+    // такую единицу не продаёт. «В шоу-рум» для неё не нужен.
+    sell = showroomSellHref(f.kind, unitId);
+    showroom = null;
+  } else if (f.kind === "SLAB" && f.ids.slabId) {
     sell = `/prodazha?slab=${encodeURIComponent(f.ids.slabId)}`;
     showroom = `/shourum?unit=${encodeURIComponent(`SLAB:${f.ids.slabId}`)}`;
   } else if (f.kind === "PIECE" && f.ids.pieceId) {
@@ -230,8 +242,9 @@ export function staffActionsFor(f: CardFacts, caps: CardCaps): StaffActions {
   }
   return {
     sellHref: caps.canSell ? sell : null,
+    sellFromShowroom: caps.canSell && onShowroom,
     reserveHref: caps.canReserve ? `/bron?catalogQ=${byName}` : null,
-    showroomHref: caps.canSendToShowroom ? showroom : null,
+    showroomHref: caps.canSendToShowroom && showroom ? showroom : null,
     fullCardHref: `/kamen/${f.stoneTypeId}`,
     reservationsHref: caps.canReserve ? "/bron" : null,
     historyHref: caps.canSeeHistory ? "/istoriya" : null,

@@ -41,6 +41,7 @@ export type SalePreselectFailReason =
   | "reserved_other"
   | "needs_check"
   | "sample" // TZ №10: UnitStatus SAMPLE
+  | "showroom" // W1-C: SHOWROOM — sahifa /shourum?sell=… ga yo'naltiradi
   | "unavailable"; // BROKEN_OFFCUT / RETURNED / boshqa
 
 export type SalePreselectResult =
@@ -138,9 +139,10 @@ export function resolveSalePreselect(args: {
     };
   } else if (unit.status === "SHOWROOM") {
     // TZ №15: not ordinarily sellable from /prodazha picker — use /shourum.
+    // W1-C: page.tsx shu reason bilan /shourum?sell=… dialogiga yo'naltiradi.
     return {
       ok: false,
-      reason: "unavailable",
+      reason: "showroom",
       message:
         "Камень в шоу-руме — продажа через раздел «Шоу-рум» («Продать из шоу-рума»).",
     };
