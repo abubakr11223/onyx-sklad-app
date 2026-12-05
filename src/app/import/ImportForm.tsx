@@ -18,7 +18,12 @@ import Button, { buttonClass } from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import SegmentedControl from "@/components/ui/SegmentedControl";
 import { labelClass, hintClass } from "@/components/ui/Field";
-import { IMPORT_KINDS, MAX_IMPORT_BYTES, type ImportKind } from "@/lib/import/columns";
+import {
+  IMPORT_KINDS,
+  MAX_IMPORT_BYTES,
+  MAX_IMPORT_ROWS_BY_KIND,
+  type ImportKind,
+} from "@/lib/import/columns";
 import type { RowReport, RowStatus } from "@/lib/import/validate";
 import type { ImportReport } from "@/lib/import/run";
 import { checkImportAction, commitImportAction } from "./actions";
@@ -161,7 +166,7 @@ export default function ImportForm() {
               {file ? file.name : m.noFileChosen}
             </span>
           </div>
-          <p className={hintClass}>{m.fileHint}</p>
+          <p className={hintClass}>{m.fileHint(MAX_IMPORT_ROWS_BY_KIND[kind])}</p>
         </div>
         {localError && <Alert variant="danger">{localError}</Alert>}
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">

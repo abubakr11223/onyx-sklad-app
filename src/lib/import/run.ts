@@ -26,7 +26,7 @@ import { createIntakeWithReceipt } from "@/lib/intake-receipt";
 import { normalizeClientPhone } from "@/lib/clients";
 import {
   MAX_IMPORT_BYTES,
-  MAX_IMPORT_ROWS,
+  MAX_IMPORT_ROWS_BY_KIND,
   columnTitle,
   matchHeaders,
   toRecords,
@@ -172,8 +172,9 @@ export async function parseImportFile(
     Object.values(r.values).some((x) => x !== ""),
   );
   if (records.length === 0) return { ok: false, error: e.empty };
-  if (records.length > MAX_IMPORT_ROWS) {
-    return { ok: false, error: e.tooManyRows(records.length) };
+  const maxRows = MAX_IMPORT_ROWS_BY_KIND[kind];
+  if (records.length > maxRows) {
+    return { ok: false, error: e.tooManyRows(records.length, maxRows) };
   }
   return { ok: true, records };
 }

@@ -31,9 +31,19 @@ export const REQUIRED_COLUMNS: { [K in ImportKind]: readonly ImportColumnKey<K>[
   clients: ["name", "phone"],
 };
 
-/** Пределы файла (решение владельца: до 5 МБ и 10 000 строк). */
-export const MAX_IMPORT_BYTES = 5 * 1024 * 1024;
+/**
+ * Пределы файла. 4 МБ — тело запроса к функции Vercel не больше 4,5 МБ.
+ * Строк: каталог и клиенты пишутся быстро — до 10 000; остатки идут через
+ * приёмку (~6 запросов на партию) — до 2 000, чтобы запись укладывалась
+ * в лимит времени функции.
+ */
+export const MAX_IMPORT_BYTES = 4 * 1024 * 1024;
 export const MAX_IMPORT_ROWS = 10_000;
+export const MAX_IMPORT_ROWS_BY_KIND: Record<ImportKind, number> = {
+  stones: MAX_IMPORT_ROWS,
+  clients: MAX_IMPORT_ROWS,
+  stock: 2_000,
+};
 
 /**
  * Ключ сравнения заголовка: без регистра, ё = е, без «*», без единицы после

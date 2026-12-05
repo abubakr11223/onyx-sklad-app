@@ -7,6 +7,9 @@ import {
   IMPORT_KINDS,
   MAX_IMPORT_BYTES,
   MAX_IMPORT_ROWS,
+  MAX_IMPORT_ROWS_BY_KIND,
+  IMPORT_COLUMNS,
+  columnTitle,
   matchHeaders,
   normalizeHeader,
   normalizeNumberCell,
@@ -157,7 +160,17 @@ describe("readSheetRows / parseImportFile", () => {
     const many: (string | number)[][] = [RU_CLIENT_HEADERS];
     for (let i = 0; i <= MAX_IMPORT_ROWS; i++) many.push([`К${i}`, `+99890${String(i).padStart(7, "0")}`]);
     const tooMany = await parseImportFile("clients", await xlsx(many));
-    expect(tooMany).toEqual({ ok: false, error: e.tooManyRows(MAX_IMPORT_ROWS + 1) });
+    expect(tooMany).toEqual({ ok: false, error: e.tooManyRows(MAX_IMPORT_ROWS + 1, MAX_IMPORT_ROWS) });
+  }, 30_000);
+
+  it("остатки: не больше 2 000 строк за раз", async () => {
+    const max = MAX_IMPORT_ROWS_BY_KIND.stock;
+    expect(max).toBe(2_000);
+    const headers = IMPORT_COLUMNS.stock.map((k) => columnTitle("stock", k));
+    const rows: (string | number)[][] = [headers];
+    for (let i = 0; i <= max; i++) rows.push(headers.map((_, j) => (j === 0 ? `Камень ${i}` : "1")));
+    const r = await parseImportFile("stock", await xlsx(rows));
+    expect(r).toEqual({ ok: false, error: importDict.ru.fileErr.tooManyRows(max + 1, max) });
   }, 30_000);
 
   it("ошибки файла на узбекском", async () => {

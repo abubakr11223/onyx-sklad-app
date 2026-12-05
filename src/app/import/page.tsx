@@ -10,6 +10,8 @@ import NoAccess from "@/components/NoAccess";
 import ImportForm from "./ImportForm";
 
 export const dynamic = "force-dynamic";
+// Запись большого файла остатков — десятки секунд (server actions страницы).
+export const maxDuration = 300;
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: importDict[await getLocale()].metaTitle };
