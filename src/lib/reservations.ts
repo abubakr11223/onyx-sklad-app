@@ -19,6 +19,8 @@ import { MAX_DECIMAL_FIELD, MAX_INT_FIELD } from "@/lib/validators/intake";
 import { formatLocation } from "@/lib/locations";
 import { computeBatchVolumeHolds } from "@/lib/volume-holds";
 import { areaForSlabs, checkPatternAvailable, loadPatternStock } from "@/lib/pattern-stock";
+import type { Locale } from "@/lib/i18n/locale";
+import salesLabels from "@/i18n/sales-labels";
 
 // ─────────────────────────── Konstantalar / xatolar ───────────────────────────
 
@@ -44,14 +46,15 @@ export class ReservationError extends Error {
   constructor(
     public readonly code: ReservationErrorCode,
     message: string,
+    /** Поле формы, к которому относится ошибка (UI не парсит текст — он локализован). */
+    public readonly field?: "days" | "customerName",
   ) {
     super(message);
     this.name = "ReservationError";
   }
 }
 
-const MSG_UNIT_UNAVAILABLE =
-  "Камень недоступен: уже забронирован, продан или помечен «проверить»";
+const T = (locale: Locale | null | undefined) => salesLabels[locale ?? "ru"].res;
 
 // ──────────────────── Sof helperlar (DB YO'Q — unit-test) ────────────────────
 
@@ -74,6 +77,7 @@ export function parseReservationDaysConfig(
 export function resolveReservationDays(
   daysInput: number | null | undefined,
   configValue: string | null | undefined,
+  locale: Locale = "ru",
 ): number {
   if (daysInput == null) return parseReservationDaysConfig(configValue);
   if (
@@ -81,10 +85,7 @@ export function resolveReservationDays(
     daysInput < 1 ||
     daysInput > MAX_RESERVATION_DAYS
   ) {
-    throw new ReservationError(
-      "VALIDATION",
-      `Срок брони — целое число от 1 до ${MAX_RESERVATION_DAYS} дней`,
-    );
+    throw new ReservationError("VALIDATION", T(locale).daysRange(MAX_RESERVATION_DAYS), "days");
   }
   return daysInput;
 }
@@ -121,30 +122,33 @@ export function canReserveVolume(
   avail: VolumeAvailability,
   qtySlabs: number | null,
   qtyAreaM2: number | null,
+  locale: Locale = "ru",
 ): VolumeReserveDecision {
+  const t = T(locale);
+  const ts = salesLabels[locale].sale;
   if (qtySlabs == null && qtyAreaM2 == null) {
-    return { ok: false, reason: "Укажите количество: плиты и/или м²" };
+    return { ok: false, reason: t.qtyRequired };
   }
   if (qtySlabs != null && (!Number.isInteger(qtySlabs) || qtySlabs < 1)) {
-    return { ok: false, reason: "Число плит — целое число от 1" };
+    return { ok: false, reason: t.slabsFrom1 };
   }
   if (qtyAreaM2 != null && (!Number.isFinite(qtyAreaM2) || qtyAreaM2 <= 0)) {
-    return { ok: false, reason: "Площадь — число больше нуля" };
+    return { ok: false, reason: t.areaGt0 };
   }
   // A1-b: верхний предел ДО записи брони — иначе qtySlabs/qtyAreaM2 переполнят
   // Int4 / Decimal(12,3). Обычный отказ валидации, а не 500 из БД.
   if (qtySlabs != null && qtySlabs > MAX_INT_FIELD) {
-    return { ok: false, reason: "Слишком большое число плит" };
+    return { ok: false, reason: ts.tooManySlabs };
   }
   if (qtyAreaM2 != null && qtyAreaM2 > MAX_DECIMAL_FIELD) {
-    return { ok: false, reason: "Слишком большая площадь" };
+    return { ok: false, reason: ts.tooLargeArea };
   }
   if (qtySlabs != null && avail.slabsFree != null) {
     const freeLeft = avail.slabsFree - avail.reservedSlabs;
     if (qtySlabs > freeLeft) {
       return {
         ok: false,
-        reason: `Недостаточно свободных плит: доступно ${Math.max(freeLeft, 0)}, запрошено ${qtySlabs}`,
+        reason: t.notEnoughSlabs(Math.max(freeLeft, 0), qtySlabs),
       };
     }
   }
@@ -153,7 +157,7 @@ export function canReserveVolume(
     if (qtyAreaM2 > freeLeft) {
       return {
         ok: false,
-        reason: `Недостаточно свободной площади: доступно ${Math.max(freeLeft, 0).toFixed(1)} м², запрошено ${qtyAreaM2} м²`,
+        reason: t.notEnoughArea(Math.max(freeLeft, 0).toFixed(1), qtyAreaM2),
       };
     }
   }
@@ -221,6 +225,7 @@ export interface ReserveUnitInput {
   /** null/undefined → AppConfig.reservationDays (default 3). */
   days?: number | null;
   managerId: string;
+  locale?: Locale;
 }
 
 export interface ReserveResult {
@@ -228,13 +233,10 @@ export interface ReserveResult {
   expiresAt: Date;
 }
 
-function requireCustomerName(customerName: string): string {
+function requireCustomerName(customerName: string, locale: Locale = "ru"): string {
   const name = customerName.trim();
   if (!name) {
-    throw new ReservationError(
-      "VALIDATION",
-      "Укажите клиента — анонимных броней не бывает",
-    );
+    throw new ReservationError("VALIDATION", T(locale).customerRequired, "customerName");
   }
   return name;
 }
@@ -246,14 +248,15 @@ function requireCustomerName(customerName: string): string {
 export async function reserveUnit(
   input: ReserveUnitInput,
 ): Promise<ReserveResult> {
-  const customerName = requireCustomerName(input.customerName);
+  const t = T(input.locale);
+  const customerName = requireCustomerName(input.customerName, input.locale);
   try {
     return await db.$transaction(async (tx) => {
       const cfg = await tx.appConfig.findUnique({
         where: { key: RESERVATION_DAYS_KEY },
         select: { value: true },
       });
-      const days = resolveReservationDays(input.days ?? null, cfg?.value);
+      const days = resolveReservationDays(input.days ?? null, cfg?.value, input.locale);
       const expiresAt = computeExpiresAt(new Date(), days);
 
       // Shartli o'tish AVAILABLE → RESERVED (needsCheck=true blokda, §2 taqiq).
@@ -267,7 +270,7 @@ export async function reserveUnit(
           ? await tx.slab.updateMany({ where, data: { status: "RESERVED" } })
           : await tx.piece.updateMany({ where, data: { status: "RESERVED" } });
       if (flipped.count === 0) {
-        throw new ReservationError("UNIT_UNAVAILABLE", MSG_UNIT_UNAVAILABLE);
+        throw new ReservationError("UNIT_UNAVAILABLE", t.unitUnavailable);
       }
 
       const reservation = await tx.reservation.create({
@@ -307,7 +310,7 @@ export async function reserveUnit(
   } catch (e) {
     // Poyga zaxirasi: partial unique (bitta birlikka bitta faol bron, TZ §7.5).
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
-      throw new ReservationError("UNIT_UNAVAILABLE", MSG_UNIT_UNAVAILABLE);
+      throw new ReservationError("UNIT_UNAVAILABLE", t.unitUnavailable);
     }
     throw e;
   }
@@ -328,6 +331,7 @@ export interface ReserveBatchVolumeInput {
   customerContact?: string | null;
   days?: number | null;
   managerId: string;
+  locale?: Locale;
 }
 
 /** Prisma Decimal | null → number | null. */
@@ -345,7 +349,9 @@ function toNum(d: { toString(): string } | null): number | null {
 export async function reserveBatchVolume(
   input: ReserveBatchVolumeInput,
 ): Promise<ReserveResult> {
-  let customerName = requireCustomerName(input.customerName);
+  const t = T(input.locale);
+  const ts = salesLabels[input.locale ?? "ru"].sale;
+  let customerName = requireCustomerName(input.customerName, input.locale);
   let customerContact = input.customerContact?.trim() || null;
   const qtySlabs = input.qtySlabs ?? null;
   let qtyAreaM2 = input.qtyAreaM2 ?? null;
@@ -365,7 +371,7 @@ export async function reserveBatchVolume(
           select: { value: true },
         });
         const now = new Date();
-        const days = resolveReservationDays(input.days ?? null, cfg?.value);
+        const days = resolveReservationDays(input.days ?? null, cfg?.value, input.locale);
         const expiresAt = computeExpiresAt(now, days);
 
         const batch = await tx.batch.findUnique({
@@ -392,12 +398,12 @@ export async function reserveBatchVolume(
           },
         });
         if (!batch) {
-          throw new ReservationError("NOT_FOUND", "Партия не найдена");
+          throw new ReservationError("NOT_FOUND", ts.batchNotFound);
         }
         if (batch.needsCheck) {
           throw new ReservationError(
             "UNIT_UNAVAILABLE",
-            "Партия помечена «проверить» — бронь запрещена до выяснения (TZ §7.4)",
+            t.batchNeedsCheck,
           );
         }
 
@@ -436,6 +442,7 @@ export async function reserveBatchVolume(
           },
           qtySlabs,
           qtyAreaM2,
+          input.locale,
         );
         if (!decision.ok) {
           throw new ReservationError("VOLUME_EXCEEDED", decision.reason);
@@ -447,14 +454,14 @@ export async function reserveBatchVolume(
         if (patterns > 0 && !batchPatternId) {
           throw new ReservationError(
             "VALIDATION",
-            "В партии несколько узоров — выберите узор",
+            t.pickPattern,
           );
         }
         if (batchPatternId) {
           const ps = (await loadPatternStock(tx, [batch.id], now)).get(batchPatternId);
-          if (!ps) throw new ReservationError("NOT_FOUND", "Узор не найден");
+          if (!ps) throw new ReservationError("NOT_FOUND", t.patternNotFound);
           if (qtySlabs === null && batch.slabsTotal !== null) {
-            throw new ReservationError("VALIDATION", "Укажите, сколько плит бронируете");
+            throw new ReservationError("VALIDATION", t.slabsHowMany);
           }
           if (qtySlabs !== null && qtyAreaM2 === null) {
             qtyAreaM2 = areaForSlabs(ps, qtySlabs, ps.areaFreeM2);
@@ -467,7 +474,7 @@ export async function reserveBatchVolume(
             where: { id: clientId },
             select: { name: true, phone: true },
           });
-          if (!client) throw new ReservationError("NOT_FOUND", "Клиент не найден");
+          if (!client) throw new ReservationError("NOT_FOUND", t.clientNotFound);
           customerName = client.name;
           customerContact = client.phone;
         }
@@ -518,7 +525,7 @@ export async function reserveBatchVolume(
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2034") {
       throw new ReservationError(
         "CONFLICT",
-        "Не удалось сохранить из-за параллельной операции — попробуйте ещё раз",
+        t.txConflict,
       );
     }
     throw e;
@@ -534,7 +541,9 @@ export async function reserveBatchVolume(
 export async function cancelReservation(
   id: string,
   byUserId: string,
+  locale: Locale = "ru",
 ): Promise<void> {
+  const t = T(locale);
   await db.$transaction(async (tx) => {
     const reservation = await tx.reservation.findUnique({
       where: { id },
@@ -549,7 +558,7 @@ export async function cancelReservation(
       },
     });
     if (!reservation) {
-      throw new ReservationError("NOT_FOUND", "Бронь не найдена");
+      throw new ReservationError("NOT_FOUND", t.notFound);
     }
 
     // STUB (auth — keyingi sprint): amaldagi foydalanuvchi id bo'yicha olinadi,
@@ -559,12 +568,12 @@ export async function cancelReservation(
       select: { id: true, role: true, isActive: true },
     });
     if (!actor || !actor.isActive) {
-      throw new ReservationError("FORBIDDEN", "Пользователь не найден");
+      throw new ReservationError("FORBIDDEN", t.userNotFound);
     }
     if (!canManageReservation(actor, reservation)) {
       throw new ReservationError(
         "FORBIDDEN",
-        "Снять бронь может только её менеджер или владелец",
+        t.cancelForbidden,
       );
     }
 
@@ -575,7 +584,7 @@ export async function cancelReservation(
     if (resolved.count === 0) {
       throw new ReservationError(
         "NOT_ACTIVE",
-        "Бронь уже не активна — обновите страницу",
+        t.notActive,
       );
     }
 
@@ -704,10 +713,6 @@ export async function expireOverdueReservations(): Promise<number> {
 /** UI/query cap — cheksiz findMany taqiqlangan. */
 export const MAX_RESERVATION_ALTERNATIVES = 5;
 
-const PIECE_KIND_RU: Record<string, string> = {
-  BROKEN: "бой",
-  OFFCUT: "остаток",
-};
 
 /**
  * So'ralgan L×W dan poisk needMax/needMin (margin qo'shilgan).
@@ -799,6 +804,7 @@ export type ReservationAlternative = {
 export function presentReservationAlternative(
   raw: ReservationAlternativeRaw,
   canSeeExactRemainder: boolean,
+  locale: Locale = "ru",
 ): ReservationAlternative {
   if (canSeeExactRemainder) {
     return {
@@ -820,15 +826,16 @@ export function presentReservationAlternative(
     detail: raw.detail,
     place: null,
     freeText: null,
-    inStockLabel: "В наличии",
+    inStockLabel: salesLabels[locale].inStock,
   };
 }
 
 export function presentReservationAlternatives(
   raws: ReservationAlternativeRaw[],
   canSeeExactRemainder: boolean,
+  locale: Locale = "ru",
 ): ReservationAlternative[] {
-  return raws.map((r) => presentReservationAlternative(r, canSeeExactRemainder));
+  return raws.map((r) => presentReservationAlternative(r, canSeeExactRemainder, locale));
 }
 
 type AltDb = {
@@ -891,6 +898,7 @@ export async function findReservationAlternatives(
     unitId: string;
     canSeeExactRemainder: boolean;
     limit?: number;
+    locale?: Locale;
   },
   deps: { db: AltDb } = { db: db as unknown as AltDb },
 ): Promise<ReservationAlternative[]> {
@@ -899,6 +907,7 @@ export async function findReservationAlternatives(
     MAX_RESERVATION_ALTERNATIVES,
   );
   const raws: ReservationAlternativeRaw[] = [];
+  const L = salesLabels[args.locale ?? "ru"];
 
   if (args.targetType === "SLAB") {
     const failed = await deps.db.slab.findUnique({
@@ -943,7 +952,7 @@ export async function findReservationAlternatives(
         kindRu: s.label,
         detail:
           s.lengthMm != null && s.widthMm != null
-            ? `${s.lengthMm}×${s.widthMm} см`
+            ? L.dims(s.lengthMm, s.widthMm)
             : null,
         place: formatLocation(s.block, s.landmark),
         freeText: null,
@@ -972,8 +981,8 @@ export async function findReservationAlternatives(
           target: `PIECE:${p.id}`,
           kind: "PIECE",
           stoneTypeName: p.stoneType.name,
-          kindRu: PIECE_KIND_RU[p.kind] ?? p.kind,
-          detail: `${p.boundingLengthMm}×${p.boundingWidthMm} см`,
+          kindRu: L.pieceKind[p.kind] ?? p.kind,
+          detail: L.dims(p.boundingLengthMm, p.boundingWidthMm),
           place: formatLocation(p.block, p.landmark),
           freeText: null,
         });
@@ -1017,8 +1026,8 @@ export async function findReservationAlternatives(
         target: `PIECE:${p.id}`,
         kind: "PIECE",
         stoneTypeName: p.stoneType.name,
-        kindRu: PIECE_KIND_RU[p.kind] ?? p.kind,
-        detail: `${p.boundingLengthMm}×${p.boundingWidthMm} см`,
+        kindRu: L.pieceKind[p.kind] ?? p.kind,
+        detail: L.dims(p.boundingLengthMm, p.boundingWidthMm),
         place: formatLocation(p.block, p.landmark),
         freeText: null,
       });
@@ -1052,7 +1061,7 @@ export async function findReservationAlternatives(
           kindRu: s.label,
           detail:
             s.lengthMm != null && s.widthMm != null
-              ? `${s.lengthMm}×${s.widthMm} см`
+              ? L.dims(s.lengthMm, s.widthMm)
               : null,
           place: formatLocation(s.block, s.landmark),
           freeText: null,
@@ -1099,7 +1108,7 @@ export async function findReservationAlternatives(
         kindRu: s.label,
         detail:
           s.lengthMm != null && s.widthMm != null
-            ? `${s.lengthMm}×${s.widthMm} см`
+            ? L.dims(s.lengthMm, s.widthMm)
             : null,
         place: formatLocation(s.block, s.landmark),
         freeText: null,
@@ -1127,8 +1136,8 @@ export async function findReservationAlternatives(
           target: `PIECE:${p.id}`,
           kind: "PIECE",
           stoneTypeName: p.stoneType.name,
-          kindRu: PIECE_KIND_RU[p.kind] ?? p.kind,
-          detail: `${p.boundingLengthMm}×${p.boundingWidthMm} см`,
+          kindRu: L.pieceKind[p.kind] ?? p.kind,
+          detail: L.dims(p.boundingLengthMm, p.boundingWidthMm),
           place: formatLocation(p.block, p.landmark),
           freeText: null,
         });
@@ -1139,6 +1148,7 @@ export async function findReservationAlternatives(
   return presentReservationAlternatives(
     raws.slice(0, limit),
     args.canSeeExactRemainder,
+    args.locale,
   );
 }
 

@@ -8,8 +8,8 @@
 // Alert/Badge). Поведение, имена полей и контракт валидации НЕ менялись.
 
 import type { LeadSalePrefill } from "@/lib/partners";
-import { PARTNER_TYPE_RU } from "@/lib/partner-labels";
-import { PAY_METHODS, PAY_METHOD_LABEL, type PayMethod } from "@/lib/payment-rows";
+import { partnerTypeLabel } from "@/lib/partner-labels";
+import { PAY_METHODS, payMethodLabel, type PayMethod } from "@/lib/payment-rows";
 import {
   useActionState,
   useEffect,
@@ -41,16 +41,20 @@ import Field, { inputClass } from "@/components/ui/Field";
 import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
 import {
-  CURRENCY_LABEL,
+  currencyLabel,
   type PaymentMethod,
   type SaleCurrency,
 } from "@/lib/validators/sale-payment";
 import {
-  CLIENT_TYPE_LABELS,
-  SITE_TYPE_LABELS,
+  clientTypeLabel,
+  siteTypeLabel,
   type ClientType,
   type SiteType,
 } from "@/lib/clients";
+import { useLocale } from "@/lib/i18n/client";
+import prodazhaDict from "@/i18n/prodazha";
+import common from "@/i18n/common";
+import salesLabels from "@/i18n/sales-labels";
 import { formatVolumeQtyDisplay } from "@/lib/validators/volume-qty";
 import {
   applyMoneyInputChange,
@@ -183,9 +187,10 @@ function FieldError({ msg }: { msg?: string }) {
 
 // «требует проверки» — предупреждение (ЯНТАРНЫЙ), а не ошибка (TZ §7.1, аудит).
 function NeedsCheckBadge() {
+  const t = prodazhaDict[useLocale()].f;
   return (
     <Badge variant="warning" className="ml-2 align-middle">
-      требует проверки
+      {t.needsCheck}
     </Badge>
   );
 }
@@ -248,6 +253,10 @@ export default function SaleForm({
     !boot0.stone && leadPrefill
       ? { stone: stoneTypes.find((s) => s.id === leadPrefill.stoneTypeId) ?? null, target: null }
       : boot0;
+  const locale = useLocale();
+  const t = prodazhaDict[locale].f;
+  const cm = common[locale];
+  const sl = salesLabels[locale];
   const [state, formAction, pending] = useActionState(submitSale, initialState);
   const [stone, setStone] = useState<StoneTypeGroup | null>(boot.stone);
   const [target, setTarget] = useState<Target | null>(boot.target);
@@ -315,23 +324,28 @@ export default function SaleForm({
   const leadBanner = leadPrefill ? (
     <div className="mb-3 rounded-card border border-honey bg-honey-soft px-3 py-2 text-sm text-ink">
       <p className="font-semibold">
-        Продажа по заявке партнёра: {leadPrefill.partnerName}
-        {leadPrefill.partnerType ? ` (${PARTNER_TYPE_RU[leadPrefill.partnerType].toLowerCase()})` : ""}
+        {t.leadTitle(leadPrefill.partnerName)}
+        {leadPrefill.partnerType
+          ? ` (${partnerTypeLabel(leadPrefill.partnerType, locale).toLowerCase()})`
+          : ""}
       </p>
       <p className="text-ink-2">
         {[
           leadPrefill.stoneName,
-          [leadPrefill.qtySlabs && `${leadPrefill.qtySlabs} пл.`, leadPrefill.qtyAreaM2 && `${leadPrefill.qtyAreaM2} м²`]
+          [
+            leadPrefill.qtySlabs && t.leadSlabs(leadPrefill.qtySlabs),
+            leadPrefill.qtyAreaM2 && `${leadPrefill.qtyAreaM2} ${sl.m2}`,
+          ]
             .filter(Boolean)
             .join(" · ") || null,
-          leadPrefill.due ? `срок ${leadPrefill.due}` : null,
+          leadPrefill.due ? t.leadDue(leadPrefill.due) : null,
         ]
           .filter(Boolean)
           .join(" · ")}
       </p>
       {leadPrefill.siteText && (
         <p className="text-ink-2">
-          Объект из заявки: «{leadPrefill.siteText}» — выберите или создайте его ниже.
+          {t.leadSite(leadPrefill.siteText)}
         </p>
       )}
     </div>
@@ -482,7 +496,7 @@ export default function SaleForm({
       } else {
         setClientHits(res.clients);
         if (res.clients.length === 0) {
-          setClientSearchError("Никого не найдено — создайте нового клиента");
+          setClientSearchError(t.noClientsCreate);
         }
       }
     } finally {
@@ -574,43 +588,46 @@ export default function SaleForm({
 
   // ── Колонка «Итого» (≥1280px) ──
   const summaryRows: { label: string; value: string; strong?: boolean }[] = [];
-  if (stone) summaryRows.push({ label: "Камень", value: stone.name, strong: true });
+  if (stone) summaryRows.push({ label: cm.stone, value: stone.name, strong: true });
   if (target) {
-    summaryRows.push({ label: "Что", value: target.title });
+    summaryRows.push({ label: t.sumWhat, value: target.title });
     const volumeMode =
       target.mode === "BATCH_VOLUME" || target.mode === "PATTERN_VOLUME";
     summaryRows.push({
-      label: "Объём",
+      label: t.sumVolume,
       value: volumeMode
-        ? formatVolumeQtyDisplay(qtySlabs, qtyAreaM2) || "—"
+        ? formatVolumeQtyDisplay(qtySlabs, qtyAreaM2, locale) || "—"
         : target.mode === "WHOLE_BATCH"
-          ? "весь свободный остаток"
+          ? t.wholeRemainder
           : target.subtitle || "—",
     });
-    summaryRows.push({ label: "Клиент", value: selectedClient?.name ?? "—" });
+    summaryRows.push({ label: cm.client, value: selectedClient?.name ?? "—" });
     if (issueAsSample) {
-      summaryRows.push({ label: "Тип", value: "Образец", strong: true });
-      summaryRows.push({ label: "Срок возврата", value: returnDueDateSample || "—" });
+      summaryRows.push({ label: t.sumType, value: t.sample, strong: true });
+      summaryRows.push({ label: t.returnDue, value: returnDueDateSample || "—" });
     } else {
       summaryRows.push({
-        label: "Сумма",
+        label: cm.sum,
         value: priceDisplay.trim()
-          ? `${formatMoneyGrouped(priceDisplay)} ${CURRENCY_LABEL[currency]}`
+          ? `${formatMoneyGrouped(priceDisplay)} ${currencyLabel(currency, locale)}`
           : "—",
         strong: true,
       });
       const paidRows = payRowsResolved.filter((r) => r.amount > 0);
       summaryRows.push({
-        label: "Оплата",
+        label: t.sumPayment,
         value:
           priceNum <= 0
             ? "—"
             : (paidRows.length === 0
-                ? "всё в долг"
+                ? t.allCredit
                 : paidRows
-                    .map((r) => `${formatMoneyGrouped(String(r.amount))} ${PAY_METHOD_LABEL[r.method]}`)
+                    .map(
+                      (r) =>
+                        `${formatMoneyGrouped(String(r.amount))} ${payMethodLabel(r.method, locale)}`,
+                    )
                     .join(" + ")) +
-              (isCredit ? ` · в долг ${formatMoneyGrouped(String(debtLeft))}` : ""),
+              (isCredit ? t.creditPart(formatMoneyGrouped(String(debtLeft))) : ""),
       });
     }
   }
@@ -618,11 +635,11 @@ export default function SaleForm({
     isXl ? (
       <div className="grid !max-w-none grid-cols-[minmax(0,760px)_320px] items-start gap-6">
         <div className="min-w-0">{node}</div>
-        <aside aria-label="Итого" className="sticky top-6 self-start">
+        <aside aria-label={cm.total} className="sticky top-6 self-start">
           <Card>
-            <h2 className="mb-3 text-base font-semibold text-ink">Итого</h2>
+            <h2 className="mb-3 text-base font-semibold text-ink">{cm.total}</h2>
             {summaryRows.length === 0 ? (
-              <p className="text-sm text-ink-2">Камень не выбран.</p>
+              <p className="text-sm text-ink-2">{t.noStone}</p>
             ) : (
               <dl className="flex flex-col gap-3">
                 {summaryRows.map((r) => (
@@ -651,16 +668,16 @@ export default function SaleForm({
   if (!stone) {
     return withSummary(
       <Card>
-        <h2 className="mb-3 text-base font-semibold text-ink">1. Вид камня</h2>
+        <h2 className="mb-3 text-base font-semibold text-ink">{t.step1}</h2>
         {stoneTypes.length === 0 ? (
-          <p className="text-ink-2">Продавать нечего — нет камня в наличии.</p>
+          <p className="text-ink-2">{t.nothingToSell}</p>
         ) : (
           <ul className="flex flex-col gap-2">
             {stoneTypes.map((st) => {
               const parts = [
-                st.slabs.length > 0 && `плит: ${st.slabs.length}`,
-                st.pieces.length > 0 && `боя и остатков: ${st.pieces.length}`,
-                st.batches.length > 0 && `партий: ${st.batches.length}`,
+                st.slabs.length > 0 && t.countSlabs(st.slabs.length),
+                st.pieces.length > 0 && t.countPieces(st.pieces.length),
+                st.batches.length > 0 && t.countBatches(st.batches.length),
               ]
                 .filter(Boolean)
                 .join(" · ");
@@ -679,9 +696,9 @@ export default function SaleForm({
                               {" "}
                               <Badge
                                 variant="warning"
-                                title={`Ниже минимального остатка: ${st.lowStock}`}
+                                title={t.lowTitle(st.lowStock)}
                               >
-                                мало
+                                {t.low}
                               </Badge>
                             </>
                           )}
@@ -704,14 +721,14 @@ export default function SaleForm({
     return withSummary(
       <Card>
         {leadBanner}
-        <BackButton onClick={() => setStone(null)} label="Вид камня" />
+        <BackButton onClick={() => setStone(null)} label={cm.stoneType} />
         <h2 className="mb-3 text-base font-semibold text-ink">
-          2. Что продаём — {stone.name}
+          {t.step2(stone.name)}
           {stone.lowStock && (
             <>
               {" "}
               <Badge variant="warning" className="align-middle">
-                мало: {stone.lowStock}
+                {t.lowWith(stone.lowStock)}
               </Badge>
             </>
           )}
@@ -719,7 +736,7 @@ export default function SaleForm({
 
         {stone.slabs.length > 0 && (
           <>
-            <h3 className="mb-2 text-base font-semibold text-ink-2">Плиты</h3>
+            <h3 className="mb-2 text-base font-semibold text-ink-2">{t.slabsHeading}</h3>
             <ul className="mb-4 flex flex-col gap-2">
               {stone.slabs.map((s) => (
                 <li key={s.id}>
@@ -740,7 +757,7 @@ export default function SaleForm({
                       {s.label}
                       {s.status === "RESERVED" && s.reservedBy && (
                         <Badge variant="warning" className="ml-2 align-middle">
-                          бронь: {s.reservedBy}
+                          {t.reservedBy(s.reservedBy)}
                         </Badge>
                       )}
                       {s.needsCheck && <NeedsCheckBadge />}
@@ -757,7 +774,7 @@ export default function SaleForm({
 
         {stone.pieces.length > 0 && (
           <>
-            <h3 className="mb-2 text-base font-semibold text-ink-2">Бой и остатки</h3>
+            <h3 className="mb-2 text-base font-semibold text-ink-2">{t.piecesHeading}</h3>
             <ul className="mb-4 flex flex-col gap-2">
               {stone.pieces.map((p) => (
                 <li key={p.id}>
@@ -778,7 +795,7 @@ export default function SaleForm({
                       {p.kindRu}
                       {p.reservedFor && (
                         <Badge variant="warning" className="ml-2 align-middle">
-                          Забронирован под: {p.reservedFor}
+                          {t.reservedFor(p.reservedFor)}
                         </Badge>
                       )}
                       {p.needsCheck && <NeedsCheckBadge />}
@@ -796,7 +813,7 @@ export default function SaleForm({
         {stone.batches.length > 0 && (
           <>
             <h3 className="mb-2 text-base font-semibold text-ink-2">
-              Объём из партии
+              {t.batchesHeading}
             </h3>
             <ul className="flex flex-col gap-2">
               {stone.batches.map((b) => (
@@ -822,14 +839,14 @@ export default function SaleForm({
                           pickTarget({
                             mode: "BATCH_VOLUME",
                             id: b.id,
-                            title: `${stone.name} — объём из партии`,
+                            title: t.titleVolume(stone.name),
                             subtitle: `${b.title} · ${b.freeText}`,
                             myReservations: b.myReservations,
                             locations: b.locations,
                           })
                         }
                       >
-                        Продать объём
+                        {t.sellVolume}
                       </Button>
                     )}
                     <Button
@@ -841,13 +858,13 @@ export default function SaleForm({
                         pickTarget({
                           mode: "WHOLE_BATCH",
                           id: b.id,
-                          title: `${stone.name} — вся партия целиком`,
+                          title: t.titleWhole(stone.name),
                           subtitle: `${b.title} · ${b.freeText}`,
                           myReservations: b.myReservations,
                         })
                       }
                     >
-                      Выкупить целиком
+                      {t.buyWhole}
                     </Button>
                   </div>
 
@@ -855,7 +872,7 @@ export default function SaleForm({
                   {b.patterns.length > 0 && (
                     <div className="mt-2 border-t border-line pt-2">
                       <p className="mb-1.5 text-xs font-semibold text-honey-ink">
-                        Продать узор
+                        {t.sellPattern}
                       </p>
                       <ul className="flex flex-col gap-1.5">
                         {b.patterns.map((pat) => (
@@ -872,14 +889,14 @@ export default function SaleForm({
                                 pickTarget({
                                   mode: "PATTERN_VOLUME",
                                   id: pat.id,
-                                  title: `${stone.name} — узор «${pat.description}»`,
+                                  title: t.titlePattern(stone.name, pat.description),
                                   subtitle: `${b.title} · ${pat.remainText}`,
                                   myReservations: b.myReservations,
                                   locations: pat.locations,
                                 })
                               }
                             >
-                              Продать
+                              {t.sell}
                             </Button>
                           </li>
                         ))}
@@ -893,7 +910,7 @@ export default function SaleForm({
         )}
 
         {stone.slabs.length === 0 && stone.pieces.length === 0 && stone.batches.length === 0 && (
-          <p className="text-ink-2">По этому виду продавать нечего.</p>
+          <p className="text-ink-2">{t.nothingForType}</p>
         )}
       </Card>,
     );
@@ -908,7 +925,7 @@ export default function SaleForm({
   const consumedReservation =
     myReservations.find((r) => r.id === consumeReservationId) ?? null;
   // Use " · " not " / " so "12 плит · 55 м²" cannot be misread as one number.
-  const qtyText = formatVolumeQtyDisplay(qtySlabs, qtyAreaM2);
+  const qtyText = formatVolumeQtyDisplay(qtySlabs, qtyAreaM2, locale);
 
   // ── Шаг 3: клиент + оплата (TZ9 §3) ──
   // useEffect forces confirming=true after a failed submit so the user stays on
@@ -926,8 +943,8 @@ export default function SaleForm({
     return withSummary(
       <Card>
         {leadBanner}
-        <BackButton onClick={() => setTarget(null)} label="Выбор камня" />
-        <h2 className="mb-1 text-base font-semibold text-ink">3. Клиент и оплата</h2>
+        <BackButton onClick={() => setTarget(null)} label={t.backTarget} />
+        <h2 className="mb-1 text-base font-semibold text-ink">{t.step3}</h2>
         <p className="mb-3 text-sm text-ink-2">
           {target.title} · {target.subtitle}
         </p>
@@ -937,7 +954,7 @@ export default function SaleForm({
             <Field
               id="f-qtySlabs"
               inputMode="numeric"
-              label="Плит"
+              label={t.slabsLabel}
               placeholder="10"
               value={qtySlabs}
               onChange={(ev) => setQtySlabs(ev.target.value)}
@@ -946,7 +963,7 @@ export default function SaleForm({
             <Field
               id="f-qtyArea"
               inputMode="decimal"
-              label="Площадь" suffix="м²"
+              label={t.areaLabel} suffix={sl.m2}
               placeholder="12,5"
               value={qtyAreaM2}
               onChange={(ev) => setQtyAreaM2(ev.target.value)}
@@ -962,7 +979,7 @@ export default function SaleForm({
         {isVolume && (target.locations?.length ?? 0) > 1 && (
           <div className="mb-3">
             <label htmlFor="f-batchLocation" className="mb-1 block text-xs font-medium text-ink-2">
-              Откуда брать
+              {t.whereFrom}
             </label>
             <select
               id="f-batchLocation"
@@ -977,7 +994,7 @@ export default function SaleForm({
               ))}
             </select>
             <p className="mt-1 text-xs text-ink-2">
-              Если здесь меньше плит, чем продаёте, остаток возьмётся из других мест узора.
+              {t.whereFromHint}
             </p>
           </div>
         )}
@@ -987,7 +1004,7 @@ export default function SaleForm({
         {myReservations.length > 0 && (
           <div className="mb-3 rounded-card border border-honey bg-honey-soft p-3">
             <p className="mb-1.5 text-sm font-semibold text-ink">
-              У вас есть бронь на эту партию
+              {t.myResTitle}
             </p>
             <div className="flex flex-col gap-1">
               {myReservations.map((r) => (
@@ -1003,13 +1020,13 @@ export default function SaleForm({
                     }
                   />
                   <span className="text-sm text-ink">
-                    Закрыть мою бронь ({r.label}) этой продажей
+                    {t.closeMyRes(r.label)}
                   </span>
                 </label>
               ))}
             </div>
             <p className="mt-1 text-xs text-ink-2">
-              Без галочки бронь остаётся в силе.
+              {t.noTickKeeps}
             </p>
           </div>
         )}
@@ -1018,7 +1035,7 @@ export default function SaleForm({
         <div className="flex flex-col gap-3">
           <div>
             <p className="mb-1 text-xs font-medium text-ink-2">
-              Клиент <span className="text-carnelian">*</span>
+              {cm.client} <span className="text-carnelian">*</span>
             </p>
             {selectedClient ? (
               <div className="rounded-field border border-honey bg-honey-soft p-3">
@@ -1026,7 +1043,7 @@ export default function SaleForm({
                   <div>
                     <p className="font-semibold text-ink">{selectedClient.name}</p>
                     <p className="text-sm text-ink-2">
-                      {CLIENT_TYPE_LABELS[selectedClient.type]} · {selectedClient.phone}
+                      {clientTypeLabel(selectedClient.type, locale)} · {selectedClient.phone}
                     </p>
                   </div>
                   <Button
@@ -1035,7 +1052,7 @@ export default function SaleForm({
                     size="sm"
                     onClick={clearClient}
                   >
-                    Сменить
+                    {t.change}
                   </Button>
                 </div>
               </div>
@@ -1045,7 +1062,7 @@ export default function SaleForm({
                   <input
                     id="f-client-search"
                     className={inputClass}
-                    placeholder="Поиск по имени или телефону…"
+                    placeholder={t.clientSearchPh}
                     value={clientQuery}
                     onChange={(ev) => setClientQuery(ev.target.value)}
                     onKeyDown={(ev) => {
@@ -1063,7 +1080,7 @@ export default function SaleForm({
                     onClick={() => void runClientSearch()}
                     className="shrink-0"
                   >
-                    {clientSearchBusy ? "…" : "Найти"}
+                    {clientSearchBusy ? "…" : prodazhaDict[locale].find}
                   </Button>
                 </div>
                 <FieldError msg={e.clientId ?? clientSearchError ?? undefined} />
@@ -1077,7 +1094,7 @@ export default function SaleForm({
                         <span className="min-w-0 truncate">
                           <span className="font-normal"><Highlight text={c.name} query={clientQuery} /></span>
                           <span className="tnum text-ink-2">
-                            {" · "}{CLIENT_TYPE_LABELS[c.type]} · <Highlight text={c.phone} query={clientQuery} />
+                            {" · "}{clientTypeLabel(c.type, locale)} · <Highlight text={c.phone} query={clientQuery} />
                           </span>
                         </span>
                       ),
@@ -1096,7 +1113,7 @@ export default function SaleForm({
                     setNewClientError(null);
                   }}
                 >
-                  {showNewClient ? "Скрыть форму" : "+ Новый клиент"}
+                  {showNewClient ? t.hideForm : t.newClient}
                 </Button>
               </>
             )}
@@ -1106,13 +1123,13 @@ export default function SaleForm({
           {showNewClient && !selectedClient && (
             <div className="rounded-card border border-line bg-marble p-3">
               <p className="mb-2 text-base font-semibold text-ink">
-                Новый клиент
+                {t.newClientTitle}
               </p>
               <div className="flex flex-col gap-2">
                 <Field
                   id="f-new-name"
-                  label="Имя / название"
-                  placeholder="Иван Петров / ООО «Стройка»"
+                  label={t.nameLabel}
+                  placeholder={t.namePh}
                   value={newClientName}
                   onChange={(ev) => {
                     setNewClientName(ev.target.value);
@@ -1121,7 +1138,7 @@ export default function SaleForm({
                   error={e.newClientName}
                 />
                 <div>
-                  <p className="mb-1 text-xs font-medium text-ink-2">Тип</p>
+                  <p className="mb-1 text-xs font-medium text-ink-2">{t.sumType}</p>
                   <div className="grid grid-cols-2 gap-2">
                     {(["B2C", "B2B"] as const).map((tp) => (
                       <label
@@ -1139,7 +1156,7 @@ export default function SaleForm({
                           checked={newClientType === tp}
                           onChange={() => setNewClientType(tp)}
                         />
-                        {CLIENT_TYPE_LABELS[tp]}
+                        {clientTypeLabel(tp, locale)}
                       </label>
                     ))}
                   </div>
@@ -1147,7 +1164,7 @@ export default function SaleForm({
                 <Field
                   id="f-new-phone"
                   inputMode="tel"
-                  label="Телефон"
+                  label={cm.phone}
                   placeholder="+998 90 …"
                   value={newClientPhone}
                   onChange={(ev) => setNewClientPhone(ev.target.value)}
@@ -1155,7 +1172,7 @@ export default function SaleForm({
                   autoComplete="tel"
                 />
                 {dupHint && (
-                  <Alert variant="warning" title="Такой телефон уже есть" className="mt-1">
+                  <Alert variant="warning" title={t.phoneDupTitle} className="mt-1">
                     <p className="text-sm">
                       {dupHint.name} · {dupHint.phone}
                     </p>
@@ -1165,14 +1182,14 @@ export default function SaleForm({
                       className="mt-2"
                       onClick={() => void selectClient(dupHint)}
                     >
-                      Выбрать этого клиента
+                      {t.pickThisClient}
                     </Button>
                   </Alert>
                 )}
                 {nameHint && nameHint.length > 0 && (
-                  <Alert variant="warning" title="Есть клиент с таким именем" className="mt-1">
+                  <Alert variant="warning" title={t.sameNameTitle} className="mt-1">
                     <p className="text-sm">
-                      Если это другой человек — нажмите «Всё равно создать».
+                      {t.sameNameHint}
                     </p>
                     <ul className="mt-2 flex flex-col gap-2">
                       {nameHint.map((c) => (
@@ -1186,7 +1203,7 @@ export default function SaleForm({
                             variant="secondary"
                             onClick={() => void selectClient(c)}
                           >
-                            Выбрать
+                            {t.pick}
                           </Button>
                         </li>
                       ))}
@@ -1201,10 +1218,10 @@ export default function SaleForm({
                   className="mt-1"
                 >
                   {newClientBusy
-                    ? "Сохранение…"
+                    ? t.savingShort
                     : nameHint
-                      ? "Всё равно создать"
-                      : "Сохранить клиента"}
+                      ? t.createAnyway
+                      : t.saveClient}
                 </Button>
               </div>
             </div>
@@ -1213,7 +1230,7 @@ export default function SaleForm({
           {selectedClient && (
             <div className="rounded-card border border-line bg-marble p-3">
               <p className="mb-2 text-base font-semibold text-ink">
-                Объект <span className="font-normal normal-case tracking-normal text-ink-2">(необязательно)</span>
+                {t.siteTitle} <span className="font-normal normal-case tracking-normal text-ink-2">{t.optional}</span>
               </p>
               <div className="flex flex-col gap-2">
                 <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-field border border-line px-3">
@@ -1227,7 +1244,7 @@ export default function SaleForm({
                       setShowNewSite(false);
                     }}
                   />
-                  <span className="text-sm font-semibold">Без объекта (частная продажа)</span>
+                  <span className="text-sm font-semibold">{t.noSite}</span>
                 </label>
                 <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-field border border-line px-3">
                   <input
@@ -1239,12 +1256,12 @@ export default function SaleForm({
                       setShowNewSite(false);
                     }}
                   />
-                  <span className="text-sm font-semibold">Выбрать объект клиента</span>
+                  <span className="text-sm font-semibold">{t.pickSite}</span>
                 </label>
                 {siteMode === "existing" && (
                   <Field
                     id="f-site"
-                    label="Объект"
+                    label={t.siteTitle}
                     error={e.siteId}
                   >
                     <select
@@ -1254,11 +1271,11 @@ export default function SaleForm({
                       onChange={(ev) => setSelectedSiteId(ev.target.value)}
                       aria-invalid={e.siteId ? true : undefined}
                     >
-                      <option value="">— выберите —</option>
+                      <option value="">{t.pickDash}</option>
                       {sites.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.name}
-                          {s.status === "COMPLETED" ? " (завершён)" : ""}
+                          {s.status === "COMPLETED" ? t.completed : ""}
                         </option>
                       ))}
                     </select>
@@ -1273,26 +1290,26 @@ export default function SaleForm({
                     if (!showNewSite) setSiteMode("new");
                   }}
                 >
-                  {showNewSite ? "Скрыть" : "+ Новый объект"}
+                  {showNewSite ? t.hide : t.newSite}
                 </Button>
                 {showNewSite && (
                   <div className="flex flex-col gap-2 border-t border-line pt-2">
                     <Field
                       id="f-new-site-name"
-                      label="Название объекта"
-                      placeholder="ЖК Ривьера"
+                      label={t.siteName}
+                      placeholder={t.siteNamePh}
                       value={newSiteName}
                       onChange={(ev) => setNewSiteName(ev.target.value)}
                       error={e.newSiteName}
                     />
                     <div>
-                      <p className="mb-1 text-xs font-medium text-ink-2">Тип</p>
+                      <p className="mb-1 text-xs font-medium text-ink-2">{t.sumType}</p>
                       <div className="grid grid-cols-3 gap-1">
                         {(
                           [
-                            ["RESIDENTIAL", SITE_TYPE_LABELS.RESIDENTIAL],
-                            ["COMMERCIAL", SITE_TYPE_LABELS.COMMERCIAL],
-                            ["OTHER", SITE_TYPE_LABELS.OTHER],
+                            ["RESIDENTIAL", siteTypeLabel("RESIDENTIAL", locale)],
+                            ["COMMERCIAL", siteTypeLabel("COMMERCIAL", locale)],
+                            ["OTHER", siteTypeLabel("OTHER", locale)],
                           ] as const
                         ).map(([tp, label]) => (
                           <label
@@ -1317,15 +1334,15 @@ export default function SaleForm({
                     </div>
                     <Field
                       id="f-new-site-addr"
-                      label="Адрес"
-                      placeholder="необязательно"
+                      label={t.address}
+                      placeholder={t.optionalPh}
                       value={newSiteAddress}
                       onChange={(ev) => setNewSiteAddress(ev.target.value)}
                     />
                     <Field
                       id="f-new-site-contact"
-                      label="Контакт на объекте (прораб)"
-                      placeholder="необязательно"
+                      label={t.siteContact}
+                      placeholder={t.optionalPh}
                       value={newSiteContact}
                       onChange={(ev) => setNewSiteContact(ev.target.value)}
                     />
@@ -1335,7 +1352,7 @@ export default function SaleForm({
                       disabled={newSiteBusy || !newSiteName.trim()}
                       onClick={() => void submitNewSite()}
                     >
-                      {newSiteBusy ? "Сохранение…" : "Сохранить объект"}
+                      {newSiteBusy ? t.savingShort : t.saveSite}
                     </Button>
                   </div>
                 )}
@@ -1349,22 +1366,22 @@ export default function SaleForm({
         {!issueAsSample && (
           <fieldset className="mt-4 rounded-card border border-line bg-marble p-3">
             <legend className="px-1 text-base font-semibold text-ink">
-              Отгрузка
+              {t.shipment}
             </legend>
             <div className="grid grid-cols-2 gap-2">
               <Field
                 id="f-plannedDate"
                 type="date"
-                label="Когда заберут"
+                label={t.whenPickup}
                 value={plannedDate}
                 onChange={(ev) => setPlannedDate(ev.target.value)}
                 error={e.plannedDate}
-                hint="Необязательно"
+                hint={t.optionalHint}
               />
               <Field
                 id="f-plannedTime"
                 type="time"
-                label="Время"
+                label={t.time}
                 value={plannedTime}
                 onChange={(ev) => setPlannedTime(ev.target.value)}
                 disabled={!plannedDate}
@@ -1373,8 +1390,8 @@ export default function SaleForm({
             <div className="mt-2 flex flex-wrap gap-4 text-sm">
               {(
                 [
-                  ["PICKUP", "Самовывоз"],
-                  ["DELIVERY", "Доставка на объект"],
+                  ["PICKUP", t.pickup],
+                  ["DELIVERY", t.delivery],
                 ] as const
               ).map(([v, label]) => (
                 <label key={v} className="flex min-h-11 cursor-pointer items-center gap-2">
@@ -1394,7 +1411,7 @@ export default function SaleForm({
         {/* TZ9-A — блок «Оплата»: способ + цена + валюта; долг → срок/коммент. */}
         <fieldset className="mt-4 rounded-card border border-line bg-marble p-3">
           <legend className="px-1 text-base font-semibold text-ink">
-            Оплата
+            {t.payment}
           </legend>
 
           <div className="mt-3 grid grid-cols-[1fr_auto] gap-2">
@@ -1402,7 +1419,7 @@ export default function SaleForm({
               id="f-price"
               label={
                 <>
-                  Цена продажи <span className="text-carnelian">*</span>
+                  {t.salePrice} <span className="text-carnelian">*</span>
                 </>
               }
               error={e.price}
@@ -1421,13 +1438,13 @@ export default function SaleForm({
             </Field>
             <div className="flex flex-col gap-1.5">
               <span className="text-xs font-medium text-ink-2">
-                Валюта <span className="text-carnelian">*</span>
+                {t.currency} <span className="text-carnelian">*</span>
               </span>
               <div className="flex min-h-11 gap-1">
                 {(
                   [
-                    ["UZS", "сум"],
-                    ["USD", "$"],
+                    ["UZS", currencyLabel("UZS", locale)],
+                    ["USD", currencyLabel("USD", locale)],
                   ] as const
                 ).map(([value, label]) => {
                   const selected = currency === value;
@@ -1461,7 +1478,7 @@ export default function SaleForm({
               менеджер вводит сам, ориентир — только подсказка. */}
           {stone?.priceHint && (
             <p className="mt-2 text-sm text-ink-2">
-              Ориентир цены: <span className="tnum font-semibold text-ink">{stone.priceHint}</span>
+              {t.priceHint} <span className="tnum font-semibold text-ink">{stone.priceHint}</span>
             </p>
           )}
 
@@ -1469,13 +1486,13 @@ export default function SaleForm({
               меньше цены → остаток уходит в долг, 0 → вся продажа в долг. */}
           <div className="mt-3 border-t border-line pt-3">
             <p className="mb-2 text-xs font-semibold text-honey-ink">
-              Оплата сейчас
+              {t.payNow}
             </p>
             <div className="flex flex-col gap-2">
               {payRows.map((r, i) => (
                 <div key={r.id} className="grid grid-cols-[1fr_auto_auto] items-center gap-2">
                   <input
-                    aria-label={`Сумма оплаты ${i + 1}`}
+                    aria-label={t.payAmountAria(i + 1)}
                     inputMode="decimal"
                     className={`${inputClass} tnum`}
                     placeholder="0"
@@ -1491,7 +1508,7 @@ export default function SaleForm({
                     }
                   />
                   <select
-                    aria-label={`Способ оплаты ${i + 1}`}
+                    aria-label={t.payMethodAria(i + 1)}
                     className={inputClass}
                     value={r.method}
                     onChange={(ev) =>
@@ -1504,13 +1521,13 @@ export default function SaleForm({
                   >
                     {PAY_METHODS.map((m) => (
                       <option key={m} value={m}>
-                        {PAY_METHOD_LABEL[m]}
+                        {payMethodLabel(m, locale)}
                       </option>
                     ))}
                   </select>
                   <button
                     type="button"
-                    aria-label="Убрать строку оплаты"
+                    aria-label={t.removeRow}
                     className="min-h-11 min-w-11 rounded-field text-ink-2 hover:text-carnelian"
                     onClick={() =>
                       setPayRows((rows) =>
@@ -1536,13 +1553,13 @@ export default function SaleForm({
                 ])
               }
             >
-              + Добавить способ оплаты
+              {t.addMethod}
             </button>
             <p className={`tnum mt-2 text-sm ${overpaid ? "text-carnelian" : "text-ink"}`}>
-              Оплачено: {formatMoneyGrouped(String(paidTotal))} {CURRENCY_LABEL[currency]} ·{" "}
+              {t.paid} {formatMoneyGrouped(String(paidTotal))} {currencyLabel(currency, locale)} ·{" "}
               {overpaid
-                ? "оплачено больше цены — исправьте суммы"
-                : `в долг: ${formatMoneyGrouped(String(Math.max(0, debtLeft)))}`}
+                ? t.overpaid
+                : t.inDebt(formatMoneyGrouped(String(Math.max(0, debtLeft))))}
             </p>
             <FieldError msg={e.payments ?? e.paymentMethod} />
           </div>
@@ -1552,16 +1569,16 @@ export default function SaleForm({
               <Field
                 id="f-debtDue"
                 type="date"
-                label="Срок возврата долга"
+                label={t.debtDue}
                 value={debtDueDate}
                 onChange={(ev) => setDebtDueDate(ev.target.value)}
                 error={e.debtDueDate}
-                hint="Необязательно"
+                hint={t.optionalHint}
               />
               <Field
                 id="f-debtComment"
-                label="Комментарий к долгу"
-                placeholder="Например: доставка через неделю"
+                label={t.debtComment}
+                placeholder={t.debtCommentPh}
                 value={debtComment}
                 onChange={(ev) => setDebtComment(ev.target.value)}
                 error={e.debtComment}
@@ -1578,7 +1595,7 @@ export default function SaleForm({
               onChange={(ev) => setIssueAsSample(ev.target.checked)}
             />
             <span className="text-sm font-semibold text-ink">
-              Выдать как образец (не продажа)
+              {t.asSample}
             </span>
           </label>
           {issueAsSample && (
@@ -1588,7 +1605,7 @@ export default function SaleForm({
                 type="date"
                 label={
                   <>
-                    Срок возврата образца <span className="text-carnelian">*</span>
+                    {t.sampleDue} <span className="text-carnelian">*</span>
                   </>
                 }
                 value={returnDueDateSample}
@@ -1598,19 +1615,19 @@ export default function SaleForm({
               <Field
                 id="f-deposit"
                 inputMode="decimal"
-                label="Залог (необязательно)"
+                label={t.deposit}
                 value={depositAmount}
                 onChange={(ev) => setDepositAmount(ev.target.value)}
                 placeholder="0"
               />
               <Field
                 id="f-sample-comment"
-                label="Комментарий"
+                label={cm.comment}
                 value={sampleComment}
                 onChange={(ev) => setSampleComment(ev.target.value)}
               />
               <p className="text-xs text-ink-2">
-                Камень спишется со склада как «образец» и исчезнет из поиска.
+                {t.sampleNote}
               </p>
             </div>
           )}
@@ -1631,7 +1648,7 @@ export default function SaleForm({
           }
           className="w-full md:w-auto"
         >
-          {issueAsSample ? "Далее — выдача образца" : "Далее — подтверждение"}
+          {issueAsSample ? t.nextSample : t.nextConfirm}
         </Button>
         </div>
       </Card>,
@@ -1645,17 +1662,17 @@ export default function SaleForm({
     <Card>
       <BackButton
         onClick={() => setConfirming(false)}
-        label="Изменить данные"
+        label={t.editData}
       />
       <h2 className="mb-3 text-base font-semibold text-ink">
         {issueAsSample
-          ? "4. Подтверждение выдачи образца"
-          : "4. Подтверждение продажи"}
+          ? t.step4Sample
+          : t.step4Sale}
       </h2>
 
       {/* TZ14 BUG-01 + round2 leftover — sample failures never silent on step 4. */}
       {sampleErrorListUnique.length > 0 && (
-        <Alert variant="danger" title="Образец не выдан" className="mb-4">
+        <Alert variant="danger" title={t.sampleFailTitle} className="mb-4">
           {sampleErrorListUnique.length === 1 ? (
             <p className="text-base font-semibold">{sampleErrorListUnique[0]}</p>
           ) : (
@@ -1666,53 +1683,53 @@ export default function SaleForm({
             </ul>
           )}
           <p className="mt-2 text-sm">
-            Исправьте данные и подтвердите снова.
+            {t.fixAndRetry}
           </p>
         </Alert>
       )}
 
       {/* Domain conflict (INSUFFICIENT_REMAINDER, ALREADY_SOLD, …) — large, top. */}
       {!issueAsSample && state.conflict && (
-        <Alert variant="danger" title="Продажа не прошла" className="mb-4">
+        <Alert variant="danger" title={t.saleFailTitle} className="mb-4">
           <p className="text-base font-semibold">{state.conflict}</p>
           <p className="mt-2 text-sm">
-            Исправьте данные и подтвердите снова.
+            {t.fixAndRetry}
           </p>
         </Alert>
       )}
 
       {/* Field / form validation — MUST include qty* (salebug: silent reject). */}
       {!issueAsSample && fieldErrorItems.length > 0 && (
-        <Alert variant="danger" title="Продажа не оформлена" className="mb-4">
+        <Alert variant="danger" title={t.saleNotDoneTitle} className="mb-4">
           <ul className="list-disc space-y-1 pl-4 text-sm">
             {fieldErrorItems.map((msg) => (
               <li key={msg}>{msg}</li>
             ))}
           </ul>
           <p className="mt-2 text-sm">
-            Исправьте данные и подтвердите снова.
+            {t.fixAndRetry}
           </p>
         </Alert>
       )}
 
       <dl className="rounded-card border border-line bg-marble p-4 text-base">
         <div className="flex justify-between gap-3 py-1">
-          <dt className="text-ink-2">Что</dt>
+          <dt className="text-ink-2">{t.sumWhat}</dt>
           <dd className="text-right font-semibold text-ink">{target.title}</dd>
         </div>
         <div className="flex justify-between gap-3 py-1">
-          <dt className="text-ink-2">Детали</dt>
+          <dt className="text-ink-2">{t.details}</dt>
           <dd className="text-right text-sm text-ink-2">{target.subtitle}</dd>
         </div>
         {isVolume && qtyText && (
           <div className="flex justify-between gap-3 py-1">
-            <dt className="text-ink-2">Объём</dt>
+            <dt className="text-ink-2">{t.sumVolume}</dt>
             <dd className="text-right font-semibold text-ink">{qtyText}</dd>
           </div>
         )}
         {isVolume && (target.locations?.length ?? 0) > 0 && (
           <div className="flex justify-between gap-3 py-1">
-            <dt className="text-ink-2">Откуда</dt>
+            <dt className="text-ink-2">{t.from}</dt>
             <dd className="text-right text-sm text-ink">
               {(target.locations!.find((l) => l.id === batchLocationId) ??
                 target.locations![0]).label}
@@ -1721,67 +1738,70 @@ export default function SaleForm({
         )}
         {target.mode === "WHOLE_BATCH" && (
           <div className="flex justify-between gap-3 py-1">
-            <dt className="text-ink-2">Объём</dt>
-            <dd className="text-right font-semibold text-ink">весь свободный остаток</dd>
+            <dt className="text-ink-2">{t.sumVolume}</dt>
+            <dd className="text-right font-semibold text-ink">{t.wholeRemainder}</dd>
           </div>
         )}
         {consumedReservation && !issueAsSample && (
           <div className="flex justify-between gap-3 py-1">
-            <dt className="text-ink-2">Закрыть бронь</dt>
+            <dt className="text-ink-2">{t.closeRes}</dt>
             <dd className="text-right font-semibold text-ink">
               {consumedReservation.label}
             </dd>
           </div>
         )}
         <div className="flex justify-between gap-3 py-1">
-          <dt className="text-ink-2">Клиент</dt>
+          <dt className="text-ink-2">{cm.client}</dt>
           <dd className="text-right font-semibold text-ink">
             {selectedClient ? selectedClient.name : "—"}
           </dd>
         </div>
         {selectedClient && (
           <div className="flex justify-between gap-3 py-1">
-            <dt className="text-ink-2">Телефон</dt>
+            <dt className="text-ink-2">{cm.phone}</dt>
             <dd className="text-right text-ink">{selectedClient.phone}</dd>
           </div>
         )}
         <div className="flex justify-between gap-3 py-1">
-          <dt className="text-ink-2">Объект</dt>
+          <dt className="text-ink-2">{t.siteTitle}</dt>
           <dd className="text-right text-ink">
             {siteMode === "existing" && selectedSiteId
               ? (sites.find((s) => s.id === selectedSiteId)?.name ?? "—")
-              : "Без объекта"}
+              : t.noSiteShort}
           </dd>
         </div>
         <div className="flex justify-between gap-3 py-1">
-          <dt className="text-ink-2">Оплата</dt>
+          <dt className="text-ink-2">{t.sumPayment}</dt>
           <dd className="text-right font-semibold text-ink">
             {payRowsResolved.filter((r) => r.amount > 0).length === 0
-              ? "всё в долг"
+              ? t.allCredit
               : payRowsResolved
                   .filter((r) => r.amount > 0)
-                  .map((r) => `${formatMoneyGrouped(String(r.amount))} ${PAY_METHOD_LABEL[r.method]}`)
+                  .map(
+                    (r) =>
+                      `${formatMoneyGrouped(String(r.amount))} ${payMethodLabel(r.method, locale)}`,
+                  )
                   .join(" + ")}
-            {isCredit && ` · в долг ${formatMoneyGrouped(String(debtLeft))}`}
+            {isCredit && t.creditPart(formatMoneyGrouped(String(debtLeft)))}
           </dd>
         </div>
         <div className="flex justify-between gap-3 py-1">
-          <dt className="text-ink-2">Цена</dt>
+          <dt className="text-ink-2">{cm.price}</dt>
           <dd className="tnum text-right font-semibold text-ink">
             {priceDisplay.trim()
               ? formatMoneyGrouped(priceDisplay)
               : "—"}{" "}
-            {CURRENCY_LABEL[currency]}
+            {currencyLabel(currency, locale)}
           </dd>
         </div>
         {(plannedDate || deliveryMode) && (
           <div className="flex justify-between gap-3 py-1">
-            <dt className="text-ink-2">Заберут</dt>
+            <dt className="text-ink-2">{t.pickupWhen}</dt>
             <dd className="text-right text-ink">
               {[
                 plannedDate && `${plannedDate}${plannedTime ? `, ${plannedTime}` : ""}`,
-                deliveryMode === "PICKUP" && "самовывоз",
-                deliveryMode === "DELIVERY" && "доставка на объект",
+                deliveryMode === "PICKUP" && t.pickupLower,
+                deliveryMode === "DELIVERY" && t.deliveryLower,
               ]
                 .filter(Boolean)
                 .join(" · ")}
@@ -1790,24 +1810,24 @@ export default function SaleForm({
         )}
         {isCredit && debtDueDate.trim() && (
           <div className="flex justify-between gap-3 py-1">
-            <dt className="text-ink-2">Срок долга</dt>
+            <dt className="text-ink-2">{t.debtTerm}</dt>
             <dd className="text-right text-ink">{debtDueDate}</dd>
           </div>
         )}
         {isCredit && debtComment.trim() && (
           <div className="flex justify-between gap-3 py-1">
-            <dt className="text-ink-2">Комментарий к долгу</dt>
+            <dt className="text-ink-2">{t.debtComment}</dt>
             <dd className="text-right text-sm text-ink">{debtComment}</dd>
           </div>
         )}
         {issueAsSample && (
           <>
             <div className="flex justify-between gap-3 py-1">
-              <dt className="text-ink-2">Тип</dt>
-              <dd className="text-right font-semibold text-ink">Образец</dd>
+              <dt className="text-ink-2">{t.sumType}</dt>
+              <dd className="text-right font-semibold text-ink">{t.sample}</dd>
             </div>
             <div className="flex justify-between gap-3 py-1">
-              <dt className="text-ink-2">Срок возврата</dt>
+              <dt className="text-ink-2">{t.returnDue}</dt>
               <dd className="text-right text-ink">
                 {returnDueDateSample || "—"}
               </dd>
@@ -1887,18 +1907,18 @@ export default function SaleForm({
         >
           {issueAsSample
             ? samplePending
-              ? "Выдача…"
-              : "Подтвердить выдачу образца"
+              ? t.issuing
+              : t.confirmSample
             : pending
-              ? "Оформление…"
-              : "Подтвердить продажу"}
+              ? t.processing
+              : t.confirmSale}
         </Button>
         </div>
       </form>
       <p className="mt-2 text-sm text-ink-2">
         {issueAsSample
-          ? "Образец появится в разделе «Образцы»."
-          : "Камень спишется из наличия сразу после подтверждения."}
+          ? t.sampleAfter
+          : t.saleAfter}
       </p>
     </Card>,
   );

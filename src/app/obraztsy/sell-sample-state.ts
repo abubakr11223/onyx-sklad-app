@@ -17,6 +17,8 @@ import {
   type PaymentMethod,
   type SaleCurrency,
 } from "@/lib/validators/sale-payment";
+import type { Locale } from "@/lib/i18n/locale";
+import salesLabels from "@/i18n/sales-labels";
 
 /** State shape for useActionState(sellSampleAction) — same contract as issue-sample. */
 export type SellSampleFormState = {
@@ -55,15 +57,18 @@ export type SellSampleFieldsResult =
  */
 export function validateSellSampleFields(
   input: SellSampleFieldsInput,
+  locale: Locale = "ru",
 ): SellSampleFieldsResult {
+  const L = salesLabels[locale];
+  const t = L.v;
   const errors: Record<string, string> = {};
 
   const methodRaw = (input.paymentMethod ?? "").trim();
   let paymentMethod: PaymentMethod | null = null;
   if (!methodRaw) {
-    errors.paymentMethod = "Выберите способ оплаты";
+    errors.paymentMethod = L.pay.pickMethod;
   } else if (!(PAYMENT_METHODS as readonly string[]).includes(methodRaw)) {
-    errors.paymentMethod = "Неизвестный способ оплаты — обновите страницу";
+    errors.paymentMethod = t.unknownMethod;
   } else {
     paymentMethod = methodRaw as PaymentMethod;
   }
@@ -71,9 +76,9 @@ export function validateSellSampleFields(
   const currencyRaw = (input.currency ?? "").trim();
   let currency: SaleCurrency | null = null;
   if (!currencyRaw) {
-    errors.currency = "Выберите валюту";
+    errors.currency = t.pickCurrency;
   } else if (!(SALE_CURRENCIES as readonly string[]).includes(currencyRaw)) {
-    errors.currency = "Неизвестная валюта — обновите страницу";
+    errors.currency = t.unknownCurrency;
   } else {
     currency = currencyRaw as SaleCurrency;
   }
@@ -87,14 +92,14 @@ export function validateSellSampleFields(
   let price: number | null = null;
   if (!priceRes.ok) {
     if (priceRes.reason === "overflow") {
-      errors.price = "Слишком большая сумма";
+      errors.price = t.sumTooLarge;
     } else if (priceRes.reason === "zero" || priceRes.reason === "negative") {
-      errors.price = "Цена должна быть больше нуля";
+      errors.price = t.priceGt0;
     } else {
-      errors.price = "Цена — положительное число, например 1500 или 12,5";
+      errors.price = t.priceFormat;
     }
   } else if (priceRes.value === null) {
-    errors.price = "Укажите цену продажи";
+    errors.price = L.sale.priceRequired;
   } else {
     price = priceRes.value;
   }

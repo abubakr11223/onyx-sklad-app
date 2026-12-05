@@ -22,14 +22,21 @@ import {
   applyMoneyInputChange,
   normalizeMoneyForSubmit,
 } from "@/app/prodazha/money-input";
-import type {
-  PaymentMethod,
-  SaleCurrency,
+import {
+  currencyLabel,
+  paymentMethodLabel,
+  type PaymentMethod,
+  type SaleCurrency,
 } from "@/lib/validators/sale-payment";
+import { useLocale } from "@/lib/i18n/client";
+import obraztsyDict from "@/i18n/obraztsy";
+import common from "@/i18n/common";
 import { sellSampleAction } from "./actions";
 import { emptySellSampleState } from "./sell-sample-state";
 
 export default function SellSampleForm({ sampleId }: { sampleId: string }) {
+  const locale = useLocale();
+  const t = obraztsyDict[locale];
   const [state, formAction, pending] = useActionState(
     sellSampleAction,
     emptySellSampleState(),
@@ -76,9 +83,9 @@ export default function SellSampleForm({ sampleId }: { sampleId: string }) {
         name="price"
         value={priceSubmit || normalizeMoneyForSubmit(priceDisplay)}
       />
-      <p className="text-sm font-semibold text-ink">Оформить продажу</p>
+      <p className="text-sm font-semibold text-ink">{t.sellTitle}</p>
       {banner && (
-        <Alert variant="danger" title="Продажа не оформлена">
+        <Alert variant="danger" title={t.saleNotDone}>
           {banner}
         </Alert>
       )}
@@ -87,7 +94,7 @@ export default function SellSampleForm({ sampleId }: { sampleId: string }) {
           id={`price-${sampleId}`}
           label={
             <>
-              Цена <span className="text-carnelian">*</span>
+              {common[locale].price} <span className="text-carnelian">*</span>
             </>
           }
           error={e.price}
@@ -104,7 +111,7 @@ export default function SellSampleForm({ sampleId }: { sampleId: string }) {
             className={`${inputClass} tnum`}
           />
         </Field>
-        <Field id={`cur-${sampleId}`} label="Валюта" error={e.currency}>
+        <Field id={`cur-${sampleId}`} label={t.currency} error={e.currency}>
           <select
             id={`cur-${sampleId}`}
             name="currency"
@@ -112,11 +119,11 @@ export default function SellSampleForm({ sampleId }: { sampleId: string }) {
             value={currency}
             onChange={(ev) => setCurrency(ev.target.value as SaleCurrency)}
           >
-            <option value="UZS">сум</option>
-            <option value="USD">$</option>
+            <option value="UZS">{currencyLabel("UZS", locale)}</option>
+            <option value="USD">{currencyLabel("USD", locale)}</option>
           </select>
         </Field>
-        <Field id={`pay-${sampleId}`} label="Оплата" error={e.paymentMethod}>
+        <Field id={`pay-${sampleId}`} label={t.payment} error={e.paymentMethod}>
           <select
             id={`pay-${sampleId}`}
             name="paymentMethod"
@@ -126,14 +133,14 @@ export default function SellSampleForm({ sampleId }: { sampleId: string }) {
               setPaymentMethod(ev.target.value as PaymentMethod)
             }
           >
-            <option value="CASH">Наличные</option>
-            <option value="CARD">Карта</option>
-            <option value="CREDIT">В долг</option>
+            <option value="CASH">{paymentMethodLabel("CASH", locale)}</option>
+            <option value="CARD">{paymentMethodLabel("CARD", locale)}</option>
+            <option value="CREDIT">{paymentMethodLabel("CREDIT", locale)}</option>
           </select>
         </Field>
       </div>
       <Button type="submit" size="sm" pending={pending} className="self-start">
-        {pending ? "Оформляем…" : "Продать"}
+        {pending ? t.processing : t.sell}
       </Button>
     </form>
   );
