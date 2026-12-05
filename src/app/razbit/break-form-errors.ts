@@ -25,6 +25,7 @@ const PIECE_FIELDS = [
   "block",
   "landmark",
   "sidesMm",
+  "photo",
 ] as const;
 
 /**

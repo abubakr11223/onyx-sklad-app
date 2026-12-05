@@ -2,6 +2,9 @@
 // SOF: query string ishonchsiz — DB holati + canSell shu yerda tekshiriladi.
 // Sotuv tranzaksiyasi (src/lib/sales.ts) O'ZGARMAGAN; faqat forma boshlang'ich holati.
 
+import type { Locale } from "@/lib/i18n/locale";
+import prodazhaDict from "@/i18n/prodazha";
+
 export type SalePreselectKind = "SLAB" | "PIECE";
 
 /** Query: `?slab=<id>` yoki `?piece=<id>` (ikkisi birga — slab ustun). */
@@ -41,6 +44,7 @@ export type SalePreselectFailReason =
   | "reserved_other"
   | "needs_check"
   | "sample" // TZ №10: UnitStatus SAMPLE
+  | "showroom" // W1-C: SHOWROOM — sahifa /shourum?sell=… ga yo'naltiradi
   | "unavailable"; // BROKEN_OFFCUT / RETURNED / boshqa
 
 export type SalePreselectResult =
@@ -69,12 +73,14 @@ export function resolveSalePreselect(args: {
   kind: SalePreselectKind;
   requestedId: string;
   unit: SalePreselectUnitRow | null;
+  locale?: Locale;
 }): SalePreselectResult {
+  const t = prodazhaDict[args.locale ?? "ru"].pre;
   if (!args.canSell) {
     return {
       ok: false,
       reason: "forbidden",
-      message: "Нет доступа: продажа доступна менеджеру или владельцу",
+      message: t.forbidden,
     };
   }
 
@@ -85,8 +91,8 @@ export function resolveSalePreselect(args: {
       reason: "not_found",
       message:
         args.kind === "SLAB"
-          ? "Плита не найдена — ссылка устарела или неверна."
-          : "Кусок не найден — ссылка устарела или неверна.",
+          ? t.slabNotFound
+          : t.pieceNotFound,
     };
   }
 
@@ -95,7 +101,7 @@ export function resolveSalePreselect(args: {
       ok: false,
       reason: "needs_check",
       message:
-        "Этот камень помечен «требует проверки» — сначала снимите пометку на складе, затем продавайте.",
+        t.needsCheck,
     };
   }
 
@@ -105,8 +111,8 @@ export function resolveSalePreselect(args: {
       reason: "sold",
       message:
         args.kind === "SLAB"
-          ? "Эта плита уже продана — выбрать другую."
-          : "Этот кусок уже продан — выбрать другой.",
+          ? t.slabSold
+          : t.pieceSold,
     };
   }
 
@@ -118,14 +124,14 @@ export function resolveSalePreselect(args: {
         ok: false,
         reason: "reserved_other",
         message:
-          "Плита в брони другого менеджера — снять бронь может только он или владелец.",
+          t.reservedOther,
       };
     }
     if (holder && !args.actorId) {
       return {
         ok: false,
         reason: "reserved_other",
-        message: "Плита в брони — войдите как менеджер, оформивший бронь.",
+        message: t.reservedLogin,
       };
     }
     // O'z bronim yoki RESERVED lekin hold yo'q (edge) — ruxsat.
@@ -134,15 +140,16 @@ export function resolveSalePreselect(args: {
       ok: false,
       reason: "sample",
       message:
-        "Камень выдан как образец — продажа через «Образцы» (оформить продажу) или сначала верните образец.",
+        t.sample,
     };
   } else if (unit.status === "SHOWROOM") {
     // TZ №15: not ordinarily sellable from /prodazha picker — use /shourum.
+    // W1-C: page.tsx shu reason bilan /shourum?sell=… dialogiga yo'naltiradi.
     return {
       ok: false,
-      reason: "unavailable",
+      reason: "showroom",
       message:
-        "Камень в шоу-руме — продажа через раздел «Шоу-рум» («Продать из шоу-рума»).",
+        t.showroom,
     };
   } else if (unit.status !== "AVAILABLE") {
     return {
@@ -150,28 +157,30 @@ export function resolveSalePreselect(args: {
       reason: "unavailable",
       message:
         unit.status === "BROKEN_OFFCUT"
-          ? "Плита уже переведена в бой/остаток — продажа целиком недоступна."
+          ? t.brokenOffcut
           : unit.status === "RETURNED"
-            ? "Камень в статусе «возврат» — сначала проверка, затем продажа."
-            : "Камень недоступен для продажи (статус: " + unit.status + ").",
+            ? t.returned
+            : t.unavailable,
     };
   }
 
-  const kindRu = args.kind === "SLAB" ? "плита" : "кусок";
+  const kindRu = args.kind === "SLAB" ? t.kindSlab : t.kindPiece;
   return {
     ok: true,
     kind: args.kind,
     unitId: unit.id,
     stoneTypeId: unit.stoneTypeId,
     title: `${unit.stoneName} — ${unit.unitLabel}`,
-    subtitle: `Выбрано из карточки камня (${kindRu})`,
+    subtitle: t.subtitle(kindRu),
   };
 }
 
 /** Foydalanuvchiga ko'rsatiladigan xabar (null = ogohlantirish yo'q). */
 export function salePreselectAlert(
   result: SalePreselectResult,
+  locale: Locale = "ru",
 ): { variant: "danger" | "info"; title: string; body: string } | null {
+  const t = prodazhaDict[locale].pre;
   if (result.ok) return null;
   if (result.reason === "none") return null;
   if (result.reason === "forbidden") {
@@ -180,7 +189,7 @@ export function salePreselectAlert(
   }
   return {
     variant: "danger",
-    title: "Не удалось открыть выбран",
-    body: result.message ?? "Ссылка на продажу недействительна.",
+    title: t.alertTitle,
+    body: result.message ?? t.alertBody,
   };
 }

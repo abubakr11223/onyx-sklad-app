@@ -20,6 +20,10 @@ import { inputClass } from "@/components/ui/Field";
 import { FlagIcon } from "@/components/ui/Icons";
 import ConfirmSubmitButton from "@/components/ConfirmSubmitButton";
 import { compareBlockCodes } from "@/lib/warehouse-grid";
+import { formatDim, formatThickness, thicknessToNumber } from "@/lib/dimensions";
+import { getLocale } from "@/lib/i18n/server";
+import karta from "@/i18n/karta";
+import common from "@/i18n/common";
 import {
   addBlock,
   renameBlock,
@@ -31,7 +35,9 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = { title: "Карта склада — Onyx" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: karta[await getLocale()].metaTitle };
+}
 
 const m2Fmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
 const collator = new Intl.Collator("ru-RU", { numeric: true, sensitivity: "base" });
@@ -39,25 +45,56 @@ const collator = new Intl.Collator("ru-RU", { numeric: true, sensitivity: "base"
 type StoneHere = {
   stoneTypeId: string;
   name: string;
+  /** W8-A — место привязано к узору: «Узор 2»; "" — нет. */
+  pattern: string;
+  /**
+   * W8-A — размер: узора («280×160 · 2 см») или однородной партии; "" — не
+   * задан / «весь приход» партии с узорами (размеры у узоров разные).
+   */
+  size: string;
   slabsHere: number | null;
   areaHereM2: number | null;
 };
+
+/** «280×160 · 2 см» (размеры в БД — см, колонки *Mm по историческим причинам). */
+function sizeLine(
+  length: number | null,
+  width: number | null,
+  thickness: { toString(): string } | null,
+  cm: string,
+): string {
+  const th = thicknessToNumber(thickness);
+  return [
+    length !== null && width !== null ? `${formatDim(length)}×${formatDim(width)}` : "",
+    th !== null ? `${formatThickness(th)} ${cm}` : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 /**
  * Список камня внутри одной ячейки карты. Вынесен из разметки флажка, потому
  * что ТЗ №18 §3 добавил вторую такую ячейку — группу «без ориентира». Один
  * компонент = одинаковый вид и одинаковые ссылки в обеих.
  */
-function StoneList({ stones }: { stones: StoneHere[] }) {
+function StoneList({
+  stones,
+  m,
+  m2,
+}: {
+  stones: StoneHere[];
+  m: (typeof karta)["ru"];
+  m2: string;
+}) {
   if (stones.length === 0) {
-    return <p className="text-xs text-ink-2">Пусто.</p>;
+    return <p className="text-xs text-ink-2">{m.empty}</p>;
   }
   return (
     <ul className="space-y-0.5">
       {stones.map((s, i) => {
         const qty: string[] = [];
-        if (s.slabsHere !== null) qty.push(`~${s.slabsHere} плит`);
-        if (s.areaHereM2 !== null) qty.push(`≈${m2Fmt.format(s.areaHereM2)} м²`);
+        if (s.slabsHere !== null) qty.push(m.slabsApprox(s.slabsHere));
+        if (s.areaHereM2 !== null) qty.push(`≈${m2Fmt.format(s.areaHereM2)} ${m2}`);
         return (
           <li key={s.stoneTypeId + "|" + i}>
             <Link
@@ -65,6 +102,13 @@ function StoneList({ stones }: { stones: StoneHere[] }) {
               className="flex min-h-11 flex-wrap items-center gap-x-2 text-ink hover:text-gold-deep hover:underline"
             >
               <span className="font-medium">{s.name}</span>
+              {(s.pattern || s.size) && (
+                <span className="text-sm text-ink-2">
+                  {s.pattern}
+                  {s.pattern && s.size && " · "}
+                  {s.size && <span className="tnum font-mono">{s.size}</span>}
+                </span>
+              )}
               {qty.length > 0 && <Badge variant="neutral">{qty.join(" · ")}</Badge>}
             </Link>
           </li>
@@ -74,39 +118,14 @@ function StoneList({ stones }: { stones: StoneHere[] }) {
   );
 }
 
-const ERR_RU: Record<string, string> = {
-  denied: "Редактировать карту может только владелец или зав. складом.",
-  letter: "Укажите код блока (латиница, например A1).",
-  area: "Некорректная площадь.",
-  number: "Укажите номер ориентира.",
-  // ТЗ №17 §3.1 — единый алфавит: латиница (как на бумажном плане).
-  letter_not_latin:
-    "Код блока — только латиницей и цифрами (например A1, D3, K1).",
-  // ТЗ №18 §9.1 — код занят сеткой ИЛИ камнем: объединять блоки молча нельзя.
-  block_taken:
-    "Блок с таким кодом уже есть (или в нём уже лежит камень). Объединять блоки нельзя — сначала переместите камень.",
-  landmark_taken: "Ориентир с таким номером уже есть в блоке.",
-  block_has_stone: "Нельзя удалить: в блоке есть камень. Сначала переместите/спишите его.",
-  // ТЗ №17 §7 — ориентир с камнем удалять нельзя (адрес не должен «повиснуть»).
-  landmark_has_stone:
-    "Нельзя убрать: на этом ориентире есть камень. Сначала переместите его.",
-  notfound: "Не найдено.",
-};
-const OK_RU: Record<string, string> = {
-  block: "Блок добавлен.",
-  renamed: "Блок переименован.",
-  deleted: "Блок удалён.",
-  meta: "Сохранено.",
-  landmark: "Ориентир добавлен.",
-  landmark_removed: "Ориентир убран.",
-};
-
 export default async function KartaSkladaPage({
   searchParams,
 }: {
   searchParams: Promise<{ edit?: string; ok?: string; err?: string }>;
 }) {
-  const caps = await getCapabilities();
+  const [caps, locale] = await Promise.all([getCapabilities(), getLocale()]);
+  const m = karta[locale];
+  const c = common[locale];
   if (!caps.canSeeExactRemainder) {
     return (
       <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
@@ -135,8 +154,20 @@ export default async function KartaSkladaPage({
         landmark: true,
         slabsHere: true,
         areaHereM2: true,
+        batchPatternId: true,
+        batchPattern: {
+          select: { lengthMm: true, widthMm: true, thicknessMm: true },
+        },
         batch: {
-          select: { stoneTypeId: true, stoneType: { select: { name: true } } },
+          select: {
+            stoneTypeId: true,
+            stoneType: { select: { name: true } },
+            lengthMm: true,
+            widthMm: true,
+            thicknessMm: true,
+            // Номер узора «Узор N» — по порядку приёмки, как в правке партии.
+            patterns: { orderBy: { createdAt: "asc" }, select: { id: true } },
+          },
         },
       },
     }),
@@ -148,8 +179,8 @@ export default async function KartaSkladaPage({
   const canEditMap =
     me?.role === "OWNER" || me?.role === "WAREHOUSE_LEAD";
   const editMode = canEditMap && sp.edit === "1";
-  const okMsg = sp.ok ? OK_RU[sp.ok] : undefined;
-  const errMsg = sp.err ? (ERR_RU[sp.err] ?? "Не удалось выполнить.") : undefined;
+  const okMsg = sp.ok ? m.ok[sp.ok] : undefined;
+  const errMsg = sp.err ? (m.errors[sp.err] ?? m.errFallback) : undefined;
 
   // ── Объединяем сетку (WarehouseBlock) и камень (BatchLocation) по букве блока ──
   type BEntry = {
@@ -183,9 +214,24 @@ export default async function KartaSkladaPage({
       b = { blockId: null, areaM2: null, note: null, isFull: false, sortOrder: 1e9, landmarks: new Map(), noLandmark: [] };
       map.set(loc.block, b);
     }
+    // W8-A — место привязано к узору → номер и размер узора; однородная
+    // партия → её размер. «Весь приход» партии с узорами — без размера
+    // (размеры у узоров разные).
+    let pattern = "";
+    let size = "";
+    if (loc.batchPatternId && loc.batchPattern) {
+      const n = loc.batch.patterns.findIndex((p) => p.id === loc.batchPatternId) + 1;
+      const bp = loc.batchPattern;
+      pattern = n > 0 ? m.pattern(n) : "";
+      size = sizeLine(bp.lengthMm, bp.widthMm, bp.thicknessMm, c.cm);
+    } else if (loc.batch.patterns.length === 0) {
+      size = sizeLine(loc.batch.lengthMm, loc.batch.widthMm, loc.batch.thicknessMm, c.cm);
+    }
     const stone: StoneHere = {
       stoneTypeId: loc.batch.stoneTypeId,
       name: loc.batch.stoneType.name,
+      pattern,
+      size,
       slabsHere: loc.slabsHere,
       areaHereM2: loc.areaHereM2 === null ? null : Number(loc.areaHereM2),
     };
@@ -228,22 +274,18 @@ export default async function KartaSkladaPage({
       <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-display font-semibold text-ink">
-            Карта склада
+            {m.title}
           </h1>
-          <p className="mt-1 text-sm text-ink-2">
-            Блоки — зоны, ориентиры — флажки. Размечайте склад заранее, включая
-            пустые зоны.
-          </p>
         </div>
         {/* ТЗ №6 / №17 §6 — режим редактирования: владелец или зав. складом. */}
         {canEditMap &&
           (editMode ? (
             <Link href="/karta-sklada" className={buttonClass("primary", "sm")}>
-              Готово
+              {m.done}
             </Link>
           ) : (
             <Link href="/karta-sklada?edit=1" className={buttonClass("secondary", "sm")}>
-              Редактировать карту
+              {m.editMap}
             </Link>
           ))}
       </header>
@@ -262,42 +304,51 @@ export default async function KartaSkladaPage({
       {/* Режим редактирования: добавить новый блок. */}
       {editMode && (
         <Card className="mb-6 border-honey">
-          <h2 className="mb-3 text-base font-semibold text-ink">Добавить блок</h2>
+          <h2 className="mb-3 text-base font-semibold text-ink">{m.addBlockTitle}</h2>
           <form action={addBlock} className="flex flex-wrap items-end gap-2">
             <input
               name="letter"
-              placeholder="Буква (A, D…)"
+              placeholder={m.codePlaceholder}
               required
-              aria-label="Буква блока"
+              aria-label={m.codeAria}
               className={`${inputClass} sm:max-w-[8rem]`}
             />
             <input
               name="areaM2"
               inputMode="decimal"
-              placeholder="Площадь м² (необяз.)"
-              aria-label="Площадь блока"
+              placeholder={m.areaPlaceholder}
+              aria-label={m.blockAreaAria}
               className={`${inputClass} sm:max-w-[12rem]`}
             />
             <Button type="submit" size="sm">
-              Добавить блок
+              {m.addBlock}
             </Button>
           </form>
           {/* ТЗ №17 §3.1 — код блока только латиницей: подсказка совпадает
               с текстом ошибки, чтобы не вводить в заблуждение. */}
           <p className="mt-2 text-xs text-ink-2">
-            Код блока — только латиницей и цифрами, например A1, D3.
+            {m.codeHint}
           </p>
         </Card>
       )}
 
       {blocks.length === 0 ? (
         <EmptyState
-          title={
-            editMode
-              ? "Блоков ещё нет. Добавьте первый блок выше."
-              : "Склад ещё не размечен. Владелец может добавить блоки: «Редактировать карту»."
+          title={m.emptyTitle}
+          action={
+            canEditMap && !editMode ? (
+              <Link href="/karta-sklada?edit=1" className={buttonClass("secondary", "md")}>
+                {m.editMap}
+              </Link>
+            ) : undefined
           }
-        />
+        >
+          {editMode
+            ? m.emptyEdit
+            : canEditMap
+              ? undefined
+              : m.emptyReadonly}
+        </EmptyState>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {blocks.map((blk) => {
@@ -327,18 +378,18 @@ export default async function KartaSkladaPage({
                     {blk.letter}
                   </span>
                   <span className="text-xs font-semibold text-ink-2">
-                    блок
+                    {m.blockWord}
                   </span>
                 </div>
                 <Badge variant={blk.isFull ? "warning" : "success"}>
-                  {blk.isFull ? "заполнен" : "есть место"}
+                  {blk.isFull ? m.full : m.hasRoom}
                 </Badge>
               </div>
 
               {/* Площадь + заметка (просмотр). */}
               {(blk.areaM2 !== null || blk.note) && (
                 <p className="mb-3 text-xs text-ink-2">
-                  {blk.areaM2 !== null && <>≈{m2Fmt.format(blk.areaM2)} м²</>}
+                  {blk.areaM2 !== null && <>≈{m2Fmt.format(blk.areaM2)} {c.m2}</>}
                   {blk.areaM2 !== null && blk.note && " · "}
                   {blk.note}
                 </p>
@@ -349,7 +400,7 @@ export default async function KartaSkladaPage({
                 <div className="mb-3 flex flex-col gap-2 rounded-field border border-honey bg-travertine p-3">
                   {!blk.blockId && (
                     <p className="text-xs text-ink-2">
-                      Блок из приёмки. Любая правка внесёт его в сетку склада.
+                      {m.fromIntake}
                     </p>
                   )}
                   <form action={renameBlock} className="flex flex-wrap items-end gap-1.5">
@@ -357,12 +408,12 @@ export default async function KartaSkladaPage({
                     <input
                       name="letter"
                       defaultValue={blk.letter}
-                      placeholder="Буква (A, D…)"
-                      aria-label="Буква"
+                      placeholder={m.codePlaceholder}
+                      aria-label={m.codeAria}
                       className={`${inputClass} max-w-[6rem]`}
                     />
                     <Button type="submit" variant="secondary" size="sm">
-                      Переименовать
+                      {m.rename}
                     </Button>
                   </form>
                   {/* ТЗ №21 А13: поля формы неуправляемые (defaultValue) — после
@@ -379,15 +430,15 @@ export default async function KartaSkladaPage({
                       name="areaM2"
                       inputMode="decimal"
                       defaultValue={blk.areaM2 ?? ""}
-                      placeholder="Площадь м²"
-                      aria-label="Площадь"
+                      placeholder={m.areaPlaceholder}
+                      aria-label={m.areaAria}
                       className={inputClass}
                     />
                     <input
                       name="note"
                       defaultValue={blk.note ?? ""}
-                      placeholder="Заметка (у ворот, плохой заезд…)"
-                      aria-label="Заметка"
+                      placeholder={m.notePlaceholder}
+                      aria-label={m.noteAria}
                       className={inputClass}
                     />
                     <label className="flex items-center gap-2 text-sm text-ink">
@@ -398,28 +449,28 @@ export default async function KartaSkladaPage({
                         defaultChecked={blk.isFull}
                         className="h-4 w-4"
                       />
-                      Заполнен (нет места)
+                      {m.fullCheckbox}
                     </label>
                     <Button type="submit" variant="secondary" size="sm">
-                      Сохранить
+                      {c.save}
                     </Button>
                   </form>
                   <form action={deleteBlock} className="flex flex-col gap-1">
                     {idField}
                     <ConfirmSubmitButton
                       disabled={stonesInBlock > 0}
-                      message={`Удалить блок ${blk.letter}? Вместе с ним исчезнут его ориентиры (${blk.landmarks.length}). Отменить нельзя.`}
+                      message={m.deleteBlockConfirm(blk.letter, blk.landmarks.length)}
                       title={
                         stonesInBlock > 0
-                          ? "Сначала переместите камень из блока"
+                          ? m.deleteBlockBlocked
                           : undefined
                       }
                     >
-                      Удалить блок
+                      {m.deleteBlock}
                     </ConfirmSubmitButton>
                     {stonesInBlock > 0 && (
                       <p className="text-xs text-ink-2">
-                        В блоке есть камень — сначала переместите его.
+                        {m.blockHasStone}
                       </p>
                     )}
                   </form>
@@ -435,13 +486,13 @@ export default async function KartaSkladaPage({
                 {blk.noLandmark.length > 0 && (
                   <div className="rounded-field border border-dashed border-line-strong bg-travertine p-3">
                     <div className="mb-2 inline-flex items-center rounded-field bg-stone-100 px-2.5 py-1 text-sm font-medium text-ink-2">
-                      без ориентира
+                      {m.noLandmark}
                     </div>
-                    <StoneList stones={blk.noLandmark} />
+                    <StoneList stones={blk.noLandmark} m={m} m2={c.m2} />
                   </div>
                 )}
                 {blk.landmarks.length === 0 && blk.noLandmark.length === 0 && (
-                  <p className="text-xs text-ink-2">Ориентиров пока нет.</p>
+                  <p className="text-xs text-ink-2">{m.noLandmarks}</p>
                 )}
                 {blk.landmarks.map((lm) => (
                   <div
@@ -461,19 +512,19 @@ export default async function KartaSkladaPage({
                             variant="ghost"
                             className="text-danger"
                             disabled={lm.stones.length > 0}
-                            message={`Убрать ориентир ${lm.number} из блока ${blk.letter}?`}
+                            message={m.removeLandmarkConfirm(lm.number, blk.letter)}
                             title={
                               lm.stones.length > 0
-                                ? "Сначала переместите камень с этого ориентира"
+                                ? m.removeLandmarkBlocked
                                 : undefined
                             }
                           >
-                            Убрать
+                            {m.remove}
                           </ConfirmSubmitButton>
                         </form>
                       )}
                     </div>
-                    <StoneList stones={lm.stones} />
+                    <StoneList stones={lm.stones} m={m} m2={c.m2} />
                   </div>
                 ))}
 
@@ -486,13 +537,13 @@ export default async function KartaSkladaPage({
                     {idField}
                     <input
                       name="number"
-                      placeholder="Номер (1, 2…)"
+                      placeholder={m.numberPlaceholder}
                       required
-                      aria-label="Номер ориентира"
+                      aria-label={m.numberAria}
                       className={`${inputClass} max-w-[8rem]`}
                     />
                     <Button type="submit" variant="secondary" size="sm">
-                      + Ориентир
+                      {m.addLandmark}
                     </Button>
                   </form>
                 )}

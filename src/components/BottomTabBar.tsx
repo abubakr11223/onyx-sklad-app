@@ -12,7 +12,10 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { logoutSession } from "@/app/login/actions";
 import { bottomTabItems, groupedNavItems, type NavItem } from "@/components/nav-items";
+import LanguageSwitch from "@/components/LanguageSwitch";
 import { roleLabel } from "@/lib/role-labels";
+import { useLocale } from "@/lib/i18n/client";
+import navDict from "@/i18n/nav";
 import type { Capabilities, Role } from "@/lib/permissions";
 
 export default function BottomTabBar({
@@ -23,8 +26,10 @@ export default function BottomTabBar({
   user?: { name: string; role: Role } | null;
 }) {
   const pathname = usePathname();
-  const items = bottomTabItems(caps);
-  const groups = groupedNavItems(caps);
+  const locale = useLocale();
+  const t = navDict[locale];
+  const items = bottomTabItems(caps, locale);
+  const groups = groupedNavItems(caps, locale);
   const [moreOpen, setMoreOpen] = useState(false);
 
   // Переход на другую страницу закрывает лист «Ещё». Состояние подстраиваем
@@ -80,7 +85,7 @@ export default function BottomTabBar({
         <div
           id="onyx-more-sheet"
           role="dialog"
-          aria-label="Все разделы"
+          aria-label={t.allSections}
           className="fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] z-50 max-h-[70dvh] overflow-y-auto rounded-t-card border-t border-line bg-marble px-4 pb-4 pt-3 shadow-pop md:hidden"
         >
           {groups.map((g) => (
@@ -122,22 +127,26 @@ export default function BottomTabBar({
             <div className="mt-4 flex items-center justify-between gap-3 border-t border-line pt-3">
               <span className="min-w-0 truncate text-sm text-ink">
                 {user.name}
-                <span className="text-ink-2"> · {roleLabel(user.role)}</span>
+                <span className="text-ink-2"> · {roleLabel(user.role, locale)}</span>
               </span>
               <form action={logoutSession}>
                 <button
                   type="submit"
                   className="min-h-11 rounded-field border border-line-strong bg-marble px-4 text-sm font-medium text-ink"
                 >
-                  Выйти
+                  {t.logout}
                 </button>
               </form>
             </div>
           )}
+          <div className="mt-3 flex items-center justify-between gap-3">
+            <span className="text-sm text-ink-2">{t.language}</span>
+            <LanguageSwitch tone="light" className="w-32" />
+          </div>
         </div>
       )}
       <nav
-        aria-label="Основная навигация"
+        aria-label={t.mainNav}
         className="fixed inset-x-0 bottom-0 z-50 border-t border-line bg-marble pb-[env(safe-area-inset-bottom)] md:hidden"
       >
         <ul className="mx-auto flex max-w-md items-stretch">
@@ -153,7 +162,7 @@ export default function BottomTabBar({
               <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
                 <path d="M4 6h16M4 12h16M4 18h16" />
               </svg>
-              <span>Ещё</span>
+              <span>{t.more}</span>
             </button>
           </li>
         </ul>

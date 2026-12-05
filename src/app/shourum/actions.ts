@@ -17,18 +17,23 @@ import { validateSalePayment } from "@/lib/validators/sale-payment";
 import { issueSample } from "@/lib/samples";
 import { strOf } from "@/lib/form";
 import { ensureFormError } from "@/lib/form-errors";
+import { getLocale } from "@/lib/i18n/server";
+import type { Locale } from "@/lib/i18n/locale";
+import shourum, { shourumMessage } from "@/i18n/shourum";
 
 function redir(err: string): never {
   redirect("/shourum?err=" + encodeURIComponent(err));
 }
 
 export async function sendToShowroomAction(formData: FormData): Promise<void> {
+  const locale = await getLocale();
+  const t = shourum[locale].errors;
   const caps = await getCapabilities();
   if (!caps.canSendToShowroom) {
-    redir("Нет доступа: отправить в шоу-рум");
+    redir(t.sendDenied);
   }
   const actorId = await currentActorId();
-  if (!actorId) redir("Нет пользователя");
+  if (!actorId) redir(t.noUser);
   const str = strOf(formData);
   const standNote = str("standNote");
 
@@ -40,11 +45,11 @@ export async function sendToShowroomAction(formData: FormData): Promise<void> {
   if (source === "BATCH") {
     // «<batchId>» — однородная партия, «<batchId>:<patternId>» — узор (ТЗ №19 B4).
     const [batchId, batchPatternId] = str("batchId").split(":", 2);
-    if (!batchId) redir("Не выбрана партия");
+    if (!batchId) redir(t.noBatch);
     const qtyRaw = str("qty").trim();
     const qty = qtyRaw === "" ? 1 : Number(qtyRaw.replace(",", "."));
     if (!Number.isInteger(qty) || qty < 1) {
-      redir("Сколько плит — целое число от 1");
+      redir(t.qtyInt);
     }
 
     const res = await sendBatchSlabToShowroom({
@@ -54,7 +59,7 @@ export async function sendToShowroomAction(formData: FormData): Promise<void> {
       actorId,
       standNote: standNote || null,
     });
-    if (!res.ok) redir(res.error.message);
+    if (!res.ok) redir(shourumMessage(res.error.message, locale));
 
     // Каждая плита — своя задача складчику (ТЗ №15 §5.1/§8.2).
     for (const s of res.slabs) {
@@ -85,9 +90,9 @@ export async function sendToShowroomAction(formData: FormData): Promise<void> {
   const targetType = str("targetType") || pickType;
   const unitId = str("unitId") || pickId;
   if (targetType !== "SLAB" && targetType !== "PIECE") {
-    redir("Неверный тип камня");
+    redir(t.badStoneType);
   }
-  if (!unitId) redir("Не указан камень");
+  if (!unitId) redir(t.noStone);
 
   const res = await sendToShowroom({
     targetType,
@@ -95,7 +100,7 @@ export async function sendToShowroomAction(formData: FormData): Promise<void> {
     actorId,
     standNote: standNote || null,
   });
-  if (!res.ok) redir(res.error.message);
+  if (!res.ok) redir(shourumMessage(res.error.message, locale));
 
   // ТЗ №15 §5.1/§8.2 — «Создаётся задача на отгрузку типа „Шоу-рум" →
   // складчик физически переносит и подтверждает». Зовём его после коммита.
@@ -113,26 +118,28 @@ export async function sendToShowroomAction(formData: FormData): Promise<void> {
 export async function returnFromShowroomAction(
   formData: FormData,
 ): Promise<void> {
+  const locale = await getLocale();
+  const t = shourum[locale].errors;
   const caps = await getCapabilities();
   if (!caps.canSeeShowroom) {
-    redir("Нет доступа");
+    redir(t.noAccess);
   }
   const actorId = await currentActorId();
-  if (!actorId) redir("Нет пользователя");
+  if (!actorId) redir(t.noUser);
   const str = strOf(formData);
   const targetType = str("targetType");
   const unitId = str("unitId");
   if (targetType !== "SLAB" && targetType !== "PIECE") {
-    redir("Неверный тип");
+    redir(t.badType);
   }
-  if (!unitId) redir("Не указан камень");
+  if (!unitId) redir(t.noStone);
 
   const res = await returnFromShowroom({
     targetType,
     unitId,
     actorId,
   });
-  if (!res.ok) redir(res.error.message);
+  if (!res.ok) redir(shourumMessage(res.error.message, locale));
   // ТЗ №20 C — вернулся с витрины: пересчитать порог (снять «мало»).
   await checkMinStockSafe(targetType === "SLAB" ? { slabIds: [unitId] } : { pieceIds: [unitId] });
   revalidatePath("/shourum");
@@ -167,15 +174,20 @@ const SHOWROOM_CONFLICT_CODES: ReadonlySet<SaleError["code"]> = new Set([
   "INVALID_STATUS",
 ]);
 
-function sellFail(error: SaleError): ShowroomSellState {
+function sellFail(error: SaleError, locale: Locale): ShowroomSellState {
+  const message = shourumMessage(error.message, locale);
   if (SHOWROOM_CONFLICT_CODES.has(error.code)) {
-    return { errors: {}, conflict: error.message };
+    return { errors: {}, conflict: message };
   }
-  return { errors: { form: error.message }, conflict: null };
+  return { errors: { form: message }, conflict: null };
 }
 
-function sellFieldFail(errors: Record<string, string>): ShowroomSellState {
-  return { errors: ensureFormError(errors), conflict: null };
+/** Полевые ошибки (в т.ч. из validateSalePayment) — на языке интерфейса. */
+function sellFieldFail(errors: Record<string, string>, locale: Locale): ShowroomSellState {
+  const loc = Object.fromEntries(
+    Object.entries(errors).map(([k, v]) => [k, shourumMessage(v, locale)]),
+  );
+  return { errors: ensureFormError(loc, undefined, locale), conflict: null };
 }
 
 /**
@@ -190,13 +202,15 @@ export async function sellFromShowroomAction(
   formData: FormData,
 ): Promise<ShowroomSellState> {
   // Role gate unchanged: продажа из шоу-рума — canSell (OWNER/MANAGER).
+  const locale = await getLocale();
+  const t = shourum[locale].errors;
   const caps = await getCapabilities();
   if (!caps.canSell) {
-    return sellFieldFail({ form: "Нет доступа: продажа" });
+    return sellFieldFail({ form: t.sellDenied }, locale);
   }
   const actorId = await currentActorId();
   if (!actorId) {
-    return sellFieldFail({ form: "Нет пользователя" });
+    return sellFieldFail({ form: t.noUser }, locale);
   }
 
   const str = strOf(formData);
@@ -204,9 +218,9 @@ export async function sellFromShowroomAction(
   const unitId = str("unitId");
   const errors: Record<string, string> = {};
   if (targetType !== "SLAB" && targetType !== "PIECE") {
-    errors.form = "Неверный тип камня — обновите страницу";
+    errors.form = t.badStoneTypeReload;
   } else if (!unitId) {
-    errors.form = "Не указан камень — обновите страницу";
+    errors.form = t.noStoneReload;
   }
 
   // TZ №9 — способ оплаты, валюта, цена (>0); тот же валидатор, что в
@@ -226,11 +240,11 @@ export async function sellFromShowroomAction(
   // TZ №10+11 §6 — клиент из справочника обязателен (не свободный текст).
   const clientId = str("clientId");
   if (!clientId) {
-    errors.clientId = "Выберите клиента — найдите в справочнике или создайте нового";
+    errors.clientId = t.pickClient;
   }
 
   if (Object.keys(errors).length > 0 || !payment.ok || !clientId) {
-    return sellFieldFail(errors);
+    return sellFieldFail(errors, locale);
   }
 
   // Defense-in-depth: clientId мог быть подделан/устареть — резолвим карточку.
@@ -239,9 +253,7 @@ export async function sellFromShowroomAction(
     select: { id: true, name: true, phone: true },
   });
   if (!client) {
-    return sellFieldFail({
-      clientId: "Клиент не найден — выберите или создайте заново",
-    });
+    return sellFieldFail({ clientId: t.clientNotFound }, locale);
   }
 
   const pay = payment.data;
@@ -249,9 +261,7 @@ export async function sellFromShowroomAction(
   const customerContact =
     pay.customerContact?.trim() || client.phone.trim() || null;
   if (pay.paymentMethod === "CREDIT" && !customerContact) {
-    return sellFieldFail({
-      customerContact: "Для продажи в долг укажите телефон клиента",
-    });
+    return sellFieldFail({ customerContact: t.creditPhone }, locale);
   }
 
   const res = await sellUnit({
@@ -267,7 +277,7 @@ export async function sellFromShowroomAction(
     debtComment: pay.debtComment,
     clientId: client.id,
   });
-  if (!res.ok) return sellFail(res.error);
+  if (!res.ok) return sellFail(res.error, locale);
 
   // ТЗ №15 §8.2 — задача на отгрузку создана в той же транзакции; складчика
   // зовём ПОСЛЕ коммита (внешний I/O не откатывает продажу).
@@ -285,24 +295,26 @@ export async function sellFromShowroomAction(
 export async function sampleFromShowroomAction(
   formData: FormData,
 ): Promise<void> {
+  const locale = await getLocale();
+  const t = shourum[locale].errors;
   const caps = await getCapabilities();
-  if (!caps.canSell) redir("Нет доступа: образец");
+  if (!caps.canSell) redir(t.sampleDenied);
   const actorId = await currentActorId();
-  if (!actorId) redir("Нет пользователя");
+  if (!actorId) redir(t.noUser);
   const str = strOf(formData);
   const targetType = str("targetType");
   const unitId = str("unitId");
   const clientId = str("clientId");
   const dueRaw = str("returnDueDate");
   if (targetType !== "SLAB" && targetType !== "PIECE") {
-    redir("Неверный тип");
+    redir(t.badType);
   }
   if (!unitId || !clientId || !dueRaw) {
-    redir("Укажите камень, клиента и срок возврата");
+    redir(t.sampleFields);
   }
   const returnDueDate = new Date(dueRaw);
   if (Number.isNaN(returnDueDate.getTime())) {
-    redir("Неверная дата возврата");
+    redir(t.badReturnDate);
   }
 
   const res = await issueSample({
@@ -312,7 +324,7 @@ export async function sampleFromShowroomAction(
     managerId: actorId,
     returnDueDate,
   });
-  if (!res.ok) redir(res.error.message);
+  if (!res.ok) redir(shourumMessage(res.error.message, locale));
   // ТЗ №20 C — образец из шоу-рума: проверить порог вида.
   await checkMinStockSafe(targetType === "SLAB" ? { slabIds: [unitId] } : { pieceIds: [unitId] });
   revalidatePath("/shourum");

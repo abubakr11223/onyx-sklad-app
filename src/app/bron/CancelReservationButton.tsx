@@ -11,10 +11,15 @@ import { useState } from "react";
 import { useFormStatus } from "react-dom";
 import Button from "@/components/ui/Button";
 import Modal from "@/components/ui/Modal";
+import { useLocale } from "@/lib/i18n/client";
+import bronDict from "@/i18n/bron";
+import common from "@/i18n/common";
 
 /** Кнопки внутри <form> — useFormStatus виден только потомкам формы. */
 function CancelActions({ onClose }: { onClose: () => void }) {
   const { pending } = useFormStatus();
+  const locale = useLocale();
+  const t = bronDict[locale];
   return (
     <>
       <Button
@@ -23,14 +28,14 @@ function CancelActions({ onClose }: { onClose: () => void }) {
         disabled={pending}
         onClick={onClose}
       >
-        Отмена
+        {common[locale].cancel}
       </Button>
       <Button
         type="submit"
         variant="danger"
         pending={pending}
       >
-        {pending ? "Снятие…" : "Да, снять"}
+        {pending ? t.cancelling : t.cancelYes}
       </Button>
     </>
   );
@@ -46,17 +51,18 @@ export default function CancelReservationButton({
   action: (formData: FormData) => void | Promise<void>;
 }) {
   const [open, setOpen] = useState(false);
+  const t = bronDict[useLocale()];
 
   return (
     <>
       <Button variant="danger" size="sm" className="mt-3" onClick={() => setOpen(true)}>
-        Снять бронь…
+        {t.cancelOpen}
       </Button>
 
-      <Modal open={open} onClose={() => setOpen(false)} title="Снять бронь?">
+      <Modal open={open} onClose={() => setOpen(false)} title={t.cancelTitle}>
         <p className="text-sm text-ink-2">
-          Камень <span className="font-medium text-ink">«{label}»</span> вернётся
-          «В наличии». Отменить это нельзя.
+          {t.cancelBodyBefore} <span className="font-medium text-ink">«{label}»</span>{" "}
+          {t.cancelBodyAfter}
         </p>
         <form action={action} className="mt-5 flex justify-end gap-2">
           <input type="hidden" name="reservationId" value={reservationId} />

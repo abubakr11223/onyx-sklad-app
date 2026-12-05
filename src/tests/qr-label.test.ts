@@ -2,7 +2,9 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_PUBLIC_BASE_URL,
+  QR_PRINT_FORMATS,
   QR_PRINT_MAX,
+  QR_QUIET_ZONE_MODULES,
   formatQrLabel,
   loadQrLabels,
   parseQrPrintParams,
@@ -13,6 +15,7 @@ import {
   type QrLabelDb,
 } from "@/lib/qr";
 import { capabilitiesFor } from "@/lib/permissions";
+import QRCode from "qrcode";
 
 describe("ссылка на карточку", () => {
   it("по умолчанию — текущий домен", () => {
@@ -36,6 +39,15 @@ describe("qrSvg", () => {
     expect(svg).toContain("viewBox=");
     expect(svg).toContain('stroke="#000000"');
     expect(svg).not.toMatch(/href=|<script/i);
+  });
+  it("W1-C: тихая зона 4 модуля и чёткие модули (crispEdges)", async () => {
+    const url = "https://onyx-sklad-app.vercel.app/k/ONX-7K3QD";
+    const svg = await qrSvg(url);
+    const size = QRCode.create(url, { errorCorrectionLevel: "M" }).modules.size;
+    const total = size + 2 * QR_QUIET_ZONE_MODULES;
+    expect(QR_QUIET_ZONE_MODULES).toBe(4);
+    expect(svg).toContain(`viewBox="0 0 ${total} ${total}"`);
+    expect(svg).toContain('shape-rendering="crispEdges"');
   });
   it("разные ссылки — разные QR", async () => {
     expect(await qrSvg("https://a/k/ONX-AAAAA")).not.toBe(await qrSvg("https://a/k/ONX-BBBBB"));
@@ -100,6 +112,13 @@ describe("parseQrPrintParams", () => {
     expect(parseQrPrintParams({}).format).toBe("label");
     expect(parseQrPrintParams({ format: "zzz" }).format).toBe("label");
     expect(parseQrPrintParams({}).codes).toEqual([]);
+  });
+  it("W1-C: табличка для витрины — format=stand", () => {
+    expect(parseQrPrintParams({ codes: "ONX-AAAAA", format: "stand" }).format).toBe("stand");
+    const href = qrPrintHref(["ONX-AAAAA"], "stand");
+    const sp = Object.fromEntries(new URL(href, "https://x").searchParams);
+    expect(parseQrPrintParams(sp)).toMatchObject({ codes: ["ONX-AAAAA"], format: "stand" });
+    expect([...QR_PRINT_FORMATS].sort()).toEqual(["a4", "label", "stand"]);
   });
   it("лимит на одну печать", () => {
     const alphabet = "ABCDEFGH";

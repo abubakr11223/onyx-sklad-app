@@ -9,18 +9,23 @@ import { getCapabilities, currentActorId } from "@/lib/session";
 import { collectionPath, loadStaffCollection } from "@/lib/collections";
 import { formatTashkentDate, formatTashkentDateTime } from "@/lib/datetime";
 import { removeCollectionItemAction, setCollectionClosedAction } from "../actions";
-import { COLLECTION_ERROR_RU, COLLECTION_OK_RU } from "../messages";
+import { collectionErrorText, collectionOkText } from "../messages";
 import NoAccess from "@/components/NoAccess";
 import ShareButtons from "@/components/public/ShareButtons";
 import ConfirmSubmitButton from "@/components/ConfirmSubmitButton";
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
 import Alert from "@/components/ui/Alert";
-import Button, { buttonClass } from "@/components/ui/Button";
+import Button from "@/components/ui/Button";
+import { getLocale } from "@/lib/i18n/server";
+import podborki from "@/i18n/podborki";
+import common from "@/i18n/common";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = { title: "Подборка — Onyx" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: podborki[await getLocale()].metaOne };
+}
 
 export default async function CollectionStaffPage({
   params,
@@ -37,61 +42,68 @@ export default async function CollectionStaffPage({
       </main>
     );
   }
-  const [{ id }, sp, actorId] = await Promise.all([params, searchParams, currentActorId()]);
+  const [{ id }, sp, actorId, locale] = await Promise.all([
+    params,
+    searchParams,
+    currentActorId(),
+    getLocale(),
+  ]);
+  const t = podborki[locale];
+  const cm = common[locale];
   const c = await loadStaffCollection(db, { id, caps, actorId });
   if (!c) notFound();
   const path = collectionPath(c.code);
   const likes = c.items.filter((i) => i.likedAt).length;
   const open = !c.closedAt;
+  const okText = sp.ok ? collectionOkText(sp.ok, locale) : null;
 
   return (
     <main className="max-w-5xl p-4 pb-12 md:p-6 xl:p-8">
       <p className="mb-2 text-sm">
         <Link href="/podborki" className="text-gold-deep underline">
-          ← Все подборки
+          {t.backAll}
         </Link>
       </p>
       <header className="mb-4">
         <p className="text-xs font-medium text-ink-2">
-          Подборка для клиента
+          {t.eyebrow}
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-3">
           <h1 className="text-display font-semibold text-ink">{c.title}</h1>
-          <Badge variant={open ? "success" : "neutral"}>{open ? "открыта" : "закрыта"}</Badge>
+          <Badge variant={open ? "success" : "neutral"}>{open ? t.openBadge : t.closedBadge}</Badge>
         </div>
         <p className="mt-1 text-sm text-ink-2">
           {c.clientId ? (
             <>
-              Клиент:{" "}
+              {t.clientLabel}{" "}
               <Link href={`/klienty/${c.clientId}`} className="font-semibold text-ink underline">
                 {c.clientName}
               </Link>{" "}
               ·{" "}
             </>
           ) : null}
-          Собрал(а): {c.managerName} · {formatTashkentDate(c.createdAt)}
-          {c.closedAt && <> · закрыта {formatTashkentDate(c.closedAt)}</>}
+          {t.managerLabel} {c.managerName} · {formatTashkentDate(c.createdAt)}
+          {c.closedAt && <> · {t.closedOn(formatTashkentDate(c.closedAt))}</>}
         </p>
       </header>
 
-      {sp.ok && COLLECTION_OK_RU[sp.ok] && (
+      {okText && (
         <Alert variant="success" className="mb-4">
-          {COLLECTION_OK_RU[sp.ok]}
+          {okText}
         </Alert>
       )}
       {sp.err && (
         <Alert variant="danger" className="mb-4">
-          {COLLECTION_ERROR_RU[sp.err] ?? "Не удалось выполнить действие."}
+          {collectionErrorText(sp.err, locale) ?? t.errFallback}
         </Alert>
       )}
 
       <Card className="mb-4">
-        <h2 className="text-base font-semibold text-ink">Ссылка для клиента</h2>
+        <h2 className="text-base font-semibold text-ink">{t.linkTitle}</h2>
         <p className="mt-1 text-sm text-ink-2">
-          Бессрочная, без входа. Клиент видит камни без цен и остатков, ставит «Нравится» и
-          оставляет заявку.{" "}
+          {t.linkHint}{" "}
           <Link href={path} className="font-semibold text-gold-deep underline">
-            Открыть как клиент
+            {t.openAsClient}
           </Link>
         </p>
         <p className="tnum mt-2 break-all text-sm font-semibold text-ink">{path}</p>
@@ -99,7 +111,7 @@ export default async function CollectionStaffPage({
           <ShareButtons
             path={path}
             title={c.title}
-            t={{ copyLink: "Скопировать ссылку", linkCopied: "Ссылка скопирована", share: "Поделиться" }}
+            t={{ copyLink: t.copyLink, linkCopied: t.linkCopied, share: t.share }}
           />
         </div>
       </Card>
@@ -107,20 +119,27 @@ export default async function CollectionStaffPage({
       <section className="mb-4">
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-base font-semibold text-ink">
-            Камни <span className="tnum">({c.items.length})</span>
+            {t.stones} <span className="tnum">({c.items.length})</span>
           </h2>
-          <p className="text-sm text-ink-2">
-            Нравится клиенту: <span className="tnum font-semibold text-ink">{likes}</span>
+          <p className="flex flex-wrap items-baseline gap-x-4 text-sm text-ink-2">
+            <span>
+              {t.likedByClient} <span className="tnum font-semibold text-ink">{likes}</span>
+            </span>
+            {open && c.items.length > 0 && (
+              <Link href="/katalog" className="font-semibold text-gold-deep underline">
+                {t.addFromCatalog}
+              </Link>
+            )}
           </p>
         </div>
         {c.items.length === 0 ? (
           <div className="rounded-card border border-line bg-marble p-6 text-center">
             <p className="text-sm text-ink-2">
-              Камней пока нет.{" "}
+              {t.noStonesBefore}{" "}
               <Link href="/katalog" className="font-semibold text-gold-deep underline">
-                Открыть каталог
+                {t.openCatalog}
               </Link>{" "}
-              и нажать «В подборку».
+              {t.noStonesAfter}
             </p>
           </div>
         ) : (
@@ -128,11 +147,11 @@ export default async function CollectionStaffPage({
             <table className="onyx-table">
               <thead>
                 <tr>
-                  <th className="py-2 pl-3 font-medium">Камень</th>
-                  <th className="py-2 pl-3 font-medium">Код</th>
-                  <th className="py-2 pl-3 font-medium">Комментарий</th>
-                  <th className="py-2 pl-3 font-medium">Нравится</th>
-                  {open && <th className="py-2 px-3 font-medium"><span className="sr-only">Действия</span></th>}
+                  <th className="py-2 pl-3 font-medium">{cm.stone}</th>
+                  <th className="py-2 pl-3 font-medium">{cm.code}</th>
+                  <th className="py-2 pl-3 font-medium">{cm.comment}</th>
+                  <th className="py-2 pl-3 font-medium">{t.colLikes}</th>
+                  {open && <th className="relative py-2 px-3 font-medium"><span className="sr-only">{t.colAction}</span></th>}
                 </tr>
               </thead>
               <tbody>
@@ -151,7 +170,7 @@ export default async function CollectionStaffPage({
                     <td className="py-2 pl-3">
                       {i.likedAt ? (
                         <Badge variant="success">
-                          да · <span className="tnum">{formatTashkentDateTime(i.likedAt)}</span>
+                          {t.likedYes} · <span className="tnum">{formatTashkentDateTime(i.likedAt)}</span>
                         </Badge>
                       ) : (
                         <span className="text-ink-2">—</span>
@@ -163,10 +182,10 @@ export default async function CollectionStaffPage({
                           <input type="hidden" name="collectionId" value={c.id} />
                           <input type="hidden" name="itemId" value={i.id} />
                           <ConfirmSubmitButton
-                            message={`Убрать «${i.stoneName}» из подборки?`}
+                            message={t.removeConfirm(i.stoneName)}
                             variant="ghost"
                           >
-                            Убрать
+                            {t.remove}
                           </ConfirmSubmitButton>
                         </form>
                       </td>
@@ -181,33 +200,24 @@ export default async function CollectionStaffPage({
 
       <Card>
         <h2 className="text-base font-semibold text-ink">
-          {open ? "Закрыть подборку" : "Подборка закрыта"}
+          {open ? t.closeTitle : t.closedTitle}
         </h2>
         <p className="mt-1 text-sm text-ink-2">
-          {open
-            ? "Клиент по ссылке увидит «Подборка закрыта, свяжитесь с менеджером». Открыть снова можно в любой момент."
-            : "Клиент видит «Подборка закрыта, свяжитесь с менеджером». Можно открыть снова — ссылка та же."}
+          {open ? t.closeHint : t.closedHint}
         </p>
         <form action={setCollectionClosedAction} className="mt-3">
           <input type="hidden" name="collectionId" value={c.id} />
           <input type="hidden" name="closed" value={open ? "1" : "0"} />
           {open ? (
-            <ConfirmSubmitButton message={`Закрыть подборку «${c.title}»?`} variant="danger" size="md">
-              Закрыть подборку
+            <ConfirmSubmitButton message={t.closeConfirm(c.title)} variant="danger" size="md">
+              {t.closeTitle}
             </ConfirmSubmitButton>
           ) : (
             <Button type="submit" variant="secondary">
-              Открыть снова
+              {t.reopen}
             </Button>
           )}
         </form>
-        {open && (
-          <p className="mt-3 text-sm">
-            <Link href="/katalog" className={buttonClass("ghost", "sm")}>
-              Добавить камни из каталога
-            </Link>
-          </p>
-        )}
       </Card>
     </main>
   );

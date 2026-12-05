@@ -9,6 +9,8 @@ import Link from "next/link";
 import { useEffect } from "react";
 import Button, { buttonClass } from "@/components/ui/Button";
 import { AlertTriangleIcon } from "@/components/ui/Icons";
+import { useLocale } from "@/lib/i18n/client";
+import common from "@/i18n/common";
 
 export default function Error({
   error,
@@ -17,6 +19,7 @@ export default function Error({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const m = common[useLocale()];
   useEffect(() => {
     // Диагностика в консоль — без внешних логгеров (слабая сеть).
     console.error(error);
@@ -28,24 +31,22 @@ export default function Error({
         <AlertTriangleIcon width={28} height={28} />
       </span>
 
-      <h1 className="mt-5 text-display font-semibold text-ink">
-        Что-то пошло не так
-      </h1>
-      <p className="mt-2 text-base text-ink-2">
-        Не удалось загрузить страницу. Попробуйте ещё раз.
-      </p>
+      <h1 className="mt-5 text-display font-semibold text-ink">{m.errorTitle}</h1>
+      <p className="mt-2 text-base text-ink-2">{m.errorBody}</p>
 
       <div className="mt-6 flex w-full flex-col gap-2 sm:flex-row sm:justify-center">
         <Button variant="primary" onClick={() => reset()}>
-          Повторить
+          {m.retry}
         </Button>
         <Link href="/" className={buttonClass("secondary")}>
-          На главную
+          {m.toHome}
         </Link>
       </div>
 
       {error.digest && (
-        <p className="mt-6 text-xs text-ink-2">Код: {error.digest}</p>
+        <p className="mt-6 text-xs text-ink-2">
+          {m.errorCode} {error.digest}
+        </p>
       )}
     </main>
   );

@@ -1,0 +1,154 @@
+"use client";
+
+// ТЗ §6.8 шаги 3–5 / ТЗ №20 L (§13.2) — «Заявка на объём» партнёра на
+// карточке /k. Ответ сервера — состоянием (useActionState), без redirect:
+//   • ошибка не стирает введённое и видна прямо над кнопкой;
+//   • успех говорит, есть ли столько в наличии («да, есть» / «заявка принята,
+//     менеджер свяжется»), и ведёт в «Мои заявки»;
+//   • кнопка заблокирована, пока заявка уходит (двойной тап ловит и сервер).
+
+import Link from "next/link";
+import { useActionState } from "react";
+import {
+  submitVolumeRequest,
+  type VolumeRequestState,
+} from "@/app/kamen/[id]/lead-actions";
+import Alert from "@/components/ui/Alert";
+import Button from "@/components/ui/Button";
+import Field, { inputClass } from "@/components/ui/Field";
+
+export interface PartnerRequestTexts {
+  slabs: string;
+  m2: string;
+  site: string;
+  sitePlaceholder: string;
+  due: string;
+  comment: string;
+  commentPlaceholder: string;
+  submit: string;
+  sending: string;
+  myLeads: string;
+  /** Успех: столько есть в наличии. */
+  okEnough: string;
+  /** Успех: столько сейчас нет. */
+  okShort: string;
+  /** Успех без проверки (камень не указан). */
+  okPlain: string;
+  /** Текст ошибки по коду (VolumeRequestError | denied | stone | failed). */
+  errors: Record<string, string>;
+  errFallback: string;
+}
+
+const INITIAL: VolumeRequestState = {
+  status: "idle",
+  error: null,
+  availability: null,
+  values: { requestedSlabs: "", requestedAreaM2: "", siteText: "", dueDate: "", note: "" },
+};
+
+/** Поле, к которому относится ошибка (подсветка рамкой). */
+const ERROR_FIELD: Record<string, keyof VolumeRequestState["values"]> = {
+  volume: "requestedSlabs",
+  slabs: "requestedSlabs",
+  area: "requestedAreaM2",
+  due: "dueDate",
+  site: "siteText",
+  note: "note",
+};
+
+export default function PartnerRequestForm({
+  stoneTypeId,
+  stoneCode,
+  t,
+}: {
+  stoneTypeId: string;
+  stoneCode: string;
+  t: PartnerRequestTexts;
+}) {
+  const [state, action, pending] = useActionState(submitVolumeRequest, INITIAL);
+  const v = state.values;
+  const badField = state.error ? ERROR_FIELD[state.error] : undefined;
+  const invalid = (f: keyof typeof v) => (badField === f || (state.error === "volume" && f === "requestedAreaM2") ? true : undefined);
+
+  return (
+    <form action={action} className="mt-3 flex flex-col gap-3" noValidate>
+      <input type="hidden" name="stoneTypeId" value={stoneTypeId} />
+      <input type="hidden" name="stoneCode" value={stoneCode} />
+
+      {state.status === "ok" && (
+        <Alert variant={state.availability === "short" ? "warning" : "success"}>
+          {state.availability === "enough"
+            ? t.okEnough
+            : state.availability === "short"
+              ? t.okShort
+              : t.okPlain}{" "}
+          <Link href="/moi-zayavki" className="font-semibold underline">
+            {t.myLeads}
+          </Link>
+        </Alert>
+      )}
+
+      <div className="grid grid-cols-2 gap-2">
+        <Field
+          id="pr-slabs"
+          name="requestedSlabs"
+          label={t.slabs}
+          inputMode="numeric"
+          placeholder="10"
+          autoComplete="off"
+          defaultValue={v.requestedSlabs}
+          aria-invalid={invalid("requestedSlabs")}
+          className="tnum"
+        />
+        <Field
+          id="pr-area"
+          name="requestedAreaM2"
+          label={t.m2}
+          inputMode="decimal"
+          placeholder="12,5"
+          autoComplete="off"
+          defaultValue={v.requestedAreaM2}
+          aria-invalid={invalid("requestedAreaM2")}
+          className="tnum"
+        />
+      </div>
+      <Field
+        id="pr-site"
+        name="siteText"
+        label={t.site}
+        maxLength={200}
+        placeholder={t.sitePlaceholder}
+        defaultValue={v.siteText}
+        aria-invalid={invalid("siteText")}
+      />
+      <Field
+        id="pr-due"
+        name="dueDate"
+        type="date"
+        label={t.due}
+        defaultValue={v.dueDate}
+        aria-invalid={invalid("dueDate")}
+      />
+      <Field id="pr-note" label={t.comment}>
+        <textarea
+          id="pr-note"
+          name="note"
+          rows={2}
+          maxLength={1000}
+          placeholder={t.commentPlaceholder}
+          defaultValue={v.note}
+          aria-invalid={invalid("note")}
+          className={inputClass + " py-2"}
+        />
+      </Field>
+
+      {state.status === "error" && state.error && (
+        <Alert variant="danger">{t.errors[state.error] ?? t.errFallback}</Alert>
+      )}
+
+      <Button type="submit" pending={pending} className="w-full sm:w-auto">
+        {pending ? t.sending : t.submit}
+      </Button>
+    </form>
+  );
+}

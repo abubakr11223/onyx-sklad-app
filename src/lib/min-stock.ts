@@ -37,6 +37,9 @@ import {
   getBatchReservationHolds,
 } from "./batch-remainders";
 import type { SendResult } from "./telegram";
+import type { Locale } from "./i18n/locale";
+import { userLocale } from "./i18n/locale";
+import { tgMessages } from "./telegram-i18n";
 
 export type MinStockUnit = "SLABS" | "AREA_M2";
 
@@ -121,27 +124,34 @@ function slabsWord(n: number): string {
   return "плит";
 }
 
-/** «4 плиты» / «12,5 м²». */
-export function formatStockQty(qty: number, unit: MinStockUnit): string {
+/** «4 плиты» / «12,5 м²» (uz: «4 plita» / «12,5 m²» — docs/i18n.md). */
+export function formatStockQty(qty: number, unit: MinStockUnit, locale: Locale = "ru"): string {
   if (unit === "SLABS") {
     const n = Math.max(0, Math.floor(qty));
-    return `${n} ${slabsWord(n)}`;
+    return locale === "uz" ? `${n} plita` : `${n} ${slabsWord(n)}`;
   }
-  return `${m2Fmt.format(Math.max(0, qty))} м²`;
+  return `${m2Fmt.format(Math.max(0, qty))} ${locale === "uz" ? "m²" : "м²"}`;
 }
 
 /** Порог для показа: «10» (плиты) / «20 м²». */
-export function formatThreshold(t: MinStockThreshold): string {
-  return t.unit === "SLABS" ? qtyFmt.format(t.qty) : `${m2Fmt.format(t.qty)} м²`;
+export function formatThreshold(t: MinStockThreshold, locale: Locale = "ru"): string {
+  return t.unit === "SLABS"
+    ? qtyFmt.format(t.qty)
+    : `${m2Fmt.format(t.qty)} ${locale === "uz" ? "m²" : "м²"}`;
 }
 
-/** «Травертин Классик: осталось 4 плиты (порог 10)» (§4). */
+/** «Травертин Классик: осталось 4 плиты (порог 10)» (§4) — на языке владельца-получателя. */
 export function formatLowStockMessage(
   name: string,
   level: StockLevel,
   t: MinStockThreshold,
+  locale: Locale = "ru",
 ): string {
-  return `${name}: осталось ${formatStockQty(freeInUnit(level, t.unit), t.unit)} (порог ${formatThreshold(t)})`;
+  return tgMessages(locale).lowStock(
+    name,
+    formatStockQty(freeInUnit(level, t.unit), t.unit, locale),
+    formatThreshold(t, locale),
+  );
 }
 
 // ───────────────────────── Расчёт остатка вида ─────────────────────────
@@ -370,8 +380,11 @@ export async function loadLowStock(
 }
 
 /** Коротко для пометки «мало» в поиске/продаже: «4 плиты / 10», «12,5 м² / 20 м²». */
-export function formatLowStockShort(item: Pick<LowStockItem, "threshold" | "free">): string {
-  return `${formatStockQty(item.free, item.threshold.unit)} / ${formatThreshold(item.threshold)}`;
+export function formatLowStockShort(
+  item: Pick<LowStockItem, "threshold" | "free">,
+  locale: Locale = "ru",
+): string {
+  return `${formatStockQty(item.free, item.threshold.unit, locale)} / ${formatThreshold(item.threshold, locale)}`;
 }
 
 // ───────────────────────── Проверка пересечения ─────────────────────────
@@ -426,7 +439,8 @@ export async function checkMinStock(
     ? await deps.loadLevels(relevant.map((t) => t.id), now)
     : await loadStockLevels(db, relevant.map((t) => t.id), now);
 
-  const messages: string[] = [];
+  // Текст собирается для каждого владельца на его языке (User.locale).
+  const messages: ((locale: Locale) => string)[] = [];
   for (const t of relevant) {
     const threshold = thresholdOf(t.minStockQty, t.minStockUnit);
     const level = levels.get(t.id) ?? { slabs: 0, areaM2: 0 };
@@ -442,7 +456,7 @@ export async function checkMinStock(
       });
       if (upd.count === 1) {
         res.alerted.push(t.id);
-        messages.push(formatLowStockMessage(t.name, level, threshold));
+        messages.push((locale) => formatLowStockMessage(t.name, level, threshold, locale));
       }
     } else if (decision === "rearm") {
       const upd = await db.stoneType.updateMany({
@@ -456,13 +470,13 @@ export async function checkMinStock(
 
   const owners = await db.user.findMany({
     where: { role: "OWNER", isActive: true, telegramId: { not: null } },
-    select: { id: true, telegramId: true },
+    select: { id: true, telegramId: true, locale: true },
   });
   for (const o of owners) {
     if (!o.telegramId) continue;
-    for (const text of messages) {
+    for (const textFor of messages) {
       try {
-        const r = await deps.sendMessage(o.telegramId, text);
+        const r = await deps.sendMessage(o.telegramId, textFor(userLocale(o)));
         if (r.ok) res.sent++;
         else console.warn(`[min-stock] Telegram владельцу ${o.id} не доставлен: ${r.error}`);
       } catch (e) {

@@ -66,16 +66,20 @@ import { SearchIcon } from "@/components/ui/Icons";
 import { formatThickness, thicknessToNumber } from "@/lib/dimensions";
 import { formatLocation } from "@/lib/locations";
 import {
-  STONE_CODE_KIND_RU,
   findByCode,
   normalizeStoneCode,
   staffCardHref,
+  stoneCodeKindLabel,
 } from "@/lib/stone-code";
 import { qrPrintHref } from "@/lib/qr";
+import type { Locale } from "@/lib/i18n/locale";
+import { getLocale } from "@/lib/i18n/server";
+import poisk from "@/i18n/poisk";
+import common from "@/i18n/common";
 
-export const metadata: Metadata = {
-  title: "Поиск камня — Onyx",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: poisk[await getLocale()].metaTitle };
+}
 
 // Qidiruv har doim joriy DB holatini ko'rsatishi kerak.
 export const dynamic = "force-dynamic";
@@ -94,11 +98,6 @@ const PIECES_PAGE_SIZE = 20;
 const TYPE_LOCATIONS_MAX = 3;
 
 const m2Fmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
-
-const PIECE_KIND_RU: Record<string, string> = {
-  BROKEN: "бой",
-  OFFCUT: "остаток",
-};
 
 type ParamValue = string | string[] | undefined;
 
@@ -165,6 +164,7 @@ function buildHref(base: {
 export function formatTypeLocations(
   locs: ReadonlyArray<{ block: string; landmark: string }>,
   maxPoints: number = TYPE_LOCATIONS_MAX,
+  locale: Locale = "ru",
 ): string | null {
   const seen = new Set<string>();
   const unique: Array<{ block: string; landmark: string }> = [];
@@ -176,10 +176,10 @@ export function formatTypeLocations(
   }
   if (unique.length === 0) return null;
 
-  const labels = unique.map((l) => formatLocation(l.block, l.landmark));
+  const labels = unique.map((l) => formatLocation(l.block, l.landmark, locale));
   if (labels.length <= maxPoints) return labels.join(" · ");
   const rest = labels.length - maxPoints;
-  return `${labels.slice(0, maxPoints).join(" · ")} · и ещё ${rest}`;
+  return `${labels.slice(0, maxPoints).join(" · ")} · ${poisk[locale].andMore(rest)}`;
 }
 
 /**
@@ -203,7 +203,9 @@ export default async function PoiskPage({
 }) {
   // §3 / §4.6 — aniq qoldiq va lokatsiya faqat canSeeExactRemainder.
   // /q: isStaff = caps.canSeeExactRemainder; /kamen: !caps.canSeeExactRemainder → «В наличии».
-  const [params, caps] = await Promise.all([searchParams, getCapabilities()]);
+  const [params, caps, locale] = await Promise.all([searchParams, getCapabilities(), getLocale()]);
+  const m = poisk[locale];
+  const c = common[locale];
   // ТЗ №20 L (§13.2) — партнёр ищет в каталоге (requestsRouteToManager = PARTNER).
   if (caps.requestsRouteToManager) redirect("/katalog");
   const canSeeExact = caps.canSeeExactRemainder;
@@ -222,23 +224,17 @@ export default async function PoiskPage({
   // izohsiz yo'qolardi — foydalanuvchi buni «omborda yo'q» deb o'qiydi.
   const dimNotes: string[] = [];
   for (const [label, d] of [
-    ["Длина", lenDim],
-    ["Ширина", widDim],
+    [m.dimLength, lenDim],
+    [m.dimWidth, widDim],
   ] as const) {
     if (d.raw && d.mm === null) {
-      dimNotes.push(
-        `${label}: «${d.raw}» — так размер не задают. Нужно целое число сантиметров, больше нуля.`,
-      );
-    } else if (d.coerced) {
-      dimNotes.push(
-        `${label}: «${d.raw}» принято как ${d.mm} см (дробная часть и лишние символы не учитываются).`,
-      );
+      dimNotes.push(m.dimBad(label, d.raw));
+    } else if (d.coerced && d.mm !== null) {
+      dimNotes.push(m.dimCoerced(label, d.raw, d.mm));
     }
   }
   if (!hasDims && (lenMm !== null || widMm !== null)) {
-    dimNotes.push(
-      "Нужны обе стороны: подбор боя и остатков включается, только когда заданы и длина, и ширина.",
-    );
+    dimNotes.push(m.dimNeedBoth);
   }
   // TG-B1: fotozapros natijasi — redirect'dan qaytgan ?photo=ok/?photoErr
   // bayroqlarini FlashToaster (layout) toast qilib ko'rsatadi va URL'dan tozalaydi.
@@ -589,7 +585,7 @@ export default async function PoiskPage({
   // однородная партия — строка на партию, как раньше.
   const batchHits =
     hasDims && lenMm !== null && widMm !== null
-      ? sizeSearchHits(fittingBatches, lenMm, widMm, patternFree, homogeneousFree)
+      ? sizeSearchHits(fittingBatches, lenMm, widMm, patternFree, homogeneousFree, locale)
       : [];
 
   // Камни, у которых есть целая плита/узор/партия под размер (фильтр списка видов).
@@ -639,29 +635,19 @@ export default async function PoiskPage({
     <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
       <header className="mb-6">
         <h1 className="text-display font-semibold text-ink">
-          Поиск камня
+          {m.title}
         </h1>
       </header>
 
       {/* ТЗ №20 K (§12.4) — ИИ-поиск: фраза или фото → фильтры каталога
           (сотруднику — с остатками; результат открывается в «Каталоге»). */}
-      <AiSearchBox
-        labels={{
-          title: "Спросить ИИ",
-          placeholder: "Например: светлый оникс на столешницу 3 на 1,6",
-          submit: "Найти",
-          thinking: "Ищем…",
-          photo: "Найти по фото",
-          photoHint: "Фото интерьера, скриншот или фото образца — до 10 МБ. Результат — в «Каталоге».",
-          photoBad: "Нужна картинка (JPG, PNG) до 10 МБ.",
-        }}
-      />
+      <AiSearchBox labels={m.ai} />
 
       <Card>
         <form method="get" className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="q" className="text-sm font-semibold text-ink">
-              Название / порода / цвет / код ONX
+              {m.qLabel}
             </label>
             <input
               id="q"
@@ -669,14 +655,14 @@ export default async function PoiskPage({
               type="search"
               inputMode="search"
               defaultValue={q}
-              placeholder="травертин, мрамор, бежевый, ONX-7K3QD…"
+              placeholder={m.qPlaceholder}
               className={inputClass}
             />
           </div>
 
           <fieldset>
             <legend className="text-sm font-semibold text-ink">
-              Нужный размер (см)
+              {m.sizeLegend}
             </legend>
             <div className="mt-1.5 flex items-center gap-2">
               <input
@@ -686,7 +672,7 @@ export default async function PoiskPage({
                 // Yaroqli bo'lsa — qidiruvda ISHLATILGAN son (maydon o'zini
                 // tuzatadi), yaroqsiz bo'lsa — kiritilgani (tuzatib bo'lsin).
                 defaultValue={lenDim.mm ?? lenDim.raw}
-                placeholder="Длина"
+                placeholder={m.dimLength}
                 className={inputClass}
               />
               <span className="text-ink-2">×</span>
@@ -695,19 +681,18 @@ export default async function PoiskPage({
                 type="text"
                 inputMode="numeric"
                 defaultValue={widDim.mm ?? widDim.raw}
-                placeholder="Ширина"
+                placeholder={m.dimWidth}
                 className={inputClass}
               />
             </div>
             <p className="mt-1.5 text-xs text-ink-2">
-              Подбор с запасом на рез {CUTTING_MARGIN_MM} см; поворот заготовки
-              учитывается.
+              {m.marginHint(CUTTING_MARGIN_MM)}
             </p>
           </fieldset>
 
           <Button type="submit" className="w-full sm:w-auto sm:self-start">
             <SearchIcon className="h-5 w-5" />
-            Найти
+            {m.find}
           </Button>
         </form>
       </Card>
@@ -716,14 +701,14 @@ export default async function PoiskPage({
       {codeHit && (
         <Card className="mt-6">
           <p className="text-xs font-medium text-ink-2">
-            Найдено по коду
+            {m.foundByCode}
           </p>
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
               <p className="font-semibold text-ink">
-                {codeHitName ?? "Камень"}
+                {codeHitName ?? m.stoneFallback}
                 <span className="ml-2 text-sm font-normal text-ink-2">
-                  {STONE_CODE_KIND_RU[codeHit.kind]}
+                  {stoneCodeKindLabel(codeHit.kind, locale)}
                 </span>
               </p>
               <p className="tnum text-sm font-semibold tracking-wide text-ink-2">
@@ -732,7 +717,7 @@ export default async function PoiskPage({
             </div>
             <div className="flex flex-wrap gap-2">
               <Link href={staffCardHref(codeHit)} className={buttonClass("primary", "sm")}>
-                Открыть карточку
+                {m.openCard}
               </Link>
               {caps.canPrintQr && (
                 <Link
@@ -749,7 +734,7 @@ export default async function PoiskPage({
       )}
       {queryCode && !codeHit && /^\s*onx/i.test(q) && (
         <Alert variant="warning" className="mt-6">
-          Код {queryCode} не найден. Проверьте символы на этикетке.
+          {m.codeNotFound(queryCode)}
         </Alert>
       )}
 
@@ -759,7 +744,7 @@ export default async function PoiskPage({
       {dimNotes.length > 0 && (
         <Alert
           variant={hasDims ? "info" : "warning"}
-          title={hasDims ? "Размеры уточнены" : "Подбор по размеру не выполнен"}
+          title={hasDims ? m.dimsRefined : m.dimsNotApplied}
           className="mt-6"
         >
           {dimNotes.length === 1 ? (
@@ -780,14 +765,10 @@ export default async function PoiskPage({
           className="mt-6 scroll-mt-4 rounded-card border border-honey bg-honey-soft p-4"
         >
           <h2 className="text-base font-semibold text-ink">
-            В шоу-руме{" "}
-            <span className="text-sm font-normal text-ink-2">
-              (не обычное наличие)
-            </span>
+            {m.inShowroomTitle}
           </h2>
           <p className="text-sm text-ink-2">
-            Подходит по размеру, но выставлен на витрине — продажа/образец через
-            раздел «Шоу-рум».
+            {m.showroomBody}
           </p>
           <ul className="mt-3 space-y-2">
             {showroomSlabsMatched.map((s) => (
@@ -799,14 +780,14 @@ export default async function PoiskPage({
                   <span>
                     {s.stoneType.name} — {s.label}
                   </span>
-                  <Badge variant="warning">в шоу-руме</Badge>
+                  <Badge variant="warning">{m.inShowroomBadge}</Badge>
                 </div>
                 <div className="text-sm text-ink-2">
-                  <span className="font-mono text-base text-ink">{s.lengthMm}×{s.widthMm} см</span>
+                  <span className="font-mono text-base text-ink">{s.lengthMm}×{s.widthMm} {c.cm}</span>
                   {canSeeExact && (
                     <>
                       {" "}
-                      · <span className="font-mono text-ink">{formatLocation(s.block, s.landmark)}</span>
+                      · <span className="font-mono text-ink">{formatLocation(s.block, s.landmark, locale)}</span>
                     </>
                   )}
                 </div>
@@ -814,7 +795,7 @@ export default async function PoiskPage({
                   href="/shourum"
                   className="mt-1 inline-block text-sm text-gold-deep underline"
                 >
-                  Открыть шоу-рум →
+                  {m.openShowroom}
                 </Link>
               </li>
             ))}
@@ -825,14 +806,14 @@ export default async function PoiskPage({
               >
                 <div className="flex flex-wrap items-center gap-2 font-medium text-ink">
                   <span>{p.stoneType.name}</span>
-                  <Badge variant="warning">в шоу-руме</Badge>
+                  <Badge variant="warning">{m.inShowroomBadge}</Badge>
                 </div>
                 <div className="text-sm text-ink-2">
-                  Габарит <span className="font-mono text-base text-ink">{p.boundingLengthMm}×{p.boundingWidthMm} см</span>
+                  {m.gabarit} <span className="font-mono text-base text-ink">{p.boundingLengthMm}×{p.boundingWidthMm} {c.cm}</span>
                   {canSeeExact && (
                     <>
                       {" "}
-                      · <span className="font-mono text-ink">{formatLocation(p.block, p.landmark)}</span>
+                      · <span className="font-mono text-ink">{formatLocation(p.block, p.landmark, locale)}</span>
                     </>
                   )}
                 </div>
@@ -840,7 +821,7 @@ export default async function PoiskPage({
                   href="/shourum"
                   className="mt-1 inline-block text-sm text-gold-deep underline"
                 >
-                  Открыть шоу-рум →
+                  {m.openShowroom}
                 </Link>
               </li>
             ))}
@@ -854,22 +835,22 @@ export default async function PoiskPage({
           className="mt-6 scroll-mt-4 rounded-card border border-line bg-marble p-4 shadow-[inset_3px_0_0_var(--color-amber)]"
         >
           <h2 className="text-base font-semibold text-ink">
-            Бой и остатки — предложить первыми
+            {m.piecesTitle}
           </h2>
           <p className="text-sm text-ink-2">
-            Под размер {lenMm}×{widMm} см (с запасом на рез)
+            {m.withMargin(lenMm, widMm)}
             {/* Aniq «N из M» — qoldiq inventar soni; PARTNER ga yopiq. */}
             {canSeeExact && fittingPieces.length > 0 && (
               <>
                 {" "}
-                · показано {visiblePieces.length} из {fittingPieces.length}
+                · {m.shownOf(visiblePieces.length, fittingPieces.length)}
                 {piecesCapped && "+"}
               </>
             )}
           </p>
           {fittingPieces.length === 0 ? (
             <p className="mt-3 text-sm text-ink-2">
-              Подходящих остатков и боя нет — ниже целые плиты и партии.
+              {m.noPieces}
             </p>
           ) : (
             <ul className="mt-3 space-y-2">
@@ -881,25 +862,25 @@ export default async function PoiskPage({
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium text-ink">
                     <span>{p.stoneType.name}</span>
                     <Badge variant="neutral">
-                      {PIECE_KIND_RU[p.kind] ?? p.kind}
+                      {m.pieceKind[p.kind] ?? p.kind}
                     </Badge>
                     {canSeeExact && p.needsCheck && (
-                      <Badge variant="warning">требует проверки</Badge>
+                      <Badge variant="warning">{m.needsCheck}</Badge>
                     )}
                   </div>
                   <div className="text-sm text-ink-2">
-                    Габарит <span className="font-mono text-base text-ink">{p.boundingLengthMm}×{p.boundingWidthMm} см</span>
+                    {m.gabarit} <span className="font-mono text-base text-ink">{p.boundingLengthMm}×{p.boundingWidthMm} {c.cm}</span>
                     {canSeeExact && p.thicknessMm !== null && (
-                      <> · толщина {formatThicknessCm(p.thicknessMm)} см</>
+                      <> · {m.thicknessWord} {formatThicknessCm(p.thicknessMm)} {c.cm}</>
                     )}
                     {canSeeExact && p.areaM2 !== null && (
-                      <> · ≈{m2Fmt.format(Number(p.areaM2))} м²</>
+                      <> · ≈{m2Fmt.format(Number(p.areaM2))} {c.m2}</>
                     )}
                   </div>
                   {/* §4.6 — lokatsiya faqat canSeeExactRemainder. */}
                   {canSeeExact && (
                     <div className="font-mono text-base text-ink">
-                      {formatLocation(p.block, p.landmark)}
+                      {formatLocation(p.block, p.landmark, locale)}
                     </div>
                   )}
                 </li>
@@ -920,15 +901,14 @@ export default async function PoiskPage({
                 })}
                 className={buttonClass("secondary", "sm")}
               >
-                Показать ещё бой и остатки →
+                {m.morePieces}
               </Link>
             </div>
           )}
 
           {canSeeExact && piecesCapped && (
             <p className="mt-3 text-sm font-medium text-warning">
-              Показаны первые {MAX_POISK_PIECES} подходящих — это предел выдачи,
-              часть остатков в список не попала. Уточните размер или материал.
+              {m.firstN(MAX_POISK_PIECES)}
             </p>
           )}
         </section>
@@ -937,16 +917,16 @@ export default async function PoiskPage({
       {/* ТЗ №12: именованные плиты под размер */}
       {hasDims && (
         <section className="mt-6 rounded-card border border-line bg-marble p-4">
-          <h2 className="text-base font-semibold text-ink">Целые плиты под размер</h2>
+          <h2 className="text-base font-semibold text-ink">{m.slabsTitle}</h2>
           <p className="text-sm text-ink-2">
-            Именованные плиты {lenMm}×{widMm} см (с запасом на рез)
+            {m.slabsSub(lenMm, widMm)}
             {canSeeExact && fittingSlabs.length > 0 && (
-              <> · показано {fittingSlabs.length}{slabsCapped ? "+" : ""}</>
+              <> · {m.shown(`${fittingSlabs.length}${slabsCapped ? "+" : ""}`)}</>
             )}
           </p>
           {fittingSlabs.length === 0 ? (
             <p className="mt-3 text-sm text-ink-2">
-              Именованных плит под размер нет — ниже партии с форматом плиты, если есть.
+              {m.noSlabs}
             </p>
           ) : (
             <ul className="mt-3 space-y-2">
@@ -965,17 +945,17 @@ export default async function PoiskPage({
                     <Badge variant="neutral">{s.label}</Badge>
                   </div>
                   <div className="text-sm text-ink-2">
-                    Габарит <span className="font-mono text-base text-ink">{s.lengthMm}×{s.widthMm} см</span>
+                    {m.gabarit} <span className="font-mono text-base text-ink">{s.lengthMm}×{s.widthMm} {c.cm}</span>
                     {canSeeExact && s.thicknessMm != null && (
-                      <> · толщина {formatThicknessCm(s.thicknessMm)} см</>
+                      <> · {m.thicknessWord} {formatThicknessCm(s.thicknessMm)} {c.cm}</>
                     )}
                     {canSeeExact && s.areaM2 != null && (
-                      <> · ≈{m2Fmt.format(Number(s.areaM2))} м²</>
+                      <> · ≈{m2Fmt.format(Number(s.areaM2))} {c.m2}</>
                     )}
                   </div>
                   {canSeeExact && (
                     <div className="font-mono text-base text-ink">
-                      {formatLocation(s.block, s.landmark)}
+                      {formatLocation(s.block, s.landmark, locale)}
                     </div>
                   )}
                 </li>
@@ -984,7 +964,7 @@ export default async function PoiskPage({
           )}
           {canSeeExact && slabsCapped && (
             <p className="mt-3 text-sm font-medium text-warning">
-              Показаны первые {MAX_POISK_PIECES} плит — уточните размер или материал.
+              {m.firstNSlabs(MAX_POISK_PIECES)}
             </p>
           )}
         </section>
@@ -994,16 +974,16 @@ export default async function PoiskPage({
           Строка на УЗОР (не на партию): «… · 280×160×2 см · 3 плиты · Блок A1». */}
       {hasDims && batchHits.length > 0 && (
         <section className="mt-6 rounded-card border border-line bg-marble p-4">
-          <h2 className="text-base font-semibold text-ink">Партии — формат плиты под размер</h2>
+          <h2 className="text-base font-semibold text-ink">{m.batchesTitle}</h2>
           <p className="text-sm text-ink-2">
-            Узоры и партии, где длина×ширина плиты подходит под запрос (см)
+            {m.batchesSub}
             {canSeeExact && (
-              <> · показано {batchHits.length}{batchesCapped ? "+" : ""}</>
+              <> · {m.shown(`${batchHits.length}${batchesCapped ? "+" : ""}`)}</>
             )}
           </p>
           <ul className="mt-3 space-y-2">
             {batchHits.map((h) => {
-              const qty = canSeeExact ? formatHitQty(h.free) : null;
+              const qty = canSeeExact ? formatHitQty(h.free, locale) : null;
               return (
                 <li
                   key={h.key}
@@ -1016,7 +996,7 @@ export default async function PoiskPage({
                     {h.stoneName}
                   </Link>
                   <div className="tnum text-sm text-ink-2">
-                    {formatSizeHitLine(h, { includeStone: false, exact: false })}
+                    {formatSizeHitLine(h, { includeStone: false, exact: false, locale })}
                     {qty && <> · {qty}</>}
                     {/* E3 — нет локации подсвечиваем, а не молчим. */}
                     {canSeeExact && (
@@ -1029,7 +1009,7 @@ export default async function PoiskPage({
                               : "font-mono text-ink"
                           }
                         >
-                          {h.locationText}
+                          {h.locationMissing ? m.locMissing : h.locationText}
                         </span>
                       </>
                     )}
@@ -1040,7 +1020,7 @@ export default async function PoiskPage({
           </ul>
           {canSeeExact && batchesCapped && (
             <p className="mt-3 text-sm font-medium text-warning">
-              Показаны первые {MAX_POISK_PIECES} партий.
+              {m.firstNBatches(MAX_POISK_PIECES)}
             </p>
           )}
         </section>
@@ -1049,7 +1029,7 @@ export default async function PoiskPage({
       <section className="mt-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-base font-semibold text-ink">
-            {hasDims ? "Целые плиты и партии" : "В наличии"}
+            {hasDims ? m.plateAndBatches : m.inStockTitle}
           </h2>
           {/* ТЗ №20 G (§8.3) — «отметить несколько → Печать QR». Галочки у
               карточек привязаны к этой форме атрибутом form= (карточка — ссылка,
@@ -1063,7 +1043,7 @@ export default async function PoiskPage({
               className="flex flex-wrap items-center gap-2"
             >
               <label htmlFor="qr-format" className="sr-only">
-                Формат этикетки
+                {m.labelFormat}
               </label>
               <select
                 id="qr-format"
@@ -1071,11 +1051,11 @@ export default async function PoiskPage({
                 defaultValue="a4"
                 className="min-h-11 rounded-field border border-line bg-paper px-2 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
               >
-                <option value="a4">Лист A4 · 12 шт.</option>
-                <option value="label">Этикетка 60×40</option>
+                <option value="a4">{m.fmtA4}</option>
+                <option value="label">{m.fmtLabel}</option>
               </select>
               <Button type="submit" variant="secondary" size="sm">
-                Печать QR отмеченных
+                {m.printChecked}
               </Button>
             </form>
           )}
@@ -1091,20 +1071,16 @@ export default async function PoiskPage({
           nextCursor && !hasDims ? (
             <Alert
               variant="warning"
-              title="Поиск продолжается"
+              title={m.searchContinues}
               className="mt-3"
             >
               <p className="text-sm">
-                Просмотрено подряд {typesPage.scannedRows} видов — все они не в
-                наличии. Это не весь склад: нажмите «Показать ещё», чтобы идти
-                дальше, или уточните название, породу или цвет.
+                {m.firstScanned(typesPage.scannedRows)}
               </p>
             </Alert>
           ) : (
             <p className="mt-3 text-ink-2">
-              {hasDims
-                ? "Подходящих целых плит и партий под этот размер нет (см. бой/остатки выше, если есть)."
-                : "Ничего не найдено."}
+              {hasDims ? m.noPlatesForSize : m.nothingFound}
             </p>
           )
         ) : (
@@ -1120,14 +1096,24 @@ export default async function PoiskPage({
                 if (t.slabsKnown)
                   totalParts.push(
                     t.reservedSlabsSum > 0
-                      ? `плит: всего ~${t.slabsTotalSum}${t.slabsUnknown ? "+" : ""}, свободно ${t.slabsFreeSum}, в брони ${t.reservedSlabsSum}`
-                      : `плит ~${t.slabsFreeSum}${t.slabsUnknown ? "+" : ""}`,
+                      ? m.slabsTotalHeld(
+                          t.slabsTotalSum,
+                          t.slabsUnknown ? "+" : "",
+                          t.slabsFreeSum,
+                          t.reservedSlabsSum,
+                        )
+                      : m.slabsFree(t.slabsFreeSum, t.slabsUnknown ? "+" : ""),
                   );
                 if (t.areaKnown)
                   totalParts.push(
                     t.reservedAreaSum > 0
-                      ? `≈${m2Fmt.format(t.areaTotalSum)} м² всего${t.areaUnknown ? "+" : ""}, свободно ${m2Fmt.format(t.areaFreeSum)}, в брони ${m2Fmt.format(t.reservedAreaSum)}`
-                      : `≈${m2Fmt.format(t.areaFreeSum)} м²${t.areaUnknown ? "+" : ""}`,
+                      ? m.areaTotalHeld(
+                          m2Fmt.format(t.areaTotalSum),
+                          t.areaUnknown ? "+" : "",
+                          m2Fmt.format(t.areaFreeSum),
+                          m2Fmt.format(t.reservedAreaSum),
+                        )
+                      : m.areaFree(m2Fmt.format(t.areaFreeSum), t.areaUnknown ? "+" : ""),
                   );
               }
               // §6.7 / kamen L868–876: PARTNER — faqat neytral «В наличии».
@@ -1135,15 +1121,15 @@ export default async function PoiskPage({
                 ? t.hasAvailability
                   ? totalParts.length > 0
                     ? totalParts.join(" · ")
-                    : "данных по объёму нет"
-                  : "Нет в наличии"
+                    : m.volumeUnknown
+                  : m.outOfStock
                 : t.hasAvailability
-                  ? "В наличии"
-                  : "Нет в наличии";
+                  ? m.inStock
+                  : m.outOfStock;
 
               const locLine =
                 canSeeExact
-                  ? formatTypeLocations(locsByStoneId.get(t.st.id) ?? [])
+                  ? formatTypeLocations(locsByStoneId.get(t.st.id) ?? [], TYPE_LOCATIONS_MAX, locale)
                   : null;
 
               // ТЗ №19 C3: «220×160×2 — 50 пл. · 280×160×2 — 3 пл.» — формат
@@ -1151,6 +1137,7 @@ export default async function PoiskPage({
               const formatsLine = canSeeExact
                 ? formatTypeFormatsLine(
                     typeFormatSummary(t.st.batches, t.batchStock, patternStock),
+                    locale,
                   )
                 : null;
 
@@ -1174,7 +1161,7 @@ export default async function PoiskPage({
                   {/* ТЗ №20 G — галочка для пакетной печати QR (вне ссылки). */}
                   {caps.canPrintQr && t.st.code && (
                     <label className="flex w-11 shrink-0 cursor-pointer items-center justify-center rounded-card border border-line bg-marble">
-                      <span className="sr-only">Отметить {t.st.name} для печати QR</span>
+                      <span className="sr-only">{m.markForQr(t.st.name)}</span>
                       <input
                         type="checkbox"
                         name="code"
@@ -1224,28 +1211,28 @@ export default async function PoiskPage({
                         {lowStockById.has(t.st.id) && (
                           <Badge
                             variant="warning"
-                            title={`Ниже минимального остатка: ${formatLowStockShort(lowStockById.get(t.st.id)!)}`}
+                            title={m.belowMin(formatLowStockShort(lowStockById.get(t.st.id)!, locale))}
                           >
-                            мало
+                            {m.low}
                           </Badge>
                         )}
                       </div>
                       <p className="tnum mt-1.5 text-sm text-ink-2">
                         {stockLine}
                         {canSeeExact && t.hasAvailability && t.countedSlabs > 0 && (
-                          <> · отдельных плит: {t.countedSlabs}</>
+                          <> · {m.separateSlabs(t.countedSlabs)}</>
                         )}
                         {canSeeExact && t.hasAvailability && t.countedPieces > 0 && (
-                          <> · боя и остатков: {t.countedPieces}</>
+                          <> · {m.piecesCount(t.countedPieces)}</>
                         )}
                         {canSeeExact && t.patternsCount > 0 && (
-                          <> · узоров: {t.patternsCount}</>
+                          <> · {m.patternsCount(t.patternsCount)}</>
                         )}
                         {/* §3 manfiy qoldiq (clamp oldidan) — «требует проверки». */}
                         {canSeeExact && t.remainderNegative && (
                           <>
                             {" "}
-                            <Badge variant="warning">требует проверки</Badge>
+                            <Badge variant="warning">{m.needsCheck}</Badge>
                           </>
                         )}
                       </p>
@@ -1262,8 +1249,8 @@ export default async function PoiskPage({
                           {unlocatedBatches > 0 && (
                             <span className="font-medium text-warning">
                               {locLine && " · "}
-                              локация не указана
-                              {unlocatedBatches > 1 && ` (партий: ${unlocatedBatches})`}
+                              {m.locMissing}
+                              {unlocatedBatches > 1 && m.unlocatedBatches(unlocatedBatches)}
                             </span>
                           )}
                         </p>
@@ -1272,7 +1259,7 @@ export default async function PoiskPage({
 
                     <div className="flex shrink-0 items-center gap-1.5 self-center">
                       <Badge variant={t.hasAvailability ? "success" : "neutral"}>
-                        {t.hasAvailability ? "В наличии" : "Нет"}
+                        {t.hasAvailability ? m.inStock : m.no}
                       </Badge>
                       <svg
                         viewBox="0 0 24 24"
@@ -1301,9 +1288,7 @@ export default async function PoiskPage({
             takrorlanmaydi — u yerda yuqoridagi Alert allaqachon aytadi. */}
         {typesIncomplete && visibleTypesForDims.length > 0 && (
           <p className="mt-3 text-sm font-medium text-warning">
-            Просмотрено {typesPage.scannedRows} видов — это предел одного шага
-            поиска, показаны не все подходящие. Продолжите по «Показать ещё» или
-            уточните название, породу или цвет.
+            {m.notAll}
           </p>
         )}
 
@@ -1320,7 +1305,7 @@ export default async function PoiskPage({
               })}
               className={buttonClass("secondary", "sm")}
             >
-              Показать ещё →
+              {m.showMore}
             </Link>
           </div>
         )}

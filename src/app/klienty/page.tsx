@@ -5,16 +5,18 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { getCapabilities, currentActorId } from "@/lib/session";
-import {
-  CLIENT_TYPE_LABELS,
-  type ClientType,
-} from "@/lib/clients";
+import { type ClientType } from "@/lib/clients";
 import {
   CLIENTS_DIRECTORY_PAGE_SIZE,
+  formatMoneyLineLoc,
   listClientsDirectoryPage,
 } from "@/lib/clients-directory";
-import { formatCurrencySummaryLine } from "@/lib/debts-ui";
+import { getLocale } from "@/lib/i18n/server";
+import type { Locale } from "@/lib/i18n/locale";
+import common from "@/i18n/common";
+import klienty from "@/i18n/klienty";
 import NoAccess from "@/components/NoAccess";
+import Alert from "@/components/ui/Alert";
 import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
 import Badge from "@/components/ui/Badge";
@@ -23,9 +25,9 @@ import Field, { inputClass } from "@/components/ui/Field";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Клиенты — Onyx",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: klienty[await getLocale()].metaTitle };
+}
 
 type SP = Record<string, string | string[] | undefined>;
 function first(v: string | string[] | undefined): string {
@@ -47,6 +49,13 @@ export default async function KlientyPage({
   }
 
   const sp = await searchParams;
+  const locale = await getLocale();
+  const m = klienty[locale];
+  const c = common[locale];
+  // Ошибка из setClientLocaleAction по чужой / удалённой карточке.
+  const errCode = first(sp.err);
+  const errText =
+    errCode === "denied" || errCode === "notfound" ? m.errors[errCode] : null;
   const q = first(sp.q);
   const typeRaw = first(sp.type);
   const type =
@@ -95,46 +104,49 @@ export default async function KlientyPage({
   return (
     <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
       <header className="mb-4">
-        <h1 className="text-display font-semibold text-ink">Клиенты</h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Справочник: продажи, долги, объекты. Суммы — по валютам отдельно.
-        </p>
+        <h1 className="text-display font-semibold text-ink">{m.title}</h1>
       </header>
+
+      {errText && (
+        <Alert variant="danger" className="mb-4">
+          {errText}
+        </Alert>
+      )}
 
       <Card className="mb-4">
         <form className="grid grid-cols-2 gap-3 sm:flex sm:flex-row sm:flex-wrap sm:items-end">
           <div className="col-span-2 sm:min-w-[12rem] sm:flex-1">
-          <Field id="q" label="Поиск">
+          <Field id="q" label={c.search}>
             <input
               id="q"
               name="q"
               defaultValue={q}
-              placeholder="Имя или телефон"
+              placeholder={m.searchPlaceholder}
               className={inputClass}
             />
           </Field>
           </div>
-          <Field id="type" label="Тип">
+          <Field id="type" label={m.type}>
             <select
               id="type"
               name="type"
               defaultValue={type}
               className={inputClass}
             >
-              <option value="">Все</option>
-              <option value="B2C">{CLIENT_TYPE_LABELS.B2C}</option>
-              <option value="B2B">{CLIENT_TYPE_LABELS.B2B}</option>
+              <option value="">{c.all}</option>
+              <option value="B2C">{m.clientType.B2C}</option>
+              <option value="B2B">{m.clientType.B2B}</option>
             </select>
           </Field>
           {caps.canSeeAllClients && (
-            <Field id="managerId" label="Менеджер">
+            <Field id="managerId" label={c.manager}>
               <select
                 id="managerId"
                 name="managerId"
                 defaultValue={managerId}
                 className={inputClass}
               >
-                <option value="">Все</option>
+                <option value="">{c.all}</option>
                 {managers.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name}
@@ -144,13 +156,13 @@ export default async function KlientyPage({
             </Field>
           )}
           <Button type="submit" className="col-span-2 sm:mb-0.5">
-            Найти
+            {m.find}
           </Button>
         </form>
       </Card>
 
       {clients.length === 0 ? (
-        <AlertEmpty />
+        <AlertEmpty filtered={Boolean(q || type || managerId)} locale={locale} />
       ) : (
         <>
           {/* ТЗ №20 §8: список — таблица; на телефоне — карточки (§9). */}
@@ -158,44 +170,44 @@ export default async function KlientyPage({
             <table className="onyx-table">
               <thead>
                 <tr>
-                  <th className="py-2 pl-3">Клиент</th>
-                  <th className="py-2 pl-3">Тип</th>
-                  <th className="py-2 pl-3">Телефон</th>
-                  <th className="py-2 pl-3 text-right">Продаж</th>
-                  <th className="py-2 pl-3 text-right">Покупки</th>
-                  <th className="py-2 pl-3 text-right">Долг</th>
-                  {caps.canSeeAllClients && <th className="py-2 px-3">Менеджер</th>}
+                  <th className="py-2 pl-3">{c.client}</th>
+                  <th className="py-2 pl-3">{m.type}</th>
+                  <th className="py-2 pl-3">{c.phone}</th>
+                  <th className="py-2 pl-3 text-right">{m.colSales}</th>
+                  <th className="py-2 pl-3 text-right">{m.colPurchases}</th>
+                  <th className="py-2 pl-3 text-right">{m.colDebt}</th>
+                  {caps.canSeeAllClients && <th className="py-2 px-3">{c.manager}</th>}
                 </tr>
               </thead>
               <tbody>
-                {clients.map((c) => {
-                  const money = formatCurrencySummaryLine(c.purchaseTotals);
-                  const debt = formatCurrencySummaryLine(c.activeDebtTotals);
+                {clients.map((cl) => {
+                  const money = formatMoneyLineLoc(cl.purchaseTotals, locale);
+                  const debt = formatMoneyLineLoc(cl.activeDebtTotals, locale);
                   return (
-                    <tr key={c.id} className="align-top">
+                    <tr key={cl.id} className="align-top">
                       <td className="py-2.5 pl-3">
                         <Link
-                          href={`/klienty/${c.id}`}
+                          href={`/klienty/${cl.id}`}
                           className="font-medium text-ink hover:text-honey-ink hover:underline"
                         >
-                          {c.name}
+                          {cl.name}
                         </Link>
                       </td>
                       <td className="py-2.5 pl-3">
-                        <Badge variant="neutral">{CLIENT_TYPE_LABELS[c.type]}</Badge>
+                        <Badge variant="neutral">{m.clientType[cl.type]}</Badge>
                       </td>
-                      <td className="tnum whitespace-nowrap py-2.5 pl-3 text-ink-2">{c.phone}</td>
-                      <td className="tnum py-2.5 pl-3 text-right">{c.saleCount}</td>
+                      <td className="tnum whitespace-nowrap py-2.5 pl-3 text-ink-2">{cl.phone}</td>
+                      <td className="tnum py-2.5 pl-3 text-right">{cl.saleCount}</td>
                       <td className="tnum py-2.5 pl-3 text-right">{money || <span className="text-ink-2">—</span>}</td>
                       <td className="tnum py-2.5 pl-3 text-right">
-                        {c.hasActiveDebt ? (
-                          <span className="font-medium text-carnelian">{debt || "долг"}</span>
+                        {cl.hasActiveDebt ? (
+                          <span className="font-medium text-carnelian">{debt || m.debtWord}</span>
                         ) : (
                           <span className="text-ink-2">—</span>
                         )}
                       </td>
                       {caps.canSeeAllClients && (
-                        <td className="py-2.5 px-3 text-ink-2">{c.managerName}</td>
+                        <td className="py-2.5 px-3 text-ink-2">{cl.managerName}</td>
                       )}
                     </tr>
                   );
@@ -204,25 +216,25 @@ export default async function KlientyPage({
             </table>
           </div>
         <ul className="flex flex-col gap-2 lg:hidden">
-          {clients.map((c) => {
-            const money = formatCurrencySummaryLine(c.purchaseTotals);
-            const debt = formatCurrencySummaryLine(c.activeDebtTotals);
+          {clients.map((cl) => {
+            const money = formatMoneyLineLoc(cl.purchaseTotals, locale);
+            const debt = formatMoneyLineLoc(cl.activeDebtTotals, locale);
             return (
-              <li key={c.id}>
+              <li key={cl.id}>
                 <Link
-                  href={`/klienty/${c.id}`}
+                  href={`/klienty/${cl.id}`}
                   className="block rounded-card border border-line bg-marble p-4 transition-colors duration-150 hover:border-line-strong"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Badge variant="neutral">{CLIENT_TYPE_LABELS[c.type]}</Badge>
-                    {c.hasActiveDebt && (
-                      <Badge variant="danger">долг{debt ? `: ${debt}` : ""}</Badge>
+                    <Badge variant="neutral">{m.clientType[cl.type]}</Badge>
+                    {cl.hasActiveDebt && (
+                      <Badge variant="danger">{m.debtWord}{debt ? `: ${debt}` : ""}</Badge>
                     )}
                   </div>
-                  <p className="mt-2 text-base font-medium text-ink">{c.name}</p>
-                  <p className="tnum text-sm text-ink-2">{c.phone}</p>
+                  <p className="mt-2 text-base font-medium text-ink">{cl.name}</p>
+                  <p className="tnum text-sm text-ink-2">{cl.phone}</p>
                   <p className="mt-1 text-sm text-ink-2">
-                    Продаж: {c.saleCount}
+                    {m.salesCount} {cl.saleCount}
                     {money && (
                       <>
                         {" · "}
@@ -232,7 +244,7 @@ export default async function KlientyPage({
                   </p>
                   {caps.canSeeAllClients && (
                     <p className="mt-0.5 text-xs text-ink-2">
-                      Менеджер: {c.managerName}
+                      {c.manager}: {cl.managerName}
                     </p>
                   )}
                 </Link>
@@ -250,24 +262,21 @@ export default async function KlientyPage({
             href={buildHref({ after: page.nextCursor })}
             className={buttonClass("secondary", "sm")}
           >
-            Показать ещё →
+            {c.showMore} →
           </Link>
         </div>
       )}
-
-      <p className="mt-6 text-center text-sm">
-        <Link href="/obekty" className={buttonClass("secondary", "sm")}>
-          Перейти к объектам →
-        </Link>
-      </p>
     </main>
   );
 }
 
-function AlertEmpty() {
-  return (
-    <EmptyState title="Клиентов не найдено.">
-      Они появятся при продаже (поиск или «+ Новый клиент»).
+function AlertEmpty({ filtered, locale }: { filtered: boolean; locale: Locale }) {
+  const m = klienty[locale];
+  return filtered ? (
+    <EmptyState title={m.nothingFoundTitle}>{m.changeFilters}</EmptyState>
+  ) : (
+    <EmptyState title={m.emptyTitle}>
+      {m.emptyBody}
     </EmptyState>
   );
 }

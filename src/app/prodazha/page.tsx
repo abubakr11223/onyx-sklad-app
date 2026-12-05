@@ -6,6 +6,8 @@ import { loadLeadSalePrefill } from "@/lib/partners";
 import { formatPriceHint } from "@/lib/price-hint";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { showroomSellHref } from "@/lib/showroom-sell-link";
 import { db } from "@/lib/db";
 import {
   EMPTY_AGGREGATE,
@@ -48,7 +50,7 @@ import {
 import { formatSaleListPrice } from "./format-sale-price";
 import {
   deriveShipmentStatus,
-  shipmentStatusLabelRu,
+  shipmentStatusLabel,
   formatShipmentPlan,
 } from "@/lib/shipments";
 import {
@@ -56,7 +58,6 @@ import {
   CATALOG_PIECES_CAP,
   CATALOG_SLABS_CAP,
   CATALOG_STONE_TYPES_CAP,
-  catalogCapNoticeRu,
   isCapNoticeVisible,
   stoneNameContainsFilter,
   takeCapPlusOne,
@@ -70,10 +71,15 @@ import {
   patternsOfBatch,
 } from "@/lib/pattern-stock";
 import { formatLowStockShort, loadLowStock } from "@/lib/min-stock";
+import { getLocale } from "@/lib/i18n/server";
+import type { Locale } from "@/lib/i18n/locale";
+import prodazhaDict from "@/i18n/prodazha";
+import common from "@/i18n/common";
+import salesLabels from "@/i18n/sales-labels";
 
-export const metadata: Metadata = {
-  title: "Продажа и списание — Onyx",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: prodazhaDict[await getLocale()].metaTitle };
+}
 
 // Наличие должно быть актуальным на каждый запрос.
 export const dynamic = "force-dynamic";
@@ -86,8 +92,7 @@ export const dynamic = "force-dynamic";
  * такой объём действительно есть МИМО узоров: продажа из узора тоже поднимает
  * счётчики партии, но в остатке узора она уже учтена (см. sales.ts).
  */
-export const PATTERNS_VOLUME_NOTE =
-  " · часть объёма продана до учёта по узорам — сверьте узоры в карточке камня";
+export const PATTERNS_VOLUME_NOTE = prodazhaDict.ru.patternsNote;
 
 /**
  * Export — для unit-теста (page.tsx Next module; тест берёт чистую функцию).
@@ -100,6 +105,7 @@ export function patternsVolumeNote(args: {
   volumeSoldAreaM2: number;
   holdSlabs: number;
   holdAreaM2: number;
+  locale?: Locale;
 }): string {
   if (!args.hasPatterns) return "";
   const hasVolume =
@@ -107,15 +113,10 @@ export function patternsVolumeNote(args: {
     args.volumeSoldAreaM2 > 0.0005 ||
     args.holdSlabs > 0 ||
     args.holdAreaM2 > 0.0005;
-  return hasVolume ? PATTERNS_VOLUME_NOTE : "";
+  return hasVolume ? prodazhaDict[args.locale ?? "ru"].patternsNote : "";
 }
 
 const m2Fmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
-
-const PIECE_KIND_RU: Record<string, string> = {
-  BROKEN: "бой",
-  OFFCUT: "остаток",
-};
 
 function first(v: string | string[] | undefined): string | undefined {
   return Array.isArray(v) ? v[0] : v;
@@ -143,6 +144,10 @@ export default async function ProdazhaPage({
   }
 
   const sp = await searchParams;
+  const locale = await getLocale();
+  const t = prodazhaDict[locale];
+  const c = common[locale];
+  const sl = salesLabels[locale];
   const ok = first(sp.ok) === "1";
   const what = first(sp.what);
   const customer = first(sp.customer);
@@ -423,7 +428,7 @@ export default async function ProdazhaPage({
   }
   const locationOption = (l: { id: string; block: string; landmark: string; slabsHere: number | null }) => ({
     id: l.id,
-    label: `${formatLocation(l.block, l.landmark)}${l.slabsHere !== null ? ` · ${l.slabsHere} пл.` : ""}`,
+    label: `${formatLocation(l.block, l.landmark, locale)}${l.slabsHere !== null ? ` · ${sl.slabsShort(l.slabsHere)}` : ""}`,
   });
 
   // batchId → строки (Decimal → number сразу, как в batch-remainders).
@@ -483,7 +488,7 @@ export default async function ProdazhaPage({
           unitLabel:
             "label" in preUnit
               ? preUnit.label
-              : PIECE_KIND_RU[(preUnit as { kind: string }).kind] ??
+              : sl.pieceKind[(preUnit as { kind: string }).kind] ??
                 (preUnit as { kind: string }).kind,
           activeReservationManagerId:
             preUnit.reservations[0]?.managerId ?? null,
@@ -495,8 +500,14 @@ export default async function ProdazhaPage({
       kind: preKind,
       requestedId: preId,
       unit: row,
+      locale,
     });
-    preselectBanner = salePreselectAlert(resolved);
+    // W1-C — камень на витрине продаётся из шоу-рума (тот же диалог, что по
+    // QR): старые ссылки ?slab=/?piece= на него ведут прямо в этот диалог.
+    if (!resolved.ok && resolved.reason === "showroom") {
+      redirect(showroomSellHref(preKind, preId));
+    }
+    preselectBanner = salePreselectAlert(resolved, locale);
     if (resolved.ok) {
       initialPick = {
         stoneTypeId: resolved.stoneTypeId,
@@ -520,13 +531,13 @@ export default async function ProdazhaPage({
             status: s.status as "AVAILABLE" | "RESERVED",
             needsCheck: s.needsCheck,
             detail: [
-              s.lengthMm !== null && s.widthMm !== null && `${s.lengthMm}×${s.widthMm} см`,
+              s.lengthMm !== null && s.widthMm !== null && sl.dims(s.lengthMm, s.widthMm),
               s.areaM2 !== null &&
-                `${s.isAreaEstimated ? "≈" : ""}${m2Fmt.format(Number(s.areaM2))} м²`,
+                `${s.isAreaEstimated ? "≈" : ""}${m2Fmt.format(Number(s.areaM2))} ${sl.m2}`,
             ]
               .filter(Boolean)
-              .join(" · ") || "размеры не указаны",
-            place: formatLocation(s.block, s.landmark),
+              .join(" · ") || t.noDims,
+            place: formatLocation(s.block, s.landmark, locale),
             reservedBy: s.reservations[0]?.manager.name ?? null,
           })),
       );
@@ -543,15 +554,15 @@ export default async function ProdazhaPage({
           })
           .map((p) => ({
             id: p.id,
-            kindRu: PIECE_KIND_RU[p.kind] ?? p.kind,
+            kindRu: sl.pieceKind[p.kind] ?? p.kind,
             needsCheck: p.needsCheck,
             detail: [
-              `габарит ${p.boundingLengthMm}×${p.boundingWidthMm} см`,
-              p.areaM2 !== null && `≈${m2Fmt.format(Number(p.areaM2))} м²`,
+              t.gabarit(sl.dims(p.boundingLengthMm, p.boundingWidthMm)),
+              p.areaM2 !== null && `≈${m2Fmt.format(Number(p.areaM2))} ${sl.m2}`,
             ]
               .filter(Boolean)
               .join(" · "),
-            place: formatLocation(p.block, p.landmark),
+            place: formatLocation(p.block, p.landmark, locale),
             reservedFor:
               p.status === "RESERVED"
                 ? (p.reservations[0]?.customerName ?? null)
@@ -599,21 +610,19 @@ export default async function ProdazhaPage({
           now,
         });
         const freeParts = [
-          shown.freeSlabs !== null && `~${shown.freeSlabs} плит`,
+          shown.freeSlabs !== null &&
+            (locale === "ru" ? `~${shown.freeSlabs} пл.` : t.approxSlabs(shown.freeSlabs)),
           shown.freeAreaM2 !== null &&
-            `≈${m2Fmt.format(shown.freeAreaM2)} м²`,
+            `≈${m2Fmt.format(shown.freeAreaM2)} ${sl.m2}`,
         ]
           .filter(Boolean)
           .join(" · ");
         const holdsSuffix =
           holds.totalSlabs > 0 || holds.totalAreaM2 > 0
-            ? ` (в брони: ${formatHoldQty(
-                holds.reservationSlabs,
-                holds.reservationAreaM2,
-              )} · в образцах: ${formatHoldQty(
-                holds.sampleSlabs,
-                holds.sampleAreaM2,
-              )})`
+            ? t.holdsSuffix(
+                formatHoldQty(holds.reservationSlabs, holds.reservationAreaM2, locale),
+                formatHoldQty(holds.sampleSlabs, holds.sampleAreaM2, locale),
+              )
             : "";
         // W1-T1: своя бронь погашаема продажей (чекбокс) — партия остаётся
         // выбираемой, даже если весь остаток «съеден» собственной бронью.
@@ -623,10 +632,10 @@ export default async function ProdazhaPage({
             : []
         ).map((r) => ({
           id: r.id,
-          label: `клиент: ${r.customerName}, ${formatHoldQty(
-            r.qtySlabs ?? 0,
-            r.qtyAreaM2 ?? 0,
-          )}`,
+          label: t.myReservation(
+            r.customerName,
+            formatHoldQty(r.qtySlabs ?? 0, r.qtyAreaM2 ?? 0, locale),
+          ),
         }));
         const hasFree =
           (netSlabs !== null && netSlabs > 0) ||
@@ -643,7 +652,7 @@ export default async function ProdazhaPage({
             thicknessMm: ps.thicknessMm,
             slabsFree: ps.availableSlabs,
             areaFreeM2: ps.availableAreaM2,
-            locationText: formatLocationsShort(ps.locations),
+            locationText: formatLocationsShort(ps.locations, locale),
           }),
           hasFree: ps.availableSlabs > 0 || ps.availableAreaM2 > 0.0005,
           locations: ps.locations
@@ -665,11 +674,12 @@ export default async function ProdazhaPage({
           ),
           holdSlabs: 0,
           holdAreaM2: 0,
+          locale,
         });
         return {
           id: b.id,
-          title: `Партия от ${formatTashkentDate(b.arrivedAt)}`,
-          freeText: `свободно: ${freeParts || "нет данных"}${holdsSuffix}${patternsNote}`,
+          title: t.batchFrom(formatTashkentDate(b.arrivedAt)),
+          freeText: `${t.freeLabel(freeParts || t.noData)}${holdsSuffix}${patternsNote}`,
           needsCheck: b.needsCheck,
           hasFree,
           patterns,
@@ -688,9 +698,9 @@ export default async function ProdazhaPage({
         slabs,
         pieces,
         batches,
-        lowStock: low ? formatLowStockShort(low) : null,
+        lowStock: low ? formatLowStockShort(low, locale) : null,
         priceHint: caps.canSeePriceHint
-          ? formatPriceHint(st.priceHintUzsM2, st.priceHintUsdM2)
+          ? formatPriceHint(st.priceHintUzsM2, st.priceHintUsdM2, locale)
           : null,
       };
     })
@@ -704,27 +714,24 @@ export default async function ProdazhaPage({
     <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:max-w-[1168px] xl:p-8 xl:[&>*]:max-w-[760px]">
       <header className="mb-6">
         <h1 className="text-display font-semibold text-ink">
-          Продажа и списание
+          {t.title}
         </h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Камень списывается из наличия в момент продажи — не «потом отмечу».
-        </p>
       </header>
 
       {ok && what && (
-        <Alert variant="success" title="Продажа оформлена" className="mb-6">
+        <Alert variant="success" title={t.okTitle} className="mb-6">
           {what}
           {customer && <> → {customer}</>}
         </Alert>
       )}
 
       {retOk && (
-        <Alert variant="success" title="Возврат" className="mb-6">
+        <Alert variant="success" title={t.retTitle} className="mb-6">
           {retOk}
         </Alert>
       )}
       {retErr && (
-        <Alert variant="danger" title="Возврат не прошёл" className="mb-6">
+        <Alert variant="danger" title={t.retErrTitle} className="mb-6">
           {retErr}
         </Alert>
       )}
@@ -746,32 +753,27 @@ export default async function ProdazhaPage({
         className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-end"
       >
         <label className="min-w-0 flex-1 text-sm text-ink-2">
-          Фильтр каталога (вид камня)
+          {c.stoneType}
           <input
             name="catalogQ"
             defaultValue={catalogQ}
-            placeholder="например Травертин"
+            placeholder={t.stonePlaceholder}
             className={inputClass + " mt-1"}
           />
         </label>
         <button type="submit" className={buttonClass("secondary", "md")}>
-          Найти
+          {t.find}
         </button>
       </form>
 
       {catalogTruncated && (
-        <Alert variant="warning" title="Каталог ограничен" className="mb-4">
+        <Alert variant="warning" title={t.catalogLimited} className="mb-4">
           <p>
-            {catalogCapNoticeRu({
-              what: "видов камня",
-              shown: typesCap.shown,
-              total: stoneTypesTotal,
-            })}
+            {sl.capNotice(typesCap.shown, stoneTypesTotal, t.capWhatTypes)}
           </p>
           {nestedTruncated && (
             <p className="mt-1 text-sm">
-              У части видов список плит/кусков/партий тоже обрезан по пределу —
-              сузьте фильтр по названию, чтобы увидеть нужный камень.
+              {t.nestedTruncated}
             </p>
           )}
         </Alert>
@@ -779,20 +781,17 @@ export default async function ProdazhaPage({
 
       {leadClosed && (
         <Alert variant="success" className="mb-3">
-          Заявка партнёра закрыта и связана с этой продажей.
+          {t.leadClosed}
         </Alert>
       )}
       <SaleForm stoneTypes={stoneTypes} initialPick={initialPick} leadPrefill={leadPrefill} />
 
       {/* W8-B — архив продаж: фильтр + keyset (TZ §5.4 «история: что, когда, кому»). */}
       <section id="sales" className="mt-8 scroll-mt-4">
-        <h2 className="text-base font-semibold text-ink">История продаж</h2>
-        <p className="mt-1 text-sm text-ink-2">
-          {caps.canSeeHistory
-            ? "Все продажи склада (вы — владелец)."
-            : "Только ваши продажи."}{" "}
-          Фильтр по дате и клиенту.
-        </p>
+        <h2 className="text-base font-semibold text-ink">{t.historyTitle}</h2>
+        {!caps.canSeeHistory && (
+          <p className="mt-1 text-sm text-ink-2">{t.onlyYours}</p>
+        )}
 
         <form
           method="get"
@@ -802,7 +801,7 @@ export default async function ProdazhaPage({
           {/* Deep-link preselect saqlanmasin — filtr yangilansa toza tarix. */}
           <div className="grid grid-cols-2 gap-2">
             <label className="block text-sm text-ink-2">
-              С даты
+              {t.fromDate}
               <input
                 type="date"
                 name="from"
@@ -811,7 +810,7 @@ export default async function ProdazhaPage({
               />
             </label>
             <label className="block text-sm text-ink-2">
-              По дату
+              {t.toDate}
               <input
                 type="date"
                 name="to"
@@ -821,60 +820,59 @@ export default async function ProdazhaPage({
             </label>
           </div>
           <label className="block text-sm text-ink-2">
-            Клиент
+            {c.client}
             <input
               type="search"
               name="q"
               defaultValue={first(sp.q) ?? ""}
-              placeholder="имя содержит…"
               autoComplete="off"
               className={inputClass + " mt-1"}
             />
           </label>
           <label className="block text-sm text-ink-2">
-            Возврат
+            {t.returnFilter}
             <select
               name="returned"
               defaultValue={first(sp.returned) ?? ""}
               className={inputClass + " mt-1"}
             >
-              <option value="">Все</option>
-              <option value="no">Без возврата</option>
-              <option value="yes">Только возвраты</option>
+              <option value="">{c.all}</option>
+              <option value="no">{t.noReturn}</option>
+              <option value="yes">{t.onlyReturns}</option>
             </select>
           </label>
           <div className="flex flex-wrap gap-2">
             <Button type="submit" variant="secondary" size="sm">
-              Показать
+              {c.show}
             </Button>
             <Link href="/prodazha#sales" className={buttonClass("ghost", "sm")}>
-              Сбросить
+              {c.reset}
             </Link>
           </div>
         </form>
 
         {recentSales.length === 0 ? (
           <p className="mt-3 text-ink-2">
-            По этим фильтрам продаж нет.
+            {t.noSales}
           </p>
         ) : (
           <ul className="mt-3 space-y-2">
             {recentSales.map((s) => {
-              let title = "Продажа";
+              let title = t.saleFallback;
               let qty: string | null = null;
               if (s.slab) title = `${s.slab.stoneType.name} — ${s.slab.label}`;
               else if (s.piece)
-                title = `${s.piece.stoneType.name} — ${PIECE_KIND_RU[s.piece.kind] ?? s.piece.kind}`;
+                title = `${s.piece.stoneType.name} — ${sl.pieceKind[s.piece.kind] ?? s.piece.kind}`;
               else if (s.batch) {
-                title = `${s.batch.stoneType.name} — объём из партии`;
+                title = `${s.batch.stoneType.name} — ${t.volumeFromBatch}`;
                 qty =
                   [
-                    s.qtySlabs !== null && `${s.qtySlabs} плит`,
+                    s.qtySlabs !== null && sl.slabsShort(s.qtySlabs),
                     s.qtyAreaM2 !== null &&
-                      `${m2Fmt.format(Number(s.qtyAreaM2))} м²`,
+                      `${m2Fmt.format(Number(s.qtyAreaM2))} ${sl.m2}`,
                   ]
                     .filter(Boolean)
-                    .join(" / ") || null;
+                    .join(" · ") || null;
               }
               const returned = s.returnedAt !== null;
               const unitStatus = s.slab?.status ?? s.piece?.status ?? null;
@@ -889,7 +887,7 @@ export default async function ProdazhaPage({
                 ((!s.slab && !s.piece) || unitStatus === "SOLD");
               // ТЗ №20 F — объёмная продажа: частичный возврат через форму.
               const isVolume = !s.slab && !s.piece && s.batch !== null;
-              const partialLabel = returned ? null : partialReturnLabel(s);
+              const partialLabel = returned ? null : partialReturnLabel(s, locale);
               const pendingQty = (s.returns ?? []).reduce(
                 (a, r) => ({
                   slabs: a.slabs + r.pendingSlabs,
@@ -897,12 +895,12 @@ export default async function ProdazhaPage({
                 }),
                 { slabs: 0, area: 0 },
               );
-              const pendingText = formatReturnQty(pendingQty.slabs, pendingQty.area);
+              const pendingText = formatReturnQty(pendingQty.slabs, pendingQty.area, locale);
               // TZ9: amount + sale's own currency. Prisma returns SaleRecord
               // scalars (incl. currency) even when SaleHistoryRow type omits it.
               const saleCurrency = (s as { currency?: string | null }).currency;
               const priceStr = canSeeSalePrice
-                ? formatSaleListPrice(s.price, saleCurrency, m2Fmt)
+                ? formatSaleListPrice(s.price, saleCurrency, m2Fmt, locale)
                 : null;
               // TZ №15 — derived shipment status (legacy null → DONE).
               // Returned supersedes ship badge in UI.
@@ -944,7 +942,7 @@ export default async function ProdazhaPage({
                     )}
                     {returned && (
                       <Badge variant="danger" className="ml-2 align-middle">
-                        возврат
+                        {t.returnedBadge}
                       </Badge>
                     )}
                     {shipStatus && (
@@ -960,12 +958,12 @@ export default async function ProdazhaPage({
                         }
                         className="ml-2 align-middle"
                       >
-                        {shipmentStatusLabelRu(shipStatus)}
+                        {shipmentStatusLabel(shipStatus, locale)}
                       </Badge>
                     )}
                   </div>
                   <div className="text-ink-2">
-                    Клиент: {s.customerName}
+                    {t.clientLine} {s.customerName}
                     {s.customerContact && <> ({s.customerContact})</>}
                   </div>
                   <div className="text-ink-2">
@@ -975,20 +973,20 @@ export default async function ProdazhaPage({
                   {/* ТЗ №20 B — «план 05.11, 10:00 · выдано 05.11, 10:40». */}
                   {s.shipment && (s.shipment.plannedAt || s.shipment.deliveryMode) && (
                     <div className="text-ink-2">
-                      план{" "}
+                      {t.plan}{" "}
                       {formatShipmentPlan({
                         plannedAt: s.shipment.plannedAt ?? null,
                         plannedHasTime: s.shipment.plannedHasTime === true,
                         deliveryMode: s.shipment.deliveryMode ?? null,
-                      })}
+                      }, locale)}
                       {s.shipment.completedAt && (
-                        <> · выдано {formatTashkentDateTime(s.shipment.completedAt)}</>
+                        <> · {t.issued} {formatTashkentDateTime(s.shipment.completedAt)}</>
                       )}
                     </div>
                   )}
                   {returned && s.returnedAt && (
                     <div className="mt-1 text-carnelian/80">
-                      Возврат оформлен:{" "}
+                      {t.returnDone}{" "}
                       {formatTashkentDateTime(s.returnedAt)}
                     </div>
                   )}
@@ -998,14 +996,14 @@ export default async function ProdazhaPage({
                   )}
                   {pendingText && (
                     <div className="text-ink-2">
-                      Ждёт приёма складом: {pendingText}
+                      {t.pendingAccept} {pendingText}
                     </div>
                   )}
 
                   {returnable && isVolume && (
                     <ReturnSaleForm
                       saleId={s.id}
-                      title={s.batch?.stoneType.name ?? "Продажа"}
+                      title={s.batch?.stoneType.name ?? t.saleFallback}
                       soldSlabs={s.qtySlabs}
                       soldAreaM2={s.qtyAreaM2 === null ? null : Number(s.qtyAreaM2.toString())}
                       remSlabs={s.qtySlabs === null ? null : s.qtySlabs - (s.returnedSlabs ?? 0)}
@@ -1034,7 +1032,7 @@ export default async function ProdazhaPage({
                     <form action={returnSaleAction} className="mt-2">
                       <input type="hidden" name="saleRecordId" value={s.id} />
                       <Button type="submit" variant="ghost" size="sm">
-                        Оформить возврат
+                        {t.returnBtn}
                       </Button>
                     </form>
                   )}
@@ -1052,7 +1050,7 @@ export default async function ProdazhaPage({
                         value={confirmTarget.id}
                       />
                       <Button type="submit" variant="secondary" size="sm">
-                        Проверено — вернуть в наличие
+                        {t.confirmChecked}
                       </Button>
                     </form>
                   )}
@@ -1080,7 +1078,7 @@ export default async function ProdazhaPage({
               })()}
               className={buttonClass("secondary", "sm")}
             >
-              Показать ещё →
+              {c.showMore} →
             </Link>
           </div>
         )}

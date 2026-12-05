@@ -1,16 +1,23 @@
 // ТЗ №20 A — способы оплаты и чистая математика платежей (без БД).
 // Отдельно от payments.ts: этот модуль импортирует и клиентская форма продажи.
 
+import type { Locale } from "@/lib/i18n/locale";
+import salesLabels from "@/i18n/sales-labels";
+
 export type PayMethod = "CASH" | "CARD" | "TRANSFER";
 export type PayCurrency = "UZS" | "USD";
 
 export const PAY_METHODS: readonly PayMethod[] = ["CASH", "CARD", "TRANSFER"];
 
 export const PAY_METHOD_LABEL: Record<PayMethod, string> = {
-  CASH: "Наличные",
-  CARD: "Карта",
-  TRANSFER: "Перечисление",
+  CASH: salesLabels.ru.payMethod.CASH,
+  CARD: salesLabels.ru.payMethod.CARD,
+  TRANSFER: salesLabels.ru.payMethod.TRANSFER,
 };
+
+/** Подпись способа оплаты на языке интерфейса. */
+export const payMethodLabel = (m: PayMethod, locale: Locale = "ru"): string =>
+  salesLabels[locale].payMethod[m] ?? m;
 
 export interface PaymentRowInput {
   amount: number;
@@ -35,23 +42,25 @@ export function isPayMethod(s: string): s is PayMethod {
 export function checkSalePayments(
   price: number,
   rows: readonly PaymentRowInput[],
+  locale: Locale = "ru",
 ): { ok: true; rows: PaymentRowInput[]; paidCents: number; debtCents: number } | { ok: false; message: string } {
+  const t = salesLabels[locale].pay;
   const out: PaymentRowInput[] = [];
   let paid = 0;
   for (const r of rows) {
     if (!Number.isFinite(r.amount) || r.amount < 0) {
-      return { ok: false, message: "Сумма оплаты — положительное число" };
+      return { ok: false, message: t.rowAmount };
     }
     if (r.amount === 0) continue;
     if (!isPayMethod(r.method)) {
-      return { ok: false, message: "Выберите способ оплаты: наличные, карта или перечисление" };
+      return { ok: false, message: t.rowMethod };
     }
     paid += toCents(r.amount);
     out.push(r);
   }
   const priceCents = toCents(price);
   if (paid > priceCents) {
-    return { ok: false, message: "Оплачено больше цены продажи — проверьте суммы" };
+    return { ok: false, message: t.overpaid };
   }
   return { ok: true, rows: out, paidCents: paid, debtCents: priceCents - paid };
 }

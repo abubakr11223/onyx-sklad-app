@@ -10,6 +10,9 @@
 // НЕ форкать эту математику — сюда же смотрит и /bron, и /poisk
 // (batch-remainders.getBatchReservationHolds — map-вариант той же формулы).
 
+import type { Locale } from "@/lib/i18n/locale";
+import salesLabels from "@/i18n/sales-labels";
+
 /** Минимальная строка volume-брони для расчёта hold'а. */
 export interface VolumeHoldReservationRow {
   qtySlabs: number | null;
@@ -101,12 +104,17 @@ export function findOwnActiveVolumeReservations<
 const areaFmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
 
 /**
- * «3 плит · ≈12,5 м²» / «10 м²» / «0» — компактный объём hold'а для UI
+ * «3 пл. · ≈12,5 м²» / «10 м²» / «0» — компактный объём hold'а для UI
  * и сообщений об ошибке. Нули по измерению опускаются; оба нуля → «0».
  */
-export function formatHoldQty(slabs: number, areaM2: number): string {
+export function formatHoldQty(
+  slabs: number,
+  areaM2: number,
+  locale: Locale = "ru",
+): string {
+  const t = salesLabels[locale];
   const parts: string[] = [];
-  if (slabs > 0) parts.push(`${slabs} плит`);
-  if (areaM2 > 0) parts.push(`≈${areaFmt.format(areaM2)} м²`);
+  if (slabs > 0) parts.push(t.slabsShort(slabs));
+  if (areaM2 > 0) parts.push(`≈${areaFmt.format(areaM2)} ${t.m2}`);
   return parts.length > 0 ? parts.join(" · ") : "0";
 }

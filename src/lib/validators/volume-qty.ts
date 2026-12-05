@@ -7,6 +7,8 @@
 // become 5512.5 — that would silently sell far more m² than the user meant.
 
 import { parsePositiveDecimal, parsePositiveInt } from "@/lib/validators/intake";
+import type { Locale } from "@/lib/i18n/locale";
+import salesLabels from "@/i18n/sales-labels";
 
 /** Internal whitespace (regular + NBSP / thin space from Intl formatting). */
 const INTERNAL_SPACE = /[\s\u00A0\u202F\u2009]/;
@@ -22,7 +24,9 @@ export type VolumeQtyParse =
 export function parseVolumeQtyFields(
   rawSlabs: string,
   rawArea: string,
+  locale: Locale = "ru",
 ): VolumeQtyParse {
+  const L = salesLabels[locale];
   const errors: Record<string, string> = {};
   const slabsTrim = rawSlabs.trim();
   const areaTrim = rawArea.trim();
@@ -32,12 +36,11 @@ export function parseVolumeQtyFields(
 
   if (slabsTrim !== "") {
     if (INTERNAL_SPACE.test(slabsTrim)) {
-      errors.qtySlabs =
-        "Число плит — одно целое число без пробелов, например 12";
+      errors.qtySlabs = L.v.slabsNoSpaces;
     } else {
       const qs = parsePositiveInt(slabsTrim);
       if (qs === undefined) {
-        errors.qtySlabs = "Число плит — целое положительное число";
+        errors.qtySlabs = L.sale.slabsPositiveInt;
       } else {
         qtySlabs = qs;
       }
@@ -47,13 +50,11 @@ export function parseVolumeQtyFields(
   if (areaTrim !== "") {
     if (INTERNAL_SPACE.test(areaTrim)) {
       // Explicit: do not collapse "55 12.5" → 5512.5
-      errors.qtyAreaM2 =
-        "Площадь — одно число без пробелов (дробь через запятую: 12,5 или 55)";
+      errors.qtyAreaM2 = L.v.areaNoSpaces;
     } else {
       const qa = parsePositiveDecimal(areaTrim);
       if (qa === undefined) {
-        errors.qtyAreaM2 =
-          "Площадь — положительное число, например 12,5 или 55";
+        errors.qtyAreaM2 = L.v.areaPositive;
       } else {
         qtyAreaM2 = qa;
       }
@@ -61,7 +62,7 @@ export function parseVolumeQtyFields(
   }
 
   if (qtySlabs === null && qtyAreaM2 === null && Object.keys(errors).length === 0) {
-    errors.qty = "Укажите объём: число плит и/или площадь (м²)";
+    errors.qty = L.sale.volumeRequired;
   }
 
   if (Object.keys(errors).length > 0) {
@@ -77,10 +78,12 @@ export function parseVolumeQtyFields(
 export function formatVolumeQtyDisplay(
   qtySlabs: string,
   qtyAreaM2: string,
+  locale: Locale = "ru",
 ): string {
+  const t = salesLabels[locale];
   const parts = [
-    qtySlabs.trim() && `${qtySlabs.trim()} плит`,
-    qtyAreaM2.trim() && `${qtyAreaM2.trim()} м²`,
+    qtySlabs.trim() && t.slabsTyped(qtySlabs.trim()),
+    qtyAreaM2.trim() && `${qtyAreaM2.trim()} ${t.m2}`,
   ].filter(Boolean);
   return parts.join(" · ");
 }

@@ -16,25 +16,29 @@ import {
   batchHasMovements,
   freeAfterVolumeHolds,
   minSlabsTotalFloor,
+  patternLinkKindsText,
+  patternRemovalBlocks,
 } from "@/lib/batch-edit";
 import NoAccess from "@/components/NoAccess";
 import BatchEditForm from "../../BatchEditForm";
-import { buttonClass } from "@/components/ui/Button";
 import { thicknessToNumber } from "@/lib/dimensions";
 import { sortBlockOptions, sortLandmarks } from "@/lib/warehouse-grid";
+import { getLocale } from "@/lib/i18n/server";
+import priemka from "@/i18n/priemka";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Правка партии — Onyx",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: priemka[await getLocale()].editMetaTitle };
+}
 
 export default async function PriemkaEditBatchPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const caps = await getCapabilities();
+  const [caps, locale] = await Promise.all([getCapabilities(), getLocale()]);
+  const m = priemka[locale];
   if (!caps.canManageWarehouse) {
     return (
       <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
@@ -81,6 +85,7 @@ export default async function PriemkaEditBatchPage({
           areaManual: true,
           slabsSold: true,
           areaSoldM2: true,
+          code: true,
           photos: {
             where: { kind: "SAMPLE" },
             orderBy: { createdAt: "desc" },
@@ -105,13 +110,20 @@ export default async function PriemkaEditBatchPage({
   });
   if (!batch) notFound();
 
-  const [remMap, holdMap, gridBlocks] = await Promise.all([
+  // W8-A — добавить / убрать узор: тот же признак, что и количество.
+  const canEditQuantity = caps.canEditBatchQuantity;
+  const [remMap, holdMap, gridBlocks, removalBlocks] = await Promise.all([
     getBatchRemainders(db, [batch.id]),
     getBatchReservationHolds(db, [batch.id]),
     db.warehouseBlock.findMany({
       orderBy: { sortOrder: "asc" },
       select: { letter: true, landmarks: { select: { number: true } } },
     }),
+    // Что держит каждый узор (продажи, брони, бой…) — кнопка «Убрать» гаснет
+    // с причиной; сервер всё равно проверит заново под замком партии.
+    canEditQuantity && batch.patterns.length > 0
+      ? patternRemovalBlocks(db, batch.patterns)
+      : Promise.resolve(new Map<string, never[]>()),
   ]);
   const agg = remMap.get(batch.id) ?? EMPTY_AGGREGATE;
   const hold = holdMap.get(batch.id) ?? EMPTY_HOLD;
@@ -129,11 +141,10 @@ export default async function PriemkaEditBatchPage({
   const hasMovements = batchHasMovements(totals, agg, hold);
   const minSlabs = minSlabsTotalFloor(totals, agg, hold);
   // OWNER-only quantity (placeholder access policy).
-  // Согласовано 2026-08-12: количество меняют владелец и зав. складом.
-  // Раньше здесь стояло `caps.canSeeHistory === true` — обходной признак
-  // «значит владелец». С появлением зав. складом он стал неверным: журнал
-  // действий ему не нужен, а количество — нужно.
-  const canEditQuantity = caps.canEditBatchQuantity;
+  // Согласовано 2026-08-12: количество меняют владелец и зав. складом
+  // (canEditQuantity выше). Раньше здесь стояло `caps.canSeeHistory === true`
+  // — обходной признак «значит владелец». С появлением зав. складом он стал
+  // неверным: журнал действий ему не нужен, а количество — нужно.
 
   const arrivedAtIso = batch.arrivedAt.toISOString().slice(0, 10);
   // ТЗ №18 §6 — тот же порядок блоков, что на карте и в приёмке.
@@ -148,11 +159,11 @@ export default async function PriemkaEditBatchPage({
     <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
       <header className="mb-6">
         <h1 className="text-display font-semibold text-ink">
-          Правка партии
+          {m.editTitle}
         </h1>
         <p className="mt-1 text-sm text-ink-2">
           <Link href="/priemka" className="inline-flex min-h-11 items-center text-honey-ink underline md:min-h-0">
-            ← К приёмке
+            {m.backToIntake}
           </Link>
         </p>
       </header>
@@ -192,6 +203,12 @@ export default async function PriemkaEditBatchPage({
           slabsSold: p.slabsSold,
           areaSoldM2: Number(p.areaSoldM2),
           photoId: p.photos[0]?.id ?? null,
+          removeBlockedText: (() => {
+            const kinds = removalBlocks.get(p.id) ?? [];
+            return kinds.length > 0
+              ? m.removeBlocked(patternLinkKindsText(kinds, locale))
+              : null;
+          })(),
         }))}
         locations={batch.locations.map((l) => ({
           id: l.id,
@@ -206,12 +223,6 @@ export default async function PriemkaEditBatchPage({
         }))}
         blocks={blocks}
       />
-
-      <p className="mt-6 text-center text-sm text-ink-2">
-        <Link href="/priemka" className={buttonClass("ghost", "sm")}>
-          Назад к списку
-        </Link>
-      </p>
     </main>
   );
 }

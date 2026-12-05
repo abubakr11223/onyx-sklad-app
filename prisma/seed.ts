@@ -41,6 +41,9 @@ async function main() {
       role: "PARTNER",
       phone: "+998904445566",
       email: "a.sokolova@example.com",
+      // ТЗ №20 L — тип и закреплённый менеджер (как у партнёров из «Партнёров»).
+      partnerType: "DESIGNER",
+      partnerManagerId: manager.id,
     },
   });
 

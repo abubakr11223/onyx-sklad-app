@@ -102,6 +102,8 @@ enum AuditAction {
   RESERVE
   RESERVE_CANCEL
   RESERVE_EXPIRE
+  /// Менеджер/владелец продлил срок брони.
+  RESERVE_EXTEND
   SEPARATE_SLAB
   BREAK
   SPLIT
@@ -134,6 +136,10 @@ enum AuditAction {
   /// Audit 2026-09-02 — butun baza tashqariga eksport qilindi. Bu eng katta
   /// o'qish amali; kalit sizib chiqsa, iz shu yerda qoladi.
   EXPORT
+  /// Импорт из Excel (/import): виды камня, остатки или клиенты. Одна запись
+  /// на файл; payload — тип, счётчики, sha256 файла (повтор файла остатков
+  /// отклоняется по нему).
+  IMPORT
 }
 
 /// data-model.md §1.12 / ADR-006.
@@ -276,6 +282,12 @@ enum PartnerType {
   DESIGNER // дизайнер
   FOREMAN // прораб
   CONTRACTOR // подрядчик
+}
+
+/// Язык интерфейса (docs/i18n.md). uz — узбекский, латиница.
+enum Locale {
+  ru
+  uz
 }
 
 /// TZ §6.8.5 — explicit request vs passive interest (looked, no order).
@@ -607,6 +619,9 @@ model Reservation {
   customerName    String // majburiy — «на всякий случай» brondan himoya
   customerContact String?
   expiresAt       DateTime // now + AppConfig.reservationDays (default 3 kun)
+  /// Срок, о котором менеджеру уже напомнили в Telegram (cron expire-reservations).
+  /// ≠ expiresAt (NULL или бронь продлили) → напомнить снова, уже о новом сроке.
+  remindedExpiresAt DateTime?
   status          ReservationStatus @default(ACTIVE)
   resolvedAt      DateTime?
   createdAt       DateTime          @default(now())
@@ -649,6 +664,9 @@ model User {
   /// (его уведомляют заявки и интересы партнёра; null — все менеджеры).
   partnerType         PartnerType?
   partnerManagerId    String?
+  /// Язык интерфейса сотрудника: переключатель RU | UZ сохраняет выбор сюда,
+  /// при входе с нового устройства cookie onyx_lang ставится из этого поля.
+  locale              Locale   @default(ru)
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
@@ -877,6 +895,9 @@ model Client {
   phone         String // обязателен; дубли мягко ловятся в коде (этап 2)
   extraContacts String? // доп. контакты (свободный текст)
   comment       String?
+  /// Язык документов клиента: накладная (/otgruzki/[id]) печатается на нём,
+  /// независимо от языка интерфейса сотрудника.
+  locale        Locale     @default(ru)
   /// Кто завёл карточку (владелец/менеджер). Скоуп «менеджер — свои».
   managerId     String
   createdAt     DateTime   @default(now())

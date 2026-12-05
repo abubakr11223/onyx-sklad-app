@@ -30,6 +30,8 @@ import {
   parseMutationId,
 } from "@/lib/intake-receipt";
 import { checkMinStockSafe } from "@/lib/min-stock-hook";
+import { getLocale } from "@/lib/i18n/server";
+import priemka from "@/i18n/priemka";
 
 export interface IntakeFormState {
   errors: IntakeErrors;
@@ -123,23 +125,24 @@ export async function submitIntake(
 ): Promise<IntakeFormState> {
   // R2 — DEFENSE-IN-DEPTH: приёмку делает склад (canManageWarehouse: OWNER/WAREHOUSE).
   // TZ §3: MANAGER складом не управляет. Прямой POST блокируется на сервере.
-  const caps = await getCapabilities();
+  const [caps, locale] = await Promise.all([getCapabilities(), getLocale()]);
+  const m = priemka[locale];
   if (!caps.canManageWarehouse) {
-    return { errors: { form: "Нет доступа: приёмку оформляет склад" } };
+    return { errors: { form: m.actDenied } };
   }
 
-  const result = validateIntake(readInput(formData));
+  const result = validateIntake(readInput(formData), locale);
   if (!result.ok) {
-    return { errors: ensureFormError({ ...result.errors }) };
+    return { errors: ensureFormError({ ...result.errors }, undefined, locale) };
   }
   const data = result.data;
 
   // ТЗ №17 §6 — локация только из карты склада. Форма даёт селекты, но прямой
   // POST их обходит: без этой проверки справочник по-прежнему засорялся бы
   // блоками-опечатками, которые приёмка создаёт сама.
-  const gridErrors = await validateLocationsAgainstGrid(data.locations);
+  const gridErrors = await validateLocationsAgainstGrid(data.locations, locale);
   if (Object.keys(gridErrors).length > 0) {
-    return { errors: ensureFormError(gridErrors) };
+    return { errors: ensureFormError(gridErrors, undefined, locale) };
   }
 
   // W7-A2 — same logical intake must carry the same mutationId (client UUID).
@@ -149,7 +152,7 @@ export async function submitIntake(
   if (!mutationId) {
     return {
       errors: {
-        form: "Сессия формы устарела — обновите страницу и повторите приёмку",
+        form: m.actStale,
       },
     };
   }
@@ -173,6 +176,7 @@ export async function submitIntake(
         canSeePrices: caps.canSeePrices,
         slugify,
         randomSuffix,
+        locale,
       }),
     );
   } catch (e) {
@@ -180,14 +184,14 @@ export async function submitIntake(
     if (e instanceof IntakeConcurrentClaimError) {
       summary = e.winner;
     } else if (e instanceof IntakeFieldError) {
-      return { errors: ensureFormError({ [e.field]: e.message }) };
+      return { errors: ensureFormError({ [e.field]: e.message }, undefined, locale) };
     } else if (
       e instanceof Prisma.PrismaClientKnownRequestError &&
       e.code === "P2002"
     ) {
       return {
         errors: {
-          form: "Не удалось сохранить (конфликт уникальности) — попробуйте ещё раз",
+          form: m.actSaveFailed,
         },
       };
     } else {
@@ -309,7 +313,12 @@ export async function submitIntake(
   // ТЗ №20 K (§12.1) — признаки узоров по новым фото: после ответа, в фоне.
   scheduleTraitsRefresh([summary.batchId]);
 
-  const params = new URLSearchParams({ ok: "1", stone: summary.stoneName });
+  // W7-A — id партии: баннер успеха ведёт в карточку камня и к печати QR.
+  const params = new URLSearchParams({
+    ok: "1",
+    stone: summary.stoneName,
+    batch: summary.batchId,
+  });
   if (data.slabsTotal !== null) params.set("slabs", String(data.slabsTotal));
   if (data.areaTotalM2 !== null) params.set("area", String(data.areaTotalM2));
   redirect(`/priemka?${params.toString()}`);

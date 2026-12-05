@@ -8,7 +8,10 @@ import type { PartnerType } from "@prisma/client";
 import { db } from "@/lib/db";
 import { getCapabilities } from "@/lib/session";
 import { MIN_PASSWORD_LENGTH } from "@/lib/accounts";
-import { PARTNER_TYPES, PARTNER_TYPE_RU, isPartnerType } from "@/lib/partners";
+import { PARTNER_TYPES, isPartnerType } from "@/lib/partners";
+import { partnerTypeLabel } from "@/lib/partner-labels";
+import { getLocale } from "@/lib/i18n/server";
+import partnersDict from "@/i18n/partners";
 import { createPartner, resetPartnerPassword, setPartnerActive, updatePartner } from "./actions";
 import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
@@ -19,27 +22,9 @@ import { inputClass } from "@/components/ui/Field";
 import { DisclosureChevron, summaryClass } from "@/components/ui/Icons";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Партнёры — Onyx" };
-
-const ERROR_RU: Record<string, string> = {
-  denied: "Недостаточно прав.",
-  name: "Укажите имя.",
-  email: "Неверный логин (email).",
-  password: `Пароль — не короче ${MIN_PASSWORD_LENGTH} символов.`,
-  phone: "Неверный телефон.",
-  type: "Выберите тип партнёра.",
-  manager: "Менеджер не найден или отключён.",
-  email_taken: "Этот логин уже занят.",
-  phone_taken: "Этот телефон уже у другого аккаунта.",
-  notfound: "Партнёр не найден.",
-};
-const OK_RU: Record<string, string> = {
-  created: "Партнёр заведён. Передайте ему логин и пароль.",
-  updated: "Сохранено.",
-  activated: "Партнёр снова может входить.",
-  deactivated: "Партнёр отключён — вход закрыт.",
-  password: "Пароль изменён.",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: partnersDict[await getLocale()].metaTitle };
+}
 
 function first(v: string | string[] | undefined): string | undefined {
   return Array.isArray(v) ? v[0] : v;
@@ -50,7 +35,8 @@ export default async function PartnersPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const caps = await getCapabilities();
+  const [caps, locale] = await Promise.all([getCapabilities(), getLocale()]);
+  const m = partnersDict[locale];
   if (!caps.canManagePartners) {
     return (
       <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
@@ -96,12 +82,12 @@ export default async function PartnersPage({
 
   const managerOptions = (
     <>
-      <option value="">Не закреплён — уведомлять всех менеджеров</option>
-      {managers.map((m) => (
-        <option key={m.id} value={m.id}>
-          {m.name}
-          {m.role === "OWNER" ? " (владелец)" : ""}
-          {m.telegramId ? "" : " — без Telegram"}
+      <option value="">{m.managerNone}</option>
+      {managers.map((mg) => (
+        <option key={mg.id} value={mg.id}>
+          {mg.name}
+          {mg.role === "OWNER" ? m.managerOwner : ""}
+          {mg.telegramId ? "" : m.managerNoTelegram}
         </option>
       ))}
     </>
@@ -110,51 +96,51 @@ export default async function PartnersPage({
   return (
     <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
       <header className="mb-6">
-        <h1 className="text-display font-semibold text-ink">Партнёры</h1>
+        <h1 className="text-display font-semibold text-ink">{m.title}</h1>
         <p className="mt-1 text-sm text-ink-2">
-          Дизайнеры, прорабы и подрядчики. Партнёр видит каталог с остатками (плиты и м²),
-          скачивает текстуры для 3D и оставляет заявки на объём — они приходят закреплённому
-          менеджеру. Цен, клиентов и складских разделов партнёр не видит.
+          {m.subtitle}
         </p>
       </header>
 
-      {ok && OK_RU[ok] && (
+      {ok && m.ok[ok] && (
         <Alert variant="success" className="mb-4">
-          {OK_RU[ok]}
+          {m.ok[ok]}
         </Alert>
       )}
       {error && (
         <Alert variant="danger" className="mb-4">
-          {ERROR_RU[error] ?? "Не удалось выполнить действие."}
+          {error === "password"
+            ? m.errPassword(MIN_PASSWORD_LENGTH)
+            : (m.err[error] ?? m.errFailed)}
         </Alert>
       )}
 
       <details className="mb-6 rounded-card border border-line bg-marble p-4" open={partners.length === 0}>
         <summary className={`${summaryClass} font-semibold text-ink`}>
-          + Завести партнёра
+          {m.newPartner}
           <DisclosureChevron />
         </summary>
         <form action={createPartner} className="mt-3 grid gap-3 sm:grid-cols-2">
           <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-            Имя / компания
+            {m.fName}
             <input name="name" required maxLength={120} className={inputClass} />
           </label>
           <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-            Тип
+            {m.fType}
             <select name="partnerType" defaultValue="DESIGNER" className={inputClass}>
               {PARTNER_TYPES.map((t) => (
                 <option key={t} value={t}>
-                  {PARTNER_TYPE_RU[t]}
+                  {partnerTypeLabel(t, locale)}
                 </option>
               ))}
             </select>
           </label>
           <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-            Логин (email)
+            {m.fLogin}
             <input name="email" type="email" required autoComplete="off" className={inputClass} />
           </label>
           <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-            Пароль (не короче {MIN_PASSWORD_LENGTH})
+            {m.fPassword(MIN_PASSWORD_LENGTH)}
             <input
               name="password"
               type="text"
@@ -165,41 +151,43 @@ export default async function PartnersPage({
             />
           </label>
           <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-            Телефон (необязательно)
+            {m.fPhone}
             <input name="phone" inputMode="tel" className={inputClass} />
           </label>
           <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-            Закреплённый менеджер
+            {m.fManager}
             <select name="managerId" defaultValue="" className={inputClass}>
               {managerOptions}
             </select>
           </label>
           <div className="sm:col-span-2">
-            <Button type="submit">Завести партнёра</Button>
+            <Button type="submit">{m.create}</Button>
           </div>
         </form>
       </details>
 
       <form method="get" className="mb-4 flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-sm text-ink-2">
-          Тип
+          {m.fType}
           <select name="type" defaultValue={typeFilter ?? ""} className={inputClass}>
-            <option value="">Все</option>
+            <option value="">{m.all}</option>
             {PARTNER_TYPES.map((t) => (
               <option key={t} value={t}>
-                {PARTNER_TYPE_RU[t]}
+                {partnerTypeLabel(t, locale)}
               </option>
             ))}
           </select>
         </label>
         <Button type="submit" variant="secondary" size="sm">
-          Показать
+          {m.show}
         </Button>
       </form>
 
       {partners.length === 0 ? (
         <Card>
-          <p className="text-sm text-ink-2">Партнёров пока нет.</p>
+          <p className="text-sm text-ink-2">
+            {typeFilter ? m.emptyType : m.empty}
+          </p>
         </Card>
       ) : (
         <ul className="space-y-3">
@@ -213,39 +201,39 @@ export default async function PartnersPage({
                       {[p.email, p.phone].filter(Boolean).join(" · ")}
                     </p>
                     <p className="mt-1 text-xs text-ink-2">
-                      Заявок: <span className="tnum">{requests.get(p.id) ?? 0}</span>
-                      {" · "}
-                      менеджер:{" "}
-                      {p.partnerManagerId ? (managerName.get(p.partnerManagerId) ?? "отключён") : "все"}
-                      {" · "}
                       <Link
                         href={`/zayavki?partner=${encodeURIComponent(p.id)}`}
                         className="text-gold-deep underline"
                       >
-                        заявки
+                        {m.requests} <span className="tnum">{requests.get(p.id) ?? 0}</span>
                       </Link>
+                      {" · "}
+                      {m.manager}{" "}
+                      {p.partnerManagerId
+                        ? (managerName.get(p.partnerManagerId) ?? m.managerDisabled)
+                        : m.notAssigned}
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {p.partnerType && <Badge variant="neutral">{PARTNER_TYPE_RU[p.partnerType]}</Badge>}
-                    {!p.isActive && <Badge variant="warning">отключён</Badge>}
+                    {p.partnerType && <Badge variant="neutral">{partnerTypeLabel(p.partnerType, locale)}</Badge>}
+                    {!p.isActive && <Badge variant="warning">{m.disabledBadge}</Badge>}
                   </div>
                 </div>
 
                 <form action={updatePartner} className="mt-3 grid gap-2 sm:grid-cols-[1fr_2fr_auto] sm:items-end">
                   <input type="hidden" name="id" value={p.id} />
                   <label className="flex flex-col gap-1 text-xs font-semibold text-ink-2">
-                    Тип
+                    {m.fType}
                     <select name="partnerType" defaultValue={p.partnerType ?? "DESIGNER"} className={inputClass}>
                       {PARTNER_TYPES.map((t) => (
                         <option key={t} value={t}>
-                          {PARTNER_TYPE_RU[t]}
+                          {partnerTypeLabel(t, locale)}
                         </option>
                       ))}
                     </select>
                   </label>
                   <label className="flex flex-col gap-1 text-xs font-semibold text-ink-2">
-                    Закреплённый менеджер
+                    {m.fManager}
                     <select
                       name="managerId"
                       defaultValue={p.partnerManagerId && managerName.has(p.partnerManagerId) ? p.partnerManagerId : ""}
@@ -255,7 +243,7 @@ export default async function PartnersPage({
                     </select>
                   </label>
                   <Button type="submit" variant="secondary" size="sm">
-                    Сохранить
+                    {m.save}
                   </Button>
                 </form>
 
@@ -264,12 +252,12 @@ export default async function PartnersPage({
                     <input type="hidden" name="id" value={p.id} />
                     <input type="hidden" name="active" value={p.isActive ? "0" : "1"} />
                     <Button type="submit" variant={p.isActive ? "ghost" : "secondary"} size="sm">
-                      {p.isActive ? "Отключить вход" : "Включить вход"}
+                      {p.isActive ? m.disableLogin : m.enableLogin}
                     </Button>
                   </form>
                   <details>
                     <summary className={`${summaryClass} w-fit py-1.5 text-sm font-semibold text-honey-ink`}>
-                      Новый пароль
+                      {m.newPassword}
                       <DisclosureChevron />
                     </summary>
                     <form action={resetPartnerPassword} className="mt-2 flex flex-wrap gap-2">
@@ -280,11 +268,11 @@ export default async function PartnersPage({
                         required
                         minLength={MIN_PASSWORD_LENGTH}
                         autoComplete="new-password"
-                        placeholder={`Не короче ${MIN_PASSWORD_LENGTH}`}
+                        placeholder={m.passwordPlaceholder(MIN_PASSWORD_LENGTH)}
                         className={inputClass}
                       />
                       <Button type="submit" size="sm">
-                        Сменить
+                        {m.change}
                       </Button>
                     </form>
                   </details>

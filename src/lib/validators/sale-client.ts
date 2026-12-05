@@ -8,6 +8,8 @@ import {
   type ClientType,
   type SiteType,
 } from "@/lib/clients";
+import type { Locale } from "@/lib/i18n/locale";
+import salesLabels from "@/i18n/sales-labels";
 
 export interface SaleClientFormInput {
   /** id выбранного/только что созданного клиента. Пусто = ошибка. */
@@ -40,12 +42,14 @@ export type SaleClientResult =
  */
 export function validateSaleClientLink(
   input: SaleClientFormInput,
+  locale: Locale = "ru",
 ): SaleClientResult {
+  const t = salesLabels[locale].v;
   const errors: SaleClientErrors = {};
 
   const clientId = (input.clientId ?? "").trim();
   if (!clientId) {
-    errors.clientId = "Выберите или создайте клиента — обязательное поле";
+    errors.clientId = t.clientRequired;
   }
 
   const siteMode = (input.siteMode ?? "").trim();
@@ -54,7 +58,7 @@ export function validateSaleClientLink(
 
   if (siteMode === "existing") {
     if (!siteIdRaw) {
-      errors.siteId = "Выберите объект или отметьте «Без объекта»";
+      errors.siteId = t.siteRequired;
     } else {
       siteId = siteIdRaw;
     }
@@ -83,26 +87,28 @@ export interface ValidNewClient {
 
 export function validateNewClient(
   input: NewClientInput,
+  locale: Locale = "ru",
 ): { ok: true; data: ValidNewClient } | { ok: false; errors: SaleClientErrors } {
+  const t = salesLabels[locale].v;
   const errors: SaleClientErrors = {};
   const name = (input.name ?? "").trim();
-  if (!name) errors.newClientName = "Укажите имя или название";
+  if (!name) errors.newClientName = t.nameRequired;
 
   const typeRaw = (input.type ?? "").trim();
   let type: ClientType | null = null;
   if (!typeRaw) {
-    errors.newClientType = "Выберите тип: частный или компания";
+    errors.newClientType = t.typeRequired;
   } else if (!isClientType(typeRaw)) {
-    errors.newClientType = "Неизвестный тип клиента";
+    errors.newClientType = t.typeUnknown;
   } else {
     type = typeRaw;
   }
 
   const phone = (input.phone ?? "").trim();
   if (!phone) {
-    errors.newClientPhone = "Укажите телефон — обязателен";
+    errors.newClientPhone = t.phoneRequired;
   } else if (phone.replace(/\D+/g, "").length < 7) {
-    errors.newClientPhone = "Телефон слишком короткий";
+    errors.newClientPhone = t.phoneShort;
   }
 
   if (Object.keys(errors).length > 0) return { ok: false, errors };
@@ -128,20 +134,22 @@ export interface ValidNewSite {
 
 export function validateNewSite(
   input: NewSiteInput,
+  locale: Locale = "ru",
 ): { ok: true; data: ValidNewSite } | { ok: false; errors: SaleClientErrors } {
+  const t = salesLabels[locale].v;
   const errors: SaleClientErrors = {};
   const clientId = (input.clientId ?? "").trim();
-  if (!clientId) errors.clientId = "Сначала выберите клиента";
+  if (!clientId) errors.clientId = t.clientFirst;
 
   const name = (input.name ?? "").trim();
-  if (!name) errors.newSiteName = "Укажите название объекта";
+  if (!name) errors.newSiteName = t.siteNameRequired;
 
   const typeRaw = (input.type ?? "").trim();
   let type: SiteType | null = null;
   if (!typeRaw) {
-    errors.newSiteType = "Выберите тип объекта";
+    errors.newSiteType = t.siteTypeRequired;
   } else if (!isSiteType(typeRaw)) {
-    errors.newSiteType = "Неизвестный тип объекта";
+    errors.newSiteType = t.siteTypeUnknown;
   } else {
     type = typeRaw;
   }

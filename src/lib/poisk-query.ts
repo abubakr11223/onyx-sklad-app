@@ -33,6 +33,8 @@
 // bo'lib qoladi, faqat u endi sahifa to'lguncha takrorlanadigan skan ichida turadi.
 import type { PrismaClient } from "@prisma/client";
 import { materialWhere } from "./poisk-search";
+import type { Locale } from "@/lib/i18n/locale";
+import poisk from "@/i18n/poisk";
 import type {
   BatchRemainderAggregate,
   BatchReservationHold,
@@ -533,8 +535,10 @@ export function typeFormatSummary(
 /** «220×160×2 — 50 пл. · 280×160×2 — 3 пл.»; пусто → null (строку не рисуем). */
 export function formatTypeFormatsLine(
   entries: readonly TypeFormatEntry[],
+  locale: Locale = "ru",
 ): string | null {
   if (entries.length === 0) return null;
+  const t = poisk[locale] ?? poisk.ru;
   return entries
     .map((e) => {
       const fmt =
@@ -542,8 +546,8 @@ export function formatTypeFormatsLine(
           ? `${formatDim(e.lengthMm)}×${formatDim(e.widthMm)}${
               e.thicknessMm !== null ? `×${formatThickness(e.thicknessMm)}` : ""
             }`
-          : "формат не указан";
-      return `${fmt} — ${e.slabs} пл.`;
+          : t.formatUnknown;
+      return `${fmt} — ${t.slabsAbbr(e.slabs)}`;
     })
     .join(" · ");
 }

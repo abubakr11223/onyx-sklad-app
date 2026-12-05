@@ -469,3 +469,47 @@ describe("registerDirectPiecesMany — многострочный бой, all-or
     expect(breakCalls.length).toBeGreaterThanOrEqual(1);
   });
 });
+
+// ═══════════════ Чертёж куска по фото («Разбить», TZ §5.5) ═══════════════
+// drawingUrl — данные куска, а не учёт: остаток (slabsFreeAfter) обязан быть
+// тем же, что без чертежа.
+
+describe("PieceInput.drawingUrl — чертёж куска доходит до Piece (mock-tx)", () => {
+  const DRAWING = "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=";
+
+  it("breakSlab: чертёж у своего куска, у куска без фото — null", async () => {
+    M.slabFindUnique.mockResolvedValue({
+      id: "slab1",
+      batchId: "b1",
+      stoneTypeId: "st1",
+      label: "Плита №1",
+      status: "AVAILABLE",
+    });
+
+    await breakSlab({
+      slabId: "slab1",
+      pieces: [{ ...PIECE, drawingUrl: DRAWING }, PIECE],
+      byUserId: "u1",
+      cause: CAUSE,
+    });
+
+    expect(M.pieceCreate.mock.calls[0][0].data.drawingUrl).toBe(DRAWING);
+    expect(M.pieceCreate.mock.calls[1][0].data.drawingUrl).toBeNull();
+  });
+
+  it("registerDirectPiecesMany: чертёж по строкам; остаток тот же, что без чертежа", async () => {
+    M.batchFindUnique.mockResolvedValue(batchRow({ slabsSoldDirect: 5 })); // free=5
+
+    const res = await registerDirectPiecesMany({
+      rows: [PIECE, { ...PIECE, drawingUrl: DRAWING }],
+      batchId: "b1",
+      byUserId: "u1",
+      cause: CAUSE,
+    });
+
+    expect(M.pieceCreate.mock.calls[0][0].data.drawingUrl).toBeNull();
+    expect(M.pieceCreate.mock.calls[1][0].data.drawingUrl).toBe(DRAWING);
+    // §3: каждый прямой кусок −1 плита, чертёж на это не влияет.
+    expect(res.slabsFreeAfter).toBe(3);
+  });
+});

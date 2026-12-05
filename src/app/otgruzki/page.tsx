@@ -26,14 +26,53 @@ import {
   updateShipmentPlanAction,
 } from "./actions";
 import {
-  formatReturnQty,
   listPendingSaleReturns,
   parseReturnParts,
 } from "@/lib/sale-returns";
 import { formatLocation } from "@/lib/locations";
+import CollapsibleList from "@/components/ui/CollapsibleList";
+import type { ShipmentListLine } from "@/lib/shipments";
+import { getLocale } from "@/lib/i18n/server";
+import type { Locale } from "@/lib/i18n/locale";
+import common from "@/i18n/common";
+import otgruzki, { otgruzkiMessage } from "@/i18n/otgruzki";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Отгрузки — Onyx" };
+
+/** Снимок локации хранится по-русски («Блок A1 · ориентир 3») — на uz
+ *  переводим только служебные слова; имя блока и ориентир — как есть. */
+function snapshotLoc(snapshot: string, locale: Locale): string {
+  if (locale === "ru") return snapshot;
+  const m = /^Блок (.+?)(?: · ориентир (.+))?$/.exec(snapshot);
+  return m ? otgruzki[locale].location(m[1], m[2] ?? "") : snapshot;
+}
+
+/** Сводка строк задачи в архиве: «3 строки · 12 пл. · 40,5 м²». */
+function shipmentLinesSummary(
+  lines: ReadonlyArray<ShipmentListLine>,
+  locale: Locale,
+): string {
+  const t = otgruzki[locale];
+  const sum = (pick: (l: ShipmentListLine) => number | null): number | null =>
+    lines.reduce<number | null>((acc, l) => {
+      const v = pick(l);
+      return v == null ? acc : (acc ?? 0) + v;
+    }, null);
+  const area = sum((l) => l.qtyOrderedAreaM2);
+  return [
+    t.lines(lines.length),
+    t.qty(
+      sum((l) => l.qtyOrderedSlabs),
+      area === null ? null : Math.round(area * 1000) / 1000,
+    ),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: otgruzki[await getLocale()].metaTitle };
+}
 
 type SP = Record<string, string | string[] | undefined>;
 function first(v: string | string[] | undefined): string {
@@ -55,6 +94,9 @@ export default async function OtgruzkiPage({
     );
   }
 
+  const locale = await getLocale();
+  const t = otgruzki[locale];
+  const c = common[locale];
   const sp = await searchParams;
   const tab = first(sp.tab) === "archive" ? "archive" : "open";
   const ok = first(sp.ok);
@@ -85,6 +127,7 @@ export default async function OtgruzkiPage({
     filters,
     cursor: after,
     pageSize: SHIPMENTS_PAGE_SIZE,
+    locale,
   });
   const items = page.items;
 
@@ -117,7 +160,10 @@ export default async function OtgruzkiPage({
           select: { id: true, block: true, landmark: true },
         })
       : []
-    ).map((l) => [l.id, formatLocation(l.block, l.landmark)]),
+    ).map((l) => [
+      l.id,
+      formatLocation(l.block, l.landmark, locale),
+    ]),
   );
 
   // Список менеджеров для фильтра — только тем, кто видит все отгрузки.
@@ -134,48 +180,45 @@ export default async function OtgruzkiPage({
   return (
     <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
       <header className="mb-6">
-        <h1 className="text-display font-semibold text-ink">Отгрузки</h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Продажа уже списала камень. Здесь — факт выдачи со склада.
-        </p>
+        <h1 className="text-display font-semibold text-ink">{t.title}</h1>
       </header>
 
       {ok === "shipped" && (
-        <Alert variant="success" title="Готово" className="mb-3">
-          Отгрузка подтверждена. Статус единицы на складе не менялся (уже
-          продана).
+        <Alert variant="success" title={t.done} className="mb-3">
+          {t.okShipped}
         </Alert>
       )}
       {ok === "return" && (
-        <Alert variant="success" title="Готово" className="mb-3">
-          Возврат принят — камень снова в наличии.
+        <Alert variant="success" title={t.done} className="mb-3">
+          {t.okReturn}
         </Alert>
       )}
       {ok === "plan" && (
-        <Alert variant="success" title="Готово" className="mb-3">
-          Дата отгрузки сохранена.
+        <Alert variant="success" title={t.done} className="mb-3">
+          {t.okPlan}
         </Alert>
       )}
       {/* Фото не обязано ронять отгрузку: камень уже выдан физически. Неудача
           с картинкой — предупреждение, а не ошибка (ТЗ №15 §3.3). */}
       {first(sp.warn) && (
-        <Alert variant="warning" title="Обратите внимание" className="mb-3">
+        <Alert variant="warning" title={t.warnPhotoTitle} className="mb-3">
           {first(sp.warn)}
         </Alert>
       )}
       {err && (
-        <Alert variant="danger" title="Не удалось" className="mb-3">
-          {err}
+        <Alert variant="danger" title={t.failed} className="mb-3">
+          {otgruzkiMessage(err, locale)}
         </Alert>
       )}
 
       <Tabs
         className="mb-4"
+        label={c.tabs}
         items={[
-          { href: "/otgruzki", label: "К отгрузке", active: tab === "open" && !filters.today },
+          { href: "/otgruzki", label: t.tabOpen, active: tab === "open" && !filters.today },
           // ТЗ №20 B — задачи с плановой датой сегодня.
-          { href: "/otgruzki?today=1", label: "На сегодня", active: tab === "open" && !!filters.today },
-          { href: "/otgruzki?tab=archive", label: "Архив", active: tab === "archive" },
+          { href: "/otgruzki?today=1", label: t.tabToday, active: tab === "open" && !!filters.today },
+          { href: "/otgruzki?tab=archive", label: t.tabArchive, active: tab === "archive" },
         ]}
       />
 
@@ -190,14 +233,13 @@ export default async function OtgruzkiPage({
             <Field
               id="f-client"
               name="client"
-              label="Клиент"
-              placeholder="имя содержит…"
+              label={t.fClient}
               defaultValue={filters.client ?? ""}
             />
           </div>
           <div>
             <label htmlFor="f-kind" className="mb-1 block text-xs font-medium text-ink-2">
-              Тип
+              {t.fKind}
             </label>
             <select
               id="f-kind"
@@ -205,24 +247,24 @@ export default async function OtgruzkiPage({
               defaultValue={filters.kind ?? ""}
               className={inputClass}
             >
-              <option value="">Все</option>
-              <option value="SALE">Продажа</option>
-              <option value="SAMPLE">Образец</option>
-              <option value="SHOWROOM">Шоу-рум</option>
+              <option value="">{c.all}</option>
+              <option value="SALE">{t.kindSale}</option>
+              <option value="SAMPLE">{t.kindSample}</option>
+              <option value="SHOWROOM">{t.kindShowroom}</option>
             </select>
           </div>
           <Field
             id="f-from"
             name="from"
             type="date"
-            label="С даты"
+            label={t.fFrom}
             defaultValue={first(sp.from)}
           />
           <Field
             id="f-to"
             name="to"
             type="date"
-            label="По дату"
+            label={t.fTo}
             defaultValue={first(sp.to)}
           />
           {managers.length > 0 && (
@@ -231,7 +273,7 @@ export default async function OtgruzkiPage({
                 htmlFor="f-manager"
                 className="mb-1 block text-xs font-medium text-ink-2"
               >
-                Менеджер
+                {t.fManager}
               </label>
               <select
                 id="f-manager"
@@ -239,7 +281,7 @@ export default async function OtgruzkiPage({
                 defaultValue={filters.managerId ?? ""}
                 className={inputClass}
               >
-                <option value="">Все</option>
+                <option value="">{c.all}</option>
                 {managers.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name}
@@ -251,14 +293,14 @@ export default async function OtgruzkiPage({
         </div>
         <div className="mt-2 flex items-center gap-2">
           <Button type="submit" variant="secondary" size="sm">
-            Показать
+            {c.show}
           </Button>
           {filtersOn && (
             <Link
               href={tab === "archive" ? "/otgruzki?tab=archive" : "/otgruzki"}
               className="inline-flex min-h-11 items-center text-sm text-ink-2 underline md:min-h-0"
             >
-              Сбросить фильтр
+              {t.resetFilter}
             </Link>
           )}
         </div>
@@ -266,7 +308,7 @@ export default async function OtgruzkiPage({
 
       {pendingReturns.rows.length > 0 && (
         <section className="mb-4">
-          <h2 className="mb-2 text-base font-semibold text-ink">Возвраты к приёму</h2>
+          <h2 className="mb-2 text-base font-semibold text-ink">{t.returnsTitle}</h2>
           <ul className="flex flex-col gap-3">
             {pendingReturns.rows.map((r) => {
               const sale = r.saleRecord;
@@ -285,41 +327,42 @@ export default async function OtgruzkiPage({
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
                         <p className="font-semibold text-ink">
-                          {sale.batch?.stoneType.name ?? "Камень"}
-                          {sale.batchPattern ? ` · узор «${sale.batchPattern.description}»` : ""}
+                          {sale.batch?.stoneType.name ?? t.stoneFallback}
+                          {sale.batchPattern ? ` · ${t.patternQuoted(sale.batchPattern.description)}` : ""}
                         </p>
                         <p className="text-sm text-ink-2">
                           {sale.customerName}
                           {sale.site ? ` · ${sale.site.name}` : ""}
                         </p>
                         <p className="tnum text-sm text-ink">
-                          Принять назад:{" "}
-                          {formatReturnQty(r.pendingSlabs, Number(r.pendingAreaM2))}
-                          {where ? ` · вернуть в ${where}` : ""}
+                          {t.takeBack}{" "}
+                          {t.qty(
+                            r.pendingSlabs !== null && r.pendingSlabs > 0 ? r.pendingSlabs : null,
+                            Number(r.pendingAreaM2) > 1e-9 ? Number(r.pendingAreaM2) : null,
+                          )}
+                          {where ? ` · ${t.returnTo(where)}` : ""}
                         </p>
                         <p className="text-sm text-ink-2">
-                          {r.destination === "REMAINDER"
-                            ? "Куда: в бой/остаток (куски, «проверить»)"
-                            : "Куда: в тот же узор / то же место"}
+                          {r.destination === "REMAINDER" ? t.destRemainder : t.destSame}
                         </p>
                         {r.reason && (
                           <p className="text-sm text-ink-2">
-                            <span className="text-ink-2">Причина:</span> {r.reason}
+                            <span className="text-ink-2">{t.reason}</span> {r.reason}
                           </p>
                         )}
                         <p className="mt-1 text-xs text-ink-2">
-                          Возврат оформил {r.createdBy.name} ·{" "}
+                          {t.returnBy(r.createdBy.name)} ·{" "}
                           {formatTashkentDateTime(r.createdAt)}
-                          {r.isFull ? " · полный возврат" : " · частичный возврат"}
+                          {` · ${r.isFull ? t.fullReturn : t.partialReturn}`}
                         </p>
                       </div>
-                      <Badge variant="warning">Ждёт приёма</Badge>
+                      <Badge variant="warning">{t.awaitsAccept}</Badge>
                     </div>
                     {caps.canConfirmShipment && (
                       <form action={acceptSaleReturnAction} className="mt-3 border-t border-line pt-3">
                         <input type="hidden" name="saleReturnId" value={r.id} />
                         <Button type="submit" className="w-full sm:w-auto">
-                          Принять возврат
+                          {t.acceptReturn}
                         </Button>
                       </form>
                     )}
@@ -332,7 +375,7 @@ export default async function OtgruzkiPage({
       )}
 
       {items.length === 0 ? (
-        <EmptyState title={tab === "open" ? "Нет задач к отгрузке." : "Архив пуст."} />
+        <EmptyState title={tab === "open" ? t.emptyOpen : t.emptyArchive} />
       ) : (
         <ul className="flex flex-col gap-3">
           {items.map((s) => (
@@ -343,14 +386,14 @@ export default async function OtgruzkiPage({
                     {/* ТЗ №20 §7.4 — тип задачи: бейдж с рамкой (не путать со статусом). */}
                     <div className="mb-1 flex flex-wrap items-center gap-2">
                       {s.isSample ? (
-                        <Badge variant="type-sample">Образец</Badge>
+                        <Badge variant="type-sample">{t.kindSample}</Badge>
                       ) : s.isShowroom ? (
-                        <Badge variant="type-showroom">Шоу-рум</Badge>
+                        <Badge variant="type-showroom">{t.kindShowroom}</Badge>
                       ) : (
-                        <Badge variant="type-sale">Продажа</Badge>
+                        <Badge variant="type-sale">{t.kindSale}</Badge>
                       )}
                       {/* ТЗ №15 §8.5 — клиент ждёт: задача идёт первой в очереди. */}
-                      {s.isUrgent && <Badge variant="danger">Срочно</Badge>}
+                      {s.isUrgent && <Badge variant="danger">{t.urgent}</Badge>}
                     </div>
                     <p className="text-base font-semibold text-ink">{s.stoneLabel}</p>
                     <p className="text-sm text-ink-2">
@@ -359,18 +402,18 @@ export default async function OtgruzkiPage({
                     </p>
                     {/* ТЗ №20 B — «Заберут: 05.11, 10:00 · самовывоз»; в архиве
                         — план рядом с фактом выдачи (видно опоздания). */}
-                    {formatShipmentPlan(s) && (
+                    {formatShipmentPlan(s, locale) && (
                       <p className={`text-sm ${s.planOverdue ? "font-medium text-carnelian" : "text-ink"}`}>
-                        {tab === "archive" ? "План" : "Заберут"}: {formatShipmentPlan(s)}
-                        {s.planOverdue && " · просрочено"}
+                        {tab === "archive" ? t.plan : t.pickup}: {formatShipmentPlan(s, locale)}
+                        {s.planOverdue && ` · ${t.overdue}`}
                         {tab === "archive" && s.completedAt && (
-                          <> · выдано {formatTashkentDateTime(s.completedAt)}</>
+                          <> · {t.issued} {formatTashkentDateTime(s.completedAt)}</>
                         )}
                       </p>
                     )}
                     {s.isSample && s.returnDueDate && (
                       <p className="text-sm text-ink">
-                        Вернуть до {formatTashkentDate(s.returnDueDate)}
+                        {t.returnDue(formatTashkentDate(s.returnDueDate))}
                       </p>
                     )}
                     {/* ТЗ №15 §3.1 — что выдать: габарит в см. */}
@@ -379,21 +422,21 @@ export default async function OtgruzkiPage({
                     )}
                     {/* Локация — крупно, моно (ТЗ №20 §8). */}
                     {s.lines.length <= 1 && s.locationSnapshot && (
-                      <p className="mt-1 font-mono text-lg font-medium text-ink">{s.locationSnapshot}</p>
+                      <p className="mt-1 font-mono text-lg font-medium text-ink">{snapshotLoc(s.locationSnapshot, locale)}</p>
                     )}
                     {/* ТЗ №15 §3.1 — комментарий менеджера к задаче. */}
                     {s.note && (
                       <p className="mt-1 text-sm text-ink-2">
-                        <span className="text-ink-2">Комментарий:</span>{" "}
+                        <span className="text-ink-2">{t.comment}</span>{" "}
                         {s.note}
                       </p>
                     )}
                     <p className="mt-1 text-xs text-ink-2">
-                      Менеджер {s.managerName}
+                      {t.managerLine(s.managerName)}
                       {s.soldAt
-                        ? ` · продажа ${formatTashkentDate(s.soldAt)}`
+                        ? ` · ${t.soldOn(formatTashkentDate(s.soldAt))}`
                         : s.isSample
-                          ? " · образец"
+                          ? ` · ${t.sampleWord}`
                           : ""}
                       {" · "}
                       {formatTashkentDateTime(s.createdAt)}
@@ -402,28 +445,17 @@ export default async function OtgruzkiPage({
                       (s.qtyOrderedSlabs != null ||
                       s.qtyOrderedAreaM2 != null) && (
                       <p className="tnum text-sm text-ink">
-                        Заказано:{" "}
-                        {[
-                          s.qtyOrderedSlabs != null &&
-                            `${s.qtyOrderedSlabs} плит`,
-                          s.qtyOrderedAreaM2 != null &&
-                            `${s.qtyOrderedAreaM2} м²`,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
+                        {t.ordered}{" "}
+                        {t.qty(s.qtyOrderedSlabs, s.qtyOrderedAreaM2)}
                         {(s.qtyShippedSlabs > 0 ||
                           s.qtyShippedAreaM2 > 0) && (
                           <>
                             {" "}
-                            · отгружено:{" "}
-                            {[
-                              s.qtyShippedSlabs > 0 &&
-                                `${s.qtyShippedSlabs} плит`,
-                              s.qtyShippedAreaM2 > 0 &&
-                                `${s.qtyShippedAreaM2} м²`,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
+                            · {t.shipped}{" "}
+                            {t.qty(
+                              s.qtyShippedSlabs > 0 ? s.qtyShippedSlabs : null,
+                              s.qtyShippedAreaM2 > 0 ? s.qtyShippedAreaM2 : null,
+                            )}
                           </>
                         )}
                       </p>
@@ -450,25 +482,25 @@ export default async function OtgruzkiPage({
                     href={`/otgruzki/${s.id}`}
                     className={buttonClass("secondary", "sm")}
                   >
-                    Накладная →
+                    {t.waybill}
                   </Link>
                   {/* ТЗ №20 B — менеджер может перенести дату отгрузки. */}
                   {caps.canSell && tab === "open" && s.kind === "SALE" && s.status !== "CANCELLED" && (
                     <details className="text-sm">
                       <summary className="flex min-h-11 cursor-pointer items-center text-ink-2 underline md:min-h-0">
-                        {s.plannedAt ? "Изменить дату" : "Указать дату"}
+                        {s.plannedAt ? t.changeDate : t.setDate}
                       </summary>
                       <form action={updateShipmentPlanAction} className="mt-2 flex flex-wrap items-end gap-2">
                         <input type="hidden" name="shipmentId" value={s.id} />
                         <input type="date" name="plannedDate" className={inputClass + " w-40"} />
                         <input type="time" name="plannedTime" className={inputClass + " w-28"} />
                         <select name="deliveryMode" className={inputClass + " w-44"} defaultValue={s.deliveryMode ?? ""}>
-                          <option value="">не указано</option>
-                          <option value="PICKUP">самовывоз</option>
-                          <option value="DELIVERY">доставка на объект</option>
+                          <option value="">{t.modeNone}</option>
+                          <option value="PICKUP">{t.modePickup}</option>
+                          <option value="DELIVERY">{t.modeDelivery}</option>
                         </select>
                         <Button type="submit" size="sm" variant="secondary">
-                          Сохранить
+                          {c.save}
                         </Button>
                       </form>
                     </details>
@@ -486,7 +518,7 @@ export default async function OtgruzkiPage({
                         type="submit"
                         className="inline-flex min-h-11 items-center text-sm text-ink-2 underline md:min-h-0"
                       >
-                        {s.isUrgent ? "Снять «срочно»" : "Отметить срочной"}
+                        {s.isUrgent ? t.unmarkUrgent : t.markUrgent}
                       </button>
                     </form>
                   )}
@@ -494,8 +526,15 @@ export default async function OtgruzkiPage({
 
                 {/* ТЗ №19 C1 — продажа затронула два узора/места: строка на
                     каждое, складчик отмечает каждую отдельно. */}
-                {s.lines.length > 1 && (
-                  <ul className="mt-3 flex flex-col gap-2 border-t border-line pt-3">
+                {s.lines.length > 1 && (() => {
+                  const linesList = (
+                  <ul
+                    className={
+                      tab === "archive"
+                        ? "flex flex-col gap-2"
+                        : "mt-3 flex flex-col gap-2 border-t border-line pt-3"
+                    }
+                  >
                     {s.lines.map((l) => (
                       <li
                         key={l.id}
@@ -506,19 +545,14 @@ export default async function OtgruzkiPage({
                             <p className="font-medium text-ink">{l.patternLabel}</p>
                           )}
                           <p className="tnum text-ink">
-                            {[
-                              l.qtyOrderedSlabs != null && `${l.qtyOrderedSlabs} плит`,
-                              l.qtyOrderedAreaM2 != null && `${l.qtyOrderedAreaM2} м²`,
-                            ]
-                              .filter(Boolean)
-                              .join(" / ")}
+                            {t.qty(l.qtyOrderedSlabs, l.qtyOrderedAreaM2)}
                           </p>
                           {l.locationSnapshot && (
-                            <p className="font-mono text-base font-medium text-ink">{l.locationSnapshot}</p>
+                            <p className="font-mono text-base font-medium text-ink">{snapshotLoc(l.locationSnapshot, locale)}</p>
                           )}
                         </div>
                         {l.fullyShipped ? (
-                          <Badge variant="success">Отгружено</Badge>
+                          <Badge variant="success">{t.lineShipped}</Badge>
                         ) : (
                           tab === "open" &&
                           caps.canConfirmShipment &&
@@ -527,7 +561,7 @@ export default async function OtgruzkiPage({
                               <input type="hidden" name="shipmentId" value={s.id} />
                               <input type="hidden" name="lineId" value={l.id} />
                               <Button type="submit" size="sm">
-                                Отгрузить строку
+                                {t.shipLine}
                               </Button>
                             </form>
                           )
@@ -535,7 +569,20 @@ export default async function OtgruzkiPage({
                       </li>
                     ))}
                   </ul>
-                )}
+                  );
+                  // В архиве строки только для справки — свёрнуты в сводку.
+                  return tab === "archive" ? (
+                    <CollapsibleList
+                      className="mt-3 border-t border-line pt-3 text-sm"
+                      count={s.lines.length}
+                      summary={shipmentLinesSummary(s.lines, locale)}
+                    >
+                      {linesList}
+                    </CollapsibleList>
+                  ) : (
+                    linesList
+                  );
+                })()}
 
                 {tab === "open" &&
                   caps.canConfirmShipment &&
@@ -552,7 +599,7 @@ export default async function OtgruzkiPage({
                             id={`qs-${s.id}`}
                             name="qtySlabs"
                             inputMode="numeric"
-                            label="Плит (пусто = весь остаток)"
+                            label={t.qtySlabsLabel}
                             placeholder={
                               s.qtyOrderedSlabs != null
                                 ? String(
@@ -570,7 +617,7 @@ export default async function OtgruzkiPage({
                             id={`qa-${s.id}`}
                             name="qtyAreaM2"
                             inputMode="decimal"
-                            label="м² (пусто = весь остаток)"
+                            label={t.qtyAreaLabel}
                             className={inputClass}
                           />
                         </div>
@@ -582,7 +629,7 @@ export default async function OtgruzkiPage({
                         htmlFor={`ph-${s.id}`}
                         className="mb-2 block text-sm text-ink-2"
                       >
-                        Фото выдачи (необязательно)
+                        {t.factPhoto}
                       </label>
                       <input
                         id={`ph-${s.id}`}
@@ -593,10 +640,7 @@ export default async function OtgruzkiPage({
                         className="mb-3 block w-full rounded-card border border-dashed border-line-strong p-3 text-sm text-ink-2 file:mr-3 file:rounded-field file:border file:border-line-strong file:bg-marble file:px-3 file:py-2 file:text-sm file:font-medium file:text-ink hover:file:bg-stone-100"
                       />
                       <Button type="submit" className="w-full sm:w-auto">
-                        Отгрузить
-                        {s.targetType === "BATCH_VOLUME"
-                          ? " (полностью или частично)"
-                          : ""}
+                        {t.ship}
                       </Button>
                     </form>
                   )}
@@ -613,7 +657,7 @@ export default async function OtgruzkiPage({
             href={buildHref({ after: page.nextCursor })}
             className={buttonClass("secondary", "sm")}
           >
-            Показать ещё →
+            {c.showMore} →
           </Link>
         </div>
       )}

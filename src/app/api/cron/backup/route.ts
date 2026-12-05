@@ -30,6 +30,8 @@ import {
   snapshotTotalRows,
 } from "@/lib/db-snapshot";
 import { sendDocument, sendMessage } from "@/lib/telegram";
+import { userLocale, type Locale } from "@/lib/i18n/locale";
+import telegram from "@/i18n/telegram";
 
 /**
  * Snapshot BITTA vaqt kesimida olinishi shart. Audit 2026-09-02: 26 jadval
@@ -63,22 +65,30 @@ export const TELEGRAM_DOCUMENT_LIMIT_BYTES = 50 * 1024 * 1024;
 /** Katta zaxirani qo'lda olish yo'li (Authorization: Bearer CRON_SECRET). */
 export const EXPORT_SNAPSHOT_PATH = "/api/export/snapshot";
 
-type OwnerChat = { id: string; telegramId: string | null };
+type OwnerChat = { id: string; telegramId: string | null; locale?: Locale | null };
+
+type BackupTexts = (typeof telegram)["ru"]["backup"];
+
+/** Egasining tilidagi matnlar (User.locale; yo'q bo'lsa — ruscha). */
+function backupTexts(o: OwnerChat): BackupTexts {
+  return telegram[userLocale(o)].backup;
+}
 
 /**
  * Egalarni Telegram sendMessage bilan ogohlantirish — best-effort: HECH QACHON
  * throw qilmaydi, natija javob tanasiga kiradi (notified / notifyFailed).
+ * Matn har bir egaga o'z tilida (text(t) — t: egasining lug'ati).
  */
 async function notifyOwners(
   owners: OwnerChat[],
-  text: string,
+  text: (t: BackupTexts) => string,
 ): Promise<{ notified: string[]; notifyFailed: { chatId: string; error: string }[] }> {
   const notified: string[] = [];
   const notifyFailed: { chatId: string; error: string }[] = [];
   for (const o of owners) {
     const chatId = o.telegramId as string;
     try {
-      const r = await sendMessage(chatId, text);
+      const r = await sendMessage(chatId, text(backupTexts(o)));
       if (r.ok) notified.push(chatId);
       else notifyFailed.push({ chatId, error: r.error });
     } catch (e) {
@@ -110,7 +120,7 @@ export async function GET(req: Request): Promise<Response> {
   try {
     owners = await db.user.findMany({
       where: { role: "OWNER", telegramId: { not: null } },
-      select: { id: true, telegramId: true },
+      select: { id: true, telegramId: true, locale: true },
     });
   } catch (e) {
     ownersError = e instanceof Error ? e.message : String(e);
@@ -120,7 +130,7 @@ export async function GET(req: Request): Promise<Response> {
   // (1) Snapshot yaratish — yiqilsa: 500 + egalarga xabar.
   let json: string;
   let total: number;
-  let caption: string;
+  let caption: (o: OwnerChat) => string;
   let counts: Record<string, number>;
   let packed: ReturnType<typeof packBackup>;
   try {
@@ -129,7 +139,7 @@ export async function GET(req: Request): Promise<Response> {
       SNAPSHOT_TX_OPTIONS,
     );
     total = snapshotTotalRows(snapshot);
-    caption = snapshotCaption(snapshot);
+    caption = (o) => snapshotCaption(snapshot, userLocale(o));
     counts = snapshot.counts;
     // Qadoqlash: gzip + (kalit bo'lsa) shifr. Kalit yo'q bo'lsa parol
     // xeshlari faylga tushmaydi — tafsilot src/lib/backup-file.ts da.
@@ -138,13 +148,8 @@ export async function GET(req: Request): Promise<Response> {
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
     console.error(`[cron/backup] snapshot yiqildi: ${error}`);
-    const notify = await notifyOwners(
-      owners,
-      [
-        `⚠️ Onyx: резервная копия ${day} НЕ создана.`,
-        `Ошибка: ${error}`.slice(0, 500),
-        "Проверьте логи Vercel (cron/backup).",
-      ].join("\n"),
+    const notify = await notifyOwners(owners, (t) =>
+      [t.notCreated(day), t.error(error).slice(0, 500), t.checkLogs].join("\n"),
     );
     return Response.json(
       { ok: false, reason: "snapshot_failed", error, takenAt, ...notify },
@@ -156,7 +161,9 @@ export async function GET(req: Request): Promise<Response> {
   const bytes = packed.bytes;
   const filename = packed.filename;
   if (packed.redacted.length > 0) {
-    caption += `\n⚠️ Без шифрования: ${packed.redacted.join(", ")} не сохранены.`;
+    const base = caption;
+    const fields = packed.redacted.join(", ");
+    caption = (o) => `${base(o)}\n${backupTexts(o).unencrypted(fields)}`;
   }
 
   if (ownersError !== null || owners.length === 0) {
@@ -188,13 +195,8 @@ export async function GET(req: Request): Promise<Response> {
     console.error(
       `[cron/backup] zaxira ${bytes.length} bayt (${mb} MB) — Telegram 50 MB chegarasidan katta, yuborilmadi.`,
     );
-    const notify = await notifyOwners(
-      owners,
-      [
-        `⚠️ Onyx: резервная копия ${day} слишком большая для Telegram (${mb} МБ, лимит 50 МБ) — файл НЕ отправлен.`,
-        `Скачайте копию вручную: ${EXPORT_SNAPSHOT_PATH}`,
-        "(нужен заголовок Authorization: Bearer <CRON_SECRET>)",
-      ].join("\n"),
+    const notify = await notifyOwners(owners, (t) =>
+      [t.oversize(day, mb), t.downloadManually(EXPORT_SNAPSHOT_PATH), t.needAuthHeader].join("\n"),
     );
     return Response.json(
       {
@@ -216,7 +218,7 @@ export async function GET(req: Request): Promise<Response> {
   const failed: { chatId: string; error: string }[] = [];
   for (const o of owners) {
     const chatId = o.telegramId as string;
-    const r = await sendDocument(chatId, filename, bytes, caption);
+    const r = await sendDocument(chatId, filename, bytes, caption(o));
     if (r.ok) delivered.push(chatId);
     else failed.push({ chatId, error: r.error });
   }
@@ -228,12 +230,11 @@ export async function GET(req: Request): Promise<Response> {
   // (4) Birorta hujjat yetkazilmagan bo'lsa — 500 + egalarga xabar (matnli
   // xabar kichik, hujjat o'tmagan joyda ham o'tib qolishi mumkin).
   if (failed.length > 0) {
-    const notify = await notifyOwners(
-      owners,
+    const notify = await notifyOwners(owners, (t) =>
       [
-        `⚠️ Onyx: резервная копия ${day} не доставлена (${failed.length} из ${owners.length} чатов — ошибка отправки файла).`,
-        `Скачайте копию вручную: ${EXPORT_SNAPSHOT_PATH}`,
-        "Подробности — в логах Vercel (cron/backup).",
+        t.notDelivered(day, failed.length, owners.length),
+        t.downloadManually(EXPORT_SNAPSHOT_PATH),
+        t.detailsInLogs,
       ].join("\n"),
     );
     return Response.json(

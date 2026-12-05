@@ -12,7 +12,10 @@ import {
   searchClientsForSale,
   type ClientHit,
 } from "@/app/prodazha/client-actions";
-import { CLIENT_TYPE_LABELS, type ClientType } from "@/lib/clients";
+import { CLIENT_TYPE_LABELS, clientTypeLabel, type ClientType } from "@/lib/clients";
+import { useLocale } from "@/lib/i18n/client";
+import bronDict from "@/i18n/bron";
+import common from "@/i18n/common";
 import SearchResults, { Highlight } from "@/components/ui/SearchResults";
 import Button from "@/components/ui/Button";
 import Field, { inputClass } from "@/components/ui/Field";
@@ -28,6 +31,8 @@ export default function ClientPicker({
   onChange: (c: ClientHit | null) => void;
   error?: string;
 }) {
+  const locale = useLocale();
+  const tb = bronDict[locale];
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<ClientHit[]>([]);
   const [busy, setBusy] = useState(false);
@@ -60,14 +65,14 @@ export default function ClientPicker({
           setHits([]);
         } else {
           setHits(res.clients);
-          setMsg(res.clients.length === 0 ? "Никого не найдено — создайте клиента" : null);
+          setMsg(res.clients.length === 0 ? tb.clientNoneCreate : null);
         }
       } finally {
         setBusy(false);
       }
     }, 280);
     return () => window.clearTimeout(t);
-  }, [query, value]);
+  }, [query, value, tb.clientNoneCreate]);
 
   const pick = (c: ClientHit) => {
     onChange(c);
@@ -112,11 +117,11 @@ export default function ClientPicker({
           <div>
             <p className="font-semibold text-ink">{value.name}</p>
             <p className="text-sm text-ink-2">
-              {CLIENT_TYPE_LABELS[value.type]} · {value.phone}
+              {clientTypeLabel(value.type, locale)} · {value.phone}
             </p>
           </div>
           <Button type="button" variant="ghost" size="sm" onClick={() => onChange(null)}>
-            Сменить
+            {tb.clientChange}
           </Button>
         </div>
       </div>
@@ -128,13 +133,13 @@ export default function ClientPicker({
       <input
         id="bron-client-search"
         className={inputClass}
-        placeholder="Имя или телефон клиента"
+        placeholder={tb.clientSearchPlaceholder}
         value={query}
         onChange={(ev) => setQuery(ev.target.value)}
         aria-invalid={error ? true : undefined}
       />
       {error && <p className="text-sm text-carnelian">{error}</p>}
-      {busy && <p className="text-xs text-ink-2">Поиск…</p>}
+      {busy && <p className="text-xs text-ink-2">{tb.clientSearching}</p>}
       {hits.length > 0 && (
         <SearchResults
           items={hits.map((c) => ({
@@ -155,12 +160,12 @@ export default function ClientPicker({
       {msg && <p className="text-sm text-ink-2">{msg}</p>}
       {similar.map((c) => (
         <Button key={c.id} type="button" variant="secondary" size="sm" onClick={() => pick(c)}>
-          Выбрать {c.name} · {c.phone}
+          {tb.clientPick(c.name, c.phone)}
         </Button>
       ))}
       {dup && (
         <Button type="button" variant="secondary" size="sm" onClick={() => pick(dup)}>
-          Выбрать {dup.name} · {dup.phone}
+          {tb.clientPick(dup.name, dup.phone)}
         </Button>
       )}
       {!creating ? (
@@ -169,13 +174,13 @@ export default function ClientPicker({
           className="self-start text-sm text-honey-ink hover:underline"
           onClick={() => setCreating(true)}
         >
-          + Новый клиент
+          {tb.clientNew}
         </button>
       ) : (
         <div className="grid gap-2 rounded-field border border-line p-3">
           <Field
             id="bron-new-client-name"
-            label="Имя / компания"
+            label={tb.clientNameLabel}
             value={newName}
             onChange={(ev) => {
               setNewName(ev.target.value);
@@ -184,7 +189,7 @@ export default function ClientPicker({
           />
           <Field
             id="bron-new-client-phone"
-            label="Телефон"
+            label={common[locale].phone}
             inputMode="tel"
             placeholder="+998 …"
             value={newPhone}
@@ -195,14 +200,14 @@ export default function ClientPicker({
             value={newType}
             onChange={(ev) => setNewType(ev.target.value as ClientType)}
           >
-            {TYPES.map((t) => (
-              <option key={t} value={t}>
-                {CLIENT_TYPE_LABELS[t]}
+            {TYPES.map((ct) => (
+              <option key={ct} value={ct}>
+                {clientTypeLabel(ct, locale)}
               </option>
             ))}
           </select>
           <Button type="button" size="sm" disabled={busy} onClick={submitNew}>
-            {similar.length > 0 ? "Всё равно создать" : "Создать клиента"}
+            {similar.length > 0 ? tb.clientCreateAnyway : tb.clientCreate}
           </Button>
         </div>
       )}

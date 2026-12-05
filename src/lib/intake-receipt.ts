@@ -5,6 +5,8 @@
 //
 // Pure helpers + transactional create are unit-tested with a fake tx (no DB).
 
+import type { Locale } from "@/lib/i18n/locale";
+import priemka from "@/i18n/priemka";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import type { ValidIntake } from "@/lib/validators/intake";
 
@@ -69,6 +71,8 @@ export interface CreateIntakeWithReceiptArgs {
   canSeePrices: boolean;
   slugify: (name: string) => string;
   randomSuffix: () => string;
+  /** Язык текстов IntakeFieldError (экран приёмки); по умолчанию русский. */
+  locale?: Locale;
 }
 
 function summaryFromReceipt(
@@ -158,7 +162,7 @@ export async function createIntakeWithReceipt(
     if (!st || st.isArchived) {
       throw new IntakeFieldError(
         "stoneTypeId",
-        "Вид камня не найден — обновите страницу и выберите заново",
+        priemka[args.locale ?? "ru"].receipt.stoneNotFound,
       );
     }
     stoneTypeId = st.id;
@@ -172,7 +176,7 @@ export async function createIntakeWithReceipt(
     if (duplicate) {
       throw new IntakeFieldError(
         "newName",
-        "Вид с таким названием уже есть — выберите его из списка",
+        priemka[args.locale ?? "ru"].receipt.stoneExists,
       );
     }
     const basePrice =

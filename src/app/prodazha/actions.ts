@@ -28,6 +28,10 @@ import { validateSaleClientLink } from "@/lib/validators/sale-client";
 import { parseVolumeQtyFields } from "@/lib/validators/volume-qty";
 import { strOf } from "@/lib/form";
 import { ensureFormError } from "@/lib/form-errors";
+import { getLocale } from "@/lib/i18n/server";
+import type { Locale } from "@/lib/i18n/locale";
+import prodazhaDict from "@/i18n/prodazha";
+import salesLabels from "@/i18n/sales-labels";
 
 export type SaleMode =
   | "SLAB"
@@ -63,12 +67,17 @@ function failState(error: SaleError): SaleFormState {
 }
 
 /** Field validation fail — always include errors.form (silent-form second net). */
-function fieldFail(errors: Record<string, string>): SaleFormState {
-  return { errors: ensureFormError(errors), conflict: null };
+function fieldFail(errors: Record<string, string>, locale: Locale = "ru"): SaleFormState {
+  return {
+    errors: ensureFormError(errors, salesLabels[locale].formCheck),
+    conflict: null,
+  };
 }
 
 /** Итог продажи для баннера успеха — «что, сколько, кому». */
-async function saleSummary(saleId: string): Promise<string> {
+async function saleSummary(saleId: string, locale: Locale): Promise<string> {
+  const t = prodazhaDict[locale];
+  const sl = salesLabels[locale];
   const sale = await db.saleRecord.findUnique({
     where: { id: saleId },
     include: {
@@ -78,25 +87,25 @@ async function saleSummary(saleId: string): Promise<string> {
       batchPattern: { select: { description: true } },
     },
   });
-  if (!sale) return "Продажа оформлена";
+  if (!sale) return t.okTitle;
   if (sale.slab) return `${sale.slab.stoneType.name} — ${sale.slab.label}`;
   if (sale.piece) {
-    const kindRu = sale.piece.kind === "BROKEN" ? "бой" : "остаток";
+    const kindRu = sl.pieceKind[sale.piece.kind] ?? sale.piece.kind;
     return `${sale.piece.stoneType.name} — ${kindRu}`;
   }
   if (sale.batch) {
     const qty = [
-      sale.qtySlabs !== null && `${sale.qtySlabs} плит`,
-      sale.qtyAreaM2 !== null && `${Number(sale.qtyAreaM2)} м²`,
+      sale.qtySlabs !== null && sl.slabsShort(sale.qtySlabs),
+      sale.qtyAreaM2 !== null && `${Number(sale.qtyAreaM2)} ${sl.m2}`,
     ]
       .filter(Boolean)
       .join(" / ");
     const what = sale.batchPattern
-      ? `узор «${sale.batchPattern.description}»`
-      : "объём из партии";
+      ? t.act.summaryPattern(sale.batchPattern.description)
+      : t.volumeFromBatch;
     return `${sale.batch.stoneType.name} — ${what}${qty ? ` (${qty})` : ""}`;
   }
-  return "Продажа оформлена";
+  return t.okTitle;
 }
 
 export async function submitSale(
@@ -105,9 +114,11 @@ export async function submitSale(
 ): Promise<SaleFormState> {
   // R2 — DEFENSE-IN-DEPTH: сайт открыт («kodsiz»), поэтому прямой POST должен
   // блокироваться на сервере, а не только скрытием UI. Продажа — canSell.
+  const locale = await getLocale();
+  const t = prodazhaDict[locale].act;
   if (!(await getCapabilities()).canSell) {
     return {
-      errors: { form: "Нет доступа: продажа доступна менеджеру" },
+      errors: { form: t.noAccess },
       conflict: null,
     };
   }
@@ -117,7 +128,7 @@ export async function submitSale(
   const errors: Record<string, string> = {};
 
   if (!["SLAB", "PIECE", "BATCH_VOLUME", "PATTERN_VOLUME", "WHOLE_BATCH"].includes(mode)) {
-    return { errors: { form: "Неизвестный тип продажи — обновите страницу" }, conflict: null };
+    return { errors: { form: t.unknownMode }, conflict: null };
   }
 
   // TZ №10+11 §6 — клиент из справочника обязателен (clientId).
@@ -126,7 +137,7 @@ export async function submitSale(
     clientId: str("clientId"),
     siteId: str("siteId"),
     siteMode: str("siteMode"),
-  });
+  }, locale);
   if (!clientLink.ok) {
     Object.assign(errors, clientLink.errors);
   }
@@ -144,7 +155,7 @@ export async function submitSale(
     debtComment: str("debtComment"),
     // ТЗ №20 A — строки «Оплата сейчас» (50/50, предоплата).
     payments: str("payments"),
-  });
+  }, locale);
   if (!payment.ok) {
     Object.assign(errors, payment.errors);
   }
@@ -154,7 +165,7 @@ export async function submitSale(
   let qtyAreaM2: number | null = null;
   if (isVolume) {
     // Reject "55 12.5" etc. — never strip spaces into 5512.5 (salebug / TZ9).
-    const vol = parseVolumeQtyFields(str("qtySlabs"), str("qtyAreaM2"));
+    const vol = parseVolumeQtyFields(str("qtySlabs"), str("qtyAreaM2"), locale);
     if (!vol.ok) {
       Object.assign(errors, vol.errors);
     } else {
@@ -173,17 +184,17 @@ export async function submitSale(
   // чужой id просто не попадёт в раскладку узора).
   const batchLocationId = str("batchLocationId") || null;
   if ((mode === "SLAB" || mode === "PIECE") && !unitId) {
-    errors.form = "Не выбран камень — вернитесь на шаг выбора";
+    errors.form = t.noUnit;
   }
   if ((mode === "BATCH_VOLUME" || mode === "WHOLE_BATCH") && !batchId) {
-    errors.form = "Не выбрана партия — вернитесь на шаг выбора";
+    errors.form = t.noBatch;
   }
   if (mode === "PATTERN_VOLUME" && !batchPatternId) {
-    errors.form = "Не выбран узор — вернитесь на шаг выбора";
+    errors.form = t.noPattern;
   }
 
   if (Object.keys(errors).length > 0 || !payment.ok || !clientLink.ok) {
-    return fieldFail(errors);
+    return fieldFail(errors, locale);
   }
 
   const pay = payment.data;
@@ -191,9 +202,7 @@ export async function submitSale(
 
   const managerId = await currentActorId();
   if (!managerId) {
-    return fieldFail({
-      form: "В системе нет активного менеджера (seed) — обратитесь к администратору",
-    });
+    return fieldFail({ form: t.noManager }, locale);
   }
 
   // Resolve directory row — defense-in-depth if clientId was forged/stale.
@@ -202,9 +211,7 @@ export async function submitSale(
     select: { id: true, name: true, phone: true },
   });
   if (!client) {
-    return fieldFail({
-      clientId: "Клиент не найден — выберите или создайте заново",
-    });
+    return fieldFail({ clientId: t.clientGone }, locale);
   }
 
   const siteId: string | null = link.siteId;
@@ -214,9 +221,7 @@ export async function submitSale(
       select: { id: true, clientId: true },
     });
     if (!site || site.clientId !== client.id) {
-      return fieldFail({
-        siteId: "Объект не принадлежит выбранному клиенту",
-      });
+      return fieldFail({ siteId: t.siteNotClient }, locale);
     }
   }
 
@@ -233,9 +238,7 @@ export async function submitSale(
       pay.payments.reduce((s, r) => s + Math.round(r.amount * 100), 0) <
         Math.round(pay.price * 100));
   if (leavesDebt && !customerContact) {
-    return fieldFail({
-      customerContact: "Для продажи в долг укажите телефон клиента",
-    });
+    return fieldFail({ customerContact: t.creditPhone }, locale);
   }
 
   // ТЗ №20 B — плановая отгрузка (Ташкент, UTC+5; время необязательно).
@@ -250,7 +253,7 @@ export async function submitSale(
       ? new Date(`${plannedDate}T${plannedTime || "00:00"}:00+05:00`)
       : null;
     if (!plannedAt || Number.isNaN(plannedAt.getTime())) {
-      return fieldFail({ plannedDate: "Неверная дата или время отгрузки" });
+      return fieldFail({ plannedDate: t.badPlan }, locale);
     }
   }
   const shipmentPlan = {
@@ -273,6 +276,7 @@ export async function submitSale(
     clientId: client.id,
     siteId,
     shipmentPlan,
+    locale,
   };
   const result =
     mode === "SLAB" || mode === "PIECE"
@@ -335,7 +339,7 @@ export async function submitSale(
 
   const params = new URLSearchParams({
     ok: "1",
-    what: await saleSummary(result.saleId),
+    what: await saleSummary(result.saleId, locale),
     customer: customerName,
   });
   if (leadClosed) params.set("leadClosed", "1");
@@ -354,18 +358,20 @@ export async function submitSale(
  * прямой POST блокируется на сервере, а не только скрытием кнопки.
  */
 export async function returnSaleAction(formData: FormData): Promise<void> {
+  const locale = await getLocale();
+  const t = prodazhaDict[locale].act;
   if (!(await getCapabilities()).canSell) {
-    redirect(`/prodazha?retErr=${encodeURIComponent("Нет доступа: возврат оформляет менеджер")}`);
+    redirect(`/prodazha?retErr=${encodeURIComponent(t.retNoAccess)}`);
   }
 
   const saleRecordId = String(formData.get("saleRecordId") ?? "").trim();
   if (!saleRecordId) {
-    redirect(`/prodazha?retErr=${encodeURIComponent("Продажа не указана")}`);
+    redirect(`/prodazha?retErr=${encodeURIComponent(t.retNoSale)}`);
   }
 
   const managerId = await currentActorId();
   if (!managerId) {
-    redirect(`/prodazha?retErr=${encodeURIComponent("В системе нет активного менеджера")}`);
+    redirect(`/prodazha?retErr=${encodeURIComponent(t.retNoManager)}`);
   }
 
   const methodRaw = String(formData.get("method") ?? "").trim();
@@ -374,6 +380,7 @@ export async function returnSaleAction(formData: FormData): Promise<void> {
     managerId: managerId!,
     method: isPayMethod(methodRaw) ? methodRaw : "CASH",
     reason: String(formData.get("reason") ?? "").trim() || null,
+    locale,
   });
   if (!result.ok) {
     redirect(`/prodazha?retErr=${encodeURIComponent(result.error.message)}`);
@@ -382,25 +389,27 @@ export async function returnSaleAction(formData: FormData): Promise<void> {
   await checkMinStockSafe({ saleRecordIds: [saleRecordId] });
 
   const isUnit = result.targetType === "SLAB" || result.targetType === "PIECE";
-  const note = isUnit
-    ? "Возврат оформлен — камень требует проверки перед возвратом в наличие"
-    : volumeReturnNote(result);
+  const note = isUnit ? t.retUnitNote : volumeReturnNote(result, locale);
   redirect(`/prodazha?retOk=${encodeURIComponent(note)}`);
 }
 
 /** «2 плит — сразу в остаток · 1 плит — ждёт приёма складом в «Отгрузках»». */
-function volumeReturnNote(r: {
-  immediateSlabs?: number;
-  immediateAreaM2?: number;
-  pendingSlabs?: number;
-  pendingAreaM2?: number;
-}): string {
-  const now = formatReturnQty(r.immediateSlabs ?? null, r.immediateAreaM2 ?? null);
-  const later = formatReturnQty(r.pendingSlabs ?? null, r.pendingAreaM2 ?? null);
+function volumeReturnNote(
+  r: {
+    immediateSlabs?: number;
+    immediateAreaM2?: number;
+    pendingSlabs?: number;
+    pendingAreaM2?: number;
+  },
+  locale: Locale = "ru",
+): string {
+  const t = prodazhaDict[locale];
+  const now = formatReturnQty(r.immediateSlabs ?? null, r.immediateAreaM2 ?? null, locale);
+  const later = formatReturnQty(r.pendingSlabs ?? null, r.pendingAreaM2 ?? null, locale);
   return [
-    "Возврат оформлен",
-    now && `${now} — сразу в остаток (не отгружалось)`,
-    later && `${later} — ждёт приёма складом в «Отгрузках»`,
+    t.returnDone,
+    now && t.act.retNow(now),
+    later && t.act.retLater(later),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -411,21 +420,23 @@ function volumeReturnNote(r: {
  * Право: canSell; менеджер — только свои продажи (проверка в транзакции).
  */
 export async function returnSalePartialAction(formData: FormData): Promise<void> {
+  const locale = await getLocale();
+  const t = prodazhaDict[locale].act;
   const back = (msg: string) =>
     redirect(`/prodazha?retErr=${encodeURIComponent(msg)}#sales`);
-  if (!(await getCapabilities()).canSell) back("Нет доступа: возврат оформляет менеджер");
+  if (!(await getCapabilities()).canSell) back(t.retNoAccess);
   const managerId = await currentActorId();
-  if (!managerId) back("В системе нет активного менеджера");
+  if (!managerId) back(t.retNoManager);
 
   const str = strOf(formData);
   const saleRecordId = str("saleRecordId");
-  if (!saleRecordId) back("Продажа не указана");
+  if (!saleRecordId) back(t.retNoSale);
 
   let qtySlabs: number | null = null;
   let qtyAreaM2: number | null = null;
   if (str("qtySlabs") || str("qtyAreaM2")) {
-    const vol = parseVolumeQtyFields(str("qtySlabs"), str("qtyAreaM2"));
-    if (!vol.ok) back(Object.values(vol.errors)[0] ?? "Неверное количество");
+    const vol = parseVolumeQtyFields(str("qtySlabs"), str("qtyAreaM2"), locale);
+    if (!vol.ok) back(Object.values(vol.errors)[0] ?? t.retBadQty);
     else {
       qtySlabs = vol.qtySlabs;
       qtyAreaM2 = vol.qtyAreaM2;
@@ -437,7 +448,7 @@ export async function returnSalePartialAction(formData: FormData): Promise<void>
   const refundRaw = normalizeMoneyForSubmit(str("refund"));
   if (refundRaw !== "") {
     const v = Number(refundRaw);
-    if (!Number.isFinite(v) || v < 0) back("Сумма возврата — число не меньше нуля");
+    if (!Number.isFinite(v) || v < 0) back(t.retBadRefund);
     refundCents = Math.round(v * 100);
   }
   const methodRaw = str("method");
@@ -454,6 +465,7 @@ export async function returnSalePartialAction(formData: FormData): Promise<void>
       destination,
       reason: str("reason") || null,
     },
+    locale,
   });
   if (!result.ok) back(result.error.message);
   if (!result.ok) return;
@@ -463,12 +475,13 @@ export async function returnSalePartialAction(formData: FormData): Promise<void>
 
   const cur = str("currency") === "USD" ? "USD" : "UZS";
   const money = [
-    result.debtReductionCents > 0 && `долг −${formatMoneyCents(result.debtReductionCents, cur)}`,
-    result.cashCents > 0 && `клиенту ${formatMoneyCents(result.cashCents, cur)}`,
+    result.debtReductionCents > 0 &&
+      t.retDebt(formatMoneyCents(result.debtReductionCents, cur, locale)),
+    result.cashCents > 0 && t.retCash(formatMoneyCents(result.cashCents, cur, locale)),
   ]
     .filter(Boolean)
     .join(", ");
-  const note = [volumeReturnNote(result), money].filter(Boolean).join(" · ");
+  const note = [volumeReturnNote(result, locale), money].filter(Boolean).join(" · ");
   redirect(`/prodazha?retOk=${encodeURIComponent(note)}#sales`);
 }
 
@@ -477,27 +490,34 @@ export async function returnSalePartialAction(formData: FormData): Promise<void>
  * (RETURNED → AVAILABLE). Только canSell (см. returnSaleAction).
  */
 export async function confirmReturnAction(formData: FormData): Promise<void> {
+  const locale = await getLocale();
+  const t = prodazhaDict[locale].act;
   if (!(await getCapabilities()).canSell) {
-    redirect(`/prodazha?retErr=${encodeURIComponent("Нет доступа: проверку подтверждает менеджер")}`);
+    redirect(`/prodazha?retErr=${encodeURIComponent(t.confirmNoAccess)}`);
   }
 
   const targetTypeRaw = String(formData.get("targetType") ?? "").trim();
   if (targetTypeRaw !== "SLAB" && targetTypeRaw !== "PIECE") {
-    redirect(`/prodazha?retErr=${encodeURIComponent("Неизвестный тип камня")}`);
+    redirect(`/prodazha?retErr=${encodeURIComponent(t.unknownUnitType)}`);
   }
   const targetType = targetTypeRaw as "SLAB" | "PIECE";
 
   const unitId = String(formData.get("unitId") ?? "").trim();
   if (!unitId) {
-    redirect(`/prodazha?retErr=${encodeURIComponent("Камень не указан")}`);
+    redirect(`/prodazha?retErr=${encodeURIComponent(t.noUnitGiven)}`);
   }
 
   const managerId = await currentActorId();
   if (!managerId) {
-    redirect(`/prodazha?retErr=${encodeURIComponent("В системе нет активного менеджера")}`);
+    redirect(`/prodazha?retErr=${encodeURIComponent(t.retNoManager)}`);
   }
 
-  const result = await confirmReturnedUnit({ targetType, unitId, managerId: managerId! });
+  const result = await confirmReturnedUnit({
+    targetType,
+    unitId,
+    managerId: managerId!,
+    locale,
+  });
   if (!result.ok) {
     redirect(`/prodazha?retErr=${encodeURIComponent(result.error.message)}`);
   }
@@ -506,5 +526,5 @@ export async function confirmReturnAction(formData: FormData): Promise<void> {
     targetType === "SLAB" ? { slabIds: [unitId] } : { pieceIds: [unitId] },
   );
 
-  redirect(`/prodazha?retOk=${encodeURIComponent("Камень возвращён в наличие")}`);
+  redirect(`/prodazha?retOk=${encodeURIComponent(t.unitBack)}`);
 }

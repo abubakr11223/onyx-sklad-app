@@ -12,6 +12,8 @@ import QRCode from "qrcode";
 import type { PrismaClient } from "@prisma/client";
 import { formatDim, formatThickness, thicknessToNumber } from "./dimensions";
 import { normalizeStoneCode, type StoneCodeKind } from "./stone-code";
+import type { Locale } from "@/lib/i18n/locale";
+import stockLabels from "@/i18n/stock-labels";
 
 /** Текущий домен приложения (§8.2). Можно переопределить env PUBLIC_BASE_URL. */
 export const DEFAULT_PUBLIC_BASE_URL = "https://onyx-sklad-app.vercel.app";
@@ -30,23 +32,34 @@ export function stoneCodeUrl(code: string, base: string = publicBaseUrl()): stri
   return `${base.replace(/\/+$/, "")}/k/${encodeURIComponent(code)}`;
 }
 
+/** Тихая зона QR по стандарту (ISO/IEC 18004) — 4 модуля. */
+export const QR_QUIET_ZONE_MODULES = 4;
+
 /**
  * QR как inline-SVG (viewBox, без width/height — размер задаёт CSS).
  * Уровень коррекции M: этикетка на складе пачкается, но код остаётся мелким.
- * margin 2 модуля — тихая зона, без неё телефоны читают хуже.
+ * Тихая зона — 4 модуля прямо в SVG (белое поле), поэтому код читается, даже
+ * если этикетку обрезали вплотную. shape-rendering=crispEdges ставит сама
+ * библиотека — модули на бумаге чёткие, без сглаживания.
  */
 export async function qrSvg(text: string): Promise<string> {
   return QRCode.toString(text, {
     type: "svg",
     errorCorrectionLevel: "M",
-    margin: 2,
+    margin: QR_QUIET_ZONE_MODULES,
     color: { dark: "#000000", light: "#ffffff" },
   });
 }
 
 // ───────────── параметры печати ─────────────
 
-export type QrPrintFormat = "label" | "a4";
+/**
+ * label — этикетка 60×40 мм (термопринтер), по одной на страницу;
+ * a4    — лист A4 на 12 этикеток (3 × 4) с линиями реза;
+ * stand — табличка для витрины: одна на лист A4, крупный QR (W1-C).
+ */
+export type QrPrintFormat = "label" | "a4" | "stand";
+export const QR_PRINT_FORMATS: readonly QrPrintFormat[] = ["a4", "stand", "label"];
 
 /** Сколько этикеток за один раз (≈ 10 листов A4). Больше — делите на части. */
 export const QR_PRINT_MAX = 120;
@@ -65,7 +78,7 @@ export interface QrPrintParams {
 type SearchParamsLike = Record<string, string | string[] | undefined>;
 
 /**
- * Разбор `?codes=ONX-..,ONX-..&code=ONX-..&format=label|a4`.
+ * Разбор `?codes=ONX-..,ONX-..&code=ONX-..&format=label|a4|stand`.
  * `codes` — через запятую (ссылки-кнопки), `code` — повторяющийся параметр
  * (форма с галочками в «Поиске»). Порядок сохраняется, дубли убираются.
  */
@@ -91,7 +104,8 @@ export function parseQrPrintParams(sp: SearchParamsLike): QrPrintParams {
     codes.push(c);
   }
   const fmtRaw = list(sp.format)[0];
-  const format: QrPrintFormat = fmtRaw === "a4" ? "a4" : "label";
+  const format: QrPrintFormat =
+    fmtRaw === "a4" ? "a4" : fmtRaw === "stand" ? "stand" : "label";
   return {
     codes: codes.slice(0, QR_PRINT_MAX),
     format,
@@ -137,16 +151,24 @@ export interface QrLabel {
   thickness: string | null;
 }
 
+/**
+ * Решение владельца: напечатанная этикетка / табличка — ВСЕГДА по-русски,
+ * какой бы язык ни был у сотрудника. Это язык только самой бумаги (единицы,
+ * «Бой»/«Остаток», подсказка таблички); экран вокруг — на языке сотрудника.
+ */
+export const QR_LABEL_LOCALE: Locale = "ru";
+
 /** Строки этикетки из сырых полей. Пустое не печатаем (никаких «—» на бумаге). */
-export function formatQrLabel(input: QrLabelInput): QrLabel {
+export function formatQrLabel(input: QrLabelInput, locale: Locale = "ru"): QrLabel {
+  const unit = stockLabels[locale].dimUnit;
   const rock = input.rockType.trim();
   const color = (input.color ?? "").trim();
   const size =
     input.lengthCm != null && input.widthCm != null
-      ? `${formatDim(input.lengthCm)} × ${formatDim(input.widthCm)} см`
+      ? `${formatDim(input.lengthCm)} × ${formatDim(input.widthCm)} ${unit}`
       : null;
   const thickness =
-    input.thicknessCm != null ? `${formatThickness(input.thicknessCm)} см` : null;
+    input.thicknessCm != null ? `${formatThickness(input.thicknessCm)} ${unit}` : null;
   const detail = (input.detail ?? "").trim();
   return {
     code: input.code,
@@ -185,6 +207,7 @@ export type QrLabelDb = Pick<
 export async function loadQrLabels(
   database: QrLabelDb,
   codes: readonly string[],
+  locale: Locale = "ru",
 ): Promise<QrLabel[]> {
   if (codes.length === 0) return [];
   const where = { code: { in: [...codes] } };
@@ -280,7 +303,7 @@ export async function loadQrLabels(
       code: p.code,
       kind: "PIECE",
       ...p.stoneType,
-      detail: p.kind === "BROKEN" ? "Бой" : "Остаток",
+      detail: p.kind === "BROKEN" ? stockLabels[locale].pieceBroken : stockLabels[locale].pieceOffcut,
       lengthCm: p.boundingLengthMm,
       widthCm: p.boundingWidthMm,
       thicknessCm: th(p.thicknessMm, p.batchPattern?.thicknessMm, p.batch?.thicknessMm),
@@ -289,7 +312,7 @@ export async function loadQrLabels(
   const out: QrLabel[] = [];
   for (const c of codes) {
     const input = byCode.get(c);
-    if (input) out.push(formatQrLabel(input));
+    if (input) out.push(formatQrLabel(input, locale));
   }
   return out;
 }

@@ -25,6 +25,10 @@ import Button from "@/components/ui/Button";
 import Field, { inputClass } from "@/components/ui/Field";
 import Alert from "@/components/ui/Alert";
 import ClientPicker from "./ClientPicker";
+import { useLocale } from "@/lib/i18n/client";
+import bronDict from "@/i18n/bron";
+import common from "@/i18n/common";
+import salesLabels from "@/i18n/sales-labels";
 import type { ClientHit } from "@/app/prodazha/client-actions";
 
 export interface UnitOption {
@@ -75,6 +79,10 @@ export default function ReserveForm({
   stones: StoneGroup[];
   defaultDays: number;
 }) {
+  const locale = useLocale();
+  const t = bronDict[locale];
+  const c = common[locale];
+  const sl = salesLabels[locale];
   const [state, formAction, pending] = useActionState(
     createReservation,
     initialState,
@@ -105,15 +113,14 @@ export default function ReserveForm({
 
   const freeParts: string[] = [];
   if (batchOption?.freeSlabs != null)
-    freeParts.push(`плит ~${batchOption.freeSlabs}`);
+    freeParts.push(t.approxSlabs(batchOption.freeSlabs));
   if (batchOption?.freeAreaM2 != null)
-    freeParts.push(`≈${m2Fmt.format(batchOption.freeAreaM2)} м²`);
+    freeParts.push(`≈${m2Fmt.format(batchOption.freeAreaM2)} ${sl.m2}`);
 
   if (stones.length === 0) {
     return (
       <p className="text-ink-2">
-        Нет камня, доступного для брони: все плиты и остатки заняты, свободного
-        объёма в партиях нет.
+        {t.noStock}
       </p>
     );
   }
@@ -140,7 +147,7 @@ export default function ReserveForm({
   return (
     <form action={formAction} className="flex flex-col gap-4">
       {errorBanner.length > 0 && (
-        <Alert variant="danger" title="Бронь не оформлена">
+        <Alert variant="danger" title={t.errTitle}>
           {errorBanner.length === 1 ? (
             <p className="text-base font-semibold">{errorBanner[0]}</p>
           ) : (
@@ -155,10 +162,9 @@ export default function ReserveForm({
 
       {/* TZ §7: отказ брони не «глухой» — похожие AVAILABLE (не авто-бронь). */}
       {alternatives.length > 0 && (
-        <Alert variant="info" title="Похожие варианты в наличии">
+        <Alert variant="info" title={t.altTitle}>
           <p className="mb-2 text-sm text-ink-2">
-            Выбранный камень недоступен. Можно предложить клиенту другое — нажмите,
-            чтобы подставить в форму (бронь не создаётся сама).
+            {t.altBody}
           </p>
           <ul className="flex flex-col gap-1.5">
             {alternatives.map((a) => (
@@ -187,7 +193,7 @@ export default function ReserveForm({
       )}
 
       {/* ── Вид камня (клиентский фильтр — без name, не уходит на сервер) ── */}
-      <Field id="bron-stone" label={<>Вид камня <Req /></>}>
+      <Field id="bron-stone" label={<>{c.stoneType} <Req /></>}>
         <select
           id="bron-stone"
           className={inputClass}
@@ -198,7 +204,7 @@ export default function ReserveForm({
           }}
         >
           <option value="" disabled>
-            — выберите вид —
+            {t.pickType}
           </option>
           {stones.map((s) => (
             <option key={s.id} value={s.id}>
@@ -209,7 +215,7 @@ export default function ReserveForm({
       </Field>
 
       {stone && (
-        <Field id="bron-target" label={<>Что бронируем <Req /></>} error={e.target}>
+        <Field id="bron-target" label={<>{t.whatLabel} <Req /></>} error={e.target}>
           <select
             id="bron-target"
             name="target"
@@ -220,10 +226,10 @@ export default function ReserveForm({
             aria-describedby={e.target ? "bron-target-error" : undefined}
           >
             <option value="" disabled>
-              — выберите плиту, остаток или объём —
+              {t.pickTarget}
             </option>
             {stone.slabs.length > 0 && (
-              <optgroup label="Плиты">
+              <optgroup label={t.groupSlabs}>
                 {stone.slabs.map((o) => (
                   <option key={o.value} value={o.value}>
                     {o.label}
@@ -232,7 +238,7 @@ export default function ReserveForm({
               </optgroup>
             )}
             {stone.pieces.length > 0 && (
-              <optgroup label="Бой и остатки">
+              <optgroup label={t.groupPieces}>
                 {stone.pieces.map((o) => (
                   <option key={o.value} value={o.value}>
                     {o.label}
@@ -241,7 +247,7 @@ export default function ReserveForm({
               </optgroup>
             )}
             {stone.batches.length > 0 && (
-              <optgroup label="Объём из партии / узор">
+              <optgroup label={t.groupBatches}>
                 {stone.batches.map((o) => (
                   <option key={o.value} value={o.value} disabled={o.disabled}>
                     {o.label}
@@ -257,16 +263,15 @@ export default function ReserveForm({
       {isBatch && (
         <div className="rounded-card border border-amber/25 bg-amber-bg p-4">
           <p className="mb-3 text-sm text-amber">
-            Свободно под бронь:{" "}
-            {freeParts.length > 0 ? freeParts.join(" · ") : "нет данных"}. Укажите,
-            сколько плит бронируете — «свободно» уменьшится, факт остатка нет.
+            {t.freeForReserve}{" "}
+            {freeParts.length > 0 ? freeParts.join(" · ") : t.noData}
           </p>
           <div className="grid grid-cols-2 gap-3">
             <Field
               id="bron-qty-slabs"
               name="qtySlabs"
               inputMode="numeric"
-              label={<>Сколько плит <Req /></>}
+              label={<>{t.slabsHowMany} <Req /></>}
               placeholder="10"
               value={values.qtySlabs}
               onChange={(ev) => setValue("qtySlabs")(ev.target.value)}
@@ -276,8 +281,8 @@ export default function ReserveForm({
               id="bron-qty-area"
               name="qtyAreaM2"
               inputMode="decimal"
-              label="м²"
-              placeholder="55 или 12,5"
+              label={sl.m2}
+              placeholder="12,5"
               value={values.qtyAreaM2}
               onChange={(ev) => setValue("qtyAreaM2")(ev.target.value)}
               error={e.qtyAreaM2}
@@ -288,7 +293,7 @@ export default function ReserveForm({
 
       <div>
         <p className="mb-1 text-xs font-medium text-ink-2">
-          Клиент <Req />
+          {c.client} <Req />
         </p>
         <ClientPicker value={client} onChange={setClient} error={e.customerName} />
       </div>
@@ -298,8 +303,8 @@ export default function ReserveForm({
           id="bron-days"
           name="days"
           inputMode="numeric"
-          label="Срок, дней"
-          placeholder={`по умолчанию ${defaultDays}`}
+          label={t.daysLabel}
+          placeholder={t.daysPlaceholder(defaultDays)}
           value={values.days}
           onChange={(ev) => setValue("days")(ev.target.value)}
           error={e.days}
@@ -317,7 +322,7 @@ export default function ReserveForm({
           pending={pending}
           className="w-full md:w-auto"
         >
-          {pending ? "Бронирование…" : "Забронировать"}
+          {pending ? t.reserving : t.reserve}
         </Button>
       </div>
     </form>

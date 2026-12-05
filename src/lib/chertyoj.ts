@@ -111,7 +111,7 @@ export function renderChertyoj(vertices: Vertex[], opts: ChertyojOptions = {}): 
 
   // Uchlarga kichik belgilar / маркеры вершин.
   const dots = pts
-    .map((p) => `<circle cx="${fmt(p.x)}" cy="${fmt(p.y)}" r="3" fill="#1d4ed8"/>`)
+    .map((p) => `<circle cx="${fmt(p.x)}" cy="${fmt(p.y)}" r="3" fill="#8A5A14"/>`)
     .join("");
 
   // Har tomonning o'rta nuqtasidagi raqam yoki yozuv.
@@ -124,8 +124,9 @@ export function renderChertyoj(vertices: Vertex[], opts: ChertyojOptions = {}): 
       const text = escapeXml(opts.sideLabels?.[i] ?? String(i + 1));
       return (
         `<text x="${fmt(mx)}" y="${fmt(my)}" text-anchor="middle" ` +
-        `dominant-baseline="middle" font-family="sans-serif" font-size="13" ` +
-        `fill="#111827">${text}</text>`
+        `dominant-baseline="middle" font-family="sans-serif" font-size="14" ` +
+        `font-weight="600" fill="#1C1915" stroke="#F4F1EC" stroke-width="4" ` +
+        `paint-order="stroke">${text}</text>`
       );
     })
     .join("");
@@ -133,12 +134,13 @@ export function renderChertyoj(vertices: Vertex[], opts: ChertyojOptions = {}): 
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" ` +
     `viewBox="0 0 ${width} ${height}">` +
-    // Чертёж — это «лист бумаги»: своя светлая подложка. Без неё подписи
-    // сторон (#111827) пропадали на тёмном фоне приложения, а на печати и
-    // при отправке клиенту лист должен выглядеть одинаково.
-    `<rect x="0" y="0" width="${width}" height="${height}" rx="10" fill="#f2ead9"/>` +
-    `<polygon points="${pointsAttr}" fill="rgba(37,99,235,0.08)" ` +
-    `stroke="#1d4ed8" stroke-width="2" stroke-linejoin="round"/>` +
+    // Чертёж — это «лист бумаги»: своя светлая подложка (travertine), чтобы
+    // на печати и в карточке лист выглядел одинаково. Цвета — токены Onyx
+    // (ink, honey-soft, honey-ink): синего в интерфейсе нет (ТЗ №20 §2).
+    // Подпись стороны — с ободком цвета подложки: цифра читается поверх линии.
+    `<rect x="0" y="0" width="${width}" height="${height}" rx="10" fill="#F4F1EC"/>` +
+    `<polygon points="${pointsAttr}" fill="#F6EBD3" ` +
+    `stroke="#1C1915" stroke-width="2" stroke-linejoin="round"/>` +
     dots +
     labels +
     `</svg>`

@@ -7,17 +7,18 @@
 import Link from "next/link";
 import { getCapabilities } from "@/lib/session";
 import { visibleNavItems } from "@/components/nav-items";
+import { getLocale } from "@/lib/i18n/server";
+import common from "@/i18n/common";
 
 export default async function NoAccess() {
-  const caps = await getCapabilities();
-  const sections = visibleNavItems(caps);
+  const [caps, locale] = await Promise.all([getCapabilities(), getLocale()]);
+  const m = common[locale];
+  const sections = visibleNavItems(caps, locale);
 
   return (
     <div className="rounded-card border border-line bg-paper-2/60 p-6 text-center">
-      <h1 className="text-display font-semibold text-ink">Нет доступа</h1>
-      <p className="mt-2 text-base text-ink-2">
-        Эта страница доступна другой роли. Вам доступны разделы:
-      </p>
+      <h1 className="text-display font-semibold text-ink">{m.noAccess}</h1>
+      <p className="mt-2 text-base text-ink-2">{m.noAccessBody}</p>
 
       <ul className="mx-auto mt-5 flex max-w-md flex-col gap-2">
         {sections.map((section) => {
@@ -30,8 +31,8 @@ export default async function NoAccess() {
                 height={20}
                 className="shrink-0 text-gold-deep"
               />
-              <span className="font-semibold">{section.label}</span>
-              <span className="ml-auto text-sm text-ink-2">
+              <span className="shrink-0 font-semibold">{section.label}</span>
+              <span className="ml-auto text-right text-sm text-ink-2">
                 {section.description}
               </span>
             </>

@@ -9,6 +9,7 @@ import { getCapabilities, currentActorId } from "@/lib/session";
 import {
   ReservationError,
   cancelReservation,
+  extendReservation,
   findReservationAlternatives,
   reserveBatchVolume,
   reserveUnit,
@@ -19,6 +20,9 @@ import { strOf } from "@/lib/form";
 import { ensureFormError } from "@/lib/form-errors";
 import { db } from "@/lib/db";
 import { checkMinStockSafe } from "@/lib/min-stock-hook";
+import { getLocale } from "@/lib/i18n/server";
+import bronDict from "@/i18n/bron";
+import salesLabels from "@/i18n/sales-labels";
 
 export interface ReserveFormState {
   errors: Record<string, string>;
@@ -41,10 +45,13 @@ export async function createReservation(
 ): Promise<ReserveFormState> {
   // R2 — DEFENSE-IN-DEPTH: бронь доступна OWNER/MANAGER (canReserve). Прямой POST
   // склада/партнёра блокируется на сервере, не только скрытием UI.
+  const locale = await getLocale();
+  const t = bronDict[locale];
+  const formCheck = salesLabels[locale].formCheck;
   const caps = await getCapabilities();
   if (!caps.canReserve) {
     return {
-      errors: { form: "Нет доступа: бронь доступна менеджеру" },
+      errors: { form: t.errNoAccess },
       alternatives: emptyAlts(),
     };
   }
@@ -58,7 +65,7 @@ export async function createReservation(
   const errors: Record<string, string> = {};
   const [targetKind, targetId] = target.split(":", 2);
   if (!targetId || !["SLAB", "PIECE", "BATCH", "PATTERN"].includes(targetKind)) {
-    errors.target = "Выберите камень, объём партии или узор";
+    errors.target = t.errTarget;
   }
   // ТЗ №19 B2 — клиент из справочника (ТЗ №11): бронь попадает в его карточку.
   const clientId = str("clientId");
@@ -69,12 +76,12 @@ export async function createReservation(
       })
     : null;
   if (!client) {
-    errors.customerName = "Выберите клиента из справочника — анонимных броней не бывает";
+    errors.customerName = t.errClient;
   }
   const customerName = client?.name ?? "";
   const customerContact = client?.phone ?? null;
   if (daysRaw === undefined) {
-    errors.days = "Срок — целое число дней";
+    errors.days = t.errDays;
   }
 
   let qtySlabs: number | null = null;
@@ -83,24 +90,24 @@ export async function createReservation(
   if (isVolume) {
     const qs = parsePositiveInt(str("qtySlabs"));
     const qa = parsePositiveDecimal(str("qtyAreaM2"));
-    if (qs === undefined) errors.qtySlabs = "Целое число плит";
-    if (qa === undefined) errors.qtyAreaM2 = "Число, например 12,5";
+    if (qs === undefined) errors.qtySlabs = t.errSlabsInt;
+    if (qa === undefined) errors.qtyAreaM2 = t.errAreaNum;
     qtySlabs = qs ?? null;
     qtyAreaM2 = qa ?? null;
     // ТЗ №19 B2 — «Сколько плит» обязательно (м² — дополнительно).
     if (qtySlabs === null && !errors.qtySlabs) {
-      errors.qtySlabs = "Укажите, сколько плит бронируете";
+      errors.qtySlabs = salesLabels[locale].res.slabsHowMany;
     }
   }
 
   if (Object.keys(errors).length > 0) {
-    return { errors: ensureFormError(errors), alternatives: emptyAlts() };
+    return { errors: ensureFormError(errors, formCheck), alternatives: emptyAlts() };
   }
 
   const managerId = await currentActorId();
   if (!managerId) {
     return {
-      errors: { form: "Менеджер не найден — выполните заполнение базы (seed)" },
+      errors: { form: t.errManager },
       alternatives: emptyAlts(),
     };
   }
@@ -115,7 +122,7 @@ export async function createReservation(
             })
           : null;
       if (targetKind === "PATTERN" && !pattern) {
-        throw new ReservationError("NOT_FOUND", "Узор не найден — обновите страницу");
+        throw new ReservationError("NOT_FOUND", t.errPatternGone);
       }
       await reserveBatchVolume({
         batchId: pattern?.batchId ?? targetId,
@@ -127,6 +134,7 @@ export async function createReservation(
         customerContact,
         days: daysRaw ?? null,
         managerId,
+        locale,
       });
     } else {
       await reserveUnit({
@@ -137,18 +145,18 @@ export async function createReservation(
         clientId: client?.id ?? null,
         days: daysRaw ?? null,
         managerId,
+        locale,
       });
     }
   } catch (e) {
     if (e instanceof ReservationError) {
+      // Поле — из ReservationError.field (текст локализован, его не парсим).
       const field =
-        e.code === "VALIDATION" && e.message.includes("Срок")
-          ? "days"
-          : e.code === "VALIDATION" && e.message.includes("клиента")
-            ? "customerName"
-            : e.code === "VOLUME_EXCEEDED"
-              ? "qtySlabs"
-              : "form";
+        e.code === "VALIDATION" && e.field
+          ? e.field
+          : e.code === "VOLUME_EXCEEDED"
+            ? "qtySlabs"
+            : "form";
 
       // §7: only when the stone/volume is unavailable — suggest similar stock.
       // Failure itself is unchanged (no auto-reserve of an alternative).
@@ -166,6 +174,7 @@ export async function createReservation(
             unitId: targetId,
             // Match /poisk aa1b517 gate — never leak exact place/free if false.
             canSeeExactRemainder: caps.canSeeExactRemainder,
+            locale,
           });
         } catch {
           // Alternatives are best-effort; the refusal message still stands.
@@ -174,7 +183,7 @@ export async function createReservation(
       }
 
       return {
-        errors: ensureFormError({ [field]: e.message }),
+        errors: ensureFormError({ [field]: e.message }, formCheck),
         alternatives,
       };
     }
@@ -196,9 +205,11 @@ export async function createReservation(
 }
 
 export async function cancelReservationAction(formData: FormData): Promise<void> {
+  const locale = await getLocale();
+  const t = bronDict[locale];
   // R2 — DEFENSE-IN-DEPTH: снятие брони тоже требует canReserve (OWNER/MANAGER).
   if (!(await getCapabilities()).canReserve) {
-    redirect(`/bron?err=${encodeURIComponent("Нет доступа: бронь доступна менеджеру")}`);
+    redirect(`/bron?err=${encodeURIComponent(t.errNoAccess)}`);
   }
 
   const id = String(formData.get("reservationId") ?? "");
@@ -206,12 +217,12 @@ export async function cancelReservationAction(formData: FormData): Promise<void>
 
   const managerId = await currentActorId();
   if (!managerId) {
-    redirect(`/bron?err=${encodeURIComponent("Менеджер не найден (seed)")}`);
+    redirect(`/bron?err=${encodeURIComponent(t.errManager)}`);
   }
 
   let errMsg: string | null = null;
   try {
-    await cancelReservation(id, managerId);
+    await cancelReservation(id, managerId, locale);
   } catch (e) {
     if (e instanceof ReservationError) errMsg = e.message;
     else throw e;
@@ -221,4 +232,40 @@ export async function cancelReservationAction(formData: FormData): Promise<void>
   // ТЗ №20 C — бронь снята, остаток вырос: снять пометку «мало», если выше порога.
   await checkMinStockSafe({ reservationIds: [id] });
   redirect("/bron?cancelled=1");
+}
+
+/**
+ * «Продлить» на /bron: новый день срока из date-picker. Права — как у снятия
+ * (canReserve на входе; в lib — только её менеджер или владелец).
+ */
+export async function extendReservationAction(formData: FormData): Promise<void> {
+  const locale = await getLocale();
+  const t = bronDict[locale];
+  if (!(await getCapabilities()).canReserve) {
+    redirect(`/bron?err=${encodeURIComponent(t.errNoAccess)}`);
+  }
+
+  const id = String(formData.get("reservationId") ?? "");
+  if (!id) redirect("/bron");
+
+  const managerId = await currentActorId();
+  if (!managerId) {
+    redirect(`/bron?err=${encodeURIComponent(t.errManager)}`);
+  }
+
+  let errMsg: string | null = null;
+  try {
+    await extendReservation({
+      id,
+      byUserId: managerId,
+      newDate: String(formData.get("newDate") ?? ""),
+      locale,
+    });
+  } catch (e) {
+    if (e instanceof ReservationError) errMsg = e.message;
+    else throw e;
+  }
+
+  if (errMsg) redirect(`/bron?err=${encodeURIComponent(errMsg)}`);
+  redirect("/bron?extended=1");
 }

@@ -1,12 +1,8 @@
 // ТЗ №21 А2 — тип продажи/брони русской подписью, не кодом из базы.
-// Одна таблица для карточек клиента и объекта.
-const TARGET_TYPE_RU: Record<string, string> = {
-  SLAB: "Плита",
-  PIECE: "Бой / остаток",
-  BATCH_VOLUME: "Объём из партии",
-  PATTERN_VOLUME: "Узор",
-  WHOLE_BATCH: "Партия целиком",
-  SHOWROOM: "Шоу-рум",
-};
+// Одна таблица для карточек клиента и объекта. Подписи — src/i18n/sales-labels.ts.
 
-export const targetTypeRu = (t: string): string => TARGET_TYPE_RU[t] ?? t;
+import type { Locale } from "@/lib/i18n/locale";
+import salesLabels from "@/i18n/sales-labels";
+
+export const targetTypeRu = (t: string, locale: Locale = "ru"): string =>
+  salesLabels[locale].target[t] ?? t;

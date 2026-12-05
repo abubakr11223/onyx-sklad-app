@@ -9,7 +9,7 @@
 // данные для клиента даже не грузятся.
 //
 // Маршрут ВНЕ login-gate (gated-request.isProxyPublicPath: /k/*). Публичные
-// виды — ru / uz (cookie → язык браузера); сотруднику интерфейс по-русски.
+// виды — ru / uz (cookie → язык браузера); сотруднику — его язык (getLocale).
 // noindex — metadata.robots + заголовок X-Robots-Tag (next.config.ts).
 // Счётчик сканирований — только клиент и партнёр (stone-scans.ts).
 import type { Metadata } from "next";
@@ -18,7 +18,7 @@ import { cookies, headers } from "next/headers";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { DENY_ALL, capabilitiesFor } from "@/lib/permissions";
-import { findByCode, STONE_CODE_KIND_RU, type StoneCodeKind } from "@/lib/stone-code";
+import { findByCode, stoneCodeKindLabel, type StoneCodeKind } from "@/lib/stone-code";
 import {
   buildCardView,
   loadCardFacts,
@@ -37,23 +37,20 @@ import {
 } from "@/lib/public-i18n";
 import { recordScan } from "@/lib/stone-scans";
 import { recordPassiveView } from "@/lib/leads";
-import {
-  notifyPartnerLeadSafe,
-  VOLUME_REQUEST_ERROR_RU,
-  type VolumeRequestError,
-} from "@/lib/partners";
+import { notifyPartnerLeadSafe, volumeRequestErrorText } from "@/lib/partners";
+import { getLocale } from "@/lib/i18n/server";
+import kamen from "@/i18n/kamen";
+import common from "@/i18n/common";
 import { sendMessage } from "@/lib/telegram";
 import { formatTashkentDate } from "@/lib/datetime";
 import { formatPriceHint } from "@/lib/price-hint";
-import { requestLead } from "@/app/kamen/[id]/lead-actions";
 import LocaleSwitch from "@/components/public/LocaleSwitch";
 import CardLeadForm from "./CardLeadForm";
+import PartnerRequestForm, { type PartnerRequestTexts } from "./PartnerRequestForm";
 import SimilarStones from "./SimilarStones";
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
-import Alert from "@/components/ui/Alert";
-import Button, { buttonClass } from "@/components/ui/Button";
-import { inputClass } from "@/components/ui/Field";
+import { buttonClass } from "@/components/ui/Button";
 
 export const dynamic = "force-dynamic";
 
@@ -64,7 +61,11 @@ export async function generateMetadata({
 }: {
   params: Promise<Params>;
 }): Promise<Metadata> {
-  const { code } = await params;
+  const [{ code }, cookieStore, h] = await Promise.all([params, cookies(), headers()]);
+  const locale = resolvePublicLocale({
+    cookie: cookieStore.get(PUBLIC_LOCALE_COOKIE)?.value,
+    acceptLanguage: h.get("accept-language"),
+  });
   const hit = await findByCode(db, code).catch(() => null);
   const st = hit
     ? await db.stoneType
@@ -72,7 +73,7 @@ export async function generateMetadata({
         .catch(() => null)
     : null;
   return {
-    title: st ? `${st.name} — Onyx` : "Камень по коду — Onyx",
+    title: st ? `${st.name} — Onyx` : kamen[locale].byCode.metaTitle,
     // §9.3 — публичные страницы закрыты от поисковиков.
     robots: { index: false, follow: false },
   };
@@ -162,27 +163,30 @@ function Facts({ view, t }: { view: CardView; t: PublicDict }) {
   );
 }
 
-function StaffBlock({ view }: { view: StaffCardView }) {
+function StaffBlock({ view, locale }: { view: StaffCardView; locale: PublicLocale }) {
   const a = view.actions;
+  const km = kamen[locale];
+  const m = km.byCode;
+  const c = common[locale];
   return (
     <>
       <Card className="mt-4">
-        <h2 className="text-xl font-semibold text-ink">Склад</h2>
+        <h2 className="text-xl font-semibold text-ink">{m.warehouse}</h2>
         <p className="mt-2 text-sm text-ink-2">
-          Свободно:{" "}
+          {m.free}{" "}
           <span className="tnum font-semibold text-ink">
-            {view.freeSlabs} пл. · {m2Fmt.format(view.freeAreaM2)} м²
+            {km.card.slabsAbbr(view.freeSlabs)} · {m2Fmt.format(view.freeAreaM2)} {c.m2}
           </span>
           {view.freePieces > 0 && (
             <>
               {" "}
-              · бой/остатки: <span className="tnum font-semibold text-ink">{view.freePieces}</span>
+              · {m.pieces} <span className="tnum font-semibold text-ink">{view.freePieces}</span>
             </>
           )}
         </p>
         {view.location && (
           <p className="mt-1 text-sm text-ink-2">
-            <span className="text-ink-2">Локация:</span> {view.location}
+            <span className="text-ink-2">{m.location}</span> {view.location}
           </p>
         )}
 
@@ -191,11 +195,11 @@ function StaffBlock({ view }: { view: StaffCardView }) {
             <table className="onyx-table">
               <thead>
                 <tr>
-                  <th className="py-2 pl-3 font-medium">Узор / партия</th>
-                  <th className="py-2 pl-3 text-right font-medium">Плит</th>
-                  <th className="py-2 pl-3 text-right font-medium">м²</th>
-                  <th className="py-2 pl-3 text-right font-medium">В брони</th>
-                  <th className="py-2 px-3 font-medium">Где</th>
+                  <th className="py-2 pl-3 font-medium">{m.thPattern}</th>
+                  <th className="py-2 pl-3 text-right font-medium">{m.thSlabs}</th>
+                  <th className="py-2 pl-3 text-right font-medium">{c.m2}</th>
+                  <th className="py-2 pl-3 text-right font-medium">{m.thHeld}</th>
+                  <th className="py-2 px-3 font-medium">{m.thWhere}</th>
                 </tr>
               </thead>
               <tbody>
@@ -209,7 +213,7 @@ function StaffBlock({ view }: { view: StaffCardView }) {
                     <td className="tnum py-2 pl-3 text-right">{m2Fmt.format(r.freeAreaM2)}</td>
                     <td className="tnum py-2 pl-3 text-right text-ink-2">
                       {r.heldSlabs > 0 || r.heldAreaM2 > 0
-                        ? `${r.heldSlabs} пл. / ${m2Fmt.format(r.heldAreaM2)} м²`
+                        ? `${km.card.slabsAbbr(r.heldSlabs)} / ${m2Fmt.format(r.heldAreaM2)} ${c.m2}`
                         : "—"}
                     </td>
                     <td className="py-2 px-3 text-ink-2">{r.location}</td>
@@ -221,68 +225,69 @@ function StaffBlock({ view }: { view: StaffCardView }) {
         )}
 
         <h3 className="mt-4 text-sm font-semibold text-ink">
-          Брони: <span className="tnum">{view.activeReservations}</span>
+          {m.reservations} <span className="tnum">{view.activeReservations}</span>
         </h3>
         {view.reservations.length > 0 ? (
           <ul className="mt-1 space-y-1 text-sm text-ink-2">
             {view.reservations.map((r) => (
               <li key={r.id}>
-                <span className="font-medium text-ink">{r.customerName}</span> · {r.what} · до{" "}
-                {formatTashkentDate(r.expiresAt)} · {r.managerName}
+                <span className="font-medium text-ink">{r.customerName}</span> · {r.what} ·{" "}
+                {m.until(formatTashkentDate(r.expiresAt))} · {r.managerName}
               </li>
             ))}
           </ul>
         ) : view.activeReservations > 0 ? (
-          <p className="mt-1 text-sm text-ink-2">Брони других менеджеров — детали у них.</p>
+          <p className="mt-1 text-sm text-ink-2">{m.othersReservations}</p>
         ) : null}
 
         {view.priceHint && (
           <p className="mt-4 text-sm text-ink-2">
-            <span className="text-ink-2">Ориентир цены:</span>{" "}
+            <span className="text-ink-2">{m.priceHint}</span>{" "}
             <span className="tnum font-semibold text-ink">
-              {formatPriceHint(view.priceHint.uzsM2, view.priceHint.usdM2)}
+              {formatPriceHint(view.priceHint.uzsM2, view.priceHint.usdM2, locale)}
             </span>
           </p>
         )}
 
         <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-sm">
           <Link href={a.fullCardHref} className="font-semibold text-gold-deep underline">
-            Полная карточка вида
+            {m.fullCard}
           </Link>
           {a.reservationsHref && (
             <Link href={a.reservationsHref} className="font-semibold text-gold-deep underline">
-              Все брони
+              {m.allReservations}
             </Link>
           )}
           {a.historyHref && (
             <Link href={a.historyHref} className="font-semibold text-gold-deep underline">
-              История
+              {m.history}
             </Link>
           )}
         </div>
       </Card>
 
-      {(a.sellHref || a.reserveHref || a.showroomHref || a.collectionHref) && (
+      {/* W1-C — камень на витрине: «Продать» уже стоит наверху карточки. */}
+      {((a.sellHref && !a.sellFromShowroom) || a.reserveHref || a.showroomHref || a.collectionHref) && (
         <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-          {a.sellHref && (
+          {a.sellHref && !a.sellFromShowroom && (
             <Link href={a.sellHref} className={buttonClass("primary", "md", "w-full sm:w-auto")}>
-              Продать
+              {m.sell}
             </Link>
           )}
           {a.reserveHref && (
             <Link href={a.reserveHref} className={buttonClass("secondary", "md", "w-full sm:w-auto")}>
-              Забронировать
+              {m.reserve}
             </Link>
           )}
           {a.showroomHref && (
             <Link href={a.showroomHref} className={buttonClass("secondary", "md", "w-full sm:w-auto")}>
-              В шоу-рум
+              {m.toShowroom}
             </Link>
           )}
           {/* ТЗ №20 I (§10.3) — «В подборку»: выбрать свою подборку или создать. */}
           {a.collectionHref && (
             <Link href={a.collectionHref} className={buttonClass("secondary", "md", "w-full sm:w-auto")}>
-              В подборку
+              {m.toCollection}
             </Link>
           )}
         </div>
@@ -291,8 +296,55 @@ function StaffBlock({ view }: { view: StaffCardView }) {
   );
 }
 
-function first(v: string | string[] | undefined): string | undefined {
-  return Array.isArray(v) ? v[0] : v;
+// Тексты партнёрской заявки, которых нет в public-i18n (ответ о наличии
+// по §6.8 шаг 4, «текстуры нет»). Ошибки полей — volumeRequestErrorText.
+const NO_TEXTURE: Record<PublicLocale, string> = {
+  ru: "Текстуры для 3D у этого камня пока нет — попросите в заявке.",
+  uz: "Bu tosh uchun 3D tekstura hozircha yo‘q — arizada so‘rang.",
+};
+const TEXTURE_FILE_MISSING: Record<PublicLocale, string> = {
+  ru: "Файл сейчас недоступен — попросите текстуру в заявке, менеджер пришлёт.",
+  uz: "Fayl hozir mavjud emas — arizada so‘rang, menejer yuboradi.",
+};
+const REQUEST_OK: Record<PublicLocale, { enough: string; short: string }> = {
+  ru: {
+    enough: "Есть в наличии. Заявка у менеджера — он свяжется с вами.",
+    short: "Столько сейчас нет. Заявка принята — менеджер свяжется и предложит варианты.",
+  },
+  uz: {
+    enough: "Omborda bor. Ariza menejerda — u siz bilan bog‘lanadi.",
+    short: "Hozir buncha yo‘q. Ariza qabul qilindi — menejer bog‘lanib, variant taklif qiladi.",
+  },
+};
+
+function partnerRequestTexts(t: PublicDict, locale: PublicLocale): PartnerRequestTexts {
+  const fieldErrors = Object.fromEntries(
+    (["volume", "slabs", "area", "due", "site", "note"] as const).map((k) => [
+      k,
+      volumeRequestErrorText(k, locale)!,
+    ]),
+  );
+  return {
+    slabs: t.slabsShort,
+    m2: t.m2,
+    site: t.siteLabel,
+    sitePlaceholder: t.sitePlaceholder,
+    due: t.dueLabel,
+    comment: t.comment,
+    commentPlaceholder: t.commentPlaceholder,
+    submit: t.submit,
+    sending: t.sending,
+    myLeads: t.myLeads,
+    okEnough: REQUEST_OK[locale].enough,
+    okShort: REQUEST_OK[locale].short,
+    okPlain: t.leadOk,
+    errors: {
+      ...fieldErrors,
+      volume: t.volumeRequired,
+      failed: t.errFailed,
+    },
+    errFallback: t.partnerLeadErr,
+  };
 }
 
 export default async function StoneByCodePage({
@@ -313,10 +365,11 @@ export default async function StoneByCodePage({
   const caps = user
     ? capabilitiesFor(user.role, { canSeePurchasePrice: user.canSeePurchasePrice })
     : DENY_ALL;
-  // Сотруднику — всегда русский (интерфейс персонала не переводится).
+  // Сотруднику — язык интерфейса сотрудника (cookie → User.locale), публичным
+  // видам — cookie → язык браузера.
   const locale: PublicLocale =
     viewer === "staff"
-      ? "ru"
+      ? await getLocale()
       : resolvePublicLocale({
           cookie: cookieStore.get(PUBLIC_LOCALE_COOKIE)?.value,
           acceptLanguage: h.get("accept-language"),
@@ -325,7 +378,7 @@ export default async function StoneByCodePage({
 
   const hit = await findByCode(db, code);
   const facts = hit
-    ? await loadCardFacts(db, hit, { viewer, caps, actorId: user?.id ?? null })
+    ? await loadCardFacts(db, hit, { viewer, caps, actorId: user?.id ?? null, locale })
     : null;
 
   if (!hit || !facts) {
@@ -341,7 +394,7 @@ export default async function StoneByCodePage({
           <p className="mt-2 text-sm text-ink-2">{t.notFoundBody}</p>
           {viewer === "staff" && (
             <Link href="/poisk" className={buttonClass("secondary", "md", "mt-4")}>
-              Открыть «Поиск»
+              {kamen[locale].byCode.openSearch}
             </Link>
           )}
         </div>
@@ -349,7 +402,7 @@ export default async function StoneByCodePage({
     );
   }
 
-  const view = buildCardView(facts, viewer, caps);
+  const view = buildCardView(facts, viewer, caps, locale);
   const back = `/k/${facts.code}`;
 
   // §9.3 — счётчик (клиент и партнёр; сотрудник не считается). Не роняет.
@@ -365,16 +418,17 @@ export default async function StoneByCodePage({
     }
   }
 
-  const leadOk = first(sp.lead) === "ok";
-  const leadErr = first(sp.leadErr);
+  // /api/texture вернул сюда: файла текстуры нет в хранилище.
+  const textureMissing = sp.tex === "missing";
   const kLabel = kindLabel(view.kind, t);
-  const staffKind = viewer === "staff" && view.kind !== "STONE_TYPE" ? STONE_CODE_KIND_RU[view.kind] : null;
+  const staffKind =
+    viewer === "staff" && view.kind !== "STONE_TYPE" ? stoneCodeKindLabel(view.kind, locale) : null;
 
   return (
     <main lang={htmlLangOf(locale)} className="mx-auto max-w-2xl px-4 pb-12 pt-4 sm:p-8">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs font-medium text-ink-2">
-          {viewer === "staff" ? "Onyx · карточка по коду" : t.brand}
+          {viewer === "staff" ? kamen[locale].byCode.eyebrow : t.brand}
         </p>
         {viewer !== "staff" && <LocaleSwitch locale={locale} back={back} t={t} />}
       </div>
@@ -395,11 +449,29 @@ export default async function StoneByCodePage({
         )}
       </header>
 
+      {/* W1-C — продажа по QR в шоу-руме: менеджер отсканировал камень на
+          витрине — главная кнопка сразу под названием. Ведёт в существующий
+          диалог «Продать из шоу-рума» (/shourum?sell=…). Клиент, партнёр и
+          роли без canSell этой кнопки не видят (sellHref = null). */}
+      {view.viewer === "staff" && view.actions.sellFromShowroom && view.actions.sellHref && (
+        <Link
+          href={view.actions.sellHref}
+          className={buttonClass("primary", "md", "mt-4 w-full sm:w-auto")}
+        >
+          {kamen[locale].byCode.sell}
+        </Link>
+      )}
+
       {/* ТЗ №20 J (§11.3) — «Показать в интерьере» (есть текстура для 3D). */}
       {view.has3d && (
         <Link
           href={`/k/${view.code}/3d`}
-          className={buttonClass("primary", "md", "mt-4 w-full sm:w-auto")}
+          className={buttonClass(
+            // Одна главная кнопка на экран: при «Продать» (W1-C) 3D — вторичная.
+            view.viewer === "staff" && view.actions.sellFromShowroom ? "secondary" : "primary",
+            "md",
+            "mt-4 w-full sm:w-auto",
+          )}
         >
           {t.show3d}
         </Link>
@@ -458,22 +530,34 @@ export default async function StoneByCodePage({
         </Card>
       )}
 
-      {/* ТЗ №20 J (§11.2) — «Скачать текстуру для 3D»: партнёр и сотрудник. */}
+      {/* ТЗ №20 J (§11.2) — «Скачать текстуру для 3D»: партнёр и сотрудник.
+          Партнёру и при отсутствии текстуры — прямо: файла пока нет. */}
       {view.viewer !== "client" && view.textureDownloads.length > 0 && (
-        <Card className="mt-4">
+        <Card className="mt-4" id="texture">
           <h2 className="text-xl font-semibold text-ink">{t.downloadTexture}</h2>
           <p className="mt-1 text-sm text-ink-2">{t.downloadTextureHint}</p>
-          <div className="mt-3 flex flex-wrap gap-2">
+          {textureMissing && (
+            <p role="alert" className="mt-2 text-sm font-medium text-danger">
+              {TEXTURE_FILE_MISSING[locale]}
+            </p>
+          )}
+          <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             {view.textureDownloads.map((d) => (
-              <a key={d.code} href={d.href} className={buttonClass("secondary", "sm")}>
+              <a key={d.code} href={d.href} className={buttonClass("secondary", "md", "w-full sm:w-auto")}>
                 {view.textureDownloads.length > 1 ? `ZIP · ${d.label}` : "ZIP"}
               </a>
             ))}
           </div>
         </Card>
       )}
+      {view.viewer === "partner" && view.textureDownloads.length === 0 && (
+        <Card className="mt-4" id="texture">
+          <h2 className="text-xl font-semibold text-ink">{t.downloadTexture}</h2>
+          <p className="mt-1 text-sm text-ink-2">{NO_TEXTURE[locale]}</p>
+        </Card>
+      )}
 
-      {view.viewer === "staff" && <StaffBlock view={view} />}
+      {view.viewer === "staff" && <StaffBlock view={view} locale={locale} />}
 
       {/* ТЗ №20 I (§10.2) — до 6 похожих в наличии (во всех трёх видах). */}
       <SimilarStones stoneTypeId={facts.stoneTypeId} viewer={viewer} locale={locale} />
@@ -508,60 +592,17 @@ export default async function StoneByCodePage({
         </Card>
       )}
 
-      {/* Партнёр: «Заявка на объём» — тот же поток, что в /kamen (A1); часть L
-          расширит его (закреплённый менеджер, «Мои заявки»). */}
+      {/* ТЗ §6.8 / ТЗ №20 L (§13.2) — «Заявка на объём»: ответ о наличии,
+          ошибки без потери введённого (PartnerRequestForm). */}
       {view.viewer === "partner" && (
         <Card className="mt-4" id="zayavka">
           <h2 className="text-xl font-semibold text-ink">{t.volumeRequest}</h2>
           <p className="mt-1 text-sm text-ink-2">{t.volumeRequestHint}</p>
-          {leadOk && (
-            <Alert variant="success" className="mt-3">
-              {t.leadOk}{" "}
-              <Link href="/moi-zayavki" className="font-semibold underline">
-                {t.myLeads}
-              </Link>
-            </Alert>
-          )}
-          {leadErr && (
-            // Код ошибки → текст (из ссылки показываем только известные коды).
-            <Alert variant="danger" className="mt-3">
-              {leadErr === "volume"
-                ? t.volumeRequired
-                : leadErr in VOLUME_REQUEST_ERROR_RU && locale === "ru"
-                  ? VOLUME_REQUEST_ERROR_RU[leadErr as VolumeRequestError]
-                  : t.partnerLeadErr}
-            </Alert>
-          )}
-          <form action={requestLead} className="mt-3 flex flex-col gap-3">
-            <input type="hidden" name="stoneTypeId" value={view.stoneTypeId} />
-            <input type="hidden" name="stoneCode" value={view.code} />
-            <input type="hidden" name="next" value={back} />
-            <div className="grid grid-cols-2 gap-2">
-              <label className="flex flex-col gap-1 text-sm font-semibold text-ink">
-                {t.slabsShort}
-                <input name="requestedSlabs" inputMode="numeric" placeholder="10" className={inputClass + " tnum"} />
-              </label>
-              <label className="flex flex-col gap-1 text-sm font-semibold text-ink">
-                {t.m2}
-                <input name="requestedAreaM2" inputMode="decimal" placeholder="12,5" className={inputClass + " tnum"} />
-              </label>
-            </div>
-            <label className="flex flex-col gap-1 text-sm font-semibold text-ink">
-              {t.siteLabel}
-              <input name="siteText" maxLength={200} placeholder={t.sitePlaceholder} className={inputClass} />
-            </label>
-            <label className="flex flex-col gap-1 text-sm font-semibold text-ink">
-              {t.dueLabel}
-              <input name="dueDate" type="date" className={inputClass} />
-            </label>
-            <label className="flex flex-col gap-1 text-sm font-semibold text-ink">
-              {t.comment}
-              <textarea name="note" rows={2} maxLength={1000} placeholder={t.commentPlaceholder} className={inputClass + " py-2"} />
-            </label>
-            <Button type="submit" className="w-full sm:w-auto">
-              {t.submit}
-            </Button>
-          </form>
+          <PartnerRequestForm
+            stoneTypeId={view.stoneTypeId}
+            stoneCode={view.code}
+            t={partnerRequestTexts(t, locale)}
+          />
         </Card>
       )}
     </main>

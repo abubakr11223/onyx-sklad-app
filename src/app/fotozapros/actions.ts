@@ -18,20 +18,23 @@ import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { getCapabilities } from "@/lib/session";
 import { bulkCloseWhere, parseBulkCloseForm } from "./bulk-close";
+import { getLocale } from "@/lib/i18n/server";
+import fotozapros from "@/i18n/fotozapros";
 
 export async function closePhotoRequest(formData: FormData): Promise<void> {
   const id = String(formData.get("id") ?? "").trim();
+  const m = fotozapros[await getLocale()];
 
   // Defense-in-depth: zaprosni yopish — canRequestPhoto (OWNER/MANAGER). Skladchi
   // fotolaydi, ammo zaprosni menejer yopadi. To'g'ridan-to'g'ri POST bloklanadi.
   if (!(await getCapabilities()).canRequestPhoto) {
     redirect(
-      `/fotozapros?closeErr=${encodeURIComponent("Нет доступа: закрытие запроса доступно менеджеру")}`,
+      `/fotozapros?closeErr=${encodeURIComponent(m.errDenied)}`,
     );
   }
 
   if (!id) {
-    redirect(`/fotozapros?closeErr=${encodeURIComponent("Не указан запрос")}`);
+    redirect(`/fotozapros?closeErr=${encodeURIComponent(m.errNotFound)}`);
   }
 
   // Faqat PENDING → DONE (idempotent: allaqachon DONE/CANCELLED bo'lsa updateMany
@@ -51,13 +54,15 @@ export async function closePhotoRequest(formData: FormData): Promise<void> {
 export async function bulkClosePhotoRequests(
   formData: FormData,
 ): Promise<void> {
+  const locale = await getLocale();
+  const m = fotozapros[locale];
   if (!(await getCapabilities()).canRequestPhoto) {
     redirect(
-      `/fotozapros?closeErr=${encodeURIComponent("Нет доступа: закрытие запроса доступно менеджеру")}`,
+      `/fotozapros?closeErr=${encodeURIComponent(m.errDenied)}`,
     );
   }
 
-  const parsed = parseBulkCloseForm(formData);
+  const parsed = parseBulkCloseForm(formData, locale);
   if (!parsed.ok) {
     redirect(`/fotozapros?closeErr=${encodeURIComponent(parsed.error)}`);
   }

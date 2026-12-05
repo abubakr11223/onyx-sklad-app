@@ -2,9 +2,10 @@
 // currency (CONTRACT: UZS | USD). Never invent «сум» for USD or legacy rows.
 
 import {
-  CURRENCY_LABEL,
+  currencyLabel,
   type SaleCurrency,
 } from "@/lib/validators/sale-payment";
+import type { Locale } from "@/lib/i18n/locale";
 
 const SALE_CURRENCIES = new Set<string>(["UZS", "USD"]);
 
@@ -20,11 +21,12 @@ export function formatSaleListPrice(
   price: { toString(): string } | null | undefined,
   currency: string | null | undefined,
   fmt: Intl.NumberFormat,
+  locale: Locale = "ru",
 ): string | null {
   if (price == null) return null;
   const amount = fmt.format(Number(price.toString()));
   if (currency && SALE_CURRENCIES.has(currency)) {
-    return `${amount} ${CURRENCY_LABEL[currency as SaleCurrency]}`;
+    return `${amount} ${currencyLabel(currency as SaleCurrency, locale)}`;
   }
   return amount;
 }

@@ -19,10 +19,17 @@ import StoneViewer3D from "@/components/three/StoneViewer3D";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Шоу-рум 3D — Onyx",
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const [cookieStore, h] = await Promise.all([cookies(), headers()]);
+  const locale = resolvePublicLocale({
+    cookie: cookieStore.get(PUBLIC_LOCALE_COOKIE)?.value,
+    acceptLanguage: h.get("accept-language"),
+  });
+  return {
+    title: publicDict(locale).showroom3dMetaTitle,
+    robots: { index: false, follow: false },
+  };
+}
 
 const MAX_UNITS = 100;
 

@@ -63,17 +63,21 @@ describe("IntakeForm — ТЗ №22 авто-площадь", () => {
     const { container, getByText } = renderForm();
     await flush();
     const area = container.querySelector<HTMLInputElement>("#areaTotalM2")!;
-    expect(area.placeholder).toBe("посчитается автоматически");
+    expect(area.placeholder).toBe("авто");
     type(container.querySelector("#slabsTotal")!, "40");
     expect(area.value).toBe("");
     getByText("Укажите количество и размер — площадь посчитается сама");
     type(container.querySelector("#lengthMm")!, "280");
     expect(area.value).toBe("");
     type(container.querySelector("#widthMm")!, "160");
-    expect(area.value).toBe("179,20");
+    // W7-A B1 — поле пустое (= авто), расчёт — подсказкой в нём.
+    expect(area.value).toBe("");
+    expect(area.placeholder).toBe("179,20");
     getByText("Посчитано: 40 × 280 × 160 см = 179,20 м²");
+    getByText(/можно поправить вручную/);
     type(container.querySelector("#slabsTotal")!, "50");
-    expect(area.value).toBe("224,00");
+    expect(area.value).toBe("");
+    expect(area.placeholder).toBe("224,00");
     expect(container.querySelector<HTMLInputElement>('input[name="areaManual"]')!.value).toBe("0");
   });
 
@@ -91,10 +95,16 @@ describe("IntakeForm — ТЗ №22 авто-площадь", () => {
     expect(area.value).toBe("175");
     getByText(/По размерам выходит 210,00 м²/);
     fireEvent.click(getByText("Пересчитать"));
-    expect(area.value).toBe("210,00");
+    expect(area.value).toBe("");
+    expect(area.placeholder).toBe("210,00");
+    // W7-A B1 — стёрли поле: остаётся пустым (= авто), не прыгает обратно в
+    // расчёт; набранное потом — ровно то, что набрали.
     type(area, "100");
     type(area, "");
-    expect(area.value).toBe("210,00");
+    expect(area.value).toBe("");
+    expect(container.querySelector<HTMLInputElement>('input[name="areaManual"]')!.value).toBe("0");
+    type(area, "52,75");
+    expect(area.value).toBe("52,75");
   });
 
   it("старый черновик с введённой площадью остаётся ручным", async () => {
@@ -128,20 +138,27 @@ describe("IntakeForm — ТЗ №22 авто-площадь", () => {
     expect(patArea.value).toBe("");
     type(container.querySelector("#patLength-0")!, "280");
     type(container.querySelector("#patWidth-0")!, "160");
-    expect(patArea.value).toBe("13,44");
+    expect(patArea.value).toBe("");
+    expect(patArea.placeholder).toBe("13,44");
     getByText("авто");
-    fireEvent.click(getByText("+ Добавить узор"));
+    fireEvent.click(getByText("+ Ещё узор"));
     const patArea1 = container.querySelector<HTMLInputElement>("#patArea-1")!;
+    // W7-A — новый узор берёт размер предыдущего.
+    expect(container.querySelector<HTMLInputElement>("#patLength-1")!.value).toBe("280");
+    expect(container.querySelector<HTMLInputElement>("#patWidth-1")!.value).toBe("160");
     type(container.querySelector("#patSlabs-1")!, "2");
     type(container.querySelector("#patLength-1")!, "100");
     type(container.querySelector("#patWidth-1")!, "100");
-    expect(patArea1.value).toBe("2,00");
+    expect(patArea1.value).toBe("");
+    expect(patArea1.placeholder).toBe("2,00");
     type(patArea, "13");
     type(container.querySelector("#patSlabs-0")!, "4");
     expect(patArea.value).toBe("13");
-    expect(patArea1.value).toBe("2,00");
+    expect(patArea1.placeholder).toBe("2,00");
     expect(container.querySelector<HTMLInputElement>("#areaTotalM2")!.value).toBe("15,00");
+    getByText("Всего: 6 пл. · 15,00 м²");
     fireEvent.click(getByText("пересчитать"));
-    expect(patArea.value).toBe("17,92");
+    expect(patArea.value).toBe("");
+    expect(patArea.placeholder).toBe("17,92");
   });
 });

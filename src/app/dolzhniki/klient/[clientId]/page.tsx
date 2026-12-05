@@ -8,22 +8,25 @@ import { db } from "@/lib/db";
 import { currentActorId, getCapabilities } from "@/lib/session";
 import { formatTashkentDate, todayTashkentISO } from "@/lib/datetime";
 import {
-  formatMoneyCents,
   loadClientOpenDebts,
   planClientPayment,
   toCents,
   PAY_METHODS,
-  PAY_METHOD_LABEL,
   type PayCurrency,
 } from "@/lib/payments";
+import { formatDebtMoney } from "@/lib/debts-ui";
 import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import Alert from "@/components/ui/Alert";
 import Button from "@/components/ui/Button";
 import { inputClass } from "@/components/ui/Field";
 import { applyClientPaymentAction } from "../../actions";
+import { getLocale } from "@/lib/i18n/server";
+import dolzhniki from "@/i18n/dolzhniki";
 
-export const metadata: Metadata = { title: "Платёж клиента — Onyx" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: dolzhniki[await getLocale()].client.metaTitle };
+}
 export const dynamic = "force-dynamic";
 
 type SP = Record<string, string | string[] | undefined>;
@@ -45,9 +48,15 @@ export default async function ClientPaymentPage({
       </main>
     );
   }
+  const locale = await getLocale();
+  const td = dolzhniki[locale];
+  const t = td.client;
   const { clientId } = await params;
   const sp = await searchParams;
   const currency: PayCurrency = first(sp.currency) === "USD" ? "USD" : "UZS";
+  // Те же цифры, что formatMoneyCents (payments.ts), но с «сум» на языке.
+  const formatMoneyCents = (cents: number, cur: PayCurrency) =>
+    formatDebtMoney((cents / 100).toFixed(2), cur, locale);
   const totalRaw = first(sp.total).replace(/\s/g, "").replace(",", ".");
   const total = totalRaw ? Number(totalRaw) : null;
   const err = first(sp.err);
@@ -66,7 +75,7 @@ export default async function ClientPaymentPage({
     : [];
   const totalDebt = debts.reduce((s, d) => s + d.remainingCents, 0);
   const plan =
-    total !== null && Number.isFinite(total) ? planClientPayment(debts, toCents(total)) : null;
+    total !== null && Number.isFinite(total) ? planClientPayment(debts, toCents(total), locale) : null;
   const planned = new Map(
     plan && plan.ok ? plan.lines.map((l) => [l.debtId, l.amountCents]) : [],
   );
@@ -74,11 +83,11 @@ export default async function ClientPaymentPage({
   return (
     <main className="max-w-xl p-4 pb-12 md:p-6 xl:p-8">
       <Link href="/dolzhniki" className="text-sm text-honey-ink hover:underline">
-        ← Должники
+        {t.back}
       </Link>
-      <h1 className="mt-2 text-display font-semibold text-ink">Платёж клиента</h1>
+      <h1 className="mt-2 text-display font-semibold text-ink">{t.title}</h1>
       {!client ? (
-        <Alert variant="danger" title="Клиент не найден" />
+        <Alert variant="danger" title={t.notFound} />
       ) : (
         <>
           <p className="mt-1 text-ink-2">
@@ -94,29 +103,29 @@ export default async function ClientPaymentPage({
                   (c === currency ? "border-honey bg-honey-soft font-semibold" : "border-line")
                 }
               >
-                {c === "UZS" ? "сум" : "$"}
+                {c === "UZS" ? t.curSom : "$"}
               </Link>
             ))}
           </div>
 
           {err && (
-            <Alert variant="danger" title="Платёж не внесён" className="mt-3">
+            <Alert variant="danger" title={t.errTitle} className="mt-3">
               <p>{err}</p>
             </Alert>
           )}
 
           {debts.length === 0 ? (
-            <p className="mt-4 text-ink-2">Открытых долгов в этой валюте нет.</p>
+            <p className="mt-4 text-ink-2">{t.noDebts}</p>
           ) : (
             <>
               <p className="tnum mt-3 text-sm text-ink-2">
-                Долгов: {debts.length} · всего {formatMoneyCents(totalDebt, currency)}
+                {t.summary(debts.length, formatMoneyCents(totalDebt, currency))}
               </p>
               {/* Шаг 1 — сумма: раскладка считается от старого долга к новому. */}
               <form method="get" className="mt-3 flex flex-wrap items-end gap-2">
                 <input type="hidden" name="currency" value={currency} />
                 <label className="flex flex-col gap-0.5 text-sm text-ink-2">
-                  Клиент принёс
+                  {t.brought}
                   <input
                     name="total"
                     inputMode="decimal"
@@ -126,7 +135,7 @@ export default async function ClientPaymentPage({
                   />
                 </label>
                 <Button type="submit" variant="secondary" size="sm">
-                  Разложить
+                  {t.allocate}
                 </Button>
               </form>
               {plan && !plan.ok && (
@@ -143,13 +152,15 @@ export default async function ClientPaymentPage({
                       {debts.map((d) => (
                         <li key={d.debtId} className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-sm text-ink">
-                            продажа {formatTashkentDate(d.soldAt)} · остаток{" "}
-                            {formatMoneyCents(d.remainingCents, currency)}
+                            {t.debtRow(
+                              formatTashkentDate(d.soldAt),
+                              formatMoneyCents(d.remainingCents, currency),
+                            )}
                           </span>
                           <input
                             name={`alloc_${d.debtId}`}
                             inputMode="decimal"
-                            aria-label={`Сумма на долг от ${formatTashkentDate(d.soldAt)}`}
+                            aria-label={t.amountAria(formatTashkentDate(d.soldAt))}
                             defaultValue={((planned.get(d.debtId) ?? 0) / 100).toString()}
                             className={inputClass + " tnum w-36"}
                           />
@@ -160,7 +171,7 @@ export default async function ClientPaymentPage({
                       {plan.lines
                         .map(
                           (l) =>
-                            `${formatTashkentDate(debts.find((d) => d.debtId === l.debtId)!.soldAt)} — ${formatMoneyCents(l.amountCents, currency)} ${l.leftCents === 0 ? "(закрыт)" : `(остаток ${formatMoneyCents(l.leftCents, currency)})`}`,
+                            `${formatTashkentDate(debts.find((d) => d.debtId === l.debtId)!.soldAt)} — ${formatMoneyCents(l.amountCents, currency)} ${l.leftCents === 0 ? t.closed : t.left(formatMoneyCents(l.leftCents, currency))}`,
                         )
                         .join(" · ")}
                     </p>
@@ -168,7 +179,7 @@ export default async function ClientPaymentPage({
                       <select name="method" className={inputClass + " w-44"} defaultValue="CASH">
                         {PAY_METHODS.map((m) => (
                           <option key={m} value={m}>
-                            {PAY_METHOD_LABEL[m]}
+                            {td.payMethod[m]}
                           </option>
                         ))}
                       </select>
@@ -178,7 +189,7 @@ export default async function ClientPaymentPage({
                         defaultValue={todayTashkentISO()}
                         className={inputClass + " w-44"}
                       />
-                      <Button type="submit">Внести платёж</Button>
+                      <Button type="submit">{td.addPayment}</Button>
                     </div>
                   </form>
                 </Card>

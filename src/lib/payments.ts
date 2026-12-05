@@ -11,6 +11,8 @@
 
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { createDebtForSale } from "./debts";
+import type { Locale } from "./i18n/locale";
+import salesLabels from "@/i18n/sales-labels";
 
 /** Ошибка домена платежей (текст — для пользователя). */
 export class PaymentError extends Error {
@@ -58,9 +60,10 @@ export async function settleSaleInTx(
     debtDueDate?: Date | null;
     debtComment?: string | null;
     clientId?: string | null;
+    locale?: Locale;
   },
 ): Promise<{ debtId: string | null; paidCents: number; debtCents: number }> {
-  const check = checkSalePayments(args.price, args.rows);
+  const check = checkSalePayments(args.price, args.rows, args.locale);
   if (!check.ok) throw new PaymentError("OVERPAID", check.message);
   for (const r of check.rows) {
     await tx.payment.create({
@@ -118,8 +121,10 @@ async function payDebtInTx(
     actorId: string;
     comment?: string | null;
     group?: string | null;
+    locale?: Locale;
   },
 ): Promise<{ remainingCents: number; closed: boolean; saleRecordId: string; currency: PayCurrency }> {
+  const t = salesLabels[args.locale ?? "ru"].pay;
   // Сериализуем параллельные платежи по одному долгу.
   await tx.$queryRaw`SELECT id FROM "Debt" WHERE id = ${args.debtId} FOR UPDATE`;
   const debt = await tx.debt.findUnique({
@@ -133,18 +138,18 @@ async function payDebtInTx(
       saleRecordId: true,
     },
   });
-  if (!debt) throw new PaymentError("NOT_FOUND", "Долг не найден");
+  if (!debt) throw new PaymentError("NOT_FOUND", t.debtNotFound);
   if (debt.status !== "ACTIVE") {
-    throw new PaymentError("NOT_ACTIVE", "Долг уже закрыт — обновите страницу");
+    throw new PaymentError("NOT_ACTIVE", t.debtClosed);
   }
   if (!Number.isInteger(args.amountCents) || args.amountCents <= 0) {
-    throw new PaymentError("INVALID_INPUT", "Сумма платежа — положительное число");
+    throw new PaymentError("INVALID_INPUT", t.amountPositive);
   }
   const remaining = debtRemainingCents(debt);
   if (args.amountCents > remaining) {
     throw new PaymentError(
       "OVERPAID",
-      `Платёж больше остатка долга (остаток ${centsToStr(remaining)})`,
+      t.overDebt(centsToStr(remaining)),
     );
   }
   await tx.payment.create({
@@ -208,10 +213,11 @@ export async function addDebtPayment(
     paidAt: Date;
     actorId: string;
     comment?: string | null;
+    locale?: Locale;
   },
 ): Promise<{ remainingCents: number; closed: boolean }> {
   if (!isPayMethod(args.method)) {
-    throw new PaymentError("INVALID_INPUT", "Выберите способ оплаты");
+    throw new PaymentError("INVALID_INPUT", salesLabels[args.locale ?? "ru"].pay.pickMethod);
   }
   return inTx(db, async (tx) => {
     const r = await payDebtInTx(tx, {
@@ -221,6 +227,7 @@ export async function addDebtPayment(
       paidAt: args.paidAt,
       actorId: args.actorId,
       comment: args.comment,
+      locale: args.locale,
     });
     return { remainingCents: r.remainingCents, closed: r.closed };
   });
@@ -247,9 +254,11 @@ export interface AllocationLine {
 export function planClientPayment(
   debts: readonly OpenDebtForAllocation[],
   totalCents: number,
+  locale: Locale = "ru",
 ): { ok: true; lines: AllocationLine[] } | { ok: false; message: string } {
+  const t = salesLabels[locale].pay;
   if (!Number.isInteger(totalCents) || totalCents <= 0) {
-    return { ok: false, message: "Сумма платежа — положительное число" };
+    return { ok: false, message: t.amountPositive };
   }
   const sorted = [...debts].sort(
     (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.debtId.localeCompare(b.debtId),
@@ -258,7 +267,7 @@ export function planClientPayment(
   if (totalCents > totalDebt) {
     return {
       ok: false,
-      message: `Сумма больше всех долгов клиента в этой валюте (${centsToStr(totalDebt)})`,
+      message: t.overAllDebts(centsToStr(totalDebt)),
     };
   }
   let left = totalCents;
@@ -280,20 +289,22 @@ export function planClientPayment(
 export function checkManualAllocation(
   debts: readonly OpenDebtForAllocation[],
   lines: readonly { debtId: string; amountCents: number }[],
+  locale: Locale = "ru",
 ): { ok: true } | { ok: false; message: string } {
+  const t = salesLabels[locale].pay;
   const byId = new Map(debts.map((d) => [d.debtId, d]));
   for (const l of lines) {
     const d = byId.get(l.debtId);
-    if (!d) return { ok: false, message: "Долг не принадлежит клиенту или уже закрыт" };
+    if (!d) return { ok: false, message: t.debtNotClient };
     if (!Number.isInteger(l.amountCents) || l.amountCents < 0) {
-      return { ok: false, message: "Суммы раскладки — неотрицательные числа" };
+      return { ok: false, message: t.allocNonNeg };
     }
     if (l.amountCents > d.remainingCents) {
-      return { ok: false, message: "Сумма по долгу больше его остатка" };
+      return { ok: false, message: t.allocOver };
     }
   }
   if (!lines.some((l) => l.amountCents > 0)) {
-    return { ok: false, message: "Укажите сумму хотя бы по одному долгу" };
+    return { ok: false, message: t.allocEmpty };
   }
   return { ok: true };
 }
@@ -345,10 +356,11 @@ export async function applyClientPayment(
     actorId: string;
     /** Менеджер — только долги своих продаж; владелец — null (все). */
     restrictManagerId?: string | null;
+    locale?: Locale;
   },
 ): Promise<{ paid: number; closed: number }> {
   if (!isPayMethod(args.method)) {
-    throw new PaymentError("INVALID_INPUT", "Выберите способ оплаты");
+    throw new PaymentError("INVALID_INPUT", salesLabels[args.locale ?? "ru"].pay.pickMethod);
   }
   return db.$transaction(async (tx) => {
     const debts = await loadClientOpenDebts(tx, {
@@ -356,7 +368,7 @@ export async function applyClientPayment(
       currency: args.currency,
       managerId: args.restrictManagerId ?? null,
     });
-    const check = checkManualAllocation(debts, args.lines);
+    const check = checkManualAllocation(debts, args.lines, args.locale);
     if (!check.ok) throw new PaymentError("INVALID_INPUT", check.message);
     const group = `cp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
     let paid = 0;
@@ -370,6 +382,7 @@ export async function applyClientPayment(
         paidAt: args.paidAt,
         actorId: args.actorId,
         group,
+        locale: args.locale,
       });
       paid += 1;
       if (r.closed) closed += 1;
@@ -425,11 +438,15 @@ export async function netPaidCents(
 }
 
 /** «5 000 000» / «300» — сумма без валюты, ru-формат. */
-export function formatMoneyCents(cents: number, currency: PayCurrency): string {
+export function formatMoneyCents(
+  cents: number,
+  currency: PayCurrency,
+  locale: Locale = "ru",
+): string {
   const v = cents / 100;
   const s = new Intl.NumberFormat("ru-RU", {
     maximumFractionDigits: currency === "USD" ? 2 : 0,
   }).format(v);
-  return currency === "USD" ? `$${s}` : `${s} сум`;
+  return currency === "USD" ? `$${s}` : salesLabels[locale].moneyUzs(s);
 }
 

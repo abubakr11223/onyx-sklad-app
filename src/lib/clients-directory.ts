@@ -21,6 +21,10 @@ import {
   clientSearchWhere,
   normalizeClientSearchQuery,
 } from "@/lib/client-search";
+import { formatCurrencySummaryLine, formatDebtMoney } from "@/lib/debts-ui";
+import { countLoc, isLocale, type Locale } from "@/lib/i18n/locale";
+import common from "@/i18n/common";
+import klienty from "@/i18n/klienty";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -139,23 +143,95 @@ export function canAccessDirectoryRecord(args: {
   return args.actorId === args.recordManagerId;
 }
 
-/** Format volume for list/card: «3 плит · 12,5 м²» or partial. */
-export function formatVolumeLine(v: {
-  qtySlabs: number;
-  qtyAreaM2: string;
-}): string | null {
+/**
+ * Format volume for list/card: «3 плиты · 12,5 м²» / «3 plita · 12,5 m²» or
+ * partial. Язык — последним аргументом (без него — по-русски, как раньше).
+ */
+export function formatVolumeLine(
+  v: {
+    qtySlabs: number;
+    qtyAreaM2: string;
+  },
+  locale: Locale = "ru",
+): string | null {
   const parts: string[] = [];
   if (v.qtySlabs > 0) {
-    parts.push(`${v.qtySlabs} плит`);
+    parts.push(countLoc(locale, v.qtySlabs, ["плита", "плиты", "плит"], "plita"));
   }
   const area = (v.qtyAreaM2 ?? "").trim();
   const areaNum = Number(area.replace(",", "."));
   if (Number.isFinite(areaNum) && areaNum > 0) {
     // RU decimal comma; trim trailing zeros (12.750 → 12,75)
     const nice = areaNum.toFixed(3).replace(/\.?0+$/, "").replace(".", ",");
-    parts.push(`${nice} м²`);
+    parts.push(`${nice} ${common[locale].m2}`);
   }
   return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+/**
+ * Сумма для справочников на языке интерфейса: formatDebtMoney («1 500 сум»,
+ * «$20»), но с узбекской подписью валюты («1 500 so‘m»). Числа — ru-RU для
+ * обоих языков (docs/i18n.md).
+ */
+export function formatMoneyLoc(
+  amount: string,
+  currency: MoneyCurrency,
+  locale: Locale = "ru",
+): string {
+  return localizeSum(formatDebtMoney(amount, currency), locale);
+}
+
+/** formatCurrencySummaryLine на языке интерфейса (валюты не складываются). */
+export function formatMoneyLineLoc(
+  rows: ReadonlyArray<CurrencyMoney>,
+  locale: Locale = "ru",
+): string | null {
+  const line = formatCurrencySummaryLine(rows);
+  return line == null ? null : localizeSum(line, locale);
+}
+
+function localizeSum(s: string, locale: Locale): string {
+  if (locale === "ru") return s;
+  return s.replace(/ сум(?=$|\s)/g, ` ${klienty[locale].sum}`);
+}
+
+/**
+ * Язык документов клиента (накладная печатается на нём). Правит тот же, кто
+ * видит карточку: владелец — любую, менеджер — только свою (TZ §12,
+ * canAccessDirectoryRecord). Значение — только ru / uz.
+ */
+export async function updateClientLocale(
+  db: Db,
+  args: {
+    clientId: string;
+    locale: unknown;
+    canSeeAllClients: boolean;
+    actorId: string | null;
+  },
+): Promise<
+  | { ok: true; locale: Locale }
+  | { ok: false; code: "NOT_FOUND" | "FORBIDDEN" | "INVALID" }
+> {
+  const id = String(args.clientId ?? "").trim();
+  if (!id) return { ok: false, code: "NOT_FOUND" };
+  const locale = typeof args.locale === "string" ? args.locale.trim() : args.locale;
+  if (!isLocale(locale)) return { ok: false, code: "INVALID" };
+  const client = await db.client.findUnique({
+    where: { id },
+    select: { id: true, managerId: true },
+  });
+  if (!client) return { ok: false, code: "NOT_FOUND" };
+  if (
+    !canAccessDirectoryRecord({
+      canSeeAllClients: args.canSeeAllClients,
+      actorId: args.actorId,
+      recordManagerId: client.managerId,
+    })
+  ) {
+    return { ok: false, code: "FORBIDDEN" };
+  }
+  await db.client.update({ where: { id: client.id }, data: { locale } });
+  return { ok: true, locale };
 }
 
 // ───────────────────────── DB: list / card ─────────────────────────
@@ -384,6 +460,8 @@ export type ClientCard = {
   phone: string;
   extraContacts: string | null;
   comment: string | null;
+  /** Язык документов клиента (накладная). */
+  locale: Locale;
   managerId: string;
   managerName: string;
   createdAt: Date;
@@ -446,6 +524,7 @@ export async function getClientDirectoryCard(
       phone: true,
       extraContacts: true,
       comment: true,
+      locale: true,
       managerId: true,
       createdAt: true,
       manager: { select: { name: true } },
@@ -561,6 +640,7 @@ export async function getClientDirectoryCard(
     phone: row.phone,
     extraContacts: row.extraContacts,
     comment: row.comment,
+    locale: isLocale(row.locale) ? row.locale : "ru",
     managerId: row.managerId,
     managerName: row.manager.name,
     createdAt: row.createdAt,

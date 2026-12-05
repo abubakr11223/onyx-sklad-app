@@ -14,6 +14,8 @@ import { THICKNESS_UNKNOWN_LABEL, formatGabarit, thicknessToNumber } from "./dim
 import { pieceFitsRequest } from "./inventory";
 import { formatLocationsShort, locationsForPattern } from "./pattern-stock";
 import { normalizeStoneCode } from "./stone-code";
+import type { Locale } from "@/lib/i18n/locale";
+import poisk from "@/i18n/poisk";
 
 /**
  * Material (вид/тип/цвет) OR-filtri — `q` bo'yicha name/rockType/color
@@ -286,8 +288,10 @@ export function sizeSearchHits(
   reqWidthCm: number,
   patternFree: ReadonlyMap<string, SizeSearchFree> | null,
   batchFree: ReadonlyMap<string, SizeSearchFree> | null,
+  locale: Locale = "ru",
 ): SizeSearchHit[] {
   const out: SizeSearchHit[] = [];
+  const missing = formatLocationsShort([], locale);
   for (const b of batches) {
     const formatted = b.patterns.filter(hasFormat);
     if (formatted.length > 0) {
@@ -297,6 +301,7 @@ export function sizeSearchHits(
         if (!pieceFitsRequest(L, W, reqLengthCm, reqWidthCm)) continue;
         const locationText = formatLocationsShort(
           locationsForPattern(b.locations, p.id),
+          locale,
         );
         out.push({
           key: p.id,
@@ -311,14 +316,14 @@ export function sizeSearchHits(
             thicknessToNumber(p.thicknessMm) ?? thicknessToNumber(b.thicknessMm),
           free: patternFree?.get(p.id) ?? UNKNOWN_FREE,
           locationText,
-          locationMissing: locationText === LOCATION_MISSING,
+          locationMissing: locationText === missing,
         });
       }
       continue;
     }
     if (b.lengthMm === null || b.widthMm === null) continue;
     if (!pieceFitsRequest(b.lengthMm, b.widthMm, reqLengthCm, reqWidthCm)) continue;
-    const locationText = formatLocationsShort(b.locations);
+    const locationText = formatLocationsShort(b.locations, locale);
     out.push({
       key: b.id,
       batchId: b.id,
@@ -331,7 +336,7 @@ export function sizeSearchHits(
       thicknessMm: thicknessToNumber(b.thicknessMm),
       free: batchFree?.get(b.id) ?? UNKNOWN_FREE,
       locationText,
-      locationMissing: locationText === LOCATION_MISSING,
+      locationMissing: locationText === missing,
     });
   }
   return out;
@@ -367,12 +372,15 @@ export function slabsWord(n: number): string {
 const hitM2Fmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
 
 /** «3 плиты» / «≈13,4 м²» / «нет свободных»; null — количество не загружено. */
-export function formatHitQty(free: SizeSearchFree): string | null {
+export function formatHitQty(free: SizeSearchFree, locale: Locale = "ru"): string | null {
+  const t = poisk[locale] ?? poisk.ru;
   if (free.slabs !== null) {
-    return free.slabs > 0 ? `${free.slabs} ${slabsWord(free.slabs)}` : "нет свободных";
+    return free.slabs > 0 ? t.hitSlabs(free.slabs) : t.noFree;
   }
   if (free.areaM2 !== null) {
-    return free.areaM2 > 0 ? `≈${hitM2Fmt.format(free.areaM2)} м²` : "нет свободных";
+    return free.areaM2 > 0
+      ? `≈${hitM2Fmt.format(free.areaM2)} ${locale === "uz" ? "m²" : "м²"}`
+      : t.noFree;
   }
   return null;
 }
@@ -384,19 +392,23 @@ export function formatHitQty(free: SizeSearchFree): string | null {
  */
 export function formatSizeHitLine(
   hit: SizeSearchHit,
-  opts: { includeStone?: boolean; exact?: boolean } = {},
+  opts: { includeStone?: boolean; exact?: boolean; locale?: Locale } = {},
 ): string {
-  const { includeStone = true, exact = true } = opts;
+  const { includeStone = true, exact = true, locale = "ru" } = opts;
+  const uz = locale === "uz";
   const parts: string[] = [];
   if (includeStone) parts.push(hit.stoneName);
   if (hit.description) parts.push(hit.description);
-  parts.push(formatGabarit(hit.lengthMm, hit.widthMm, hit.thicknessMm));
+  const gabarit = formatGabarit(hit.lengthMm, hit.widthMm, hit.thicknessMm);
+  parts.push(uz ? gabarit.replace(/ см$/, " sm") : gabarit);
   // ТЗ №22 B4 — узор без толщины: говорим прямо.
-  if (hit.description && hit.thicknessMm == null) parts.push(THICKNESS_UNKNOWN_LABEL);
+  if (hit.description && hit.thicknessMm == null) {
+    parts.push(uz ? poisk.uz.thicknessUnknown : THICKNESS_UNKNOWN_LABEL);
+  }
   if (exact) {
-    const qty = formatHitQty(hit.free);
+    const qty = formatHitQty(hit.free, locale);
     if (qty) parts.push(qty);
-    parts.push(hit.locationText);
+    parts.push(uz && hit.locationMissing ? poisk.uz.locMissing : hit.locationText);
   }
   return parts.join(" · ");
 }

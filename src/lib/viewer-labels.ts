@@ -13,6 +13,7 @@ export function viewerLabels(t: PublicDict): ViewerLabels {
     stones: t.scene3dStones,
     slab: t.scene3dSlab,
     fullscreen: t.fullscreen,
+    cm: t.cm,
   };
 }
 

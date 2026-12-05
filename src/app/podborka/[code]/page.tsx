@@ -39,10 +39,17 @@ async function typeIdsByCodes(codes: string[]): Promise<string[]> {
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Подборка камней — Onyx",
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const [cookieStore, h] = await Promise.all([cookies(), headers()]);
+  const locale = resolvePublicLocale({
+    cookie: cookieStore.get(PUBLIC_LOCALE_COOKIE)?.value,
+    acceptLanguage: h.get("accept-language"),
+  });
+  return {
+    title: publicDict(locale).collectionMetaTitle,
+    robots: { index: false, follow: false },
+  };
+}
 
 function leadTexts(t: PublicDict) {
   return {
@@ -124,7 +131,7 @@ export default async function PublicCollectionPage({
         <p className="mt-1 text-sm text-ink-2">{t.collectionHint}</p>
         {isStaff && (
           <p className="mt-1 text-sm text-ink-2">
-            Вы видите подборку глазами клиента. Отметки «Нравится» — в «Подборках».
+            {t.staffCollectionNote}
           </p>
         )}
         <div className="mt-3 flex flex-wrap items-center gap-2">

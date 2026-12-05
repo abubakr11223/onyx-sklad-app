@@ -8,71 +8,15 @@
 // нельзя. Ошибка тихая: новый член enum'а ничего не ломает, просто появляется
 // английское слово в русском интерфейсе. Тест закрывает именно этот зазор.
 
-/** AuditAction (schema §1.10) → русская подпись действия. */
-export const ACTION_RU: Record<string, string> = {
-  INTAKE: "Приёмка",
-  SALE: "Продажа",
-  RESERVE: "Бронь",
-  RESERVE_CANCEL: "Снятие брони",
-  RESERVE_EXPIRE: "Бронь истекла",
-  SEPARATE_SLAB: "Выделение плиты",
-  BREAK: "Разбитие",
-  SPLIT: "Разделение",
-  MOVE: "Перемещение",
-  PHOTO_REQUEST: "Фотозапрос",
-  PHOTO_UPLOAD: "Загрузка фото",
-  RETURN: "Возврат",
-  ADJUSTMENT: "Корректировка",
-  STATUS_CHANGE: "Смена статуса",
-  // ТЗ №10 (образцы) и ТЗ №15 §7.9 (отгрузки, шоу-рум).
-  SAMPLE_ISSUE: "Выдача образца",
-  SAMPLE_RETURN: "Возврат образца",
-  SAMPLE_SELL: "Продажа образца",
-  SAMPLE_EXTEND: "Продление образца",
-  SHIPMENT_CONFIRM: "Отгрузка",
-  SHOWROOM_SEND: "В шоу-рум",
-  SHOWROOM_RETURN: "Возврат из шоу-рума",
-  // ТЗ №20 F — склад принял назад отгруженный камень по возврату продажи.
-  RETURN_ACCEPT: "Приём возврата",
-  // ТЗ №20 J — загрузка / замена текстуры для 3D.
-  TEXTURE_UPLOAD: "Текстура для 3D",
-  // ТЗ №20 L — партнёр оставил «Заявку на объём».
-  LEAD_CREATE: "Заявка партнёра",
-  // ТЗ №20 K — сотрудник поправил признаки камня для ИИ-поиска.
-  TRAITS_EDIT: "Признаки камня",
-  // Аудит 2026-09-02 — системные действия (userId = null). Показываются в
-  // Истории наравне с остальными: на вопрос «а копии вообще делаются?»
-  // ответ должен быть виден в приложении, а не только в логах хостинга.
-  BACKUP: "Резервная копия",
-  EXPORT: "Выгрузка базы",
-};
+import type { Locale } from "@/lib/i18n/locale";
+import istoriya from "@/i18n/istoriya";
+import { formatTashkentDate } from "@/lib/datetime";
+
+/** AuditAction (schema §1.10) → русская подпись действия. Строки — src/i18n/istoriya.ts. */
+export const ACTION_RU: Record<string, string> = istoriya.ru.action;
 
 /** AuditLog.entityType (свободная строка «Batch»/«Slab»/…) → русская подпись. */
-export const ENTITY_RU: Record<string, string> = {
-  Backup: "Резервная копия",
-  Batch: "Партия",
-  Slab: "Плита",
-  Piece: "Бой/остаток",
-  BatchLocation: "Локация",
-  Reservation: "Бронь",
-  StoneType: "Вид камня",
-  StoneTexture: "Текстура 3D",
-  StoneTraits: "Признаки камня",
-  // ТЗ №21 А8 — служебное имя сущности не показываем пользователю.
-  PhotoRequest: "Фотозапрос",
-  // ТЗ №9/№10/№11/№15 — сущности, появившиеся после первой версии Истории.
-  Sample: "Образец",
-  Shipment: "Отгрузка",
-  ShowroomPlacement: "Шоу-рум",
-  Client: "Клиент",
-  Site: "Объект",
-  Debt: "Долг",
-  User: "Сотрудник",
-  // ТЗ №20 H — заявки (партнёр / «QR / каталог»).
-  Lead: "Заявка",
-  // ТЗ №20 I — подборки для клиента.
-  Collection: "Подборка",
-};
+export const ENTITY_RU: Record<string, string> = istoriya.ru.entity;
 
 export type HistoryBadgeVariant = "success" | "warning" | "danger" | "neutral";
 
@@ -97,16 +41,17 @@ export const ACTION_VARIANT: Record<string, HistoryBadgeVariant> = {
   // Выгрузка всей базы — редкое и крупное действие: держим на виду,
   // чтобы чужая строчка в журнале сразу бросалась в глаза.
   EXPORT: "warning",
+  IMPORT: "success",
 };
 
 /** Подпись действия; неизвестное — как есть (лучше сырой код, чем пустота). */
-export function actionLabelRu(action: string): string {
-  return ACTION_RU[action] ?? action;
+export function actionLabelRu(action: string, locale: Locale = "ru"): string {
+  return (istoriya[locale].action as Record<string, string>)[action] ?? action;
 }
 
 /** Подпись сущности; неизвестная — как есть. */
-export function entityLabelRu(entityType: string): string {
-  return ENTITY_RU[entityType] ?? entityType;
+export function entityLabelRu(entityType: string, locale: Locale = "ru"): string {
+  return (istoriya[locale].entity as Record<string, string>)[entityType] ?? entityType;
 }
 
 /** Вариант badge; по умолчанию нейтральный. */
@@ -247,15 +192,18 @@ export function formatQtyNumber(n: number): string {
 export function formatHistoryQty(
   slabs: number | null,
   areaM2: number | null,
+  locale: Locale = "ru",
 ): string | null {
+  const t = istoriya[locale];
   const parts: string[] = [];
-  if (slabs !== null && slabs !== 0) parts.push(`${formatQtyNumber(slabs)} пл.`);
-  if (areaM2 !== null && areaM2 !== 0) parts.push(`${formatQtyNumber(areaM2)} м²`);
+  if (slabs !== null && slabs !== 0) parts.push(t.slabsQty(formatQtyNumber(slabs)));
+  if (areaM2 !== null && areaM2 !== 0) parts.push(`${formatQtyNumber(areaM2)} ${t.m2}`);
   return parts.length ? parts.join(" / ") : null;
 }
 
 /** 1 узор · 2 узора · 5 узоров. */
-export function patternCountRu(n: number): string {
+export function patternCountRu(n: number, locale: Locale = "ru"): string {
+  if (locale !== "ru") return istoriya[locale].patterns(n);
   const m10 = n % 10;
   const m100 = n % 100;
   const word =
@@ -295,6 +243,7 @@ function resolveUnit(
   row: HistoryRow,
   p: Rec,
   lk: HistoryLookups,
+  L: Locale,
 ): { stoneName: string | null; unitLabel: string | null } {
   let stoneName = str(p.stoneName);
   let unitLabel = str(p.slabLabel);
@@ -314,7 +263,7 @@ function resolveUnit(
   if (pieceId) {
     const pc = lk.pieces?.get(pieceId);
     if (pc) stoneName ??= pc.stoneName;
-    if (row.entityType === "Piece") unitLabel ??= "Бой/остаток";
+    if (row.entityType === "Piece") unitLabel ??= istoriya[L].pieceOrOffcut;
   }
   if (batchId) stoneName ??= lk.batches?.get(batchId)?.stoneName ?? null;
   if (row.entityType === "BatchLocation") {
@@ -356,25 +305,8 @@ function join(segments: (string | null)[], client?: string | null): string {
 
 // ── правки «было → стало» ──
 
-const FIELD_RU: Record<string, string> = {
-  slabsTotal: "Плиты",
-  areaTotalM2: "Площадь, м²",
-  lengthMm: "Длина, см",
-  widthMm: "Ширина, см",
-  thicknessMm: "Толщина, см",
-  supplierNote: "Поставщик / заметка",
-  arrivedAt: "Дата прихода",
-  locations: "Локации",
-  description: "Описание",
-  slabsCount: "плиты",
-  areaM2: "площадь, м²",
-  photo: "фото",
-  block: "Блок",
-  landmark: "Ориентир",
-  note: "Заметка",
-};
 
-function changeValue(field: string, v: unknown): string {
+function changeValue(field: string, v: unknown, L: Locale): string {
   if (v === null || v === undefined || v === "") return "—";
   if (field === "locations" && typeof v === "string") {
     // «A|1|6|24.6|pid;B||2||» (batch-edit.ts) → «A (1): 6 пл.; B: 2 пл.»
@@ -384,13 +316,13 @@ function changeValue(field: string, v: unknown): string {
       .map((row) => {
         const [b, lm, sl, ar] = row.split("|");
         const where = blockWithLandmark(b, lm) ?? "?";
-        const q = formatHistoryQty(num(sl), num(ar));
+        const q = formatHistoryQty(num(sl), num(ar), L);
         return q ? `${where}: ${q}` : where;
       })
       .join("; ");
   }
   if (typeof v === "number") return formatQtyNumber(v);
-  if (typeof v === "boolean") return v ? "да" : "нет";
+  if (typeof v === "boolean") return v ? istoriya[L].yes : istoriya[L].no;
   return String(v);
 }
 
@@ -398,22 +330,26 @@ function changeValue(field: string, v: unknown): string {
 export function formatFieldChange(
   change: { field: string; old: unknown; new: unknown },
   lk: HistoryLookups = {},
+  locale: Locale = "ru",
 ): string {
+  const t = istoriya[locale];
+  const fieldLabel = (k: string): string =>
+    (t.field as Record<string, string>)[k] ?? k;
   const pm = /^pattern\.([^.]+)\.(.+)$/.exec(change.field);
   let label: string;
   let valueField = change.field;
   if (pm) {
     const desc = lk.patterns?.get(pm[1]);
     valueField = pm[2];
-    label = `Узор${desc ? ` «${desc}»` : ""}: ${FIELD_RU[pm[2]] ?? pm[2]}`;
+    label = `${t.patternWord}${desc ? ` «${desc}»` : ""}: ${fieldLabel(pm[2])}`;
   } else {
-    label = FIELD_RU[change.field] ?? change.field;
+    label = fieldLabel(change.field);
   }
-  return `${label}: ${changeValue(valueField, change.old)} → ${changeValue(valueField, change.new)}`;
+  return `${label}: ${changeValue(valueField, change.old, locale)} → ${changeValue(valueField, change.new, locale)}`;
 }
 
 /** {from:{block,landmark}, to:{…}} (buildMovePayload) → правки. */
-function fromToChanges(p: Rec): string[] {
+function fromToChanges(p: Rec, L: Locale): string[] {
   const from = asRec(p.from);
   const to = asRec(p.to);
   if (!from || !to) return [];
@@ -421,14 +357,19 @@ function fromToChanges(p: Rec): string[] {
     (k) => k !== "locationId",
   );
   return keys.map((k) =>
-    formatFieldChange({ field: k, old: from[k] ?? null, new: to[k] ?? null }),
+    formatFieldChange({ field: k, old: from[k] ?? null, new: to[k] ?? null }, {}, L),
   );
 }
 
 // ── по действиям ──
 
-function describeIntake(row: HistoryRow, p: Rec, lk: HistoryLookups): HistoryDescription {
-  const { stoneName } = resolveUnit(row, p, lk);
+function describeIntake(
+  row: HistoryRow,
+  p: Rec,
+  lk: HistoryLookups,
+  L: Locale,
+): HistoryDescription {
+  const { stoneName } = resolveUnit(row, p, lk, L);
   const patterns = Array.isArray(p.patterns) ? p.patterns.map(asRec) : [];
   const sumPat = (k: string) =>
     patterns.length
@@ -454,16 +395,21 @@ function describeIntake(row: HistoryRow, p: Rec, lk: HistoryLookups): HistoryDes
   return {
     summary: join([
       stoneName,
-      formatHistoryQty(slabs, area),
-      patternCount ? patternCountRu(patternCount) : null,
+      formatHistoryQty(slabs, area, L),
+      patternCount ? patternCountRu(patternCount, L) : null,
       blocks.length ? blocks.join(", ") : null,
     ]),
     changes: [],
   };
 }
 
-function describeSale(row: HistoryRow, p: Rec, lk: HistoryLookups): HistoryDescription {
-  const { stoneName, unitLabel } = resolveUnit(row, p, lk);
+function describeSale(
+  row: HistoryRow,
+  p: Rec,
+  lk: HistoryLookups,
+  L: Locale,
+): HistoryDescription {
+  const { stoneName, unitLabel } = resolveUnit(row, p, lk, L);
   const client = clientOf(p, lk);
   const lines = Array.isArray(p.lines)
     ? p.lines.map(asRec).filter((l): l is Rec => l !== null)
@@ -474,7 +420,7 @@ function describeSale(row: HistoryRow, p: Rec, lk: HistoryLookups): HistoryDescr
         patternLabelOf(l, lk),
         formatHistoryQty(
           firstNum(l, ["qtySlabs", "qtyOrderedSlabs"]),
-          firstNum(l, ["qtyAreaM2", "qtyOrderedAreaM2"]),
+          firstNum(l, ["qtyAreaM2", "qtyOrderedAreaM2"]), L,
         ),
         shortLocation(str(l.location) ?? str(l.locationSnapshot)),
       ]),
@@ -489,7 +435,7 @@ function describeSale(row: HistoryRow, p: Rec, lk: HistoryLookups): HistoryDescr
       [
         stoneName,
         row.entityType === "Batch" ? patternLabelOf(p, lk) : unitLabel,
-        formatHistoryQty(num(p.qtySlabs), num(p.qtyAreaM2)),
+        formatHistoryQty(num(p.qtySlabs), num(p.qtyAreaM2), L),
       ],
       client,
     ),
@@ -497,7 +443,13 @@ function describeSale(row: HistoryRow, p: Rec, lk: HistoryLookups): HistoryDescr
   };
 }
 
-function describeShipment(row: HistoryRow, p: Rec, lk: HistoryLookups): HistoryDescription {
+function describeShipment(
+  row: HistoryRow,
+  p: Rec,
+  lk: HistoryLookups,
+  L: Locale,
+): HistoryDescription {
+  const t = istoriya[L];
   const ship = lk.shipments?.get(row.entityId);
   const lineId = str(p.lineId);
   const line =
@@ -506,15 +458,15 @@ function describeShipment(row: HistoryRow, p: Rec, lk: HistoryLookups): HistoryD
   const event = str(p.event);
   const stoneName =
     line?.stoneName ??
-    resolveUnit(row, p, lk).stoneName ??
+    resolveUnit(row, p, lk, L).stoneName ??
     (ship ? uniq(ship.lines.map((l) => l.stoneName)).join(", ") || null : null);
   if (event === "shipment_fact_photo") {
-    return { summary: join([stoneName, line?.unitLabel ?? null, "фото факта"]), changes: [] };
+    return { summary: join([stoneName, line?.unitLabel ?? null, t.factPhoto]), changes: [] };
   }
   if (event === "telegram_task_dispatch") {
     const ok = p.delivered === true;
     return {
-      summary: join([stoneName, ok ? "задача отправлена в Telegram" : "Telegram: не доставлено"]),
+      summary: join([stoneName, ok ? t.tgSent : t.tgFailed]),
       changes: [],
     };
   }
@@ -524,9 +476,9 @@ function describeShipment(row: HistoryRow, p: Rec, lk: HistoryLookups): HistoryD
         stoneName,
         line?.patternLabel ?? null,
         line?.unitLabel ?? null,
-        formatHistoryQty(num(p.addSlabs), num(p.addArea)),
+        formatHistoryQty(num(p.addSlabs), num(p.addArea), L),
         shortLocation(line?.location ?? null),
-        p.fully === true ? "полностью" : null,
+        p.fully === true ? t.fully : null,
       ],
       ship?.clientName ?? null,
     ),
@@ -534,16 +486,21 @@ function describeShipment(row: HistoryRow, p: Rec, lk: HistoryLookups): HistoryD
   };
 }
 
-function describeSample(row: HistoryRow, p: Rec, lk: HistoryLookups): HistoryDescription {
+function describeSample(
+  row: HistoryRow,
+  p: Rec,
+  lk: HistoryLookups,
+  L: Locale,
+): HistoryDescription {
   const s = lk.samples?.get(row.entityId);
-  const unit = resolveUnit(row, p, lk);
+  const unit = resolveUnit(row, p, lk, L);
   return {
     summary: join(
       [
         s?.stoneName ?? unit.stoneName,
         s?.patternLabel ?? null,
         s?.unitLabel ?? unit.unitLabel,
-        formatHistoryQty(s?.qtySlabs ?? null, s?.qtyAreaM2 ?? null),
+        formatHistoryQty(s?.qtySlabs ?? null, s?.qtyAreaM2 ?? null, L),
       ],
       s?.clientName ?? clientOf(p, lk),
     ),
@@ -551,22 +508,28 @@ function describeSample(row: HistoryRow, p: Rec, lk: HistoryLookups): HistoryDes
   };
 }
 
-function describeMove(row: HistoryRow, p: Rec, lk: HistoryLookups): HistoryDescription {
-  const { stoneName, unitLabel } = resolveUnit(row, p, lk);
+function describeMove(
+  row: HistoryRow,
+  p: Rec,
+  lk: HistoryLookups,
+  L: Locale,
+): HistoryDescription {
+  const t = istoriya[L];
+  const { stoneName, unitLabel } = resolveUnit(row, p, lk, L);
   const created = asRec(p.created);
   if (created) {
     return {
       summary: join([
         stoneName,
-        `новая локация ${blockWithLandmark(created.block, created.landmark) ?? ""}`.trim(),
-        formatHistoryQty(num(created.slabsHere), num(created.areaHereM2)),
+        t.newLocation(blockWithLandmark(created.block, created.landmark) ?? "").trim(),
+        formatHistoryQty(num(created.slabsHere), num(created.areaHereM2), L),
       ]),
       changes: [],
     };
   }
   const from = asRec(p.from);
   const to = asRec(p.to);
-  const qty = formatHistoryQty(num(p.qtySlabs), num(p.qtyAreaM2));
+  const qty = formatHistoryQty(num(p.qtySlabs), num(p.qtyAreaM2), L);
   if (from && to && qty) {
     // Перенос количества между локациями (moveBetweenLocations).
     return {
@@ -581,65 +544,81 @@ function describeMove(row: HistoryRow, p: Rec, lk: HistoryLookups): HistoryDescr
   const loc = row.entityType === "BatchLocation" ? lk.locations?.get(row.entityId) : undefined;
   return {
     summary: join([stoneName, unitLabel, loc ? blockWithLandmark(loc.block, loc.landmark) : null]),
-    changes: fromToChanges(p),
+    changes: fromToChanges(p, L),
   };
 }
 
-function describeAdjustment(row: HistoryRow, p: Rec, lk: HistoryLookups): HistoryDescription {
+function describeAdjustment(
+  row: HistoryRow,
+  p: Rec,
+  lk: HistoryLookups,
+  L: Locale,
+): HistoryDescription {
+  const t = istoriya[L];
   const kind = str(p.kind);
   if (kind === "KARTA_BLOCK_RENAME") {
     return {
-      summary: `Блок ${str(p.from) ?? "?"} → ${str(p.to) ?? "?"}`,
+      summary: t.blockRename(str(p.from) ?? "?", str(p.to) ?? "?"),
       changes: [],
     };
   }
-  const { stoneName, unitLabel } = resolveUnit(row, p, lk);
+  const { stoneName, unitLabel } = resolveUnit(row, p, lk, L);
   const changes = Array.isArray(p.changes)
     ? p.changes
         .map(asRec)
         .filter((c): c is Rec => c !== null && typeof c.field === "string")
-        .map((c) => formatFieldChange({ field: c.field as string, old: c.old, new: c.new }, lk))
+        .map((c) => formatFieldChange({ field: c.field as string, old: c.old, new: c.new }, lk, L))
     : [];
   // Старый/иной формат корректировки: delta по количеству.
   const delta = formatHistoryQty(
     firstNum(p, ["deltaSlabs", "slabsDelta"]),
-    firstNum(p, ["deltaAreaM2", "areaDelta"]),
+    firstNum(p, ["deltaAreaM2", "areaDelta"]), L,
   );
   return {
     summary:
-      join([stoneName, unitLabel, delta ? `изменение ${delta}` : null]) ||
-      fallbackTarget(row, p),
+      join([stoneName, unitLabel, delta ? t.delta(delta) : null]) ||
+      fallbackTarget(row, p, {}, L),
     changes,
   };
 }
 
-function describeStatusChange(row: HistoryRow, p: Rec, lk: HistoryLookups): HistoryDescription {
-  const { stoneName, unitLabel } = resolveUnit(row, p, lk);
+function describeStatusChange(
+  row: HistoryRow,
+  p: Rec,
+  lk: HistoryLookups,
+  L: Locale,
+): HistoryDescription {
+  const t = istoriya[L];
+  const { stoneName, unitLabel } = resolveUnit(row, p, lk, L);
   const nc = asRec(p.needsCheck);
   if (nc) {
     return {
       summary: join([
         stoneName,
         unitLabel,
-        nc.to === true ? "помечено «проверить»" : "проверка снята",
+        nc.to === true ? t.markedCheck : t.checkCleared,
       ]),
       changes: [],
     };
   }
   const kind = str(p.kind);
   if (kind === "stonetype.edit") {
-    return { summary: join([str(p.name) ?? stoneName, "карточка вида изменена"]), changes: [] };
+    return { summary: join([str(p.name) ?? stoneName, t.stoneTypeEdited]), changes: [] };
   }
   if (kind === "stonetype.pricehint") {
     // ТЗ №20 H — «Ориентир цены» (было → стало).
     return {
-      summary: join([str(p.name) ?? stoneName, "ориентир цены"]),
+      summary: join([str(p.name) ?? stoneName, t.priceHint]),
       changes: [
-        formatFieldChange({
-          field: "Ориентир цены",
-          old: str(p.from) ?? "не задан",
-          new: str(p.to) ?? "не задан",
-        }),
+        formatFieldChange(
+          {
+            field: t.priceHintField,
+            old: str(p.from) ?? t.notSet,
+            new: str(p.to) ?? t.notSet,
+          },
+          {},
+          L,
+        ),
       ],
     };
   }
@@ -648,7 +627,7 @@ function describeStatusChange(row: HistoryRow, p: Rec, lk: HistoryLookups): Hist
     return {
       summary: join([
         str(p.name) ?? stoneName,
-        p.to === true ? "показан в каталоге" : "скрыт из каталога",
+        p.to === true ? t.catalogShown : t.catalogHidden,
       ]),
       changes: [],
     };
@@ -657,17 +636,8 @@ function describeStatusChange(row: HistoryRow, p: Rec, lk: HistoryLookups): Hist
     // ТЗ №20 I (§10.3) — подборки: создание, камни, «Нравится», закрытие.
     const title = str(p.title) ? `«${str(p.title)}»` : null;
     const stone = join([str(p.stoneName), str(p.stoneCode)]) || null;
-    const what: Record<string, string> = {
-      "collection.create": "Подборка создана",
-      "collection.close": "Подборка закрыта",
-      "collection.reopen": "Подборка открыта снова",
-      "collection.item_add": "Камень добавлен в подборку",
-      "collection.item_remove": "Камень убран из подборки",
-      "collection.like": "Клиент отметил «Нравится»",
-      "collection.unlike": "Клиент снял «Нравится»",
-    };
     return {
-      summary: join([what[kind] ?? "Подборка изменена", title, stone], str(p.clientName)),
+      summary: join([t.collection[kind] ?? t.collectionChanged, title, stone], str(p.clientName)),
       changes: [],
     };
   }
@@ -675,12 +645,12 @@ function describeStatusChange(row: HistoryRow, p: Rec, lk: HistoryLookups): Hist
     // ТЗ №20 H (§9.2) — заявка клиента с карточки по QR.
     return {
       summary: join([
-        "Заявка «QR / каталог»",
+        t.leadQr,
         str(p.stoneName),
         str(p.code),
         str(p.clientName),
         // ТЗ №20 I — заявка со страницы подборки.
-        str(p.collectionTitle) ? `из подборки «${str(p.collectionTitle)}»` : null,
+        str(p.collectionTitle) ? t.fromCollection(str(p.collectionTitle) ?? "") : null,
       ]),
       changes: [],
     };
@@ -688,7 +658,7 @@ function describeStatusChange(row: HistoryRow, p: Rec, lk: HistoryLookups): Hist
   if (kind === "lead.claim") {
     // ТЗ №20 H — «Менеджер связался» в Telegram: первый нажавший — ответственный.
     return {
-      summary: join(["Заявка взята в работу (Telegram)", str(p.managerName)]),
+      summary: join([t.leadClaim, str(p.managerName)]),
       changes: [],
     };
   }
@@ -698,17 +668,17 @@ function describeStatusChange(row: HistoryRow, p: Rec, lk: HistoryLookups): Hist
     return {
       summary: join([
         str(p.name) ?? stoneName,
-        label ? `минимальный остаток: ${label}` : "минимальный остаток снят",
+        label ? t.minStock(label) : t.minStockCleared,
       ]),
       changes: [],
     };
   }
   const changes =
     str(p.from) !== null || str(p.to) !== null
-      ? [formatFieldChange({ field: "Статус", old: p.from, new: p.to })]
+      ? [formatFieldChange({ field: t.statusField, old: p.from, new: p.to }, {}, L)]
       : [];
   return {
-    summary: join([stoneName, unitLabel]) || fallbackTarget(row, p),
+    summary: join([stoneName, unitLabel]) || fallbackTarget(row, p, {}, L),
     changes,
   };
 }
@@ -718,17 +688,25 @@ function describeStatusChange(row: HistoryRow, p: Rec, lk: HistoryLookups): Hist
  * («#cmvhvqkr») пользователю не показываем — «Фотозапрос · Травертин»,
  * а если вид камня неизвестен — просто «Фотозапрос».
  */
-function fallbackTarget(row: HistoryRow, p: Rec, lk: HistoryLookups = {}): string {
+function fallbackTarget(row: HistoryRow, p: Rec, lk: HistoryLookups, L: Locale): string {
   const stone = str(p.stoneName);
   if (stone) return stone;
   const slab = str(p.slabLabel);
   if (slab) return slab;
   const customer = str(p.customerName);
-  if (customer) return `клиент ${customer}`;
+  if (customer) return istoriya[L].client(customer);
   const entityStone = lk.entityStones?.get(row.entityId);
   return entityStone
-    ? `${entityLabelRu(row.entityType)} · ${entityStone}`
-    : entityLabelRu(row.entityType);
+    ? `${entityLabelRu(row.entityType, L)} · ${entityStone}`
+    : entityLabelRu(row.entityType, L);
+}
+
+/** RESERVE_EXTEND: «до 12.12.2026» — новый срок брони из payload. */
+function extendedToOf(p: Rec, L: Locale): string | null {
+  const iso = str(p.expiresAt);
+  if (!iso) return null;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : istoriya[L].extendedTo(formatTashkentDate(d));
 }
 
 /**
@@ -738,59 +716,80 @@ function fallbackTarget(row: HistoryRow, p: Rec, lk: HistoryLookups = {}): strin
 export function describeHistoryEntry(
   row: HistoryRow,
   lk: HistoryLookups = {},
+  locale: Locale = "ru",
 ): HistoryDescription {
+  const t = istoriya[locale];
+  const L = locale;
   const p = asRec(row.payload) ?? {};
   let d: HistoryDescription;
   switch (row.action) {
     case "INTAKE":
-      d = describeIntake(row, p, lk);
+      d = describeIntake(row, p, lk, locale);
       break;
     case "SALE":
-      d = describeSale(row, p, lk);
+      d = describeSale(row, p, lk, locale);
       break;
     case "SHIPMENT_CONFIRM":
-      d = describeShipment(row, p, lk);
+      d = describeShipment(row, p, lk, locale);
       break;
     case "SAMPLE_ISSUE":
     case "SAMPLE_RETURN":
     case "SAMPLE_SELL":
     case "SAMPLE_EXTEND":
-      d = describeSample(row, p, lk);
+      d = describeSample(row, p, lk, locale);
       break;
     case "MOVE":
-      d = describeMove(row, p, lk);
+      d = describeMove(row, p, lk, locale);
       break;
     case "ADJUSTMENT":
-      d = describeAdjustment(row, p, lk);
+      d = describeAdjustment(row, p, lk, locale);
       break;
     case "STATUS_CHANGE":
-      d = describeStatusChange(row, p, lk);
+      d = describeStatusChange(row, p, lk, locale);
       break;
+    case "IMPORT": {
+      // Импорт из Excel: «Остатки · ostatki.xlsx · добавлено 120 · пропущено 3 (…)».
+      const added = num(p.added) ?? 0;
+      const exists = num(p.exists) ?? 0;
+      const errors = num(p.errors) ?? 0;
+      d = {
+        summary: join([
+          t.importKind[str(p.kind) ?? ""] ?? null,
+          str(p.fileName),
+          t.importAdded(added),
+          exists + errors > 0 ? t.importSkipped(exists, errors) : null,
+        ]),
+        changes: [],
+      };
+      break;
+    }
     case "RESERVE":
     case "RESERVE_CANCEL":
     case "RESERVE_EXPIRE":
+    case "RESERVE_EXTEND":
     case "RETURN":
     case "RETURN_ACCEPT": {
-      const { stoneName, unitLabel } = resolveUnit(row, p, lk);
+      const { stoneName, unitLabel } = resolveUnit(row, p, lk, L);
       const days = num(p.days);
       // ТЗ №20 F — частичный возврат: «частично», долг/деньги, сколько ждёт склада.
       const partial = str(p.kind) === "sale.partial_return";
-      const cur = str(p.currency) === "USD" ? "$" : "сум";
+      const cur = str(p.currency) === "USD" ? "$" : t.currencySum;
       const debtCut = num(p.debtReduction);
       const cash = num(p.cashRefund);
-      const pend = formatHistoryQty(num(p.pendingSlabs) || null, num(p.pendingAreaM2) || null);
+      const pend = formatHistoryQty(num(p.pendingSlabs) || null, num(p.pendingAreaM2) || null, locale);
       d = {
         summary: join(
           [
             stoneName,
             row.entityType === "Batch" ? patternLabelOf(p, lk) : unitLabel,
-            partial ? "частично" : null,
-            formatHistoryQty(num(p.qtySlabs), num(p.qtyAreaM2)),
-            row.action === "RESERVE" && days ? `на ${days} дн.` : null,
-            debtCut ? `долг −${moneyRu(debtCut)} ${cur}` : null,
-            cash ? `клиенту ${moneyRu(cash)} ${cur}` : null,
-            row.action === "RETURN" && pend ? `ждёт склада ${pend}` : null,
-            row.action === "RETURN_ACCEPT" ? "камень снова в наличии" : null,
+            partial ? t.partial : null,
+            formatHistoryQty(num(p.qtySlabs), num(p.qtyAreaM2), locale),
+            row.action === "RESERVE" && days ? t.days(days) : null,
+            row.action === "RESERVE_EXTEND" ? extendedToOf(p, locale) : null,
+            debtCut ? t.debtCut(moneyRu(debtCut), cur) : null,
+            cash ? t.cashRefund(moneyRu(cash), cur) : null,
+            row.action === "RETURN" && pend ? t.pendingWarehouse(pend) : null,
+            row.action === "RETURN_ACCEPT" ? t.backInStock : null,
           ],
           clientOf(p, lk),
         ),
@@ -800,7 +799,7 @@ export function describeHistoryEntry(
     }
     case "BREAK":
     case "SPLIT": {
-      const { stoneName, unitLabel } = resolveUnit(row, p, lk);
+      const { stoneName, unitLabel } = resolveUnit(row, p, lk, L);
       const pieces = num(p.pieceCount);
       const sold = asRec(p.soldPart);
       d = {
@@ -808,7 +807,7 @@ export function describeHistoryEntry(
           [
             stoneName,
             unitLabel,
-            pieces ? `${pieces} кус.` : formatHistoryQty(null, num(p.areaM2)),
+            pieces ? t.pieces(pieces) : formatHistoryQty(null, num(p.areaM2), locale),
           ],
           sold ? str(sold.customerName) : null,
         ),
@@ -817,17 +816,21 @@ export function describeHistoryEntry(
       break;
     }
     default: {
-      const { stoneName, unitLabel } = resolveUnit(row, p, lk);
+      const { stoneName, unitLabel } = resolveUnit(row, p, lk, L);
       d = { summary: join([stoneName, unitLabel]), changes: [] };
     }
   }
-  if (!d.summary) d = { ...d, summary: fallbackTarget(row, p, lk) };
+  if (!d.summary) d = { ...d, summary: fallbackTarget(row, p, lk, L) };
   return d;
 }
 
 /** Полная строка «Продажа · Травертин Классик · … → Тимур» (тесты, текст). */
-export function historyLineRu(row: HistoryRow, lk: HistoryLookups = {}): string {
-  return `${actionLabelRu(row.action)} · ${describeHistoryEntry(row, lk).summary}`;
+export function historyLineRu(
+  row: HistoryRow,
+  lk: HistoryLookups = {},
+  locale: Locale = "ru",
+): string {
+  return `${actionLabelRu(row.action, locale)} · ${describeHistoryEntry(row, lk, locale).summary}`;
 }
 
 /** Собрать id из записей, которые стоит разрешить в имена (для пакетной загрузки). */

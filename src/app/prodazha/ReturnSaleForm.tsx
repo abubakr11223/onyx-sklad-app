@@ -8,7 +8,11 @@
 import { useState } from "react";
 import Button from "@/components/ui/Button";
 import { inputClass } from "@/components/ui/Field";
-import { PAY_METHODS, PAY_METHOD_LABEL } from "@/lib/payment-rows";
+import { PAY_METHODS, payMethodLabel } from "@/lib/payment-rows";
+import { currencyLabel } from "@/lib/validators/sale-payment";
+import { useLocale } from "@/lib/i18n/client";
+import prodazhaDict from "@/i18n/prodazha";
+import salesLabels from "@/i18n/sales-labels";
 import { returnSalePartialAction } from "./actions";
 import { normalizeMoneyForSubmit } from "./money-input";
 import { DisclosureChevron, summaryClass } from "@/components/ui/Icons";
@@ -42,6 +46,9 @@ function money(cents: number): string {
 }
 
 export default function ReturnSaleForm(p: ReturnSaleFormProps) {
+  const locale = useLocale();
+  const t = prodazhaDict[locale];
+  const sl = salesLabels[locale];
   const [slabs, setSlabs] = useState("");
   const [area, setArea] = useState("");
   const [refund, setRefund] = useState("");
@@ -68,25 +75,27 @@ export default function ReturnSaleForm(p: ReturnSaleFormProps) {
   return (
     <details className="mt-2">
       <summary className={`${summaryClass} w-fit text-sm font-semibold text-honey-ink hover:underline`}>
-        Оформить возврат
+        {t.returnBtn}
         <DisclosureChevron />
       </summary>
       <form action={returnSalePartialAction} className="mt-2 space-y-2 rounded-card border border-line p-3">
         <input type="hidden" name="saleRecordId" value={p.saleId} />
         <input type="hidden" name="currency" value={p.currency ?? ""} />
         <p className="text-xs font-semibold text-ink-2">
-          Возврат · {p.title} · продано{" "}
-          {[
-            p.soldSlabs !== null && `${p.soldSlabs} плит`,
-            p.soldAreaM2 !== null && `${m2Fmt.format(p.soldAreaM2)} м²`,
-          ]
-            .filter(Boolean)
-            .join(" / ")}
+          {t.r.header(
+            p.title,
+            [
+              p.soldSlabs !== null && sl.slabsShort(p.soldSlabs),
+              p.soldAreaM2 !== null && `${m2Fmt.format(p.soldAreaM2)} ${sl.m2}`,
+            ]
+              .filter(Boolean)
+              .join(" · "),
+          )}
         </p>
         <div className="grid grid-cols-2 gap-2">
           {p.soldSlabs !== null && (
             <label className="block text-sm text-ink-2">
-              Вернуть плит (пусто = всё, ост. {p.remSlabs})
+              {t.r.slabsOf(String(p.remSlabs))}
               <input
                 name="qtySlabs"
                 inputMode="numeric"
@@ -99,7 +108,7 @@ export default function ReturnSaleForm(p: ReturnSaleFormProps) {
           )}
           {p.soldAreaM2 !== null && (
             <label className="block text-sm text-ink-2">
-              м² (пусто = {bySlabs ? "по плитам" : "всё"}, ост. {m2Fmt.format(p.remAreaM2 ?? 0)})
+              {t.r.areaOf(m2Fmt.format(p.remAreaM2 ?? 0))}
               <input
                 name="qtyAreaM2"
                 inputMode="decimal"
@@ -113,7 +122,7 @@ export default function ReturnSaleForm(p: ReturnSaleFormProps) {
         {leftCents !== null && (
           <div className="grid grid-cols-2 gap-2">
             <label className="block text-sm text-ink-2">
-              Сумма возврата клиенту{p.currency === "USD" ? ", $" : ", сум"}
+              {t.r.refundLabel(currencyLabel(p.currency === "USD" ? "USD" : "UZS", locale))}
               <input
                 inputMode="decimal"
                 value={shownRefund}
@@ -125,15 +134,15 @@ export default function ReturnSaleForm(p: ReturnSaleFormProps) {
               />
               <input type="hidden" name="refund" value={normalizeMoneyForSubmit(shownRefund)} />
               <span className="mt-1 block text-xs text-ink-2">
-                не больше {money(leftCents)}; при долге сначала уменьшается долг
+                {t.r.refundMax(money(leftCents))}
               </span>
             </label>
             <label className="block text-sm text-ink-2">
-              Способ
+              {t.r.method}
               <select name="method" defaultValue="CASH" className={inputClass + " mt-1"}>
                 {PAY_METHODS.map((m) => (
                   <option key={m} value={m}>
-                    {PAY_METHOD_LABEL[m]}
+                    {payMethodLabel(m, locale)}
                   </option>
                 ))}
               </select>
@@ -141,27 +150,26 @@ export default function ReturnSaleForm(p: ReturnSaleFormProps) {
           </div>
         )}
         <fieldset className="text-sm text-ink">
-          <legend className="mb-1 text-ink-2">Куда камень</legend>
+          <legend className="mb-1 text-ink-2">{t.r.whereStone}</legend>
           <label className="mr-4 inline-flex items-center gap-1">
-            <input type="radio" name="destination" value="SAME_PATTERN" defaultChecked /> в тот же
-            узор/локацию
+            <input type="radio" name="destination" value="SAME_PATTERN" defaultChecked />{" "}
+            {t.r.samePattern}
           </label>
           {bySlabs && (
             <label className="inline-flex items-center gap-1">
-              <input type="radio" name="destination" value="REMAINDER" /> в бой/остаток
+              <input type="radio" name="destination" value="REMAINDER" /> {t.r.toRemainder}
             </label>
           )}
         </fieldset>
         <label className="block text-sm text-ink-2">
-          Причина
+          {t.r.reason}
           <input name="reason" maxLength={500} className={inputClass + " mt-1"} />
         </label>
         <p className="text-xs text-ink-2">
-          Не отгруженный камень вернётся в остаток сразу; отгруженный — после приёма
-          складом в «Отгрузках».
+          {t.r.hint}
         </p>
         <Button type="submit" variant="secondary" size="sm">
-          Оформить возврат
+          {t.returnBtn}
         </Button>
       </form>
     </details>

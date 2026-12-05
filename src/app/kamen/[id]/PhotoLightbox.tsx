@@ -12,6 +12,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Badge from "@/components/ui/Badge";
 import { AlertTriangleIcon } from "@/components/ui/Icons";
+import { useLocale } from "@/lib/i18n/client";
+import common from "@/i18n/common";
+import kamen from "@/i18n/kamen";
 
 export interface LightboxPhoto {
   id: string;
@@ -22,6 +25,9 @@ export interface LightboxPhoto {
 }
 
 export default function PhotoLightbox({ photos }: { photos: LightboxPhoto[] }) {
+  const locale = useLocale();
+  const m = kamen[locale];
+  const c = common[locale];
   // Индекс открытого фото; null — оверлей закрыт.
   const [openIndex, setOpenIndex] = useState<number | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -123,20 +129,20 @@ export default function PhotoLightbox({ photos }: { photos: LightboxPhoto[] }) {
               className="block w-full overflow-hidden rounded-card border border-line transition
                          focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold
                          focus-visible:ring-offset-2 focus-visible:ring-offset-travertine"
-              aria-label="Открыть фото во весь экран"
+              aria-label={m.lbOpen}
             >
               <img
                 src={"/api/photo/" + p.id}
                 className="aspect-square w-full object-cover"
                 loading="lazy"
-                alt="фото камня"
+                alt={m.lbStoneAlt}
               />
             </button>
             <figcaption className="mt-1 text-ink-2">{p.caption}</figcaption>
             {p.stale && (
               <Badge variant="warning" className="mt-1">
                 <AlertTriangleIcon width={12} height={12} />
-                возможно, переснять
+                {m.maybeRetake}
               </Badge>
             )}
           </figure>
@@ -148,7 +154,7 @@ export default function PhotoLightbox({ photos }: { photos: LightboxPhoto[] }) {
           ref={dialogRef}
           role="dialog"
           aria-modal="true"
-          aria-label="Просмотр фото"
+          aria-label={m.lbDialog}
           onClick={close}
           className="fixed inset-0 z-50 flex items-center justify-center bg-travertine p-4"
         >
@@ -156,7 +162,7 @@ export default function PhotoLightbox({ photos }: { photos: LightboxPhoto[] }) {
             ref={closeButtonRef}
             type="button"
             onClick={close}
-            aria-label="Закрыть"
+            aria-label={c.close}
             className="absolute right-4 top-4 flex h-11 w-11 items-center justify-center rounded-field
                        bg-stone-100 text-ink transition-colors duration-150 hover:bg-ink/20
                        focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
@@ -187,7 +193,7 @@ export default function PhotoLightbox({ photos }: { photos: LightboxPhoto[] }) {
                 ev.stopPropagation();
                 goPrev();
               }}
-              aria-label="Предыдущее фото"
+              aria-label={m.lbPrev}
               className="absolute left-4 top-1/2 flex h-11 min-h-11 w-11 -translate-y-1/2
                          items-center justify-center rounded-field bg-ink/15 text-ink
                          transition-colors duration-150 hover:bg-ink/25 hover:text-gold
@@ -215,7 +221,7 @@ export default function PhotoLightbox({ photos }: { photos: LightboxPhoto[] }) {
                 ev.stopPropagation();
                 goNext();
               }}
-              aria-label="Следующее фото"
+              aria-label={m.lbNext}
               className="absolute right-4 top-1/2 flex h-11 min-h-11 w-11 -translate-y-1/2
                          items-center justify-center rounded-field bg-ink/15 text-ink
                          transition-colors duration-150 hover:bg-ink/25 hover:text-gold
@@ -253,7 +259,7 @@ export default function PhotoLightbox({ photos }: { photos: LightboxPhoto[] }) {
           >
             <img
               src={"/api/photo/" + open.id}
-              alt="фото камня"
+              alt={m.lbStoneAlt}
               className="max-h-[80vh] max-w-full rounded-card object-contain"
             />
             <figcaption className="text-sm text-ink">
@@ -261,7 +267,7 @@ export default function PhotoLightbox({ photos }: { photos: LightboxPhoto[] }) {
               {open.stale && (
                 <Badge variant="warning" className="ml-2 align-middle">
                   <AlertTriangleIcon width={12} height={12} />
-                  возможно, переснять
+                  {m.maybeRetake}
                 </Badge>
               )}
             </figcaption>

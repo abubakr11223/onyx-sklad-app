@@ -1,6 +1,7 @@
 // Onyx — единый источник разделов навигации (иконка + подпись + href).
 // Используется тремя владельцами: Nav (десктоп-топ), BottomTabBar (мобиль-низ)
-// и главной. Один список ⇒ иконки/подписи не расходятся.
+// и главной. Один список ⇒ иконки/подписи не расходятся. Подписи — из словаря
+// src/i18n/nav.ts; функции принимают язык (по умолчанию русский).
 //
 // Фильтрация по роли переиспользует canAccessNav из lib/nav-access (тот же
 // капабилити-фильтр, что и раньше). Плоский модуль, без "use client" —
@@ -9,6 +10,8 @@
 import type { ComponentType, SVGProps } from "react";
 import { canAccessNav } from "@/lib/nav-access";
 import type { Capabilities } from "@/lib/permissions";
+import type { Locale } from "@/lib/i18n/locale";
+import navDict, { type NavGroupKey, type NavItemKey } from "@/i18n/nav";
 import {
   BookmarkIcon,
   CameraIcon,
@@ -200,7 +203,22 @@ function SummaryIcon({ className, ...props }: SVGProps<SVGSVGElement>) {
   );
 }
 
+// «Импорт из Excel» — лоток со стрелкой вниз. Локальная, как и остальные.
+function ImportIcon({ className, ...props }: SVGProps<SVGSVGElement>) {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"
+      width={20} height={20} aria-hidden="true" className={className} {...props}>
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <path d="m7 10 5 5 5-5" />
+      <path d="M12 15V3" />
+    </svg>
+  );
+}
+
 export type NavItem = {
+  /** Ключ подписи в словаре src/i18n/nav.ts. */
+  key: NavItemKey;
   href: string;
   label: string;
   /** Короткая подпись для узкого нижнего таб-бара. */
@@ -211,171 +229,55 @@ export type NavItem = {
   external?: boolean;
 };
 
+type NavDef = Pick<NavItem, "key" | "href" | "Icon" | "external">;
+
+/** Подписи раздела на нужном языке (src/i18n/nav.ts). */
+function localize(def: NavDef, locale: Locale): NavItem {
+  const t = (navDict[locale] ?? navDict.ru).items[def.key];
+  return { ...def, label: t.label, short: t.short, description: t.description };
+}
+
+const HOME_DEF: NavDef = { key: "home", href: "/", Icon: HomeIcon };
+
 /** Главная — не раздел, но нужна как якорь нижнего таб-бара. */
-export const HOME_ITEM: NavItem = {
-  href: "/",
-  label: "Главная",
-  short: "Главная",
-  description: "Обзор и разделы",
-  Icon: HomeIcon,
-};
+export const HOME_ITEM: NavItem = localize(HOME_DEF, "ru");
+export const homeItem = (locale: Locale = "ru"): NavItem => localize(HOME_DEF, locale);
 
 /** Разделы приложения (порядок = приоритет для нижнего таб-бара). */
-export const NAV_ITEMS: NavItem[] = [
-  {
-    href: "/poisk",
-    label: "Поиск",
-    short: "Поиск",
-    description: "Найти камень по названию и размеру",
-    Icon: SearchIcon,
-  },
-  {
-    href: "/priemka",
-    label: "Приёмка",
-    short: "Приёмка",
-    description: "Завести партию за минуту",
-    Icon: PackageIcon,
-  },
-  {
-    href: "/bron",
-    label: "Бронь",
-    short: "Бронь",
-    description: "Держать камень под клиента",
-    Icon: BookmarkIcon,
-  },
-  {
-    href: "/prodazha",
-    label: "Продажа",
-    short: "Продажа",
-    description: "Оформить продажу и списание",
-    Icon: SaleIcon,
-  },
-  {
-    href: "/otgruzki",
-    label: "Отгрузки",
-    short: "Отгруз.",
-    description: "К отгрузке и архив выдач со склада",
-    Icon: PackageIcon,
-  },
-  {
-    href: "/shourum",
-    label: "Шоу-рум",
-    short: "Шоу-р.",
-    description: "Камень на витрине",
-    Icon: PackageIcon,
-  },
-  {
-    href: "/razbit",
-    label: "Разбить",
-    short: "Разбить",
-    description: "Целый → бой / части",
-    Icon: SplitIcon,
-  },
-  {
-    href: "/fotozapros",
-    label: "Фотозапросы",
-    short: "Фото",
-    description: "Запросы фото складчикам",
-    Icon: CameraIcon,
-  },
-  {
-    href: "/zayavki",
-    label: "Заявки",
-    short: "Заявки",
-    description: "Запросы дизайнеров-партнёров",
-    Icon: LeadsIcon,
-  },
-  {
-    href: "/karta-sklada",
-    label: "Карта склада",
-    short: "Карта",
-    description: "Где какой камень лежит",
-    Icon: MapIcon,
-  },
-  {
-    href: "/istoriya",
-    label: "История",
-    short: "История",
-    description: "Кто что делал: приёмка, продажи, брони",
-    Icon: HistoryIcon,
-  },
-  {
-    href: "/accounts",
-    label: "Сотрудники",
-    short: "Люди",
-    description: "Аккаунты: логины, роли, доступ",
-    Icon: UsersIcon,
-  },
-  {
-    href: "/dolzhniki",
-    label: "Должники",
-    short: "Долги",
-    description: "Кто должен за камень, просрочки, погашение",
-    Icon: WalletIcon,
-  },
-  {
-    href: "/klienty",
-    label: "Клиенты",
-    short: "Клиенты",
-    description: "Справочник клиентов: продажи, долги, объекты",
-    Icon: ClientsIcon,
-  },
-  {
-    href: "/obekty",
-    label: "Объекты",
-    short: "Объекты",
-    description: "Стройки: отгрузки, суммы, статус",
-    Icon: SitesIcon,
-  },
-  {
-    href: "/obraztsy",
-    label: "Образцы",
-    short: "Образцы",
-    description: "Камень на руках у клиента",
-    Icon: SamplesIcon,
-  },
+const NAV_DEFS: NavDef[] = [
+  { key: "poisk", href: "/poisk", Icon: SearchIcon },
+  { key: "priemka", href: "/priemka", Icon: PackageIcon },
+  { key: "bron", href: "/bron", Icon: BookmarkIcon },
+  { key: "prodazha", href: "/prodazha", Icon: SaleIcon },
+  { key: "otgruzki", href: "/otgruzki", Icon: PackageIcon },
+  { key: "shourum", href: "/shourum", Icon: PackageIcon },
+  { key: "razbit", href: "/razbit", Icon: SplitIcon },
+  { key: "fotozapros", href: "/fotozapros", Icon: CameraIcon },
+  { key: "zayavki", href: "/zayavki", Icon: LeadsIcon },
+  { key: "kartaSklada", href: "/karta-sklada", Icon: MapIcon },
+  { key: "istoriya", href: "/istoriya", Icon: HistoryIcon },
+  { key: "accounts", href: "/accounts", Icon: UsersIcon },
+  { key: "dolzhniki", href: "/dolzhniki", Icon: WalletIcon },
+  { key: "klienty", href: "/klienty", Icon: ClientsIcon },
+  { key: "obekty", href: "/obekty", Icon: SitesIcon },
+  { key: "obraztsy", href: "/obraztsy", Icon: SamplesIcon },
   // ТЗ №20 I — в конце списка: нижний таб-бар (первые 3) не меняется.
-  {
-    href: "/katalog",
-    label: "Каталог",
-    short: "Каталог",
-    description: "Витрина для клиентов: фото, наличие, похожие",
-    Icon: SamplesIcon,
-  },
+  { key: "katalog", href: "/katalog", Icon: SamplesIcon },
   // ТЗ №20 L — кабинет партнёра и управление партнёрами.
-  {
-    href: "/moi-zayavki",
-    label: "Мои заявки",
-    short: "Заявки",
-    description: "Ваши заявки на объём и их статус",
-    Icon: LeadsIcon,
-  },
-  {
-    href: "/partnery",
-    label: "Партнёры",
-    short: "Партнёры",
-    description: "Дизайнеры, прорабы, подрядчики и их менеджеры",
-    Icon: UsersIcon,
-  },
-  {
-    href: "/podborki",
-    label: "Подборки",
-    short: "Подборки",
-    description: "Подборки камней для клиента по ссылке",
-    Icon: BookmarkIcon,
-  },
-  {
-    href: "/svodka",
-    label: "Сводка",
-    short: "Сводка",
-    description: "Рейтинг клиентов, продажи по менеджерам",
-    Icon: SummaryIcon,
-  },
+  { key: "moiZayavki", href: "/moi-zayavki", Icon: LeadsIcon },
+  { key: "partnery", href: "/partnery", Icon: UsersIcon },
+  { key: "podborki", href: "/podborki", Icon: BookmarkIcon },
+  { key: "svodka", href: "/svodka", Icon: SummaryIcon },
+  // Импорт из Excel — владелец; группа «Контроль», на телефоне — в «Ещё».
+  { key: "import", href: "/import", Icon: ImportIcon },
 ];
 
+/** Разделы с русскими подписями (как раньше). Для языка — visibleNavItems(caps, locale). */
+export const NAV_ITEMS: NavItem[] = NAV_DEFS.map((d) => localize(d, "ru"));
+
 /** Разделы, видимые текущей роли (тот же фильтр, что у Nav — только косметика). */
-export function visibleNavItems(caps: Capabilities): NavItem[] {
-  return NAV_ITEMS.filter((item) => canAccessNav(item.href, caps));
+export function visibleNavItems(caps: Capabilities, locale: Locale = "ru"): NavItem[] {
+  return NAV_DEFS.filter((d) => canAccessNav(d.href, caps)).map((d) => localize(d, locale));
 }
 
 /**
@@ -384,33 +286,38 @@ export function visibleNavItems(caps: Capabilities): NavItem[] {
  * роли группа скрывается. Раздел, не попавший ни в одну группу, уходит в
  * последнюю — так новый пункт никогда не «пропадёт» из меню.
  */
-export const NAV_GROUPS: { title: string; hrefs: string[] }[] = [
+export const NAV_GROUPS: { key: NavGroupKey; title: string; hrefs: string[] }[] = [
   {
-    title: "Склад",
+    key: "sklad",
+    title: navDict.ru.groups.sklad,
     hrefs: ["/priemka", "/karta-sklada", "/razbit", "/poisk", "/fotozapros"],
   },
   {
-    title: "Продажи",
+    key: "sales",
+    title: navDict.ru.groups.sales,
     hrefs: ["/prodazha", "/bron", "/otgruzki", "/obraztsy", "/shourum", "/dolzhniki"],
   },
   {
-    title: "Справочники",
+    key: "directories",
+    title: navDict.ru.groups.directories,
     hrefs: ["/klienty", "/obekty", "/partnery", "/podborki", "/katalog"],
   },
   {
-    title: "Контроль",
-    hrefs: ["/svodka", "/istoriya", "/zayavki", "/moi-zayavki", "/accounts"],
+    key: "control",
+    title: navDict.ru.groups.control,
+    hrefs: ["/svodka", "/istoriya", "/zayavki", "/moi-zayavki", "/accounts", "/import"],
   },
 ];
 
 export type NavGroup = { title: string; items: NavItem[] };
 
-export function groupedNavItems(caps: Capabilities): NavGroup[] {
-  const visible = visibleNavItems(caps);
+export function groupedNavItems(caps: Capabilities, locale: Locale = "ru"): NavGroup[] {
+  const visible = visibleNavItems(caps, locale);
+  const titles = (navDict[locale] ?? navDict.ru).groups;
   const byHref = new Map(visible.map((it) => [it.href, it]));
   const placed = new Set<string>();
   const groups: NavGroup[] = NAV_GROUPS.map((g) => ({
-    title: g.title,
+    title: titles[g.key],
     items: g.hrefs.flatMap((h) => {
       const it = byHref.get(h);
       if (!it) return [];
@@ -442,8 +349,8 @@ const BOTTOM_PRIORITY = [
 ];
 
 /** До 4 пунктов для нижней панели; всё остальное доступно через «Ещё». */
-export function bottomTabItems(caps: Capabilities): NavItem[] {
-  const visible = visibleNavItems(caps);
+export function bottomTabItems(caps: Capabilities, locale: Locale = "ru"): NavItem[] {
+  const visible = visibleNavItems(caps, locale);
   const rank = (h: string) => {
     const i = BOTTOM_PRIORITY.indexOf(h);
     return i === -1 ? BOTTOM_PRIORITY.length : i;

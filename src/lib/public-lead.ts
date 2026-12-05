@@ -29,6 +29,8 @@ import { normalizeClientPhone } from "./clients";
 import { todayTashkentISO } from "./datetime";
 import { decideThrottle, nextFailureState, type AttemptRow } from "./login-throttle";
 import { findByCode } from "./stone-code";
+import { userLocale, type Locale } from "./i18n/locale";
+import { chatLocaleOf, tgMessages, tgText } from "./telegram-i18n";
 import type {
   SendMessageOptions,
   SendResult,
@@ -141,11 +143,14 @@ export function parseLeadClaimCallbackData(data: string | null | undefined): str
   return /^[a-z0-9_-]{1,60}$/i.test(id) ? id : null;
 }
 
-export const LEAD_CLAIM_BUTTON = "Менеджер связался";
+export const LEAD_CLAIM_BUTTON = tgMessages("ru").leadClaimButton;
 
-export function leadClaimKeyboard(leadId: string): TgInlineKeyboardMarkup {
+/** Кнопка «Менеджер связался» — на языке получателя уведомления. */
+export function leadClaimKeyboard(leadId: string, locale: Locale = "ru"): TgInlineKeyboardMarkup {
   return {
-    inline_keyboard: [[{ text: LEAD_CLAIM_BUTTON, callback_data: leadClaimCallbackData(leadId) }]],
+    inline_keyboard: [
+      [{ text: tgMessages(locale).leadClaimButton, callback_data: leadClaimCallbackData(leadId) }],
+    ],
   };
 }
 
@@ -159,14 +164,13 @@ export function formatLeadNotification(args: {
   knownClientName?: string | null;
   /** ТЗ №20 I — заявка со страницы подборки. */
   collectionTitle?: string | null;
-}): string {
-  const lines = [
-    `Новая заявка: ${args.stoneName} ${args.code}, ${args.clientName} ${args.phone}`,
-  ];
-  if (args.collectionTitle) lines.push(`Из подборки: «${args.collectionTitle}»`);
-  if (args.knownClientName) lines.push(`Есть в «Клиентах»: ${args.knownClientName}`);
-  if (args.comment) lines.push(`Комментарий: ${args.comment}`);
-  lines.push("Источник: QR / каталог");
+}, locale: Locale = "ru"): string {
+  const m = tgMessages(locale);
+  const lines = [m.leadNew(args.stoneName, args.code, args.clientName, args.phone)];
+  if (args.collectionTitle) lines.push(m.leadFromCollection(args.collectionTitle));
+  if (args.knownClientName) lines.push(m.leadKnownClient(args.knownClientName));
+  if (args.comment) lines.push(m.comment(args.comment));
+  lines.push(m.leadSource);
   return lines.join("\n");
 }
 
@@ -352,24 +356,28 @@ export async function submitPublicLead(
 
   await notifyLeadSafe(db, deps, {
     leadId,
-    text: formatLeadNotification({
-      stoneName,
-      code: hit.code,
-      clientName: v.name,
-      phone: v.phone,
-      comment: v.comment,
-      knownClientName: client?.name ?? null,
-      collectionTitle: ctx?.collectionTitle ?? null,
-    }),
+    text: (locale) =>
+      formatLeadNotification(
+        {
+          stoneName,
+          code: hit.code,
+          clientName: v.name,
+          phone: v.phone,
+          comment: v.comment,
+          knownClientName: client?.name ?? null,
+          collectionTitle: ctx?.collectionTitle ?? null,
+        },
+        locale,
+      ),
   });
   return { status: "ok", leadId };
 }
 
-/** Всем активным OWNER/MANAGER с Telegram. Ошибки только в лог. */
+/** Всем активным OWNER/MANAGER с Telegram — каждому на его языке. Ошибки только в лог. */
 async function notifyLeadSafe(
   db: Pick<PrismaClient, "user">,
   deps: PublicLeadDeps,
-  msg: { leadId: string; text: string },
+  msg: { leadId: string; text: (locale: Locale) => string },
 ): Promise<number> {
   try {
     const users = await db.user.findMany({
@@ -378,11 +386,15 @@ async function notifyLeadSafe(
         role: { in: ["OWNER", "MANAGER"] },
         telegramId: { not: null },
       },
-      select: { telegramId: true },
+      select: { telegramId: true, locale: true },
     });
-    const keyboard = leadClaimKeyboard(msg.leadId);
     const results = await Promise.allSettled(
-      users.map((u) => deps.send(u.telegramId!, msg.text, { reply_markup: keyboard })),
+      users.map((u) => {
+        const locale = userLocale(u);
+        return deps.send(u.telegramId!, msg.text(locale), {
+          reply_markup: leadClaimKeyboard(msg.leadId, locale),
+        });
+      }),
     );
     return results.filter((r) => r.status === "fulfilled" && r.value.ok).length;
   } catch (e) {
@@ -492,8 +504,25 @@ export interface LeadCallbackDeps {
 }
 
 /** Текст под сообщением после решения (кнопка снимается). */
-export function claimedFooter(managerName: string | null): string {
-  return managerName ? `Взял(а): ${managerName}` : "Заявку уже взяли в работу";
+export function claimedFooter(managerName: string | null, locale: Locale = "ru"): string {
+  const m = tgMessages(locale);
+  return managerName ? m.leadFooterBy(managerName) : m.leadFooterTaken;
+}
+
+/**
+ * Язык нажавшего (его чат — это и есть сообщение с кнопкой). Не привязан /
+ * сбой БД → null: ответ на обоих языках.
+ */
+async function presserLocale(db: ClaimDb, telegramUserId: number) {
+  try {
+    const u = await db.user.findFirst({
+      where: { telegramId: String(telegramUserId) },
+      select: { locale: true },
+    });
+    return chatLocaleOf(u);
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -506,6 +535,7 @@ export async function handleLeadClaimCallback(
 ): Promise<boolean> {
   const leadId = parseLeadClaimCallbackData(cq.data);
   if (!leadId) return false;
+  const locale = await presserLocale(deps.db, cq.from.id);
   try {
     const r = await claimLeadFromTelegram(deps.db, {
       leadId,
@@ -517,26 +547,28 @@ export async function handleLeadClaimCallback(
         await deps.edit(msg.chat.id, msg.message_id, `${msg.text}\n\n${footer}`);
       }
     };
+    const footerLocale = locale ?? "ru";
     if (r.status === "claimed") {
-      await deps.answer(cq.id, "Вы ответственный за заявку. Позвоните клиенту.");
-      await rewrite(claimedFooter(r.managerName));
+      await deps.answer(cq.id, tgText(locale, (m) => m.leadClaimed));
+      await rewrite(claimedFooter(r.managerName, footerLocale));
     } else if (r.status === "taken") {
+      const name = r.managerName;
       await deps.answer(
         cq.id,
-        r.managerName ? `Заявку уже взял(а) ${r.managerName}.` : "Заявку уже взяли в работу.",
+        tgText(locale, (m) => (name ? m.leadTakenBy(name) : m.leadTaken)),
         true,
       );
-      await rewrite(claimedFooter(r.managerName));
+      await rewrite(claimedFooter(r.managerName, footerLocale));
     } else if (r.status === "denied") {
-      await deps.answer(cq.id, "Заявки берут менеджеры и владелец.", true);
+      await deps.answer(cq.id, tgText(locale, (m) => m.leadDenied), true);
     } else {
-      await deps.answer(cq.id, "Заявка не найдена.", true);
+      await deps.answer(cq.id, tgText(locale, (m) => m.leadNotFound), true);
     }
   } catch (e) {
     console.error("[public-lead] claim:", e);
-    await Promise.resolve(deps.answer(cq.id, "Не удалось — попробуйте ещё раз.", true)).catch(
-      () => undefined,
-    );
+    await Promise.resolve(
+      deps.answer(cq.id, tgText(locale, (m) => m.leadClaimFailed), true),
+    ).catch(() => undefined);
   }
   return true;
 }

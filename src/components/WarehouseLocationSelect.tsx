@@ -21,6 +21,8 @@
 
 import { useState } from "react";
 import Field, { inputClass } from "@/components/ui/Field";
+import { useLocale } from "@/lib/i18n/client";
+import common from "@/i18n/common";
 
 export interface WarehouseBlockOption {
   letter: string;
@@ -54,6 +56,7 @@ export default function WarehouseLocationSelect({
   blockName = "locBlock",
   landmarkName = "locLandmark",
 }: Props) {
+  const m = common[useLocale()];
   const current = blocks.find((b) => b.letter === block);
   const landmarks = current?.landmarks ?? [];
 
@@ -67,13 +70,13 @@ export default function WarehouseLocationSelect({
         id={`locBlock-${index}`}
         label={
           <>
-            Блок <span className="text-danger">*</span>
+            {m.locBlock} <span className="text-danger">*</span>
           </>
         }
         error={blockError}
         hint={
           gridEmpty
-            ? "Карта склада пуста — блоки заводит владелец или зав. складом."
+            ? m.locGridEmpty
             : undefined
         }
       >
@@ -85,11 +88,13 @@ export default function WarehouseLocationSelect({
           aria-invalid={blockError ? true : undefined}
           onChange={(ev) => onBlockChange(ev.target.value)}
         >
-          <option value="">— выберите блок —</option>
+          <option value="">{m.locPickBlock}</option>
           {/* Значение, которого уже нет в сетке (блок переименовали, пока форма
               была открыта): показываем, чтобы поле не «обнулилось» молча. */}
           {block !== "" && !current && (
-            <option value={block}>{block} (нет в карте)</option>
+            <option value={block}>
+              {block} {m.locNotOnMap}
+            </option>
           )}
           {blocks.map((b) => (
             <option key={b.letter} value={b.letter}>
@@ -103,7 +108,7 @@ export default function WarehouseLocationSelect({
         id={`locLandmark-${index}`}
         // ТЗ №18 §2 — ориентир НЕОБЯЗАТЕЛЕН: звёздочки нет. Блок остаётся со
         // звёздочкой — без него у локации нет адреса.
-        label="Ориентир"
+        label={m.locLandmark}
         error={landmarkError}
         hint={
           // ТЗ №18 §4 — подсказка вместо запрета. Прежний текст «в этом блоке
@@ -112,7 +117,7 @@ export default function WarehouseLocationSelect({
           // не выбирать — и показываем это в обоих случаях: и когда ориентиров
           // в блоке нет, и когда они есть, но складчик их не выбрал.
           block && landmark === "" && !landmarkError
-            ? "Ориентир можно не указывать — тогда камень числится за блоком целиком."
+            ? m.locLandmarkHint
             : undefined
         }
       >
@@ -125,10 +130,12 @@ export default function WarehouseLocationSelect({
           onChange={(ev) => onLandmarkChange(ev.target.value)}
         >
           <option value="">
-            {block ? "— без ориентира —" : "— сначала блок —"}
+            {block ? m.locNoLandmark : m.locBlockFirst}
           </option>
           {landmark !== "" && !landmarks.includes(landmark) && (
-            <option value={landmark}>{landmark} (нет в карте)</option>
+            <option value={landmark}>
+              {landmark} {m.locNotOnMap}
+            </option>
           )}
           {landmarks.map((n) => (
             <option key={n} value={n}>

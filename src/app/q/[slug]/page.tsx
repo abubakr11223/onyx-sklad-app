@@ -9,6 +9,7 @@
 //
 // ⚠️ Маршрут ВНЕ login-gate (middleware matcher исключает /q).
 import type { Metadata } from "next";
+import { cookies, headers } from "next/headers";
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { getCapabilities } from "@/lib/session";
@@ -19,14 +20,29 @@ import {
   buildQrPublicView,
   buildQrStaffExtras,
   orderShowroomPhotos,
-  photoKindLabelRu,
 } from "@/lib/qr-showroom";
+import {
+  PUBLIC_LOCALE_COOKIE,
+  htmlLangOf,
+  resolvePublicLocale,
+  type PublicLocale,
+} from "@/lib/public-i18n";
+import qPage from "@/i18n/q-page";
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
 
 export const dynamic = "force-dynamic";
 
 type Params = { slug: string };
+
+/** Публичный язык: cookie onyx_lang → Accept-Language → ru (как /k, /katalog). */
+async function pageLocale(): Promise<PublicLocale> {
+  const [cookieStore, h] = await Promise.all([cookies(), headers()]);
+  return resolvePublicLocale({
+    cookie: cookieStore.get(PUBLIC_LOCALE_COOKIE)?.value,
+    acceptLanguage: h.get("accept-language"),
+  });
+}
 
 /** properties (Json) → пары ключ/значение (клиент-безопасно). */
 function propertyRows(properties: unknown): Array<[string, string]> {
@@ -92,8 +108,9 @@ export async function generateMetadata({
   params: Promise<Params>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const st = await loadStone(slug);
-  return { title: st ? `${st.name} — Onyx` : "Камень не найден — Onyx" };
+  const [st, locale] = await Promise.all([loadStone(slug), pageLocale()]);
+  const t = qPage[locale];
+  return { title: st ? t.metaTitle(st.name) : t.metaNotFound };
 }
 
 export default async function QrStonePage({
@@ -102,20 +119,22 @@ export default async function QrStonePage({
   params: Promise<Params>;
 }) {
   const { slug } = await params;
-  const [st, caps] = await Promise.all([loadStone(slug), getCapabilities()]);
+  const [st, caps, locale] = await Promise.all([loadStone(slug), getCapabilities(), pageLocale()]);
+  const t = qPage[locale];
+  const lang = htmlLangOf(locale);
+  const photoKindLabel = (kind: string) => t.photoKind[kind] ?? t.photoFallback;
 
   if (!st) {
     return (
-      <main className="mx-auto max-w-2xl p-4 sm:p-8">
+      <main lang={lang} className="mx-auto max-w-2xl p-4 sm:p-8">
         <p className="text-xs font-medium text-ink-2">
           Onyx
         </p>
         <h1 className="mt-1 text-display font-semibold text-ink">
-          Камень не найден
+          {t.notFoundTitle}
         </h1>
         <p className="mt-2 text-base text-ink-2">
-          Возможно, образец снят с каталога или ссылка устарела. Спросите
-          менеджера в шоу-руме — подберут похожий камень.
+          {t.notFoundBody}
         </p>
       </main>
     );
@@ -149,6 +168,8 @@ export default async function QrStonePage({
     photos: orderedPhotos,
   });
   const staff = buildQrStaffExtras(isStaff, st.id);
+  // view.stockLabel — русская подпись из qr-showroom.ts; здесь — по языку.
+  const stockLabel = hasStock ? t.inStock : t.toOrder;
 
   // Public contact: optional Telegram bot (same env as login CTA). No secrets.
   const botUser =
@@ -159,17 +180,17 @@ export default async function QrStonePage({
   const monogram = (st.rockType || st.name).trim().charAt(0).toUpperCase() || "·";
 
   return (
-    <main className="mx-auto max-w-2xl p-4 pb-12 sm:p-8">
+    <main lang={lang} className="mx-auto max-w-2xl p-4 pb-12 sm:p-8">
       <header>
         <p className="text-xs font-medium text-ink-2">
-          Onyx · натуральный камень
+          {t.brand}
         </p>
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
           <h1 className="text-display font-semibold text-ink">
             {view.name}
           </h1>
           <Badge variant={hasStock ? "success" : "neutral"}>
-            {view.stockLabel}
+            {stockLabel}
           </Badge>
         </div>
         {/* Identity always prominent — even when photos/description are thin. */}
@@ -202,7 +223,7 @@ export default async function QrStonePage({
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={`/api/photo/${p.id}`}
-                alt={`${st.name} — ${photoKindLabelRu(p.kind)}`}
+                alt={`${st.name} — ${photoKindLabel(p.kind)}`}
                 loading={i === 0 ? "eager" : "lazy"}
                 className={
                   i === 0
@@ -211,7 +232,7 @@ export default async function QrStonePage({
                 }
               />
               <span className="absolute bottom-2 left-2 rounded-badge bg-marble/85 px-2 py-0.5 text-xs font-medium text-ink">
-                {photoKindLabelRu(p.kind)}
+                {photoKindLabel(p.kind)}
               </span>
             </a>
           ))}
@@ -226,13 +247,7 @@ export default async function QrStonePage({
               {monogram}
             </span>
             <p className="text-center text-sm font-medium text-ink-2">
-              Фото и интерьеры ещё готовятся
-            </p>
-            <p className="max-w-sm text-center text-sm text-ink-2">
-              Камень в каталоге есть
-              {view.color ? ` — ${view.rockType}, ${view.color}` : ` — ${view.rockType}`}.
-              Попросите менеджера в шоу-руме показать образец вживую
-              {view.stockLabel === "в наличии" ? " — он в наличии на складе" : ""}.
+              {t.photosSoon}
             </p>
           </div>
         </div>
@@ -240,36 +255,30 @@ export default async function QrStonePage({
 
       {view.mediaMode === "warehouse_photos_only" && (
         <p className="mt-2 text-xs text-ink-2">
-          Показаны фото со склада. Виды в интерьере появятся, когда менеджер
-          сгенерирует их для этого камня.
+          {t.warehousePhotosOnly}
         </p>
       )}
 
       {/* Always show identity card — not only when description/properties exist. */}
       <Card className="mt-6">
         <h2 className="text-sm font-semibold text-ink-2">
-          О камне
+          {t.aboutStone}
         </h2>
         <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-          <dt className="text-ink-2">Порода</dt>
+          <dt className="text-ink-2">{t.rockType}</dt>
           <dd className="font-medium text-ink">{view.rockType}</dd>
           {view.color && (
             <>
-              <dt className="text-ink-2">Цвет</dt>
+              <dt className="text-ink-2">{t.color}</dt>
               <dd className="font-medium text-ink">{view.color}</dd>
             </>
           )}
-          <dt className="text-ink-2">Наличие</dt>
-          <dd className="font-medium text-ink">{view.stockLabel}</dd>
+          <dt className="text-ink-2">{t.availability}</dt>
+          <dd className="font-medium text-ink">{stockLabel}</dd>
         </dl>
-        {view.description ? (
+        {view.description && (
           <p className="mt-4 text-base leading-relaxed text-ink">
             {view.description}
-          </p>
-        ) : (
-          <p className="mt-4 text-sm text-ink-2">
-            Подробное описание появится позже. Менеджер расскажет о фактуре и
-            толщинах на месте.
           </p>
         )}
         {view.properties.length > 0 && (
@@ -291,7 +300,7 @@ export default async function QrStonePage({
           rel="noreferrer"
           className="mt-4 inline-block text-sm font-medium text-gold-deep underline"
         >
-          Скачать текстуру
+          {t.downloadTexture}
         </a>
       )}
 
@@ -299,12 +308,11 @@ export default async function QrStonePage({
       {(view.mediaMode === "no_photos" || !view.description) && (
         <Card className="mt-6 border-honey bg-honey-soft">
           <h2 className="text-base font-semibold text-ink">
-            Хотите увидеть камень вживую?
+            {t.seeLiveTitle}
           </h2>
           <p className="mt-1 text-sm text-ink-2">
-            Подойдите к менеджеру в шоу-руме с названием{" "}
-            <span className="font-medium text-ink">«{view.name}»</span> — покажут
-            образец, наличие и цену.
+            {t.seeLivePre}{" "}
+            <span className="font-medium text-ink">«{view.name}»</span> {t.seeLivePost}
           </p>
           {botUser && (
             <a
@@ -313,7 +321,7 @@ export default async function QrStonePage({
               rel="noreferrer"
               className="mt-3 inline-block text-sm font-semibold text-gold-deep underline"
             >
-              Написать в Telegram →
+              {t.writeTelegram}
             </a>
           )}
         </Card>
@@ -323,13 +331,13 @@ export default async function QrStonePage({
       {staff && (
         <Card className="mt-6 border-honey">
           <p className="text-sm text-ink-2">
-            Вы вошли как сотрудник — доступны остатки, локации и цены.
+            {t.staffNote}
           </p>
           <Link
             href={staff.fullCardHref}
             className="mt-2 inline-block font-semibold text-gold-deep underline"
           >
-            Открыть складскую карточку →
+            {t.openStaffCard}
           </Link>
         </Card>
       )}

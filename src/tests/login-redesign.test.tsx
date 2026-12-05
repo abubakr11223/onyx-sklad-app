@@ -84,7 +84,7 @@ describe("/login redizayn (TZ №8 v2)", () => {
     expect(
       screen.getByPlaceholderText("you@example.com"),
     ).toBeTruthy();
-    expect(screen.getByPlaceholderText("Пароль")).toBeTruthy();
+    expect(screen.getByLabelText("Пароль")).toBeTruthy();
     // «Войти» tugmasi ham darhol.
     expect(screen.getByRole("button", { name: "Войти" })).toBeTruthy();
   });
@@ -174,7 +174,7 @@ describe("/login redizayn (TZ №8 v2)", () => {
     // Email va parol input'lari AYNAN shu forma ichida — Enter native submit
     // qiladi (preventDefault yo'q, onKeyDown handler yo'q).
     const emailInput = screen.getByPlaceholderText("you@example.com");
-    const passInput = screen.getByPlaceholderText("Пароль");
+    const passInput = screen.getByLabelText("Пароль");
     expect(emailInput.closest("form")).toBe(form);
     expect(passInput.closest("form")).toBe(form);
   });

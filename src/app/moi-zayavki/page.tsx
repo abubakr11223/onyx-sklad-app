@@ -6,8 +6,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { getCapabilities, getCurrentUser } from "@/lib/session";
-import { loadMyLeads } from "@/lib/partners";
-import { LEAD_STATUS_RU } from "@/lib/leads";
+import { loadMyLeads, loadMyManager } from "@/lib/partners";
+import { leadStatusLabel } from "@/lib/leads";
+import { getLocale } from "@/lib/i18n/server";
+import leadsDict from "@/i18n/leads";
 import { formatTashkentDate } from "@/lib/datetime";
 import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
@@ -16,7 +18,9 @@ import { buttonClass } from "@/components/ui/Button";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = { title: "Мои заявки — Onyx" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: leadsDict[await getLocale()].myMetaTitle };
+}
 
 const STATUS_VARIANT = {
   NEW: "warning",
@@ -25,7 +29,8 @@ const STATUS_VARIANT = {
 } as const;
 
 export default async function MyLeadsPage() {
-  const [caps, me] = await Promise.all([getCapabilities(), getCurrentUser()]);
+  const [caps, me, locale] = await Promise.all([getCapabilities(), getCurrentUser(), getLocale()]);
+  const m = leadsDict[locale];
   if (!caps.requestsRouteToManager || !me) {
     return (
       <main className="max-w-5xl p-4 pb-12 md:p-6 xl:p-8">
@@ -33,25 +38,37 @@ export default async function MyLeadsPage() {
       </main>
     );
   }
-  const leads = await loadMyLeads(db, me.id);
+  const [leads, manager] = await Promise.all([loadMyLeads(db, me.id, locale), loadMyManager(db, me.id)]);
 
   return (
     <main className="max-w-5xl p-4 pb-12 md:p-6 xl:p-8">
       <header className="mb-6">
-        <h1 className="text-display font-semibold text-ink">Мои заявки</h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Заявки на объём, которые вы оставили в карточке камня. Менеджер свяжется с вами;
-          статус меняется здесь.
-        </p>
+        <h1 className="text-display font-semibold text-ink">{m.myTitle}</h1>
+        {manager && (
+          <p className="mt-1 text-sm text-ink-2">
+            {m.myManager} <span className="font-medium text-ink">{manager.name}</span>
+            {manager.phone && (
+              <>
+                {" · "}
+                <a
+                  href={`tel:${manager.phone.replace(/[^\d+]/g, "")}`}
+                  className="tnum font-medium text-gold-deep underline"
+                >
+                  {manager.phone}
+                </a>
+              </>
+            )}
+          </p>
+        )}
       </header>
 
       {leads.length === 0 ? (
         <Card>
           <p className="text-sm text-ink-2">
-            Заявок пока нет. Откройте камень в каталоге и нажмите «Заявка на объём».
+            {m.myEmpty}
           </p>
           <Link href="/katalog" className={buttonClass("secondary", "md", "mt-3")}>
-            Открыть каталог
+            {m.openCatalog}
           </Link>
         </Card>
       ) : (
@@ -67,37 +84,37 @@ export default async function MyLeadsPage() {
                           {l.stoneName ?? l.stoneCode}
                         </Link>
                       ) : (
-                        (l.stoneName ?? "Камень не указан")
+                        (l.stoneName ?? m.stoneUnknown)
                       )}
                     </p>
-                    <p className="text-sm text-ink-2">от {formatTashkentDate(l.createdAt)}</p>
+                    <p className="text-sm text-ink-2">{m.fromDate(formatTashkentDate(l.createdAt))}</p>
                   </div>
-                  <Badge variant={STATUS_VARIANT[l.status]}>{LEAD_STATUS_RU[l.status]}</Badge>
+                  <Badge variant={STATUS_VARIANT[l.status]}>{leadStatusLabel(l.status, locale)}</Badge>
                 </div>
                 <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-                  <dt className="text-ink-2">Объём</dt>
+                  <dt className="text-ink-2">{m.dVolume}</dt>
                   <dd className="tnum text-ink">{l.volume}</dd>
                   {l.siteText && (
                     <>
-                      <dt className="text-ink-2">Объект</dt>
+                      <dt className="text-ink-2">{m.dSite}</dt>
                       <dd className="text-ink">{l.siteText}</dd>
                     </>
                   )}
                   {l.due && (
                     <>
-                      <dt className="text-ink-2">Срок</dt>
+                      <dt className="text-ink-2">{m.dDue}</dt>
                       <dd className="tnum text-ink">{l.due}</dd>
                     </>
                   )}
                   {l.managerName && (
                     <>
-                      <dt className="text-ink-2">Менеджер</dt>
+                      <dt className="text-ink-2">{m.dManager}</dt>
                       <dd className="text-ink">{l.managerName}</dd>
                     </>
                   )}
                   {l.note && (
                     <>
-                      <dt className="text-ink-2">Комментарий</dt>
+                      <dt className="text-ink-2">{m.dComment}</dt>
                       <dd className="text-ink">{l.note}</dd>
                     </>
                   )}

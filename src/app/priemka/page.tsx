@@ -10,14 +10,20 @@ import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
 import IntakeForm from "./IntakeForm";
 import BatchList, { type BatchListItem } from "./BatchList";
-import { thicknessToNumber } from "@/lib/dimensions";
+import Link from "next/link";
+import { buttonClass } from "@/components/ui/Button";
+import { formatArea2, thicknessToNumber } from "@/lib/dimensions";
+import { qrPrintHref } from "@/lib/qr";
+import { getLocale } from "@/lib/i18n/server";
+import priemka from "@/i18n/priemka";
+import common from "@/i18n/common";
 import { sortBlockOptions, sortLandmarks } from "@/lib/warehouse-grid";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = {
-  title: "Приёмка партии — Onyx",
-};
+export async function generateMetadata() {
+  return { title: priemka[await getLocale()].metaTitle };
+}
 
 function first(v: string | string[] | undefined): string | undefined {
   return Array.isArray(v) ? v[0] : v;
@@ -30,7 +36,9 @@ export default async function PriemkaPage({
 }) {
   // R2 — rol gate: приёмку делает склад (canManageWarehouse: OWNER/WAREHOUSE).
   // TZ §3: MANAGER складом не управляет — теперь тоже видит <NoAccess/>.
-  const caps = await getCapabilities();
+  const [caps, locale] = await Promise.all([getCapabilities(), getLocale()]);
+  const m = priemka[locale];
+  const c = common[locale];
   if (!caps.canManageWarehouse) {
     return (
       <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
@@ -74,7 +82,20 @@ export default async function PriemkaPage({
         widthMm: true,
         thicknessMm: true,
         stoneType: { select: { name: true } },
-        _count: { select: { patterns: true } },
+        // W1-B — узоры для строки-сводки и раскрывающегося списка в «Ранее
+        // принятых партиях» (только отображение, без расчёта остатка).
+        patterns: {
+          orderBy: { createdAt: "asc" },
+          select: {
+            id: true,
+            description: true,
+            thicknessMm: true,
+            lengthMm: true,
+            widthMm: true,
+            slabsCount: true,
+            areaM2: true,
+          },
+        },
       },
     }),
   ]);
@@ -94,10 +115,35 @@ export default async function PriemkaPage({
   const stone = first(sp.stone);
   const slabs = first(sp.slabs);
   const area = first(sp.area);
-  const qty = [slabs && `${slabs} плит`, area && `${area} м²`]
+  const slabsN = slabs !== undefined ? Number.parseInt(slabs, 10) : NaN;
+  // W7-A B10 — площадь в баннере с запятой (как в форме): 179.2 → «179,20».
+  const areaN = area !== undefined ? Number(area) : NaN;
+  const qty = [
+    Number.isFinite(slabsN) && c.slabs(slabsN),
+    Number.isFinite(areaN) && areaN > 0 && `${formatArea2(areaN)} ${c.m2}`,
+  ]
     .filter(Boolean)
     .join(" / ");
   const changeN = first(sp.n);
+
+  // W7-A — после приёмки: «Открыть камень» (/kamen/[вид]) и «Печать QR»
+  // (/qr/print — этикетка партии, а у партии с узорами — по этикетке на узор).
+  const acceptedBatchId = ok ? first(sp.batch) : undefined;
+  const accepted = acceptedBatchId
+    ? await db.batch.findUnique({
+        where: { id: acceptedBatchId },
+        select: {
+          code: true,
+          stoneTypeId: true,
+          patterns: { orderBy: { createdAt: "asc" }, select: { code: true } },
+        },
+      })
+    : null;
+  const acceptedQrCodes = accepted
+    ? accepted.patterns.length > 0
+      ? accepted.patterns.map((p) => p.code)
+      : [accepted.code]
+    : [];
 
   const today = todayTashkentISO();
 
@@ -112,36 +158,61 @@ export default async function PriemkaPage({
     widthMm: b.widthMm,
     thicknessMm: thicknessToNumber(b.thicknessMm),
     supplierNote: b.supplierNote,
-    patternCount: b._count.patterns,
+    patterns: b.patterns.map((p) => ({
+      id: p.id,
+      description: p.description,
+      thicknessMm: thicknessToNumber(p.thicknessMm),
+      lengthMm: p.lengthMm,
+      widthMm: p.widthMm,
+      slabsCount: p.slabsCount,
+      areaM2: Number(p.areaM2),
+    })),
   }));
 
   return (
     <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:max-w-[1084px] xl:p-8">
       <header className="mb-6">
         <h1 className="text-display font-semibold text-ink">
-          Приёмка партии
+          {m.title}
         </h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Партия целиком — без поимённого учёта плит.
-        </p>
       </header>
 
       {ok && stone && (
-        <Alert variant="success" title="Партия принята" className="mb-6">
+        <Alert variant="success" title={m.accepted} className="mb-6">
           <span className="font-medium text-ink">{stone}</span>
           {qty && (
             <Badge variant="neutral" className="ml-2 align-middle">
               {qty}
             </Badge>
           )}
+          {accepted && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Link
+                href={`/kamen/${accepted.stoneTypeId}`}
+                className={buttonClass("secondary", "sm")}
+              >
+                {m.openStone}
+              </Link>
+              {caps.canPrintQr && (
+                <Link
+                  href={qrPrintHref(
+                    acceptedQrCodes,
+                    acceptedQrCodes.length > 1 ? "a4" : "label",
+                  )}
+                  target="_blank"
+                  className={buttonClass("secondary", "sm")}
+                >
+                  {m.printQr}
+                </Link>
+              )}
+            </div>
+          )}
         </Alert>
       )}
 
       {edited && (
-        <Alert variant="success" title="Партия обновлена" className="mb-6">
-          Изменения сохранены
-          {changeN ? ` (полей: ${changeN})` : ""}. Запись в журнале
-          (корректировка).
+        <Alert variant="success" title={m.updated} className="mb-6">
+          {changeN ? m.changedFields(changeN) : null}
         </Alert>
       )}
 
@@ -153,7 +224,7 @@ export default async function PriemkaPage({
       />
 
       {/* ТЗ №14 §3: список в приёмке — здесь же «ошибка после приёмки» чинится. */}
-      <BatchList batches={listItems} q={q} />
+      <BatchList batches={listItems} q={q} locale={locale} />
     </main>
   );
 }

@@ -33,6 +33,8 @@ import {
   recordRefundInTx,
   type PayMethod,
 } from "./payments";
+import type { Locale } from "./i18n/locale";
+import salesLabels from "@/i18n/sales-labels";
 
 const EPS = 1e-6;
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -59,11 +61,15 @@ export function decideReturnAccess(args: {
   actingRole: ActorRole;
   actingUserId: string;
   saleManagerId: string | null | undefined;
+  locale?: Locale;
 }): { ok: true } | SaleFail {
+  const L = salesLabels[args.locale ?? "ru"];
+  const ts = L.sale;
+  const tr = L.ret;
   if (args.actingRole !== "OWNER" && args.actingRole !== "MANAGER") {
     return {
       ok: false,
-      error: { code: "FORBIDDEN_ROLE", message: "Возврат оформляет менеджер или владелец" },
+      error: { code: "FORBIDDEN_ROLE", message: ts.returnForbidden },
     };
   }
   if (args.actingRole === "MANAGER" && args.saleManagerId !== args.actingUserId) {
@@ -71,7 +77,7 @@ export function decideReturnAccess(args: {
       ok: false,
       error: {
         code: "FORBIDDEN_ROLE",
-        message: "Менеджер оформляет возврат только по своим продажам",
+        message: tr.ownSalesOnly,
       },
     };
   }
@@ -100,21 +106,23 @@ export function resolveReturnQty(args: {
   returnedAreaM2: number;
   reqSlabs: number | null;
   reqAreaM2: number | null;
+  locale?: Locale;
 }): { ok: true; qty: ResolvedReturnQty } | { ok: false; message: string } {
+  const tr = salesLabels[args.locale ?? "ru"].ret;
   const { soldSlabs, soldAreaM2 } = args;
   if (soldSlabs !== null) {
     const rem = soldSlabs - args.returnedSlabs;
     const remArea = soldAreaM2 === null ? null : round3(soldAreaM2 - args.returnedAreaM2);
-    if (rem <= 0) return { ok: false, message: "По этой продаже всё уже возвращено" };
+    if (rem <= 0) return { ok: false, message: tr.allReturned };
     const slabs = args.reqSlabs ?? (args.reqAreaM2 === null ? rem : null);
-    if (slabs === null) return { ok: false, message: "Укажите, сколько плит возвращают" };
+    if (slabs === null) return { ok: false, message: tr.slabsHowMany };
     if (!Number.isInteger(slabs) || slabs <= 0) {
-      return { ok: false, message: "Количество плит — целое число больше нуля" };
+      return { ok: false, message: tr.slabsInt };
     }
     if (slabs > rem) {
       return {
         ok: false,
-        message: `Вернуть можно не больше ${rem} плит (продано ${soldSlabs}, уже возвращено ${args.returnedSlabs})`,
+        message: tr.slabsMax(rem, soldSlabs, args.returnedSlabs),
       };
     }
     let area: number | null = null;
@@ -122,7 +130,7 @@ export function resolveReturnQty(args: {
       if (slabs === rem) area = Math.max(0, remArea);
       else if (args.reqAreaM2 !== null) {
         if (!(args.reqAreaM2 > 0) || args.reqAreaM2 > remArea + EPS) {
-          return { ok: false, message: `Площадь возврата — от 0 до ${remArea} м²` };
+          return { ok: false, message: tr.areaRange(remArea) };
         }
         area = round3(args.reqAreaM2);
       } else {
@@ -131,15 +139,15 @@ export function resolveReturnQty(args: {
     }
     return { ok: true, qty: { slabs, areaM2: area, primary: "slabs", isFull: slabs === rem } };
   }
-  if (soldAreaM2 === null) return { ok: false, message: "В продаже нет количества — возврат невозможен" };
+  if (soldAreaM2 === null) return { ok: false, message: tr.noQty };
   const remArea = round3(soldAreaM2 - args.returnedAreaM2);
-  if (remArea <= EPS) return { ok: false, message: "По этой продаже всё уже возвращено" };
+  if (remArea <= EPS) return { ok: false, message: tr.allReturned };
   const area = args.reqAreaM2 ?? remArea;
-  if (!(area > 0)) return { ok: false, message: "Площадь возврата — больше нуля" };
+  if (!(area > 0)) return { ok: false, message: tr.areaPositive };
   if (area > remArea + EPS) {
     return {
       ok: false,
-      message: `Вернуть можно не больше ${remArea} м² (продано ${soldAreaM2}, уже возвращено ${round3(args.returnedAreaM2)})`,
+      message: tr.areaMax(remArea, soldAreaM2, round3(args.returnedAreaM2)),
     };
   }
   const isFull = area >= remArea - EPS;
@@ -266,30 +274,40 @@ export function parseReturnParts(raw: unknown): ReturnPart[] {
 }
 
 /** «3 плит / 6,3 м²» */
-export function formatReturnQty(slabs: number | null, areaM2: number | null): string {
+export function formatReturnQty(
+  slabs: number | null,
+  areaM2: number | null,
+  locale: Locale = "ru",
+): string {
+  const t = salesLabels[locale];
   const m2 = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 });
   return [
-    slabs !== null && slabs > 0 && `${slabs} плит`,
-    areaM2 !== null && areaM2 > EPS && `${m2.format(areaM2)} м²`,
+    slabs !== null && slabs > 0 && t.slabsShort(slabs),
+    areaM2 !== null && areaM2 > EPS && `${m2.format(areaM2)} ${t.m2}`,
   ]
     .filter(Boolean)
-    .join(" / ");
+    .join(" · ");
 }
 
 /** «Возврат частичный: 3 из 10 плит» (или м²) — null, если возвратов не было. */
-export function partialReturnLabel(s: {
-  qtySlabs: number | null;
-  qtyAreaM2: { toString(): string } | null;
-  returnedSlabs?: number | null;
-  returnedAreaM2?: { toString(): string } | null;
-}): string | null {
+export function partialReturnLabel(
+  s: {
+    qtySlabs: number | null;
+    qtyAreaM2: { toString(): string } | null;
+    returnedSlabs?: number | null;
+    returnedAreaM2?: { toString(): string } | null;
+  },
+  locale: Locale = "ru",
+): string | null {
+  const tr = salesLabels[locale].ret;
   const m2 = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 3 });
   if (s.qtySlabs !== null && (s.returnedSlabs ?? 0) > 0) {
-    return `Возврат частичный: ${s.returnedSlabs} из ${s.qtySlabs} плит`;
+    // «из 1 плиты», «из 21 плиты», «из 10 плит» — родительный падеж (в словаре).
+    return tr.partialSlabs(s.returnedSlabs ?? 0, s.qtySlabs);
   }
   const ra = num(s.returnedAreaM2);
   if (s.qtySlabs === null && s.qtyAreaM2 !== null && ra > EPS) {
-    return `Возврат частичный: ${m2.format(ra)} из ${m2.format(num(s.qtyAreaM2))} м²`;
+    return tr.partialArea(m2.format(ra), m2.format(num(s.qtyAreaM2)));
   }
   return null;
 }
@@ -510,9 +528,13 @@ export async function returnVolumeInTx(
     actor: { id: string; role: ActorRole };
     opts: VolumeReturnOptions;
     now: Date;
+    locale?: Locale;
   },
 ): Promise<VolumeReturnResult> {
   const { actor, opts, now } = args;
+  const locale = args.locale ?? "ru";
+  const ts = salesLabels[locale].sale;
+  const tr = salesLabels[locale].ret;
   // Замок продажи: два возврата по одной продаже идут строго по очереди —
   // второй видит уже увеличенные returned* (иначе можно вернуть больше проданного).
   await tx.$queryRaw`SELECT id FROM "SaleRecord" WHERE id = ${args.saleId} FOR UPDATE`;
@@ -534,18 +556,19 @@ export async function returnVolumeInTx(
       returnedAmount: true,
     },
   })) as SaleForReturn | null;
-  if (!sale) bad("NOT_FOUND", "Продажа не найдена");
+  if (!sale) bad("NOT_FOUND", ts.saleNotFound);
   const access = decideReturnAccess({
     actingRole: actor.role,
     actingUserId: actor.id,
     saleManagerId: sale.managerId,
+    locale,
   });
   if (!access.ok) bad(access.error.code, access.error.message);
   if (sale.targetType !== "BATCH_VOLUME") {
-    bad("INVALID_INPUT", "Частичный возврат — только для продаж объёмом (плиты / м²)");
+    bad("INVALID_INPUT", tr.partialOnlyVolume);
   }
-  if (sale.returnedAt) bad("ALREADY_RETURNED", "По этой продаже возврат уже оформлен");
-  if (!sale.batchId) bad("NOT_FOUND", "Партия продажи не найдена");
+  if (sale.returnedAt) bad("ALREADY_RETURNED", ts.alreadyReturned);
+  if (!sale.batchId) bad("NOT_FOUND", tr.batchNotFound);
   const batchId = sale.batchId;
 
   const q = resolveReturnQty({
@@ -555,11 +578,12 @@ export async function returnVolumeInTx(
     returnedAreaM2: num(sale.returnedAreaM2),
     reqSlabs: opts.full ? null : opts.qtySlabs,
     reqAreaM2: opts.full ? null : opts.qtyAreaM2,
+    locale,
   });
   if (!q.ok) bad("INVALID_INPUT", q.message);
   const qty = q.qty;
   if (opts.destination === "REMAINDER" && sale.qtySlabs === null) {
-    bad("INVALID_INPUT", "«В бой/остаток» — только для продаж в плитах; выберите «в тот же узор»");
+    bad("INVALID_INPUT", tr.remainderOnlySlabs);
   }
 
   // ── деньги: проверка до любых записей ──
@@ -580,11 +604,11 @@ export async function returnVolumeInTx(
     });
     if (opts.refundCents === null) refundCents = suggested;
     else if (!Number.isInteger(opts.refundCents) || opts.refundCents < 0 || opts.refundCents > leftCents) {
-      bad("INVALID_INPUT", `Сумма возврата — от 0 до ${centsToStr(leftCents)}`);
+      bad("INVALID_INPUT", tr.refundRange(centsToStr(leftCents)));
     } else if (qty.isFull && opts.refundCents !== leftCents) {
       bad(
         "INVALID_INPUT",
-        `Возвращается весь остаток — сумма возврата равна оставшейся сумме продажи (${centsToStr(leftCents)})`,
+        tr.refundFull(centsToStr(leftCents)),
       );
     } else refundCents = opts.refundCents;
   }
@@ -638,7 +662,7 @@ export async function returnVolumeInTx(
     for (const pid of new Set(parts.map((p) => p.batchPatternId))) {
       const d = await loadDims(tx, batchId, pid);
       if (!d.lengthCm || !d.widthCm) {
-        bad("INVALID_INPUT", "У плиты нет габарита — «в бой/остаток» невозможен, выберите «в тот же узор»");
+        bad("INVALID_INPUT", tr.noDims);
       }
     }
   }
@@ -749,7 +773,7 @@ export async function returnVolumeInTx(
           qtyShippedAreaM2: next.qtyShippedAreaM2.toFixed(3),
         },
       });
-      if (upd.count === 0) bad("CONFLICT", "Отгрузку изменили параллельно — обновите страницу");
+      if (upd.count === 0) bad("CONFLICT", tr.shipmentRace);
       after.set(p.lineId, next);
     }
     // Остаток задачи полностью выдан → задача закрыта.
@@ -770,7 +794,7 @@ export async function returnVolumeInTx(
       ...(qty.isFull ? { returnedAt: now } : {}),
     },
   });
-  if (marked.count === 0) bad("ALREADY_RETURNED", "Возврат уже оформлен параллельно — обновите страницу");
+  if (marked.count === 0) bad("ALREADY_RETURNED", ts.returnRace);
 
   const pendingSlabs = sumSlabs(pending);
   const pendingAreaM2 = sumArea(pending);
@@ -848,19 +872,22 @@ export async function returnSalePartial(input: {
   saleRecordId: string;
   managerId: string;
   opts: VolumeReturnOptions;
+  locale?: Locale;
 }): Promise<({ ok: true } & VolumeReturnResult) | SaleFail> {
+  const tr = salesLabels[input.locale ?? "ru"].ret;
   try {
     return await db.$transaction(async (tx) => {
       const actor = await tx.user.findUnique({
         where: { id: input.managerId },
         select: { id: true, role: true, isActive: true },
       });
-      if (!actor?.isActive) bad("NOT_FOUND", "Пользователь не найден или отключён");
+      if (!actor?.isActive) bad("NOT_FOUND", tr.userNotFound);
       const r = await returnVolumeInTx(tx, {
         saleId: input.saleRecordId,
         actor: { id: actor.id, role: actor.role },
         opts: input.opts,
         now: new Date(),
+        locale: input.locale,
       });
       return { ok: true as const, ...r };
     });
@@ -879,16 +906,18 @@ export async function returnSalePartial(input: {
 export async function acceptSaleReturn(input: {
   saleReturnId: string;
   actorId: string;
+  locale?: Locale;
 }): Promise<{ ok: true; saleId: string; batchId: string } | SaleFail> {
+  const tr = salesLabels[input.locale ?? "ru"].ret;
   try {
     return await db.$transaction(async (tx) => {
       const actor = await tx.user.findUnique({
         where: { id: input.actorId },
         select: { id: true, role: true, isActive: true },
       });
-      if (!actor?.isActive) bad("NOT_FOUND", "Пользователь не найден или отключён");
+      if (!actor?.isActive) bad("NOT_FOUND", tr.userNotFound);
       if (actor.role !== "OWNER" && !isWarehouseRole(actor.role)) {
-        bad("FORBIDDEN_ROLE", "Приём возврата подтверждает склад или владелец");
+        bad("FORBIDDEN_ROLE", tr.acceptForbidden);
       }
       await tx.$queryRaw`SELECT id FROM "SaleReturn" WHERE id = ${input.saleReturnId} FOR UPDATE`;
       const r = await tx.saleReturn.findUnique({
@@ -903,23 +932,23 @@ export async function acceptSaleReturn(input: {
           parts: true,
         },
       });
-      if (!r) bad("NOT_FOUND", "Возврат не найден");
-      if (r.acceptedAt) bad("ALREADY_RETURNED", "Этот возврат уже принят складом");
+      if (!r) bad("NOT_FOUND", tr.returnNotFound);
+      if (r.acceptedAt) bad("ALREADY_RETURNED", tr.alreadyAccepted);
       if (r.pendingSlabs <= 0 && num(r.pendingAreaM2) <= EPS) {
-        bad("NOT_RETURNED", "По этому возврату нечего принимать — камень не отгружался");
+        bad("NOT_RETURNED", tr.nothingToAccept);
       }
       const sale = await tx.saleRecord.findUnique({
         where: { id: r.saleRecordId },
         select: { id: true, batchId: true, qtySlabs: true, qtyAreaM2: true },
       });
-      if (!sale?.batchId) bad("NOT_FOUND", "Партия продажи не найдена");
+      if (!sale?.batchId) bad("NOT_FOUND", tr.batchNotFound);
       await lockBatchForUpdate(tx, sale.batchId);
       const now = new Date();
       const marked = await tx.saleReturn.updateMany({
         where: { id: r.id, acceptedAt: null },
         data: { acceptedAt: now, acceptedById: actor.id },
       });
-      if (marked.count === 0) bad("ALREADY_RETURNED", "Возврат уже принят параллельно — обновите страницу");
+      if (marked.count === 0) bad("ALREADY_RETURNED", tr.acceptRace);
 
       const parts = parseReturnParts(r.parts).filter((p) => p.shipped);
       const restored = await restorePartsInTx(

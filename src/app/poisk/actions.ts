@@ -31,22 +31,22 @@ export async function requestPhoto(formData: FormData): Promise<void> {
   const batchLocationId = String(formData.get("batchLocationId") ?? "").trim() || null;
   const comment = String(formData.get("comment") ?? "").trim() || null;
   const next = safeNext(formData.get("next"));
+  // ?photoErr=<код> — текст по языку выбирает страница/FlashToaster
+  // (src/lib/flash-errors.ts → common.flashPhotoErr).
 
   // R2 — DEFENSE-IN-DEPTH: запрос фото — canRequestPhoto (OWNER/MANAGER). Склад
   // видит наличие, но не шлёт фотозапросы. Прямой POST блокируется на сервере.
   if (!(await getCapabilities()).canRequestPhoto) {
-    redirect(`${next}?photoErr=${encodeURIComponent("Нет доступа: запрос фото доступен менеджеру")}`);
+    redirect(`${next}?photoErr=denied`);
   }
 
   if (!batchId) {
-    redirect(`${next}?photoErr=${encodeURIComponent("Не указана партия")}`);
+    redirect(`${next}?photoErr=noBatch`);
   }
 
   const managerId = await currentActorId();
   if (!managerId) {
-    redirect(
-      `${next}?photoErr=${encodeURIComponent("Менеджер не найден — выполните заполнение базы (seed)")}`,
-    );
+    redirect(`${next}?photoErr=noUser`);
   }
 
   // BUG-04: yaratish OK bo'lsa ham, hech kimga yetmasligi mumkin (telegramId'li
@@ -60,7 +60,8 @@ export async function requestPhoto(formData: FormData): Promise<void> {
     noDelivery = result.noWorkers || result.dispatchedTo === 0;
   } catch (e) {
     if (e instanceof PhotoRequestError) {
-      redirect(`${next}?photoErr=${encodeURIComponent(e.message)}`);
+      // batchId уже проверен выше: VALIDATION здесь — только чужая локация.
+      redirect(`${next}?photoErr=${e.code === "NOT_FOUND" ? "notFound" : "badLocation"}`);
     }
     throw e;
   }

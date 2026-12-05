@@ -10,26 +10,27 @@ import { putPhotoBlob } from "@/lib/photo-blob";
 import { strOf } from "@/lib/form";
 import { acceptSaleReturn } from "@/lib/sale-returns";
 import { checkMinStockSafe } from "@/lib/min-stock-hook";
+import { getLocale } from "@/lib/i18n/server";
+import otgruzki, { otgruzkiMessage } from "@/i18n/otgruzki";
 
 /** ТЗ №15 §3.3/§8.1 — фото факта отгрузки. Тот же предел, что у фото узора. */
 const MAX_FACT_PHOTO_BYTES = 15 * 1024 * 1024;
 
 export async function confirmShipmentAction(formData: FormData): Promise<void> {
+  const locale = await getLocale();
+  const t = otgruzki[locale];
   const caps = await getCapabilities();
   if (!caps.canConfirmShipment) {
-    redirect(
-      "/otgruzki?err=" +
-        encodeURIComponent("Нет доступа: отгрузку подтверждает склад"),
-    );
+    redirect("/otgruzki?err=" + encodeURIComponent(t.errors.confirmDenied));
   }
   const actorId = await currentActorId();
   if (!actorId) {
-    redirect("/otgruzki?err=" + encodeURIComponent("Нет пользователя"));
+    redirect("/otgruzki?err=" + encodeURIComponent(t.errors.noUser));
   }
   const str = strOf(formData);
   const shipmentId = str("shipmentId");
   if (!shipmentId) {
-    redirect("/otgruzki?err=" + encodeURIComponent("Не указана отгрузка"));
+    redirect("/otgruzki?err=" + encodeURIComponent(t.errors.noShipment));
   }
   const qtySlabsRaw = str("qtySlabs");
   const qtyAreaRaw = str("qtyAreaM2");
@@ -48,9 +49,9 @@ export async function confirmShipmentAction(formData: FormData): Promise<void> {
   let photoWarn: string | null = null;
   if (file instanceof File && file.size > 0) {
     if (!file.type.startsWith("image/")) {
-      photoWarn = "Фото отгрузки — только изображение, отгрузка записана без него";
+      photoWarn = t.warn.notImage;
     } else if (file.size > MAX_FACT_PHOTO_BYTES) {
-      photoWarn = "Фото отгрузки слишком большое (макс. 15 МБ), отгрузка записана без него";
+      photoWarn = t.warn.tooBig;
     } else {
       try {
         const buf = Buffer.from(await file.arrayBuffer());
@@ -61,7 +62,7 @@ export async function confirmShipmentAction(formData: FormData): Promise<void> {
         });
         photoStorageKey = storageKey;
       } catch {
-        photoWarn = "Не удалось загрузить фото, отгрузка записана без него";
+        photoWarn = t.warn.uploadFailed;
       }
     }
   }
@@ -78,8 +79,8 @@ export async function confirmShipmentAction(formData: FormData): Promise<void> {
   } catch (e) {
     const msg =
       e instanceof ShipmentError
-        ? e.message
-        : "Не удалось подтвердить отгрузку";
+        ? otgruzkiMessage(e.message, locale)
+        : t.errors.confirmFailed;
     redirect("/otgruzki?err=" + encodeURIComponent(msg));
   }
 
@@ -94,7 +95,7 @@ export async function confirmShipmentAction(formData: FormData): Promise<void> {
         { db: db as any },
       );
     } catch {
-      photoWarn = "Отгрузка записана, но фото приложить не удалось";
+      photoWarn = t.warn.attachFailed;
     }
   }
 
@@ -115,19 +116,20 @@ export async function confirmShipmentAction(formData: FormData): Promise<void> {
 export async function toggleShipmentUrgentAction(
   formData: FormData,
 ): Promise<void> {
+  const t = otgruzki[await getLocale()];
   const caps = await getCapabilities();
   if (!caps.canSell) {
-    redirect("/otgruzki?err=" + encodeURIComponent("Срочность отмечает менеджер"));
+    redirect("/otgruzki?err=" + encodeURIComponent(t.errors.urgentDenied));
   }
   const actorId = await currentActorId();
   if (!actorId) {
-    redirect("/otgruzki?err=" + encodeURIComponent("Нет пользователя"));
+    redirect("/otgruzki?err=" + encodeURIComponent(t.errors.noUser));
   }
 
   const shipmentId = String(formData.get("shipmentId") ?? "").trim();
   const next = String(formData.get("urgent") ?? "") === "1";
   if (!shipmentId) {
-    redirect("/otgruzki?err=" + encodeURIComponent("Не указана отгрузка"));
+    redirect("/otgruzki?err=" + encodeURIComponent(t.errors.noShipment));
   }
 
   // Менеджер меняет только свои задачи; владелец — любые.
@@ -136,7 +138,7 @@ export async function toggleShipmentUrgentAction(
     : { id: shipmentId, managerId: actorId };
   const res = await db.shipment.updateMany({ where, data: { isUrgent: next } });
   if (res.count === 0) {
-    redirect("/otgruzki?err=" + encodeURIComponent("Отгрузка не найдена"));
+    redirect("/otgruzki?err=" + encodeURIComponent(t.errors.notFound));
   }
 
   revalidatePath("/otgruzki");
@@ -148,10 +150,11 @@ export async function toggleShipmentUrgentAction(
  * (свои продажи; владелец — любые). Изменение пишется в «Историю».
  */
 export async function updateShipmentPlanAction(formData: FormData): Promise<void> {
+  const t = otgruzki[await getLocale()];
   const caps = await getCapabilities();
   const actorId = await currentActorId();
   if (!caps.canSell || !actorId) {
-    redirect("/otgruzki?err=" + encodeURIComponent("Дату отгрузки меняет менеджер"));
+    redirect("/otgruzki?err=" + encodeURIComponent(t.errors.planDenied));
   }
   const shipmentId = String(formData.get("shipmentId") ?? "").trim();
   const date = String(formData.get("plannedDate") ?? "").trim();
@@ -160,7 +163,7 @@ export async function updateShipmentPlanAction(formData: FormData): Promise<void
   let plannedAt: Date | null = null;
   if (date) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || (time && !/^\d{2}:\d{2}$/.test(time))) {
-      redirect("/otgruzki?err=" + encodeURIComponent("Неверная дата или время"));
+      redirect("/otgruzki?err=" + encodeURIComponent(t.errors.badDate));
     }
     plannedAt = new Date(`${date}T${time || "00:00"}:00+05:00`);
   }
@@ -173,7 +176,7 @@ export async function updateShipmentPlanAction(formData: FormData): Promise<void
     select: { id: true, plannedAt: true, plannedHasTime: true, deliveryMode: true },
   });
   if (!before) {
-    redirect("/otgruzki?err=" + encodeURIComponent("Отгрузка не найдена"));
+    redirect("/otgruzki?err=" + encodeURIComponent(t.errors.notFound));
   }
   await db.$transaction([
     db.shipment.update({
@@ -206,21 +209,23 @@ export async function updateShipmentPlanAction(formData: FormData): Promise<void
  * право, что у подтверждения отгрузки. Остаток растёт только здесь.
  */
 export async function acceptSaleReturnAction(formData: FormData): Promise<void> {
+  const locale = await getLocale();
+  const t = otgruzki[locale];
   const caps = await getCapabilities();
   if (!caps.canConfirmShipment) {
-    redirect("/otgruzki?err=" + encodeURIComponent("Нет доступа: возврат принимает склад"));
+    redirect("/otgruzki?err=" + encodeURIComponent(t.errors.returnDenied));
   }
   const actorId = await currentActorId();
   if (!actorId) {
-    redirect("/otgruzki?err=" + encodeURIComponent("Нет пользователя"));
+    redirect("/otgruzki?err=" + encodeURIComponent(t.errors.noUser));
   }
   const saleReturnId = String(formData.get("saleReturnId") ?? "").trim();
   if (!saleReturnId) {
-    redirect("/otgruzki?err=" + encodeURIComponent("Не указан возврат"));
+    redirect("/otgruzki?err=" + encodeURIComponent(t.errors.noReturn));
   }
   const res = await acceptSaleReturn({ saleReturnId, actorId: actorId! });
   if (!res.ok) {
-    redirect("/otgruzki?err=" + encodeURIComponent(res.error.message));
+    redirect("/otgruzki?err=" + encodeURIComponent(otgruzkiMessage(res.error.message, locale)));
   }
   // ТЗ №20 C — камень снова в наличии: пересчитать порог вида.
   await checkMinStockSafe({ saleRecordIds: [res.ok ? res.saleId : null] });

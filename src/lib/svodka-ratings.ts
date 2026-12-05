@@ -8,6 +8,8 @@ import { netDecStr } from "./sale-net";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { clientListScope, type MoneyCurrency } from "@/lib/clients";
 import { todayTashkentISO } from "@/lib/datetime";
+import type { Locale } from "@/lib/i18n/locale";
+import svodka from "@/i18n/svodka";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 type Dec = { toString(): string } | null | undefined;
@@ -23,6 +25,11 @@ export const RATING_PERIODS: ReadonlyArray<{ key: RatingPeriodKey; label: string
   { key: "year", label: "Год" },
   { key: "all", label: "Всё время" },
 ];
+
+/** Подпись периода на языке интерфейса (ru — как в RATING_PERIODS). */
+export function ratingPeriodLabel(key: RatingPeriodKey, locale: Locale = "ru"): string {
+  return svodka[locale].periods[key] ?? key;
+}
 
 export function parseRatingPeriodKey(raw: string | null | undefined): RatingPeriodKey {
   const k = (raw ?? "").trim();
