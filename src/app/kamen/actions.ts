@@ -28,6 +28,8 @@ import { parsePositiveDecimal, parsePositiveInt } from "@/lib/validators/intake"
 import { formatThreshold } from "@/lib/min-stock";
 import { formatPriceHint, parsePriceHint } from "@/lib/price-hint";
 import { checkMinStockSafe } from "@/lib/min-stock-hook";
+import { getLocale } from "@/lib/i18n/server";
+import kamen from "@/i18n/kamen";
 import {
   buildMovePayload,
   isNoopMove,
@@ -58,18 +60,20 @@ function safeNext(raw: unknown): string {
 
 export async function updateLocation(formData: FormData): Promise<void> {
   const next = safeNext(formData.get("next"));
+  // Текст ошибки — на языке сотрудника (?locErr / ?checkErr показываются как есть).
+  const ae = kamen[await getLocale()].actErr;
 
   // R2 — DEFENSE-IN-DEPTH (первый оператор): править локацию может только склад
   // (canManageWarehouse: OWNER/WAREHOUSE). Сайт открыт («kodsiz»), поэтому прямой
   // POST от менеджера/партнёра блокируется на сервере, а не только скрытием UI.
   await requireCapabilityOrRedirect(
     "canManageWarehouse",
-    `${next}?locErr=${encodeURIComponent("Локацию меняет только склад")}`,
+    `${next}?locErr=${encodeURIComponent(ae.locOnlyWarehouse)}`,
   );
 
   const locationId = String(formData.get("locationId") ?? "").trim();
   if (!locationId) {
-    redirect(`${next}?locErr=${encodeURIComponent("Локация не указана")}`);
+    redirect(`${next}?locErr=${encodeURIComponent(ae.locMissing)}`);
   }
 
   const result = validateLocationEdit({
@@ -93,7 +97,7 @@ export async function updateLocation(formData: FormData): Promise<void> {
     });
     if (!before) {
       // 404: транзакция откатится, наружу — дружелюбный locErr (не throw).
-      redirect(`${next}?locErr=${encodeURIComponent("Локация не найдена — обновите страницу")}`);
+      redirect(`${next}?locErr=${encodeURIComponent(ae.locNotFound)}`);
     }
 
     const payload = buildMovePayload(
@@ -134,16 +138,18 @@ export async function updateLocation(formData: FormData): Promise<void> {
  */
 export async function addLocation(formData: FormData): Promise<void> {
   const next = safeNext(formData.get("next"));
+  // Текст ошибки — на языке сотрудника (?locErr / ?checkErr показываются как есть).
+  const ae = kamen[await getLocale()].actErr;
 
   // R2 — DEFENSE-IN-DEPTH (первый оператор): локацию заводит только склад.
   await requireCapabilityOrRedirect(
     "canManageWarehouse",
-    `${next}?locErr=${encodeURIComponent("Локацию меняет только склад")}`,
+    `${next}?locErr=${encodeURIComponent(ae.locOnlyWarehouse)}`,
   );
 
   const batchId = String(formData.get("batchId") ?? "").trim();
   if (!batchId) {
-    redirect(`${next}?locErr=${encodeURIComponent("Партия не указана")}`);
+    redirect(`${next}?locErr=${encodeURIComponent(ae.batchMissing)}`);
   }
 
   const result = validateNewLocation({
@@ -167,7 +173,7 @@ export async function addLocation(formData: FormData): Promise<void> {
       select: { id: true },
     });
     if (!batch) {
-      redirect(`${next}?locErr=${encodeURIComponent("Партия не найдена — обновите страницу")}`);
+      redirect(`${next}?locErr=${encodeURIComponent(ae.batchNotFound)}`);
     }
 
     const created = await tx.batchLocation.create({
@@ -219,20 +225,22 @@ export async function addLocation(formData: FormData): Promise<void> {
  */
 export async function moveQty(formData: FormData): Promise<void> {
   const next = safeNext(formData.get("next"));
+  // Текст ошибки — на языке сотрудника (?locErr / ?checkErr показываются как есть).
+  const ae = kamen[await getLocale()].actErr;
 
   // R2 — DEFENSE-IN-DEPTH (первый оператор): перенос делает только склад.
   await requireCapabilityOrRedirect(
     "canManageWarehouse",
-    `${next}?locErr=${encodeURIComponent("Локацию меняет только склад")}`,
+    `${next}?locErr=${encodeURIComponent(ae.locOnlyWarehouse)}`,
   );
 
   const sourceId = String(formData.get("sourceLocationId") ?? "").trim();
   const destId = String(formData.get("destLocationId") ?? "").trim();
   if (!sourceId || !destId) {
-    redirect(`${next}?locErr=${encodeURIComponent("Выберите, куда перенести")}`);
+    redirect(`${next}?locErr=${encodeURIComponent(ae.pickDest)}`);
   }
   if (sourceId === destId) {
-    redirect(`${next}?locErr=${encodeURIComponent("Выберите другую локацию для переноса")}`);
+    redirect(`${next}?locErr=${encodeURIComponent(ae.pickOtherDest)}`);
   }
 
   const qtySlabsRaw = String(formData.get("qtySlabs") ?? "");
@@ -256,11 +264,11 @@ export async function moveQty(formData: FormData): Promise<void> {
       }),
     ]);
     if (!source || !dest) {
-      redirect(`${next}?locErr=${encodeURIComponent("Локация не найдена — обновите страницу")}`);
+      redirect(`${next}?locErr=${encodeURIComponent(ae.locNotFound)}`);
     }
     // Перенос ТОЛЬКО в пределах одной партии (иначе исказится распределение).
     if (source.batchId !== dest.batchId) {
-      redirect(`${next}?locErr=${encodeURIComponent("Переносить можно только внутри одной партии")}`);
+      redirect(`${next}?locErr=${encodeURIComponent(ae.sameBatchOnly)}`);
     }
 
     const sourceSlabs = source.slabsHere;
@@ -320,16 +328,18 @@ export async function moveQty(formData: FormData): Promise<void> {
  */
 export async function updateSlabLocation(formData: FormData): Promise<void> {
   const next = safeNext(formData.get("next"));
+  // Текст ошибки — на языке сотрудника (?locErr / ?checkErr показываются как есть).
+  const ae = kamen[await getLocale()].actErr;
 
   // R2 — DEFENSE-IN-DEPTH (первый оператор): локацию плиты правит только склад.
   await requireCapabilityOrRedirect(
     "canManageWarehouse",
-    `${next}?locErr=${encodeURIComponent("Локацию меняет только склад")}`,
+    `${next}?locErr=${encodeURIComponent(ae.locOnlyWarehouse)}`,
   );
 
   const slabId = String(formData.get("slabId") ?? "").trim();
   if (!slabId) {
-    redirect(`${next}?locErr=${encodeURIComponent("Плита не указана")}`);
+    redirect(`${next}?locErr=${encodeURIComponent(ae.slabMissing)}`);
   }
 
   const result = validateSlabLocation({
@@ -349,7 +359,7 @@ export async function updateSlabLocation(formData: FormData): Promise<void> {
       select: { block: true, landmark: true },
     });
     if (!before) {
-      redirect(`${next}?locErr=${encodeURIComponent("Плита не найдена — обновите страницу")}`);
+      redirect(`${next}?locErr=${encodeURIComponent(ae.slabNotFound)}`);
     }
 
     // buildMovePayload переиспользуем с note=null (у Slab note нет).
@@ -394,24 +404,26 @@ export async function updateSlabLocation(formData: FormData): Promise<void> {
  */
 export async function setNeedsCheck(formData: FormData): Promise<void> {
   const next = safeNext(formData.get("next"));
+  // Текст ошибки — на языке сотрудника (?locErr / ?checkErr показываются как есть).
+  const ae = kamen[await getLocale()].actErr;
 
   // R2 — DEFENSE-IN-DEPTH (первый оператор): пометку ставит только склад
   // (canManageWarehouse: OWNER/WAREHOUSE). Сайт открыт («kodsiz»), поэтому
   // прямой POST от менеджера/партнёра блокируется на сервере, а не только UI.
   await requireCapabilityOrRedirect(
     "canManageWarehouse",
-    `${next}?checkErr=${encodeURIComponent("Отметку ставит только склад")}`,
+    `${next}?checkErr=${encodeURIComponent(ae.checkOnlyWarehouse)}`,
   );
 
   const entityTypeRaw = String(formData.get("entityType") ?? "").trim();
   if (!isValidCheckEntity(entityTypeRaw)) {
-    redirect(`${next}?checkErr=${encodeURIComponent("Не удалось определить камень — обновите страницу")}`);
+    redirect(`${next}?checkErr=${encodeURIComponent(ae.stoneUnknown)}`);
   }
   const entityType: CheckEntity = entityTypeRaw;
 
   const entityId = String(formData.get("entityId") ?? "").trim();
   if (!entityId) {
-    redirect(`${next}?checkErr=${encodeURIComponent("Не удалось определить камень — обновите страницу")}`);
+    redirect(`${next}?checkErr=${encodeURIComponent(ae.stoneUnknown)}`);
   }
 
   // Желаемое новое значение (скрытое поле несёт ПРОТИВОПОЛОЖНОЕ текущему).
@@ -454,7 +466,7 @@ export async function setNeedsCheck(formData: FormData): Promise<void> {
     const before = await loadBefore();
     if (before === null) {
       // 404: транзакция откатится, наружу — дружелюбный checkErr (не throw).
-      redirect(`${next}?checkErr=${encodeURIComponent("Камень не найден — обновите страницу")}`);
+      redirect(`${next}?checkErr=${encodeURIComponent(ae.stoneNotFound)}`);
     }
 
     // No-op: значение уже такое (двойной клик / гонка) → не трогаем строку и НЕ

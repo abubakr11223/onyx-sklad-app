@@ -11,6 +11,8 @@
 
 import type { PrismaClient } from "@prisma/client";
 import { formatLocation } from "./locations";
+import type { Locale } from "@/lib/i18n/locale";
+import kamen from "@/i18n/kamen";
 // poisk-query / pattern-stock грузим лениво внутри loadStoneCodeCard: их тянет
 // только бот, а poisk-search сам импортирует normalizeStoneCode отсюда —
 // статический импорт дал бы цикл stone-code → poisk-query → poisk-search.
@@ -50,13 +52,12 @@ export function normalizeStoneCode(
 
 export type StoneCodeKind = "STONE_TYPE" | "BATCH" | "PATTERN" | "SLAB" | "PIECE";
 
-export const STONE_CODE_KIND_RU: Record<StoneCodeKind, string> = {
-  STONE_TYPE: "Вид камня",
-  BATCH: "Партия",
-  PATTERN: "Узор",
-  SLAB: "Плита",
-  PIECE: "Бой / остаток",
-};
+export const STONE_CODE_KIND_RU: Record<StoneCodeKind, string> = kamen.ru.codeKind;
+
+/** «Вид камня» / «Tosh turi» — что нашлось по коду, на языке интерфейса. */
+export function stoneCodeKindLabel(kind: StoneCodeKind, locale: Locale = "ru"): string {
+  return (kamen[locale] ?? kamen.ru).codeKind[kind] ?? kind;
+}
 
 /** Что нашлось по коду. ids — всё, что нужно, чтобы открыть место в карточке. */
 export interface StoneCodeHit {

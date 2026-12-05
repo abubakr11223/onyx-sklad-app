@@ -19,12 +19,20 @@ import { capabilitiesFor } from "@/lib/permissions";
 import { isOwnBlobUrl, readStorageBytes } from "@/lib/storage/photo-storage";
 import { resolveTextureTarget, saveTexture, TextureError } from "@/lib/texture-store";
 import {
-  ASPECT_WARNING_RU,
   INTERIOR_MAX,
-  TEXTURE_ERROR_RU,
   TEXTURE_MAX_BYTES,
   TEXTURE_UPLOAD_PREFIX,
+  aspectWarningText,
+  textureErrorText,
+  type TextureErrorCode,
 } from "@/lib/textures";
+import { getLocale } from "@/lib/i18n/server";
+import kamen from "@/i18n/kamen";
+
+/** Текст ошибки текстуры на языке того, кто загружает. */
+async function texErr(code: TextureErrorCode): Promise<string> {
+  return textureErrorText(code, await getLocale());
+}
 
 export type TextureActionResult =
   | { ok: true; warning: string | null; widthPx: number; heightPx: number }
@@ -50,14 +58,14 @@ async function runSave(
     revalidatePath(`/kamen/${target.stoneTypeId}`);
     return {
       ok: true,
-      warning: res.aspectMismatch ? ASPECT_WARNING_RU : null,
+      warning: res.aspectMismatch ? aspectWarningText(await getLocale()) : null,
       widthPx: res.widthPx,
       heightPx: res.heightPx,
     };
   } catch (err) {
-    if (err instanceof TextureError) return { ok: false, error: TEXTURE_ERROR_RU[err.code] };
+    if (err instanceof TextureError) return { ok: false, error: await texErr(err.code) };
     console.error("[texture] save:", err);
-    return { ok: false, error: TEXTURE_ERROR_RU.failed };
+    return { ok: false, error: await texErr("failed") };
   }
 }
 
@@ -67,30 +75,30 @@ export async function saveUploadedTexture(input: {
   blobUrl: string;
 }): Promise<TextureActionResult> {
   const actorId = await textureActor();
-  if (!actorId) return { ok: false, error: TEXTURE_ERROR_RU.denied };
+  if (!actorId) return { ok: false, error: await texErr("denied") };
   if (typeof input?.code !== "string" || typeof input?.blobUrl !== "string") {
-    return { ok: false, error: TEXTURE_ERROR_RU.failed };
+    return { ok: false, error: await texErr("failed") };
   }
   // Только наше хранилище и только папка текстур — иначе сервер можно было бы
   // заставить скачать что угодно.
   if (!isOwnBlobUrl(input.blobUrl, TEXTURE_UPLOAD_PREFIX)) {
-    return { ok: false, error: TEXTURE_ERROR_RU.failed };
+    return { ok: false, error: await texErr("failed") };
   }
   const bytes = await readStorageBytes(input.blobUrl);
-  if (!bytes) return { ok: false, error: TEXTURE_ERROR_RU.unreadable };
+  if (!bytes) return { ok: false, error: await texErr("unreadable") };
   return runSave(input.code, bytes, input.blobUrl, actorId);
 }
 
 /** Свой сервер (PHOTO_STORAGE=local): файл приходит в форме целиком. */
 export async function uploadTextureFile(formData: FormData): Promise<TextureActionResult> {
   const actorId = await textureActor();
-  if (!actorId) return { ok: false, error: TEXTURE_ERROR_RU.denied };
+  if (!actorId) return { ok: false, error: await texErr("denied") };
   const code = String(formData.get("code") ?? "");
   const file = formData.get("file");
   if (!(file instanceof File) || file.size === 0) {
-    return { ok: false, error: TEXTURE_ERROR_RU.unreadable };
+    return { ok: false, error: await texErr("unreadable") };
   }
-  if (file.size > TEXTURE_MAX_BYTES) return { ok: false, error: TEXTURE_ERROR_RU.tooBig };
+  if (file.size > TEXTURE_MAX_BYTES) return { ok: false, error: await texErr("tooBig") };
   const bytes = Buffer.from(await file.arrayBuffer());
   return runSave(code, bytes, null, actorId);
 }
@@ -113,13 +121,17 @@ async function interiorActor(): Promise<string | null> {
 
 export type InteriorUploadResult = { ok: true; saved: number } | { ok: false; saved: number; error: string };
 
-const INTERIOR_ERR = {
-  denied: "Фото загружают только владелец и менеджер.",
-  nofile: "Выберите фото.",
-  badfile: "Выберите фото JPG или PNG меньшего размера.",
-  limit: `Не больше ${INTERIOR_MAX} фото «В интерьере» на камень.`,
-  failed: "Не удалось сохранить фото — попробуйте ещё раз.",
-} as const;
+/** Ошибки загрузки «В интерьере» на языке того, кто загружает. */
+async function interiorErr(): Promise<{
+  denied: string;
+  nofile: string;
+  badfile: string;
+  limit: string;
+  failed: string;
+}> {
+  const m = kamen[await getLocale()];
+  return { ...m.intUpErr, limit: m.intUpLimit(INTERIOR_MAX) };
+}
 
 /**
  * До 10 фото готовых работ на вид. Браузер заранее ужимает фото до 2560 px
@@ -127,6 +139,7 @@ const INTERIOR_ERR = {
  */
 export async function uploadInteriorPhotos(formData: FormData): Promise<InteriorUploadResult> {
   const stoneTypeId = String(formData.get("stoneTypeId") ?? "");
+  const INTERIOR_ERR = await interiorErr();
   const actorId = await interiorActor();
   if (!actorId) return { ok: false, saved: 0, error: INTERIOR_ERR.denied };
   const st = await db.stoneType.findUnique({ where: { id: stoneTypeId }, select: { id: true } });

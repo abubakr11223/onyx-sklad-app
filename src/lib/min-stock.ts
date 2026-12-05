@@ -373,8 +373,11 @@ export async function loadLowStock(
 }
 
 /** Коротко для пометки «мало» в поиске/продаже: «4 плиты / 10», «12,5 м² / 20 м²». */
-export function formatLowStockShort(item: Pick<LowStockItem, "threshold" | "free">): string {
-  return `${formatStockQty(item.free, item.threshold.unit)} / ${formatThreshold(item.threshold)}`;
+export function formatLowStockShort(
+  item: Pick<LowStockItem, "threshold" | "free">,
+  locale: Locale = "ru",
+): string {
+  return `${formatStockQty(item.free, item.threshold.unit, locale)} / ${formatThreshold(item.threshold, locale)}`;
 }
 
 // ───────────────────────── Проверка пересечения ─────────────────────────

@@ -17,6 +17,9 @@ import { parsePositiveDecimal, parsePositiveInt } from "./validators/intake";
 import { netDecStr } from "./sale-net";
 
 import { PARTNER_TYPE_RU } from "./partner-labels";
+import type { Locale } from "./i18n/locale";
+import leadsDict from "@/i18n/leads";
+import partnersDict from "@/i18n/partners";
 export { PARTNER_TYPES, PARTNER_TYPE_RU, isPartnerType } from "./partner-labels";
 
 export const PARTNER_SITE_MAX = 200;
@@ -32,13 +35,34 @@ export type VolumeRequestError =
   | "site"
   | "note";
 
+/**
+ * Текст ошибки «Заявки на объём» по коду на языке интерфейса
+ * (src/i18n/leads.ts); неизвестный код → null.
+ */
+export function volumeRequestErrorText(code: string, locale: Locale = "ru"): string | null {
+  const t = leadsDict[locale] ?? leadsDict.ru;
+  switch (code) {
+    case "volume":
+    case "slabs":
+    case "area":
+    case "due":
+      return t.volErr[code];
+    case "site":
+      return t.volErrSite(PARTNER_SITE_MAX);
+    case "note":
+      return t.volErrNote(PARTNER_NOTE_MAX);
+    default:
+      return null;
+  }
+}
+
 export const VOLUME_REQUEST_ERROR_RU: Record<VolumeRequestError, string> = {
-  volume: "Укажите объём: плиты или м².",
-  slabs: "Плиты — целое положительное число.",
-  area: "Площадь — положительное число, например 12,5.",
-  due: "Срок — дата не раньше сегодняшней.",
-  site: `Объект — не длиннее ${PARTNER_SITE_MAX} символов.`,
-  note: `Комментарий — не длиннее ${PARTNER_NOTE_MAX} символов.`,
+  volume: volumeRequestErrorText("volume")!,
+  slabs: volumeRequestErrorText("slabs")!,
+  area: volumeRequestErrorText("area")!,
+  due: volumeRequestErrorText("due")!,
+  site: volumeRequestErrorText("site")!,
+  note: volumeRequestErrorText("note")!,
 };
 
 export interface VolumeRequestInput {
@@ -110,11 +134,16 @@ const dayFmt = new Intl.DateTimeFormat("ru-RU", {
 });
 
 /** «10 плит · 25 м²» / «объём не указан». */
-export function volumeText(slabs: number | null, areaM2: number | null): string {
+export function volumeText(
+  slabs: number | null,
+  areaM2: number | null,
+  locale: Locale = "ru",
+): string {
+  const t = leadsDict[locale] ?? leadsDict.ru;
   const parts: string[] = [];
-  if (slabs != null) parts.push(`${slabs} плит`);
-  if (areaM2 != null) parts.push(`${m2Fmt.format(areaM2)} м²`);
-  return parts.length > 0 ? parts.join(" · ") : "объём не указан";
+  if (slabs != null) parts.push(t.volSlabs(slabs));
+  if (areaM2 != null) parts.push(`${m2Fmt.format(areaM2)} ${locale === "uz" ? "m²" : "м²"}`);
+  return parts.length > 0 ? parts.join(" · ") : t.volUnknown;
 }
 
 export function formatDueDate(d: Date | null): string | null {
@@ -147,8 +176,10 @@ export function volumeAvailability(
 }
 
 /** «12 плит · 60 м²» — свободно сейчас (для менеджера). */
-export function freeStockText(free: FreeStock): string {
-  return `${Math.max(0, Math.floor(free.slabs))} плит · ${m2Fmt.format(Math.max(0, free.areaM2))} м²`;
+export function freeStockText(free: FreeStock, locale: Locale = "ru"): string {
+  const t = leadsDict[locale] ?? leadsDict.ru;
+  const m2 = locale === "uz" ? "m²" : "м²";
+  return `${t.volSlabs(Math.max(0, Math.floor(free.slabs)))} · ${m2Fmt.format(Math.max(0, free.areaM2))} ${m2}`;
 }
 
 /** Повторная отправка той же заявки в этом окне — та же заявка (двойной тап). */
@@ -403,6 +434,7 @@ export async function loadMyManager(
 export async function loadMyLeads(
   db: Pick<PrismaClient, "lead">,
   partnerId: string,
+  locale: Locale = "ru",
 ): Promise<MyLeadRow[]> {
   const rows = await db.lead.findMany({
     where: { createdById: partnerId, kind: "REQUEST" },
@@ -428,7 +460,11 @@ export async function loadMyLeads(
     createdAt: r.createdAt,
     stoneName: r.stoneType?.name ?? null,
     stoneCode: r.stoneCode ?? r.stoneType?.code ?? null,
-    volume: volumeText(r.requestedSlabs, r.requestedAreaM2 == null ? null : Number(r.requestedAreaM2)),
+    volume: volumeText(
+      r.requestedSlabs,
+      r.requestedAreaM2 == null ? null : Number(r.requestedAreaM2),
+      locale,
+    ),
     siteText: r.siteText,
     due: formatDueDate(r.dueDate),
     note: r.note,
@@ -547,7 +583,9 @@ type SummaryDb = Pick<PrismaClient, "user" | "lead">;
 export async function loadPartnerSummary(
   db: SummaryDb,
   range: { from: Date | null; to: Date | null },
+  locale: Locale = "ru",
 ): Promise<PartnerSummaryRow[]> {
+  const disabled = (partnersDict[locale] ?? partnersDict.ru).disabledSuffix;
   const created: Prisma.DateTimeFilter = {};
   if (range.from) created.gte = range.from;
   if (range.to) created.lt = range.to;
@@ -591,7 +629,7 @@ export async function loadPartnerSummary(
       p.id,
       {
         partnerId: p.id,
-        name: p.isActive ? p.name : `${p.name} (отключён)`,
+        name: p.isActive ? p.name : `${p.name} ${disabled}`,
         type: p.partnerType,
         managerName: p.partnerManager?.name ?? null,
         requests: 0,

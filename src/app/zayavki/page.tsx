@@ -13,12 +13,12 @@ import { getCapabilities, getCurrentUser } from "@/lib/session";
 import { loadStockLevels } from "@/lib/min-stock";
 import { formatTashkentDateTime } from "@/lib/datetime";
 import {
-  LEAD_KIND_RU,
-  LEAD_SOURCE_RU,
   LEAD_STATUS_FLOW,
-  LEAD_STATUS_RU,
   LEADS_PAGE_SIZE,
   isLeadStatus,
+  leadKindLabel,
+  leadSourceLabel,
+  leadStatusLabel,
   type LeadKind,
   type LeadStatus,
   listLeadsPage,
@@ -26,12 +26,15 @@ import {
 import { advanceLead } from "./actions";
 import {
   PARTNER_TYPES,
-  PARTNER_TYPE_RU,
   formatDueDate,
   freeStockText,
   isPartnerType,
   volumeAvailability,
 } from "@/lib/partners";
+import { partnerTypeLabel } from "@/lib/partner-labels";
+import { getLocale } from "@/lib/i18n/server";
+import leadsDict from "@/i18n/leads";
+import common from "@/i18n/common";
 import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
@@ -41,9 +44,9 @@ import { inputClass } from "@/components/ui/Field";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Заявки — Onyx",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: leadsDict[await getLocale()].metaTitle };
+}
 
 const m2Fmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
 
@@ -62,23 +65,7 @@ const KIND_VARIANT: Record<LeadKind, "neutral" | "warning"> = {
   TEXTURE_DOWNLOAD: "neutral",
 };
 
-// Подпись кнопки перехода в конкретный статус (действие, не название статуса).
-const TRANSITION_LABEL: Record<LeadStatus, string> = {
-  NEW: "Вернуть в новые",
-  CONTACTED: "Связался",
-  CLOSED: "Закрыть",
-};
-
-const ERROR_RU: Record<string, string> = {
-  denied: "Недостаточно прав.",
-  notfound: "Заявка не найдена.",
-  status: "Неизвестный статус. Обновите страницу.",
-  transition: "Этот статус сейчас выбрать нельзя. Обновите страницу.",
-};
-
-const OK_RU: Record<string, string> = {
-  updated: "Статус заявки обновлён.",
-};
+// Подписи кнопок перехода (m.transition), ошибки и ок — src/i18n/leads.ts.
 
 export default async function ZayavkiPage({
   searchParams,
@@ -93,7 +80,9 @@ export default async function ZayavkiPage({
     mine?: string;
   }>;
 }) {
-  const [caps, me] = await Promise.all([getCapabilities(), getCurrentUser()]);
+  const [caps, me, locale] = await Promise.all([getCapabilities(), getCurrentUser(), getLocale()]);
+  const m = leadsDict[locale];
+  const c = common[locale];
   const canSell = caps.canSell;
   if (!caps.canSeeLeads) {
     return (
@@ -104,8 +93,8 @@ export default async function ZayavkiPage({
   }
 
   const sp = await searchParams;
-  const okMsg = sp.ok ? OK_RU[sp.ok] : undefined;
-  const errMsg = sp.error ? (ERROR_RU[sp.error] ?? "Не удалось выполнить действие.") : undefined;
+  const okMsg = sp.ok ? m.ok[sp.ok] : undefined;
+  const errMsg = sp.error ? (m.err[sp.error] ?? m.errFailed) : undefined;
 
   const statusRaw = (sp.status ?? "").trim();
   const status = isLeadStatus(statusRaw) ? statusRaw : undefined;
@@ -156,10 +145,10 @@ export default async function ZayavkiPage({
     <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
       <header className="mb-6">
         <h1 className="text-display font-semibold text-ink">
-          Заявки
+          {m.title}
         </h1>
         <p className="mt-1 text-sm text-ink-2">
-          Заявки и интересы партнёров, заявки клиентов с QR.
+          {m.subtitle}
         </p>
       </header>
 
@@ -178,48 +167,46 @@ export default async function ZayavkiPage({
           курсор — новый фильтр всегда начинается с первой страницы. */}
       <form method="get" className="mb-4 flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-sm text-ink-2">
-          Статус
+          {m.fStatus}
           <select
             name="status"
             defaultValue={status ?? ""}
             className={inputClass}
           >
-            <option value="">Все</option>
-            <option value="NEW">{LEAD_STATUS_RU.NEW}</option>
-            <option value="CONTACTED">{LEAD_STATUS_RU.CONTACTED}</option>
-            <option value="CLOSED">{LEAD_STATUS_RU.CLOSED}</option>
+            <option value="">{c.all}</option>
+            <option value="NEW">{leadStatusLabel("NEW", locale)}</option>
+            <option value="CONTACTED">{leadStatusLabel("CONTACTED", locale)}</option>
+            <option value="CLOSED">{leadStatusLabel("CLOSED", locale)}</option>
           </select>
         </label>
         <label className="flex flex-col gap-1 text-sm text-ink-2">
-          Тип партнёра
+          {m.fPartnerType}
           <select name="type" defaultValue={partnerType ?? ""} className={inputClass}>
-            <option value="">Все</option>
+            <option value="">{c.all}</option>
             {PARTNER_TYPES.map((t) => (
               <option key={t} value={t}>
-                {PARTNER_TYPE_RU[t]}
+                {partnerTypeLabel(t, locale)}
               </option>
             ))}
           </select>
         </label>
         <label className="flex flex-col gap-1 text-sm text-ink-2">
-          Партнёры
+          {m.fPartners}
           <select name="mine" defaultValue={mine ? "1" : ""} className={inputClass}>
-            <option value="">Все</option>
-            <option value="1">Мои</option>
+            <option value="">{c.all}</option>
+            <option value="1">{m.fMine}</option>
           </select>
         </label>
         {partnerId && <input type="hidden" name="partner" value={partnerId} />}
         <Button type="submit" variant="secondary" size="sm">
-          Показать
+          {c.show}
         </Button>
       </form>
 
       {leads.length === 0 ? (
         <Card>
           <p className="text-sm text-ink-2">
-            {status
-              ? `Заявок со статусом «${LEAD_STATUS_RU[status]}» нет.`
-              : "Заявок пока нет."}
+            {status ? m.emptyWithStatus(leadStatusLabel(status, locale)) : m.empty}
           </p>
         </Card>
       ) : (
@@ -251,14 +238,14 @@ export default async function ZayavkiPage({
                             {l.stoneType.name}
                           </Link>
                         ) : (
-                          <span className="text-ink-2">Вид не указан</span>
+                          <span className="text-ink-2">{m.noStoneType}</span>
                         )}
                       </p>
                       <p className="text-sm text-ink-2">
-                        От:{" "}
+                        {m.from}{" "}
                         {l.source === "QR_CATALOG" ? (
                           <>
-                            {l.clientName ?? "клиент"}
+                            {l.clientName ?? m.clientFallback}
                             {l.client && (
                               <>
                                 {" "}
@@ -267,7 +254,7 @@ export default async function ZayavkiPage({
                                   href={"/klienty/" + l.client.id}
                                   className="text-gold-deep hover:underline"
                                 >
-                                  в «Клиентах»: {l.client.name}
+                                  {m.inClients} {l.client.name}
                                 </Link>
                                 )
                               </>
@@ -290,27 +277,27 @@ export default async function ZayavkiPage({
                           </>
                         )}
                         {l.assignedManager && (
-                          <> · ведёт: {l.assignedManager.name}</>
+                          <> · {m.leads} {l.assignedManager.name}</>
                         )}
                       </p>
                       {l.createdBy?.role === "PARTNER" && (
                         <p className="text-xs text-ink-2">
-                          Менеджер партнёра: {l.createdBy.partnerManager?.name ?? "не закреплён"}
+                          {m.partnerManager} {l.createdBy.partnerManager?.name ?? m.notAssigned}
                         </p>
                       )}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {l.source === "QR_CATALOG" && (
-                        <Badge variant="neutral">{LEAD_SOURCE_RU.QR_CATALOG}</Badge>
+                        <Badge variant="neutral">{leadSourceLabel("QR_CATALOG", locale)}</Badge>
                       )}
                       {l.createdBy?.partnerType && (
-                        <Badge variant="info">{PARTNER_TYPE_RU[l.createdBy.partnerType]}</Badge>
+                        <Badge variant="info">{partnerTypeLabel(l.createdBy.partnerType, locale)}</Badge>
                       )}
                       <Badge variant={KIND_VARIANT[l.kind]}>
-                        {LEAD_KIND_RU[l.kind]}
+                        {leadKindLabel(l.kind, locale)}
                       </Badge>
                       <Badge variant={STATUS_VARIANT[l.status]}>
-                        {LEAD_STATUS_RU[l.status]}
+                        {leadStatusLabel(l.status, locale)}
                       </Badge>
                     </div>
                   </div>
@@ -318,27 +305,27 @@ export default async function ZayavkiPage({
                   <div className="mt-3 space-y-1 text-sm text-ink-2">
                     {l.kind === "VIEW" ? (
                       <p className="text-ink-2">
-                        Открыл карточку, объём не запрашивал.
+                        {m.viewBody}
                       </p>
                     ) : l.kind === "TEXTURE_DOWNLOAD" ? (
                       <p className="text-ink-2">
-                        Скачал текстуру для 3D{l.stoneCode ? ` (${l.stoneCode})` : ""}.
+                        {m.textureBody(l.stoneCode ?? "")}
                       </p>
                     ) : l.source === "QR_CATALOG" &&
                       l.requestedSlabs === null &&
                       l.requestedAreaM2 === null ? null : (
                       <p>
-                        <span className="text-ink-2">Запрос:</span>{" "}
+                        <span className="text-ink-2">{m.request}</span>{" "}
                         {l.requestedSlabs === null &&
                         l.requestedAreaM2 === null ? (
-                          <span className="text-ink-2">объём не указан</span>
+                          <span className="text-ink-2">{m.volUnknown}</span>
                         ) : (
                           [
                             l.requestedSlabs !== null
-                              ? `${l.requestedSlabs} пл.`
+                              ? m.slabsAbbr(l.requestedSlabs)
                               : null,
                             l.requestedAreaM2 !== null
-                              ? `≈${m2Fmt.format(Number(l.requestedAreaM2))} м²`
+                              ? `≈${m2Fmt.format(Number(l.requestedAreaM2))} ${c.m2}`
                               : null,
                           ]
                             .filter(Boolean)
@@ -348,45 +335,45 @@ export default async function ZayavkiPage({
                     )}
                     {freeHere && (
                       <p>
-                        <span className="text-ink-2">Свободно сейчас:</span>{" "}
-                        <span className="tnum text-ink">{freeStockText(freeHere)}</span>
-                        {freeShort && <span className="font-medium text-danger"> — меньше запроса</span>}
+                        <span className="text-ink-2">{m.freeNow}</span>{" "}
+                        <span className="tnum text-ink">{freeStockText(freeHere, locale)}</span>
+                        {freeShort && <span className="font-medium text-danger">{m.lessThanRequest}</span>}
                       </p>
                     )}
                     {l.contact && (
                       <p>
                         <span className="text-ink-2">
-                          {l.source === "QR_CATALOG" ? "Телефон:" : "Контакт:"}
+                          {l.source === "QR_CATALOG" ? m.phone : m.contact}
                         </span>{" "}
                         {l.contact}
                       </p>
                     )}
                     {l.siteText && (
                       <p>
-                        <span className="text-ink-2">Объект:</span> {l.siteText}
+                        <span className="text-ink-2">{m.site}</span> {l.siteText}
                       </p>
                     )}
                     {l.dueDate && (
                       <p>
-                        <span className="text-ink-2">Срок:</span>{" "}
+                        <span className="text-ink-2">{m.due}</span>{" "}
                         <span className="tnum">{formatDueDate(l.dueDate)}</span>
                       </p>
                     )}
                     {l.saleRecord && (
                       <p className="font-medium text-success">
-                        Продажа по заявке: {l.saleRecord.customerName ?? "клиент"},{" "}
+                        {m.saleByLead} {l.saleRecord.customerName ?? m.clientFallback},{" "}
                         {formatTashkentDateTime(l.saleRecord.soldAt)} ·{" "}
                         <Link
                           href={`/prodazha?q=${encodeURIComponent(l.saleRecord.customerName ?? "")}#sales`}
                           className="underline"
                         >
-                          в «Истории продаж»
+                          {m.inSalesHistory}
                         </Link>
                       </p>
                     )}
                     {l.stoneCode && (
                       <p>
-                        <span className="text-ink-2">Код с карточки:</span>{" "}
+                        <span className="text-ink-2">{m.codeFromCard}</span>{" "}
                         <Link href={"/k/" + l.stoneCode} className="tnum text-gold-deep hover:underline">
                           {l.stoneCode}
                         </Link>
@@ -394,7 +381,7 @@ export default async function ZayavkiPage({
                     )}
                     {l.note && (
                       <p className="whitespace-pre-line">
-                        <span className="text-ink-2">Комментарий:</span> {l.note}
+                        <span className="text-ink-2">{m.comment}</span> {l.note}
                       </p>
                     )}
                     <p className="text-xs text-ink-2">
@@ -414,7 +401,7 @@ export default async function ZayavkiPage({
                             href={`/prodazha?fromLead=${encodeURIComponent(l.id)}&catalogQ=${encodeURIComponent(l.stoneType.name)}`}
                             className={buttonClass("primary", "sm")}
                           >
-                            Оформить продажу
+                            {m.makeSale}
                           </Link>
                         )}
                       {nextStatuses.map((to) => (
@@ -422,7 +409,7 @@ export default async function ZayavkiPage({
                           <input type="hidden" name="id" value={l.id} />
                           <input type="hidden" name="status" value={to} />
                           <Button type="submit" variant="secondary" size="sm">
-                            {TRANSITION_LABEL[to]}
+                            {m.transition[to]}
                           </Button>
                         </form>
                       ))}
@@ -442,7 +429,7 @@ export default async function ZayavkiPage({
             href={buildHref({ after: page.nextCursor })}
             className={buttonClass("secondary", "sm")}
           >
-            Показать ещё →
+            {m.showMore}
           </Link>
         </div>
       )}
