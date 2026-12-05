@@ -25,10 +25,11 @@ import NoAccess from "@/components/NoAccess";
 import Badge from "@/components/ui/Badge";
 import Kpi from "@/components/ui/Kpi";
 import Tabs from "@/components/ui/Tabs";
-import { buttonClass } from "@/components/ui/Button";
 
 
 export const dynamic = "force-dynamic";
+
+const m2Fmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
 
 export const metadata: Metadata = {
   title: "Клиент — Onyx",
@@ -123,9 +124,6 @@ export default async function ClientCardPage({
           <Kpi label="Объём" line={volLine ?? null} />
           <Kpi label="Продаж (без возвратов)" line={card.volume.saleCount} />
         </div>
-        <p className="mt-2 text-xs text-ink-2">
-          UZS и USD не суммируются. Возвращённые продажи в итог не входят.
-        </p>
       </section>
 
       <Tabs
@@ -195,7 +193,7 @@ export default async function ClientCardPage({
           Продажи ({card.sales.length})
         </h2>
         {card.sales.length === 0 ? (
-          <p className="text-sm text-ink-2">Продаж с привязкой к карточке нет.</p>
+          <p className="text-sm text-ink-2">Продаж нет.</p>
         ) : (
           <ul className="flex flex-col gap-2">
             {card.sales.map((s) => {
@@ -232,8 +230,8 @@ export default async function ClientCardPage({
                   </div>
                   <p className="mt-1 text-ink-2">
                     {targetTypeRu(s.targetType)}
-                    {s.qtySlabs != null && s.qtySlabs > 0 && ` · ${s.qtySlabs} плит`}
-                    {s.qtyAreaM2 && s.qtyAreaM2 !== "0" && ` · ${s.qtyAreaM2} м²`}
+                    {s.qtySlabs != null && s.qtySlabs > 0 && ` · ${s.qtySlabs} пл.`}
+                    {s.qtyAreaM2 && s.qtyAreaM2 !== "0" && ` · ${m2Fmt.format(Number(s.qtyAreaM2))} м²`}
                     {" · "}
                     {pay}
                     {s.siteName ? ` · объект: ${s.siteName}` : " · без объекта"}
@@ -305,7 +303,7 @@ export default async function ClientCardPage({
           Активные брони ({card.reservations.length})
         </h2>
         {card.reservations.length === 0 ? (
-          <p className="text-sm text-ink-2">Активных броней не найдено.</p>
+          <p className="text-sm text-ink-2">Активных броней нет.</p>
         ) : (
           <ul className="flex flex-col gap-2">
             {card.reservations.map((r) => (
@@ -364,11 +362,11 @@ export default async function ClientCardPage({
           </h2>
           {collections.length === 0 ? (
             <p className="text-sm text-ink-2">
-              Подборок для клиента нет. Соберите в{" "}
+              Подборок нет. Собрать подборку можно в разделе{" "}
               <Link href="/podborki" className="text-honey-ink hover:underline">
-                «Подборках»
-              </Link>{" "}
-              или кнопкой «В подборку» в каталоге.
+                «Подборки»
+              </Link>
+              .
             </p>
           ) : (
             <ul className="flex flex-col gap-2">

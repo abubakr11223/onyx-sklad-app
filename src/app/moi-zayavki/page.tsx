@@ -60,7 +60,7 @@ export default async function MyLeadsPage() {
       {leads.length === 0 ? (
         <Card>
           <p className="text-sm text-ink-2">
-            Заявок пока нет. Откройте камень в каталоге и отправьте заявку на объём.
+            Заявок пока нет. Заявку на объём можно оставить в карточке камня.
           </p>
           <Link href="/katalog" className={buttonClass("secondary", "md", "mt-3")}>
             Открыть каталог

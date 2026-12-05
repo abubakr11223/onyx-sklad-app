@@ -96,9 +96,6 @@ export default async function KlientyPage({
     <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
       <header className="mb-4">
         <h1 className="text-display font-semibold text-ink">Клиенты</h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Справочник: продажи, долги, объекты. Суммы — по валютам отдельно.
-        </p>
       </header>
 
       <Card className="mb-4">
@@ -150,7 +147,7 @@ export default async function KlientyPage({
       </Card>
 
       {clients.length === 0 ? (
-        <AlertEmpty />
+        <AlertEmpty filtered={Boolean(q || type || managerId)} />
       ) : (
         <>
           {/* ТЗ №20 §8: список — таблица; на телефоне — карточки (§9). */}
@@ -254,20 +251,16 @@ export default async function KlientyPage({
           </Link>
         </div>
       )}
-
-      <p className="mt-6 text-center text-sm">
-        <Link href="/obekty" className={buttonClass("secondary", "sm")}>
-          Перейти к объектам →
-        </Link>
-      </p>
     </main>
   );
 }
 
-function AlertEmpty() {
-  return (
-    <EmptyState title="Клиентов не найдено.">
-      Они появятся при продаже (поиск или «+ Новый клиент»).
+function AlertEmpty({ filtered }: { filtered: boolean }) {
+  return filtered ? (
+    <EmptyState title="Ничего не найдено">Измените условия поиска.</EmptyState>
+  ) : (
+    <EmptyState title="Клиентов пока нет">
+      Клиент добавляется при оформлении продажи.
     </EmptyState>
   );
 }

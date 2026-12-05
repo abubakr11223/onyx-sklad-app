@@ -32,7 +32,7 @@ export default function Error({
         Что-то пошло не так
       </h1>
       <p className="mt-2 text-base text-ink-2">
-        Не удалось загрузить страницу. Попробуйте ещё раз.
+        Не удалось загрузить страницу.
       </p>
 
       <div className="mt-6 flex w-full flex-col gap-2 sm:flex-row sm:justify-center">

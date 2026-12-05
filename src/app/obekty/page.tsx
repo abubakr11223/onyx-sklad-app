@@ -19,7 +19,7 @@ import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
 import Badge from "@/components/ui/Badge";
-import Button, { buttonClass } from "@/components/ui/Button";
+import Button from "@/components/ui/Button";
 import Field, { inputClass } from "@/components/ui/Field";
 
 export const dynamic = "force-dynamic";
@@ -89,9 +89,6 @@ export default async function ObektyPage({
     <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
       <header className="mb-4">
         <h1 className="text-display font-semibold text-ink">Объекты</h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Стройки и площадки. Итоги отгрузки — из продаж (возвраты не считаются).
-        </p>
       </header>
 
       <Card className="mb-4">
@@ -145,7 +142,13 @@ export default async function ObektyPage({
       </Card>
 
       {sites.length === 0 ? (
-        <EmptyState title="Объектов не найдено.">Их можно создать при продаже.</EmptyState>
+        q || status || type || clientId ? (
+          <EmptyState title="Ничего не найдено">Измените условия поиска.</EmptyState>
+        ) : (
+          <EmptyState title="Объектов пока нет">
+            Объект добавляется при оформлении продажи.
+          </EmptyState>
+        )
       ) : (
         <>
           {/* ТЗ №20 §8: список — таблица; на телефоне — карточки (§9). */}
@@ -227,12 +230,6 @@ export default async function ObektyPage({
         </ul>
         </>
       )}
-
-      <p className="mt-6 text-center text-sm">
-        <Link href="/klienty" className={buttonClass("secondary", "sm")}>
-          ← К клиентам
-        </Link>
-      </p>
     </main>
   );
 }

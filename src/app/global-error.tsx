@@ -38,7 +38,7 @@ export default function GlobalError({
         <div style={{ maxWidth: "24rem" }}>
           <h1
             style={{
-                            fontSize: "1.5rem",
+              fontSize: "1.5rem",
               fontWeight: 600,
               margin: 0,
             }}
@@ -46,7 +46,7 @@ export default function GlobalError({
             Что-то пошло не так
           </h1>
           <p style={{ marginTop: "0.5rem", color: "#6b6359" }}>
-            Приложение временно недоступно. Попробуйте ещё раз.
+            Приложение временно недоступно.
           </p>
           <button
             type="button"

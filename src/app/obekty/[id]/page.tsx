@@ -26,6 +26,8 @@ import { completeSiteAction } from "../actions";
 
 export const dynamic = "force-dynamic";
 
+const m2Fmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
+
 export const metadata: Metadata = {
   title: "Объект — Onyx",
 };
@@ -153,12 +155,11 @@ export default async function SiteCardPage({
 
       <section>
         <h2 className="mb-2 text-base font-semibold text-ink">
-          Продажи на объект ({card.sales.length})
+          Продажи по объекту ({card.sales.length})
         </h2>
         {card.sales.length === 0 ? (
           <p className="text-sm text-ink-2">
-            Продаж с привязкой к этому объекту нет. Частные продажи без объекта
-            сюда не попадают.
+            Продаж по объекту нет.
           </p>
         ) : (
           <ul className="flex flex-col gap-2">
@@ -196,8 +197,8 @@ export default async function SiteCardPage({
                   </div>
                   <p className="mt-1 text-ink-2">
                     {targetTypeRu(s.targetType)}
-                    {s.qtySlabs != null && s.qtySlabs > 0 && ` · ${s.qtySlabs} плит`}
-                    {s.qtyAreaM2 && s.qtyAreaM2 !== "0" && ` · ${s.qtyAreaM2} м²`}
+                    {s.qtySlabs != null && s.qtySlabs > 0 && ` · ${s.qtySlabs} пл.`}
+                    {s.qtyAreaM2 && s.qtyAreaM2 !== "0" && ` · ${m2Fmt.format(Number(s.qtyAreaM2))} м²`}
                     {" · "}
                     {pay}
                   </p>

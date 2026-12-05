@@ -233,14 +233,14 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/priemka",
     label: "Приёмка",
     short: "Приёмка",
-    description: "Завести партию за минуту",
+    description: "Принять новую партию на склад",
     Icon: PackageIcon,
   },
   {
     href: "/bron",
     label: "Бронь",
     short: "Бронь",
-    description: "Держать камень под клиента",
+    description: "Закрепить камень за клиентом",
     Icon: BookmarkIcon,
   },
   {
@@ -254,7 +254,7 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/otgruzki",
     label: "Отгрузки",
     short: "Отгруз.",
-    description: "К отгрузке и архив выдач со склада",
+    description: "Что отгрузить и что уже выдано",
     Icon: PackageIcon,
   },
   {
@@ -268,21 +268,21 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/razbit",
     label: "Разбить",
     short: "Разбить",
-    description: "Целый → бой / части",
+    description: "Разделить плиту на части или бой",
     Icon: SplitIcon,
   },
   {
     href: "/fotozapros",
     label: "Фотозапросы",
     short: "Фото",
-    description: "Запросы фото складчикам",
+    description: "Запросы на фото камня",
     Icon: CameraIcon,
   },
   {
     href: "/zayavki",
     label: "Заявки",
     short: "Заявки",
-    description: "Запросы дизайнеров-партнёров",
+    description: "Заявки партнёров и клиентов",
     Icon: LeadsIcon,
   },
   {
@@ -303,7 +303,7 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/accounts",
     label: "Сотрудники",
     short: "Люди",
-    description: "Аккаунты: логины, роли, доступ",
+    description: "Логины, роли и доступ",
     Icon: UsersIcon,
   },
   {
@@ -347,7 +347,7 @@ export const NAV_ITEMS: NavItem[] = [
     href: "/moi-zayavki",
     label: "Мои заявки",
     short: "Заявки",
-    description: "Ваши заявки на объём и их статус",
+    description: "Заявки на объём и их статус",
     Icon: LeadsIcon,
   },
   {

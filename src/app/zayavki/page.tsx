@@ -72,8 +72,8 @@ const TRANSITION_LABEL: Record<LeadStatus, string> = {
 const ERROR_RU: Record<string, string> = {
   denied: "Недостаточно прав.",
   notfound: "Заявка не найдена.",
-  status: "Недопустимый статус.",
-  transition: "Такой переход статуса недоступен.",
+  status: "Неизвестный статус. Обновите страницу.",
+  transition: "Этот статус сейчас выбрать нельзя. Обновите страницу.",
 };
 
 const OK_RU: Record<string, string> = {
@@ -318,13 +318,11 @@ export default async function ZayavkiPage({
                   <div className="mt-3 space-y-1 text-sm text-ink-2">
                     {l.kind === "VIEW" ? (
                       <p className="text-ink-2">
-                        Просмотр карточки — объём не запрашивал. Перезвоните:
-                        «Вы интересовались таким камнем?»
+                        Открыл карточку, объём не запрашивал.
                       </p>
                     ) : l.kind === "TEXTURE_DOWNLOAD" ? (
                       <p className="text-ink-2">
-                        Скачал текстуру для 3D{l.stoneCode ? ` (${l.stoneCode})` : ""} —
-                        закладывает камень в проект. Уточните объём и сроки.
+                        Скачал текстуру для 3D{l.stoneCode ? ` (${l.stoneCode})` : ""}.
                       </p>
                     ) : l.source === "QR_CATALOG" &&
                       l.requestedSlabs === null &&
@@ -337,7 +335,7 @@ export default async function ZayavkiPage({
                         ) : (
                           [
                             l.requestedSlabs !== null
-                              ? `${l.requestedSlabs} плит`
+                              ? `${l.requestedSlabs} пл.`
                               : null,
                             l.requestedAreaM2 !== null
                               ? `≈${m2Fmt.format(Number(l.requestedAreaM2))} м²`
