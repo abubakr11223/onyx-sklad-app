@@ -15,6 +15,7 @@ import { buttonClass } from "@/components/ui/Button";
 import SubmitButton from "@/components/ui/SubmitButton";
 import Alert from "@/components/ui/Alert";
 import { inputClass } from "@/components/ui/Field";
+import { DisclosureChevron, summaryClass } from "@/components/ui/Icons";
 import { returnSampleAction, extendSampleAction } from "./actions";
 import SellSampleForm from "./SellSampleForm";
 import { getLocale } from "@/lib/i18n/server";
@@ -117,8 +118,12 @@ export default async function ObraztsyPage({
 
   return (
     <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
-      <header className="mb-4">
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-display font-semibold text-ink">{t.title}</h1>
+        {/* U2-C — выдача образца живёт здесь (раньше — галочка в «Продаже»). */}
+        <Link href="/obraztsy/vydat" className={buttonClass("primary", "md")}>
+          {t.issueCta}
+        </Link>
       </header>
 
       {ok && (
@@ -175,8 +180,12 @@ export default async function ObraztsyPage({
         />
         {tab === "active" && (
           <Link
-            href="/obraztsy?overdue=1"
-            className="flex min-h-10 items-center text-sm text-honey-ink hover:underline"
+            href={overdueOnly ? "/obraztsy" : "/obraztsy?overdue=1"}
+            aria-current={overdueOnly ? "page" : undefined}
+            className={
+              "flex min-h-11 items-center text-sm hover:underline desk:min-h-10 " +
+              (overdueOnly ? "font-semibold text-ink" : "text-honey-ink")
+            }
           >
             {t.onlyOverdue}
           </Link>
@@ -190,7 +199,7 @@ export default async function ObraztsyPage({
           <EmptyState
             title={t.emptyActive}
             action={
-              <Link href="/prodazha" className={buttonClass("secondary", "sm")}>
+              <Link href="/obraztsy/vydat" className={buttonClass("secondary", "sm")}>
                 {t.issueCta}
               </Link>
             }
@@ -266,34 +275,54 @@ export default async function ObraztsyPage({
                       </p>
                     )}
                     {s.status === "ACTIVE" && (
-                      <div className="mt-3 flex flex-col gap-3 border-t border-line pt-3">
-                        <form action={returnSampleAction} className="inline">
+                      <div className="mt-3 flex flex-col gap-2 border-t border-line pt-3">
+                        <form action={returnSampleAction}>
                           <input type="hidden" name="sampleId" value={s.id} />
-                          <SubmitButton size="sm" variant="secondary">
+                          <SubmitButton size="md" variant="secondary">
                             {t.returnedBtn}
                           </SubmitButton>
                         </form>
-                        <form
-                          action={extendSampleAction}
-                          className="flex flex-wrap items-end gap-2"
-                        >
-                          <input type="hidden" name="sampleId" value={s.id} />
-                          <label className="text-xs text-ink-2">
-                            {t.extendTo}
-                            <input
-                              type="date"
-                              name="returnDueDate"
-                              required
-                              className={inputClass + " mt-0.5 min-h-10"}
-                            />
-                          </label>
-                          <SubmitButton size="sm" variant="ghost">
+                        {/* U2-C — продление и продажа свёрнуты: на телефоне
+                            карточка не тянется на экран, нужное — в один тап. */}
+                        <details className="group">
+                          <summary
+                            className={`${summaryClass} min-h-11 w-fit text-sm font-medium text-honey-ink desk:min-h-9`}
+                          >
                             {t.extendBtn}
-                          </SubmitButton>
-                        </form>
-                        {/* W1-T2: клиентская форма — useActionState, ввод не
-                            теряется при ошибке, цена парсится как в SaleForm. */}
-                        <SellSampleForm sampleId={s.id} />
+                            <DisclosureChevron />
+                          </summary>
+                          <form
+                            action={extendSampleAction}
+                            className="mt-2 flex flex-wrap items-end gap-2"
+                          >
+                            <input type="hidden" name="sampleId" value={s.id} />
+                            <label className="min-w-0 flex-1 text-xs font-medium text-ink-2 sm:flex-none">
+                              {t.extendTo}
+                              <input
+                                type="date"
+                                name="returnDueDate"
+                                required
+                                className={inputClass + " mt-1"}
+                              />
+                            </label>
+                            <SubmitButton size="md" variant="secondary">
+                              {t.extendSave}
+                            </SubmitButton>
+                          </form>
+                        </details>
+                        <details className="group">
+                          <summary
+                            className={`${summaryClass} min-h-11 w-fit text-sm font-medium text-honey-ink desk:min-h-9`}
+                          >
+                            {t.sellTitle}
+                            <DisclosureChevron />
+                          </summary>
+                          <div className="mt-2">
+                            {/* W1-T2: клиентская форма — useActionState, ввод не
+                                теряется при ошибке, цена парсится как в SaleForm. */}
+                            <SellSampleForm sampleId={s.id} />
+                          </div>
+                        </details>
                       </div>
                     )}
                   </li>

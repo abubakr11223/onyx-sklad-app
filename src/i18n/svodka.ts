@@ -15,7 +15,6 @@ const ru = {
   period: (caption: string) => `Период: ${caption}.`,
   ariaPeriod: "Период",
   ariaSort: "Сортировка",
-  ariaCurrency: "Валюта",
   periods: {
     month: "Этот месяц",
     "prev-month": "Прошлый месяц",
@@ -23,16 +22,24 @@ const ru = {
     year: "Год",
     all: "Всё время",
   },
-  sort: {
-    amount: "По сумме",
+  // U2-C — короткие подписи сегмента периода (телефон: 5 сегментов в ряд).
+  periodsShort: {
+    month: "Месяц",
+    "prev-month": "Прошлый",
+    quarter: "Квартал",
+    year: "Год",
+    all: "Всё",
+  },
+  sortOption: {
+    "amount-UZS": "По сумме, сум",
+    "amount-USD": "По сумме, $",
     area: "По м²",
     count: "По числу продаж",
   },
 
   // Рейтинг клиентов.
   ratingTitle: "Рейтинг клиентов",
-  directory: "справочник →",
-  sortByAmountIn: "Сортировать по сумме в:",
+  directory: "справочник",
   ownOnly: " Только ваши клиенты.",
   ratingNote: " Без возвратов. Долг — текущий остаток.",
   ratingEmpty: "Нет продаж клиентам за период.",
@@ -104,7 +111,7 @@ const ru = {
 
   // Объекты.
   sitesTitle: "Топ объектов",
-  sitesAll: "все →",
+  sitesAll: "все",
   sitesEmpty: "Нет продаж с привязкой к объекту за период.",
   colSum: "Сумма",
   colSite: "Объект",
@@ -121,7 +128,6 @@ const uz: typeof ru = {
   period: (caption: string) => `Davr: ${caption}.`,
   ariaPeriod: "Davr",
   ariaSort: "Saralash",
-  ariaCurrency: "Valyuta",
   periods: {
     month: "Shu oy",
     "prev-month": "O‘tgan oy",
@@ -129,15 +135,22 @@ const uz: typeof ru = {
     year: "Yil",
     all: "Butun davr",
   },
-  sort: {
-    amount: "Summa bo‘yicha",
+  periodsShort: {
+    month: "Shu oy",
+    "prev-month": "O‘tgan",
+    quarter: "Chorak",
+    year: "Yil",
+    all: "Hammasi",
+  },
+  sortOption: {
+    "amount-UZS": "Summa bo‘yicha, so‘m",
+    "amount-USD": "Summa bo‘yicha, $",
     area: "m² bo‘yicha",
     count: "Sotuvlar soni bo‘yicha",
   },
 
   ratingTitle: "Mijozlar reytingi",
-  directory: "ma’lumotnoma →",
-  sortByAmountIn: "Summa bo‘yicha saralash:",
+  directory: "ma’lumotnoma",
   ownOnly: " Faqat sizning mijozlaringiz.",
   ratingNote: " Qaytarishlarsiz. Qarz — joriy qoldiq.",
   ratingEmpty: "Davr uchun mijozlarga sotuv yo‘q.",
@@ -203,7 +216,7 @@ const uz: typeof ru = {
   area: (a: string) => `${a} m²`,
 
   sitesTitle: "Top obyektlar",
-  sitesAll: "barchasi →",
+  sitesAll: "barchasi",
   sitesEmpty: "Davr uchun obyektga bog‘langan sotuv yo‘q.",
   colSum: "Summa",
   colSite: "Obyekt",

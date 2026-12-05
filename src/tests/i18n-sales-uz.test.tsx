@@ -86,7 +86,7 @@ describe("SaleForm — uz", () => {
       </LocaleProvider>,
     );
     expect(screen.getByText("3. Mijoz va to‘lov")).toBeTruthy();
-    expect(screen.getByPlaceholderText("Ism yoki telefon…")).toBeTruthy();
+    expect(screen.getByPlaceholderText("Mijoz ismi yoki telefoni")).toBeTruthy();
     expect(screen.getByText("+ Yangi mijoz")).toBeTruthy();
   });
 

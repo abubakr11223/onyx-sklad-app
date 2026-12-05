@@ -33,6 +33,7 @@ import {
 import { useLocale } from "@/lib/i18n/client";
 import obraztsyDict from "@/i18n/obraztsy";
 import common from "@/i18n/common";
+import salesLabels from "@/i18n/sales-labels";
 import { sellSampleAction } from "./actions";
 import { emptySellSampleState } from "./sell-sample-state";
 
@@ -118,7 +119,7 @@ export default function SellSampleForm({ sampleId }: { sampleId: string }) {
             id={`price-${sampleId}`}
             inputMode="decimal"
             autoComplete="off"
-            placeholder="1 500"
+            placeholder={salesLabels[locale].eg("1 500")}
             value={priceDisplay}
             onChange={onPriceChange}
             aria-invalid={e.price ? true : undefined}

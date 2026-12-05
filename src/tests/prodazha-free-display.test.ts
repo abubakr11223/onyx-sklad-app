@@ -189,9 +189,10 @@ describe("продажа ИЗ узора не даёт ложной припис
   });
 });
 
+// U2-C: каталог шага 1–2 вынесен из page.tsx в sale-catalog.ts (тот же код).
 describe("/prodazha page.tsx — показ отделён от охраны", () => {
   const src = readFileSync(
-    path.join(process.cwd(), "src/app/prodazha/page.tsx"),
+    path.join(process.cwd(), "src/app/prodazha/sale-catalog.ts"),
     "utf8",
   );
 

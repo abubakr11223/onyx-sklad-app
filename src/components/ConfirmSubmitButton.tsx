@@ -11,6 +11,7 @@
 // слабой сети, системный диалог не зависит от загрузки стилей и не может
 // «залипнуть» полупрозрачным слоем поверх формы.
 
+import { useFormStatus } from "react-dom";
 import Button, { type ButtonSize, type ButtonVariant } from "@/components/ui/Button";
 import type { ReactNode } from "react";
 
@@ -32,9 +33,13 @@ export default function ConfirmSubmitButton({
   disabled?: boolean;
   title?: string;
 }) {
+  // U2-C — как SubmitButton: пока форма уходит — спиннер и блокировка
+  // (второй тап не отправит удаление ещё раз). Диалог подтверждения прежний.
+  const { pending } = useFormStatus();
   return (
     <Button
       type="submit"
+      pending={pending}
       variant={variant}
       size={size}
       className={className}

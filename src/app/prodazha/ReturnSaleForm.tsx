@@ -74,7 +74,7 @@ export default function ReturnSaleForm(p: ReturnSaleFormProps) {
 
   return (
     <details className="mt-2">
-      <summary className={`${summaryClass} w-fit text-sm font-semibold text-honey-ink hover:underline`}>
+      <summary className={`${summaryClass} min-h-11 w-fit text-sm font-semibold text-honey-ink hover:underline desk:min-h-9`}>
         {t.returnBtn}
         <DisclosureChevron />
       </summary>

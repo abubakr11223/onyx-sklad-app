@@ -265,6 +265,30 @@ const ru = {
     areaNoSpaces: "Площадь — одно число без пробелов (дробь через запятую: 12,5 или 55)",
     areaPositive: "Площадь — положительное число, например 12,5 или 55",
   },
+
+  // ── Выбор клиента (один компонент для продажи, брони и выдачи образца) ──
+  /** Подсказка-пример в пустом поле — не выглядит как введённое значение. */
+  eg: (v: string) => `напр. ${v}`,
+
+  picker: {
+    searchPh: "Имя или телефон клиента",
+    searching: "Поиск…",
+    none: "Никого не найдено — создайте клиента",
+    change: "Сменить",
+    newClient: "+ Новый клиент",
+    hideForm: "Скрыть",
+    newTitle: "Новый клиент",
+    nameLabel: "Имя / название",
+    namePh: "напр. Иван Петров",
+    typeLabel: "Тип клиента",
+    phoneDupTitle: "Такой телефон уже есть",
+    sameNameTitle: "Есть клиент с таким именем",
+    sameNameHint: "Если это другой человек — нажмите «Всё равно создать».",
+    pick: "Выбрать",
+    saving: "Сохранение…",
+    createAnyway: "Всё равно создать",
+    save: "Сохранить клиента",
+  },
 };
 
 const uz: typeof ru = {
@@ -502,6 +526,28 @@ const uz: typeof ru = {
     slabsNoSpaces: "Plitalar soni — bo‘shliqsiz bitta butun son, masalan 12",
     areaNoSpaces: "Maydon — bo‘shliqsiz bitta son (kasr vergul bilan: 12,5 yoki 55)",
     areaPositive: "Maydon — musbat son, masalan 12,5 yoki 55",
+  },
+
+  eg: (v: string) => `masalan, ${v}`,
+
+  picker: {
+    searchPh: "Mijoz ismi yoki telefoni",
+    searching: "Qidirilmoqda…",
+    none: "Hech kim topilmadi — mijoz yarating",
+    change: "Almashtirish",
+    newClient: "+ Yangi mijoz",
+    hideForm: "Yashirish",
+    newTitle: "Yangi mijoz",
+    nameLabel: "Ism / nomi",
+    namePh: "masalan: Ivan Petrov",
+    typeLabel: "Mijoz turi",
+    phoneDupTitle: "Bunday telefon allaqachon bor",
+    sameNameTitle: "Shunday ismli mijoz bor",
+    sameNameHint: "Agar bu boshqa odam bo‘lsa — «Baribir yaratish» ni bosing.",
+    pick: "Tanlash",
+    saving: "Saqlanmoqda…",
+    createAnyway: "Baribir yaratish",
+    save: "Mijozni saqlash",
   },
 };
 

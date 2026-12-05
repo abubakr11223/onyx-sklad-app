@@ -3,13 +3,14 @@
 // /karta-sklada / /istoriya): нет права → <NoAccess/>. Все мутации — server
 // actions (accounts/actions.ts), которые ПОВТОРНО проверяют право на сервере.
 //
-// Список: имя, логин (email), роль (RU), статус. Действия: создать (MANAGER/
-// WAREHOUSE), сменить роль (MANAGER↔WAREHOUSE), сбросить пароль, деактивировать
-// (soft). OWNER — корневой аккаунт: его нельзя удалить/сменить роль; сам владелец
-// может сменить СВОЙ пароль (после seed-дефолта).
+// U2-C — экран-список: имя, роль, статус (+ предупреждение про Telegram у
+// складчика). Тап по строке → карточка /accounts/[id] со всеми действиями
+// (роль, логин, пароль, телефон, Telegram, закупочная цена, деактивация).
+// Здесь остаются: здоровье Telegram, заявки на доступ и «Новый аккаунт».
 
-import { PhoneIcon, SendIcon, DisclosureChevron, summaryClass } from "@/components/ui/Icons";
+import Link from "next/link";
 import type { Metadata } from "next";
+import { PhoneIcon, ChevronDownIcon, DisclosureChevron, summaryClass } from "@/components/ui/Icons";
 import { db } from "@/lib/db";
 import { getRealSessionUser } from "@/lib/session";
 import { getLocale } from "@/lib/i18n/server";
@@ -18,23 +19,9 @@ import accountsDict from "@/i18n/accounts";
 import { roleLabel } from "@/lib/role-labels";
 import { isWarehouseRole } from "@/lib/permissions";
 import type { Role } from "@/lib/permissions";
-import {
-  CREATABLE_ROLES,
-  MIN_PASSWORD_LENGTH,
-  TOGGLEABLE_ROLES,
-  isToggleableRole,
-} from "@/lib/accounts";
+import { CREATABLE_ROLES, MIN_PASSWORD_LENGTH } from "@/lib/accounts";
 import {
   createAccount,
-  deleteAccount,
-  reactivateAccount,
-  changeRole,
-  resetPassword,
-  changePhone,
-  changeEmail,
-  changeTelegramId,
-  unlinkTelegram,
-  setCanSeePurchasePrice,
   approveTelegramRequest,
   rejectTelegramRequest,
 } from "./actions";
@@ -49,6 +36,7 @@ import Field, { inputClass } from "@/components/ui/Field";
 import SubmitButton from "@/components/ui/SubmitButton";
 import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
+import { buttonClass } from "@/components/ui/Button";
 
 export const dynamic = "force-dynamic";
 
@@ -100,8 +88,6 @@ export default async function AccountsPage({
       canSeePurchasePrice: true,
     },
   });
-  // Владелец сам есть в списке — его логин нужен для префилла блока «Мой аккаунт».
-  const meRow = users.find((u) => u.id === me.id);
 
   // W11-A — warehouse Telegram health (who gets photo tasks).
   const ownerTelegramIds = users
@@ -110,15 +96,16 @@ export default async function AccountsPage({
   // Зав. складом тоже получает фото-задания — панель здоровья Telegram
   // обязана его учитывать, иначе «все привязаны» будет ложью.
   const warehouseRows = users.filter((u) => isWarehouseRole(u.role));
-  const linkedWarehouse = warehouseRows.filter(
-    (u) => u.isActive && u.telegramId,
-  );
+  const activeWarehouse = warehouseRows.filter((u) => u.isActive);
+  const linkedWarehouse = activeWarehouse.filter((u) => u.telegramId);
   const demoLinkedWarehouse = linkedWarehouse.filter((u) =>
     isDemoWarehouseAccount(u),
   );
   const ownerChatOnWarehouse = linkedWarehouse.filter((u) =>
     telegramIdMatchesOwner(u.telegramId, ownerTelegramIds),
   );
+  // Кого чинить — ссылками на карточки (там «Отвязать Telegram»).
+  const fixRows = ownerChatOnWarehouse.length > 0 ? ownerChatOnWarehouse : demoLinkedWarehouse;
 
   // Onboarding — заявки на доступ через Telegram (PENDING): человек нажал /start
   // и поделился контактом, но телефон не привязан ни к одному аккаунту.
@@ -135,110 +122,25 @@ export default async function AccountsPage({
   });
 
   return (
-    <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
-      <header className="mb-6">
-        <h1 className="text-display font-semibold text-ink">
-          {m.title}
-        </h1>
+    <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <h1 className="text-display font-semibold text-ink">{m.title}</h1>
         {/* ТЗ №20 L — партнёров (тип, закреплённый менеджер) ведут в «Партнёрах». */}
-        <p className="mt-1 text-sm text-ink-2">
-          {m.introPartnersBefore}
-          <a href="/partnery" className="font-semibold text-gold-deep underline">
-            {m.introPartnersLink}
-          </a>
-          {m.introBotBefore}
-          <a href="/accounts/bot" className="font-semibold text-gold-deep underline">
-            {m.introBotLink}
-          </a>
-          {m.introEnd}
-        </p>
+        <nav className="flex gap-4 text-sm">
+          <Link
+            href="/partnery"
+            className="flex min-h-11 items-center text-honey-ink hover:underline desk:min-h-9"
+          >
+            {m.linkPartners}
+          </Link>
+          <Link
+            href="/accounts/bot"
+            className="flex min-h-11 items-center text-honey-ink hover:underline desk:min-h-9"
+          >
+            {m.linkBot}
+          </Link>
+        </nav>
       </header>
-
-      {/* W11-A — who receives photo tasks in Telegram (self-correcting panel). */}
-      <Card className="mb-6 border-honey">
-        <h2 className="mb-1 text-base font-semibold text-ink">
-          {m.tgPanelTitle}
-        </h2>
-        <p className="mb-3 text-sm text-ink-2">
-          {m.tgPanelHint}
-        </p>
-        {linkedWarehouse.length === 0 ? (
-          <Alert variant="danger">
-            {m.tgPanelNobody}
-          </Alert>
-        ) : (
-          <ul className="space-y-2">
-            {warehouseRows.map((u) => {
-              const demo = isDemoWarehouseAccount(u);
-              const linked = Boolean(u.telegramId);
-              const isOwnerChat = telegramIdMatchesOwner(
-                u.telegramId,
-                ownerTelegramIds,
-              );
-              return (
-                <li
-                  key={`tg-health-${u.id}`}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-field border border-line bg-ink/[0.02] px-3 py-2 text-sm"
-                >
-                  <div className="min-w-0">
-                    <span className="font-medium text-ink">{u.name}</span>
-                    {demo && (
-                      <span className="ml-1.5 font-semibold text-warning">
-                        {m.demoTag}
-                      </span>
-                    )}
-                    {!u.isActive && (
-                      <span className="ml-1.5 text-ink-2">{m.inactiveTag}</span>
-                    )}
-                    <p className="tnum text-ink-2">
-                      {linked ? (
-                        <>
-                          TG: {u.telegramId}
-                          {isOwnerChat && (
-                            <span className="ml-1 font-semibold text-danger">
-                              {m.yourPersonalTg}
-                            </span>
-                          )}
-                          {demo && linked && !isOwnerChat && (
-                            <span className="ml-1 text-warning">
-                              {m.checkNotYours}
-                            </span>
-                          )}
-                        </>
-                      ) : (
-                        <span className="text-warning">{m.tgNotLinked}</span>
-                      )}
-                    </p>
-                  </div>
-                  {linked && u.isActive && (
-                    <form action={unlinkTelegram}>
-                      <input type="hidden" name="userId" value={u.id} />
-                      <input type="hidden" name="next" value="/accounts" />
-                      <SubmitButton variant="danger" size="sm">
-                        {m.unlinkTg}
-                      </SubmitButton>
-                    </form>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {(demoLinkedWarehouse.length > 0 ||
-          ownerChatOnWarehouse.length > 0) && (
-          <Alert variant="danger" className="mt-3">
-            {ownerChatOnWarehouse.length > 0 ? (
-              <>
-                {m.ownerChatBefore}<strong>{m.ownerChatStrong}</strong>{m.ownerChatAfter}
-              </>
-            ) : (
-              <>
-                {m.demoTgLeft}
-              </>
-            )}
-          </Alert>
-        )}
-      </Card>
 
       {okMsg && (
         <Alert variant="success" className="mb-4">
@@ -251,149 +153,51 @@ export default async function AccountsPage({
         </Alert>
       )}
 
-      {/* ── Мой аккаунт: владелец сам меняет свой логин и пароль (без разработчика) ── */}
-      <Card className="mb-6">
-        <h2 className="mb-4 text-base font-semibold text-ink">
-          {m.myAccount}
-        </h2>
-        <div className="flex flex-col gap-3">
-          <form action={changeEmail} className="flex flex-wrap items-end gap-2">
-            <input type="hidden" name="userId" value={me.id} />
-            <input
-              type="email"
-              name="email"
-              defaultValue={meRow?.email ?? ""}
-              placeholder="my@example.com"
-              autoComplete="off"
-              aria-label={m.myLoginAria}
-              className={`${inputClass} sm:max-w-xs`}
-              required
-            />
-            <SubmitButton variant="secondary" size="sm">
-              {m.saveLogin}
-            </SubmitButton>
-          </form>
-          <form action={resetPassword} className="flex flex-wrap items-end gap-2">
-            <input type="hidden" name="userId" value={me.id} />
-            <input
-              type="password"
-              name="password"
-              placeholder={m.newPasswordPlaceholder(MIN_PASSWORD_LENGTH)}
-              autoComplete="new-password"
-              minLength={MIN_PASSWORD_LENGTH}
-              required
-              aria-label={m.myNewPasswordAria}
-              className={`${inputClass} sm:max-w-xs`}
-            />
-            <SubmitButton variant="secondary" size="sm">
-              {m.changePassword}
-            </SubmitButton>
-          </form>
-          {/* Мой Telegram ID — владелец может привязать/отвязать TG на свой
-              аккаунт. Полезно, если TG был привязан для тестов и фотозапросы
-              приходят владельцу — очистить, и они будут идти только складчикам. */}
-          <form action={changeTelegramId} className="flex flex-wrap items-end gap-2">
-            <input type="hidden" name="userId" value={me.id} />
-            <input
-              type="text"
-              name="telegramId"
-              inputMode="numeric"
-              pattern="[0-9]*"
-              defaultValue={meRow?.telegramId ?? ""}
-              placeholder={m.myTgPlaceholder}
-              autoComplete="off"
-              aria-label={m.myTgAria}
-              className={`${inputClass} sm:max-w-xs`}
-            />
-            <SubmitButton variant="secondary" size="sm">
-              {m.saveTgId}
-            </SubmitButton>
-          </form>
-          {meRow?.telegramId ? (
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="text-xs text-ink-2">
-                {m.myTgLinked(meRow.telegramId)}
-              </p>
-              <form action={unlinkTelegram}>
-                <input type="hidden" name="userId" value={me.id} />
-                <input type="hidden" name="next" value="/accounts" />
-                <SubmitButton variant="danger" size="sm">
-                  {m.unlinkMyTg}
-                </SubmitButton>
-              </form>
-            </div>
-          ) : null}
-        </div>
-      </Card>
-
-      {/* ── Создать аккаунт ── */}
-      {/* ТЗ №21 А4 — форма в колонке до 760 px, кнопка по ширине текста. */}
-      <Card className="mb-6 max-w-[760px]">
-        <h2 className="mb-4 text-base font-semibold text-ink">
-          {m.newAccount}
-        </h2>
-        <form action={createAccount} className="flex flex-col gap-4">
-          <Field id="name" name="name" label={c.name} placeholder={m.namePlaceholder} required />
-          <Field
-            id="new-email"
-            name="email"
-            type="email"
-            label={m.loginLabel}
-            placeholder="dilshod@example.com"
-            autoComplete="off"
-            required
-          />
-          <Field
-            id="new-password"
-            name="password"
-            type="password"
-            label={m.passwordLabel}
-            placeholder={m.passwordPlaceholder(MIN_PASSWORD_LENGTH)}
-            autoComplete="new-password"
-            minLength={MIN_PASSWORD_LENGTH}
-            required
-          />
-          <Field id="new-role" name="role" label={m.roleLabel}>
-            <select
-              id="new-role"
-              name="role"
-              defaultValue="MANAGER"
-              className={inputClass}
-            >
-              {CREATABLE_ROLES.map((r) => (
-                <option key={r} value={r}>
-                  {roleLabel(r as Role, locale)}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field
-            id="new-phone"
-            name="phone"
-            type="tel"
-            inputMode="tel"
-            label={c.phone}
-            placeholder="+998 90 123 45 67"
-            hint={m.phoneHint}
-            autoComplete="off"
-          />
-          <SubmitButton className="self-start">
-            {m.createAccount}
-          </SubmitButton>
-        </form>
-      </Card>
+      {/* W11-A — кто получает фотозапросы в Telegram: одна строка, тревога —
+          только когда что-то не так (со ссылками на карточки). */}
+      {linkedWarehouse.length === 0 ? (
+        <Alert variant="danger" title={m.tgPanelTitle} className="mb-4">
+          {m.tgPanelNobody}
+        </Alert>
+      ) : fixRows.length > 0 ? (
+        <Alert variant="danger" title={m.tgPanelTitle} className="mb-4">
+          <p>
+            {ownerChatOnWarehouse.length > 0 ? (
+              <>
+                {m.ownerChatBefore}
+                <strong>{m.ownerChatStrong}</strong>
+                {m.ownerChatAfter}
+              </>
+            ) : (
+              m.demoTgLeft
+            )}
+          </p>
+          <p className="mt-1">
+            {m.fixWho}{" "}
+            {fixRows.map((u, i) => (
+              <span key={u.id}>
+                {i > 0 && ", "}
+                <Link href={`/accounts/${u.id}`} className="font-semibold underline">
+                  {u.name}
+                </Link>
+              </span>
+            ))}
+          </p>
+        </Alert>
+      ) : (
+        <p className="mb-4 text-sm text-ink-2">
+          {m.tgPanelSummary(linkedWarehouse.length, activeWarehouse.length)}
+        </p>
+      )}
 
       {/* ── Заявки на доступ через Telegram (onboarding) ── */}
       {tgRequests.length > 0 && (
-        <Card className="mb-6 border-honey">
+        <Card className="mb-4 border-honey">
           <h2 className="mb-1 text-base font-semibold text-ink">
             {m.tgRequestsTitle}
           </h2>
           <p className="mb-4 text-sm text-ink-2">
-            {m.tgRequestsHint}{" "}
-            <strong className="text-ink">
-              {m.tgRequestsWarn}
-            </strong>
+            <strong className="text-ink">{m.tgRequestsWarn}</strong>
           </p>
           <ul className="space-y-3">
             {tgRequests.map((r) => (
@@ -438,13 +242,13 @@ export default async function AccountsPage({
                         </option>
                       ))}
                     </select>
-                    <SubmitButton size="sm">
+                    <SubmitButton size="md">
                       {m.approve}
                     </SubmitButton>
                   </form>
                   <form action={rejectTelegramRequest}>
                     <input type="hidden" name="requestId" value={r.id} />
-                    <SubmitButton variant="danger" size="sm">
+                    <SubmitButton variant="danger" size="md">
                       {m.reject}
                     </SubmitButton>
                   </form>
@@ -455,308 +259,104 @@ export default async function AccountsPage({
         </Card>
       )}
 
-      {/* ── Список аккаунтов ── */}
-      <ul className="space-y-3">
+      {/* ── Список сотрудников: строка = ссылка на карточку ── */}
+      <ul className="overflow-hidden rounded-card border border-line bg-marble">
         {users.map((u) => {
-          const isOwner = u.role === "OWNER";
-          const isSelf = u.id === me?.id;
-          // Смена роли (2026-08-12): ролей стало три — менеджер, складчик и
-          // зав. складом, поэтому бинарного тумблера больше нет, здесь выбор.
-          // PARTNER не входит: у него отдельный флоу заявок.
-          const isRoleToggleable = isToggleableRole(u.role);
-          // Деактивация / сброс пароля — для любого НЕ-владельца (вкл. PARTNER,
-          // A1): владелец должен уметь управлять созданными им партнёр-аккаунтами.
-          const isManageable = !isOwner;
-
+          const isSelf = u.id === me.id;
+          // Предупреждение — только складским ролям: им идут фотозапросы
+          // (без телефона Telegram тоже не привяжется — подробно в карточке).
+          const warn =
+            isWarehouseRole(u.role) && u.isActive && !u.telegramId
+              ? m.tgNotLinkedWarehouse
+              : null;
           return (
-            <li key={u.id}>
-              <Card>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="font-semibold text-ink">
-                      {u.name}
-                      {isSelf && (
-                        <span className="ml-2 text-xs font-normal text-ink-2">
-                          {m.thisIsYou}
-                        </span>
-                      )}
-                    </p>
-                    <p className="text-sm text-ink-2">
-                      {u.email ?? m.noLogin}
-                    </p>
-                    <p className="text-sm">
-                      {u.phone ? (
-                        <span className="tnum text-ink-2"><PhoneIcon className="mr-1 inline align-[-2px]" />{u.phone}</span>
-                      ) : isWarehouseRole(u.role) ? (
-                        <span className="text-warning">
-                          {m.noPhoneWarehouse}
-                        </span>
-                      ) : (
-                        <span className="text-ink-2">{m.noPhone}</span>
-                      )}
-                    </p>
-                    <p className="text-sm">
-                      {u.telegramId ? (
-                        <span className="tnum text-ink-2">
-                          <SendIcon className="mr-1 inline align-[-2px]" />TG ID: {u.telegramId}
-                          {isWarehouseRole(u.role) &&
-                            isDemoWarehouseAccount(u) && (
-                              <span className="ml-1 font-semibold text-warning">
-                                {m.demoTag}
-                              </span>
-                            )}
-                          {isWarehouseRole(u.role) &&
-                            telegramIdMatchesOwner(
-                              u.telegramId,
-                              ownerTelegramIds,
-                            ) && (
-                              <span className="ml-1 font-semibold text-danger">
-                                {m.yourChat}
-                              </span>
-                            )}
-                        </span>
-                      ) : isWarehouseRole(u.role) ? (
-                        <span className="text-warning">
-                          {m.tgNotLinkedWarehouse}
-                        </span>
-                      ) : (
-                        <span className="text-ink-2">
-                          {m.tgNotLinkedOther}
-                        </span>
-                      )}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-2">
+            <li key={u.id} className="border-b border-line last:border-b-0">
+              <Link
+                href={`/accounts/${u.id}`}
+                className="flex min-h-16 items-center gap-3 px-4 py-3 transition-colors hover:bg-stone-100 desk:min-h-12"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold text-ink">
+                    {u.name}
+                    {isSelf && (
+                      <span className="ml-2 text-xs font-normal text-ink-2">
+                        {m.thisIsYou}
+                      </span>
+                    )}
+                  </p>
+                  <p className="mt-1 flex flex-wrap items-center gap-1.5">
                     <Badge variant="neutral">{roleLabel(u.role as Role, locale)}</Badge>
                     {u.isActive ? (
                       <Badge variant="success">{m.active}</Badge>
                     ) : (
                       <Badge variant="warning">{m.deactivated}</Badge>
                     )}
-                  </div>
+                  </p>
+                  {warn && <p className="mt-1 text-sm text-warning">{warn}</p>}
                 </div>
-                {/* Действия — только для активных не-владельцев. Свой аккаунт
-                    (владелец) управляется в блоке «Мой аккаунт» вверху. */}
-                {/* ТЗ №21 А4 — формы сотрудника свёрнуты, открываются
-                    по «Изменить». Состав действий прежний. */}
-                {u.isActive && isManageable && (
-                  <details className="mt-3 border-t border-line pt-3">
-                    <summary className={`${summaryClass} min-h-11 w-fit text-sm font-medium text-honey-ink md:min-h-9`}>
-                      {c.edit}
-                      <DisclosureChevron />
-                    </summary>
-                  <div className="mt-3 flex flex-col gap-3">
-                    {/* W11-A one-click unlink on every linked non-owner card. */}
-                    {u.telegramId && (
-                      <form action={unlinkTelegram}>
-                        <input type="hidden" name="userId" value={u.id} />
-                        <input type="hidden" name="next" value="/accounts" />
-                        <SubmitButton variant="danger" size="sm">
-                          {m.unlinkTg}
-                        </SubmitButton>
-                      </form>
-                    )}
-                    {/* Смена роли — выбор из складско-менеджерских ролей.
-                        Зав. складом отличается от складчика одним правом:
-                        менять количество партии. */}
-                    {isRoleToggleable && (
-                      <form
-                        action={changeRole}
-                        className="flex flex-wrap items-end gap-2"
-                      >
-                        <input type="hidden" name="userId" value={u.id} />
-                        <label className="sr-only" htmlFor={`role-${u.id}`}>
-                          {m.roleLabel}
-                        </label>
-                        <select
-                          id={`role-${u.id}`}
-                          name="role"
-                          defaultValue={u.role}
-                          className={inputClass + " w-auto"}
-                        >
-                          {TOGGLEABLE_ROLES.map((r) => (
-                            <option key={r} value={r}>
-                              {roleLabel(r as Role, locale)}
-                            </option>
-                          ))}
-                        </select>
-                        <SubmitButton variant="secondary" size="sm">
-                          {m.changeRole}
-                        </SubmitButton>
-                      </form>
-                    )}
-
-                    {/* Логин (email) — владелец правит любой не-владельческий. */}
-                    <form
-                      action={changeEmail}
-                      className="flex flex-wrap items-end gap-2"
-                    >
-                      <input type="hidden" name="userId" value={u.id} />
-                      <input
-                        type="email"
-                        name="email"
-                        defaultValue={u.email ?? ""}
-                        placeholder="dilshod@example.com"
-                        autoComplete="off"
-                        required
-                        aria-label={m.loginAria(u.name)}
-                        className={`${inputClass} sm:max-w-xs`}
-                      />
-                      <SubmitButton variant="secondary" size="sm">
-                        {m.saveLogin}
-                      </SubmitButton>
-                    </form>
-
-                    {/* Сброс пароля сотрудника (если забыл). */}
-                    <form
-                      action={resetPassword}
-                      className="flex flex-wrap items-end gap-2"
-                    >
-                      <input type="hidden" name="userId" value={u.id} />
-                      <input
-                        type="password"
-                        name="password"
-                        placeholder={m.newPasswordPlaceholder(MIN_PASSWORD_LENGTH)}
-                        autoComplete="new-password"
-                        minLength={MIN_PASSWORD_LENGTH}
-                        required
-                        aria-label={m.newPasswordAria(u.name)}
-                        className={`${inputClass} sm:max-w-xs`}
-                      />
-                      <SubmitButton variant="secondary" size="sm">
-                        {m.setPassword}
-                      </SubmitButton>
-                    </form>
-
-                    {/* Телефон — по нему складчик привязывает Telegram (/start).
-                        Пусто + сохранить → телефон очищается. */}
-                    {isManageable && (
-                      <form
-                        action={changePhone}
-                        className="flex flex-wrap items-end gap-2"
-                      >
-                        <input type="hidden" name="userId" value={u.id} />
-                        <input
-                          type="tel"
-                          name="phone"
-                          inputMode="tel"
-                          defaultValue={u.phone ?? ""}
-                          placeholder="+998 90 123 45 67"
-                          autoComplete="off"
-                          aria-label={m.phoneAria(u.name)}
-                          className={`${inputClass} sm:max-w-xs`}
-                        />
-                        <SubmitButton variant="secondary" size="sm">
-                          {m.savePhone}
-                        </SubmitButton>
-                      </form>
-                    )}
-
-                    {/* Telegram ID — вручную. Пусто + сохранить → отвязать.
-                        Если введённый ID уже занят другим аккаунтом — у того
-                        аккаунта TG очищается автоматически (одна привязка —
-                        один аккаунт). Полезно: перевесить складчика на нужный
-                        аккаунт без повторного /start. */}
-                    {isManageable && (
-                      <form
-                        action={changeTelegramId}
-                        className="flex flex-wrap items-end gap-2"
-                      >
-                        <input type="hidden" name="userId" value={u.id} />
-                        <input
-                          type="text"
-                          name="telegramId"
-                          inputMode="numeric"
-                          pattern="[0-9]*"
-                          defaultValue={u.telegramId ?? ""}
-                          placeholder={m.tgIdPlaceholder}
-                          autoComplete="off"
-                          aria-label={m.tgIdAria(u.name)}
-                          className={`${inputClass} sm:max-w-xs`}
-                        />
-                        <SubmitButton variant="secondary" size="sm">
-                          {m.saveTgId}
-                        </SubmitButton>
-                      </form>
-                    )}
-
-                    {/* §5.8: canSeePurchasePrice — менеджер закупочную/маржу
-                        видит только если OWNER явно разрешил. Checkbox +
-                        сохранить (server action). Сейчас: да/нет в подписи. */}
-                    {isManageable && (
-                      <form
-                        action={setCanSeePurchasePrice}
-                        className="flex flex-wrap items-center gap-2"
-                      >
-                        <input type="hidden" name="userId" value={u.id} />
-                        {/* Tartib muhim: checked bo'lsa birinchi "true",
-                            aks holda faqat yashirin "false" ketadi. */}
-                        <label className="flex items-center gap-2 text-sm text-ink">
-                          <input
-                            type="checkbox"
-                            name="value"
-                            value="true"
-                            defaultChecked={u.canSeePurchasePrice}
-                            aria-label={m.purchaseAria(u.name)}
-                            className="size-4 accent-gold-deep"
-                          />
-                          <span>
-                            {m.purchaseLabel}
-                            <span className="ml-1 text-ink-2">
-                              {u.canSeePurchasePrice ? m.purchaseNowYes : m.purchaseNowNo}
-                            </span>
-                          </span>
-                        </label>
-                        <input type="hidden" name="value" value="false" />
-                        <SubmitButton variant="secondary" size="sm">
-                          {c.save}
-                        </SubmitButton>
-                      </form>
-                    )}
-
-                    {/* Деактивация — только для не-владельцев и не себя.
-                        W3-T3: двухшаговое подтверждение (как шаг подтверждения
-                        в «Разбить»): сначала раскрыть, затем подтвердить.
-                        Server action без confirm=yes всё равно откажет. */}
-                    {isManageable && !isSelf && (
-                      <details className="rounded-field border border-danger/30 bg-danger/[0.04] p-3">
-                        <summary className={`${summaryClass} text-sm font-semibold text-danger`}>
-                          {m.deactivate}
-                          <DisclosureChevron />
-                        </summary>
-                        <p className="mt-2 text-sm text-ink-2">
-                          {m.deactivateBefore}<b>{u.name}</b>{m.deactivateAfter}
-                        </p>
-                        <form action={deleteAccount} className="mt-2">
-                          <input type="hidden" name="userId" value={u.id} />
-                          <input type="hidden" name="confirm" value="yes" />
-                          <SubmitButton variant="danger" size="sm">
-                            {m.deactivateConfirm(u.name)}
-                          </SubmitButton>
-                        </form>
-                      </details>
-                    )}
-                  </div>
-                  </details>
-                )}
-
-                {/* W3-T3 — деактивированный аккаунт можно вернуть: вход снова
-                    откроется по прежнему логину и паролю. */}
-                {!u.isActive && isManageable && (
-                  <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">
-                    <form action={reactivateAccount}>
-                      <input type="hidden" name="userId" value={u.id} />
-                      <SubmitButton variant="secondary" size="sm">
-                        {m.activate}
-                      </SubmitButton>
-                    </form>
-                  </div>
-                )}
-              </Card>
+                <ChevronDownIcon aria-hidden className="shrink-0 -rotate-90 text-ink-2" />
+              </Link>
             </li>
           );
         })}
       </ul>
+
+      {/* ── Новый аккаунт: свёрнут, раскрывается по тапу ── */}
+      <details className="mt-6">
+        <summary className={`${summaryClass} ${buttonClass("secondary", "md")} w-fit`}>
+          {m.newAccount}
+          <DisclosureChevron />
+        </summary>
+        <Card className="mt-3">
+          <form action={createAccount} className="flex flex-col gap-4">
+            <Field id="name" name="name" label={c.name} placeholder={m.namePlaceholder} required />
+            <Field
+              id="new-email"
+              name="email"
+              type="email"
+              label={m.loginLabel}
+              autoComplete="off"
+              required
+            />
+            <Field
+              id="new-password"
+              name="password"
+              type="password"
+              label={m.passwordLabel}
+              hint={m.passwordPlaceholder(MIN_PASSWORD_LENGTH)}
+              autoComplete="new-password"
+              minLength={MIN_PASSWORD_LENGTH}
+              required
+            />
+            <Field id="new-role" name="role" label={m.roleLabel}>
+              <select
+                id="new-role"
+                name="role"
+                defaultValue="MANAGER"
+                className={inputClass}
+              >
+                {CREATABLE_ROLES.map((r) => (
+                  <option key={r} value={r}>
+                    {roleLabel(r as Role, locale)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field
+              id="new-phone"
+              name="phone"
+              type="tel"
+              inputMode="tel"
+              label={c.phone}
+              hint={m.phoneHint}
+              autoComplete="off"
+            />
+            <SubmitButton size="lg" className="w-full desk:w-auto desk:self-start">
+              {m.createAccount}
+            </SubmitButton>
+          </form>
+        </Card>
+      </details>
     </main>
   );
 }

@@ -18,7 +18,7 @@ import { Prisma } from "@prisma/client";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { getRealSessionUser, requireOwner as requireOwnerBase } from "@/lib/session";
+import { requireOwner as requireOwnerBase } from "@/lib/session";
 import { hashUserPassword } from "@/lib/password";
 import { sendMessage } from "@/lib/telegram";
 import { LANG_PICKER_TEXT, languageKeyboard, tgText } from "@/lib/telegram-i18n";
@@ -48,6 +48,17 @@ import {
 // расходившийся с karta-sklada по redirect-URL и return type).
 async function requireOwner(): Promise<string> {
   return requireOwnerBase("/accounts?error=denied");
+}
+
+/**
+ * U2-C — куда вернуться после действия. Формы карточки сотрудника
+ * (/accounts/[id]) шлют `back=/accounts/<userId>`; принимается ТОЛЬКО этот
+ * путь для того же userId (защита от open redirect), иначе — список /accounts.
+ */
+function backTo(formData: FormData): string {
+  const userId = String(formData.get("userId") ?? "");
+  const back = String(formData.get("back") ?? "");
+  return userId && back === `/accounts/${encodeURIComponent(userId)}` ? back : "/accounts";
 }
 
 /** AuditLog yozuvi (STATUS_CHANGE + entityType "User" + payload.kind). */
@@ -136,22 +147,23 @@ export async function createAccount(formData: FormData): Promise<void> {
  * (UI'dagi ikki bosqichli tasdiq aylanib o'tilsa ham action rad etadi).
  */
 export async function deleteAccount(formData: FormData): Promise<void> {
+  const back = backTo(formData);
   const actorId = await requireOwner();
   const userId = String(formData.get("userId") ?? "");
-  if (!userId) redirect("/accounts?error=notfound");
+  if (!userId) redirect(`${back}?error=notfound`);
   // Tasdiqsiz deaktivatsiya YO'Q (bir bosingda o'chib ketmasin).
   if (String(formData.get("confirm") ?? "") !== "yes") {
-    redirect("/accounts?error=confirm");
+    redirect(`${back}?error=confirm`);
   }
 
   const target = await db.user.findUnique({
     where: { id: userId },
     select: { id: true, role: true, isActive: true },
   });
-  if (!target) redirect("/accounts?error=notfound");
-  if (target.role === "OWNER") redirect("/accounts?error=owner_protected");
-  if (target.id === actorId) redirect("/accounts?error=self");
-  if (!target.isActive) redirect("/accounts?ok=deleted"); // idempotent
+  if (!target) redirect(`${back}?error=notfound`);
+  if (target.role === "OWNER") redirect(`${back}?error=owner_protected`);
+  if (target.id === actorId) redirect(`${back}?error=self`);
+  if (!target.isActive) redirect(`${back}?ok=deleted`); // idempotent
 
   await db.$transaction(async (tx) => {
     await tx.user.update({ where: { id: userId }, data: { isActive: false } });
@@ -159,7 +171,7 @@ export async function deleteAccount(formData: FormData): Promise<void> {
   });
 
   revalidatePath("/accounts");
-  redirect("/accounts?ok=deleted");
+  redirect(`${back}?ok=deleted`);
 }
 
 /**
@@ -171,17 +183,18 @@ export async function deleteAccount(formData: FormData): Promise<void> {
  * (uni deaktivatsiya qilib bo'lmaydi), lekin baribir rad etamiz.
  */
 export async function reactivateAccount(formData: FormData): Promise<void> {
+  const back = backTo(formData);
   const actorId = await requireOwner();
   const userId = String(formData.get("userId") ?? "");
-  if (!userId) redirect("/accounts?error=notfound");
+  if (!userId) redirect(`${back}?error=notfound`);
 
   const target = await db.user.findUnique({
     where: { id: userId },
     select: { id: true, role: true, isActive: true },
   });
-  if (!target) redirect("/accounts?error=notfound");
-  if (target.role === "OWNER") redirect("/accounts?error=owner_protected");
-  if (target.isActive) redirect("/accounts?ok=reactivated"); // idempotent
+  if (!target) redirect(`${back}?error=notfound`);
+  if (target.role === "OWNER") redirect(`${back}?error=owner_protected`);
+  if (target.isActive) redirect(`${back}?ok=reactivated`); // idempotent
 
   await db.$transaction(async (tx) => {
     await tx.user.update({ where: { id: userId }, data: { isActive: true } });
@@ -189,7 +202,7 @@ export async function reactivateAccount(formData: FormData): Promise<void> {
   });
 
   revalidatePath("/accounts");
-  redirect("/accounts?ok=reactivated");
+  redirect(`${back}?ok=reactivated`);
 }
 
 /**
@@ -197,22 +210,23 @@ export async function reactivateAccount(formData: FormData): Promise<void> {
  * nishon roli ham, yangi rol ham creatable bo'lishi shart.
  */
 export async function changeRole(formData: FormData): Promise<void> {
+  const back = backTo(formData);
   const actorId = await requireOwner();
   const userId = String(formData.get("userId") ?? "");
   const role = String(formData.get("role") ?? "");
-  if (!userId) redirect("/accounts?error=notfound");
+  if (!userId) redirect(`${back}?error=notfound`);
   // N2: faqat MANAGER↔WAREHOUSE. PARTNER endi CREATABLE (A1), lekin uni bu yerda
   // ko'tarib/tushirib bo'lmasligi kerak (partnyor→menejer = ruxsat oshirish).
-  if (!isToggleableRole(role)) redirect("/accounts?error=role");
+  if (!isToggleableRole(role)) redirect(`${back}?error=role`);
 
   const target = await db.user.findUnique({
     where: { id: userId },
     select: { id: true, role: true },
   });
-  if (!target) redirect("/accounts?error=notfound");
+  if (!target) redirect(`${back}?error=notfound`);
   // OWNER/PARTNER'ni bu UI orqali o'zgartirib bo'lmaydi.
-  if (!isToggleableRole(target.role)) redirect("/accounts?error=owner_protected");
-  if (target.role === role) redirect("/accounts?ok=role"); // no-op
+  if (!isToggleableRole(target.role)) redirect(`${back}?error=owner_protected`);
+  if (target.role === role) redirect(`${back}?ok=role`); // no-op
 
   await db.$transaction(async (tx) => {
     await tx.user.update({ where: { id: userId }, data: { role } });
@@ -224,7 +238,7 @@ export async function changeRole(formData: FormData): Promise<void> {
   });
 
   revalidatePath("/accounts");
-  redirect("/accounts?ok=role");
+  redirect(`${back}?ok=role`);
 }
 
 /**
@@ -232,20 +246,21 @@ export async function changeRole(formData: FormData): Promise<void> {
  * o'z parolini almashtira oladi: seed default'dan keyin). Boshqa OWNER'ga yo'q.
  */
 export async function resetPassword(formData: FormData): Promise<void> {
+  const back = backTo(formData);
   const actorId = await requireOwner();
   const userId = String(formData.get("userId") ?? "");
   const password = String(formData.get("password") ?? "");
-  if (!userId) redirect("/accounts?error=notfound");
-  if (!isValidPassword(password)) redirect("/accounts?error=password");
+  if (!userId) redirect(`${back}?error=notfound`);
+  if (!isValidPassword(password)) redirect(`${back}?error=password`);
 
   const target = await db.user.findUnique({
     where: { id: userId },
     select: { id: true, role: true },
   });
-  if (!target) redirect("/accounts?error=notfound");
+  if (!target) redirect(`${back}?error=notfound`);
   // Boshqa OWNER'ning parolini tiklab bo'lmaydi; o'ziniki mumkin.
   if (target.role === "OWNER" && target.id !== actorId) {
-    redirect("/accounts?error=owner_protected");
+    redirect(`${back}?error=owner_protected`);
   }
 
   const passwordHash = await hashUserPassword(password);
@@ -261,7 +276,7 @@ export async function resetPassword(formData: FormData): Promise<void> {
   });
 
   revalidatePath("/accounts");
-  redirect("/accounts?ok=password");
+  redirect(`${back}?ok=password`);
 }
 
 /**
@@ -271,23 +286,24 @@ export async function resetPassword(formData: FormData): Promise<void> {
  * saqlanadi — loginWithPassword ham normalizeEmail bilan solishtiradi (mos).
  */
 export async function changeEmail(formData: FormData): Promise<void> {
+  const back = backTo(formData);
   const actorId = await requireOwner();
   const userId = String(formData.get("userId") ?? "");
-  if (!userId) redirect("/accounts?error=notfound");
+  if (!userId) redirect(`${back}?error=notfound`);
 
   const email = normalizeEmail(String(formData.get("email") ?? ""));
-  if (!isValidEmail(email)) redirect("/accounts?error=email");
+  if (!isValidEmail(email)) redirect(`${back}?error=email`);
 
   const target = await db.user.findUnique({
     where: { id: userId },
     select: { id: true, role: true, email: true },
   });
-  if (!target) redirect("/accounts?error=notfound");
+  if (!target) redirect(`${back}?error=notfound`);
   // Boshqa OWNER'ning loginini o'zgartirib bo'lmaydi; o'ziniki mumkin.
   if (target.role === "OWNER" && target.id !== actorId) {
-    redirect("/accounts?error=owner_protected");
+    redirect(`${back}?error=owner_protected`);
   }
-  if (target.email === email) redirect("/accounts?ok=email"); // no-op
+  if (target.email === email) redirect(`${back}?ok=email`); // no-op
 
   try {
     await db.$transaction(async (tx) => {
@@ -296,13 +312,13 @@ export async function changeEmail(formData: FormData): Promise<void> {
     });
   } catch (e) {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
-      redirect("/accounts?error=email_taken");
+      redirect(`${back}?error=email_taken`);
     }
     throw e;
   }
 
   revalidatePath("/accounts");
-  redirect("/accounts?ok=email");
+  redirect(`${back}?ok=email`);
 }
 
 /**
@@ -311,14 +327,15 @@ export async function changeEmail(formData: FormData): Promise<void> {
  * `+<raqamlar>` shaklда saqlanadi (handleContact normalizePhone bilan mos).
  */
 export async function changePhone(formData: FormData): Promise<void> {
+  const back = backTo(formData);
   const actorId = await requireOwner();
   const userId = String(formData.get("userId") ?? "");
   const rawPhone = String(formData.get("phone") ?? "").trim();
-  if (!userId) redirect("/accounts?error=notfound");
+  if (!userId) redirect(`${back}?error=notfound`);
 
   let phone: string | null = null;
   if (rawPhone) {
-    if (!isValidPhone(rawPhone)) redirect("/accounts?error=phone");
+    if (!isValidPhone(rawPhone)) redirect(`${back}?error=phone`);
     phone = canonicalPhone(rawPhone);
   }
 
@@ -326,9 +343,9 @@ export async function changePhone(formData: FormData): Promise<void> {
     where: { id: userId },
     select: { id: true, role: true },
   });
-  if (!target) redirect("/accounts?error=notfound");
+  if (!target) redirect(`${back}?error=notfound`);
   if (target.role === "OWNER" && target.id !== actorId) {
-    redirect("/accounts?error=owner_protected");
+    redirect(`${back}?error=owner_protected`);
   }
 
   try {
@@ -338,13 +355,13 @@ export async function changePhone(formData: FormData): Promise<void> {
     });
   } catch (e) {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
-      redirect("/accounts?error=phone_taken");
+      redirect(`${back}?error=phone_taken`);
     }
     throw e;
   }
 
   revalidatePath("/accounts");
-  redirect("/accounts?ok=phone");
+  redirect(`${back}?ok=phone`);
 }
 
 /**
@@ -362,16 +379,17 @@ export async function changePhone(formData: FormData): Promise<void> {
  * и хочет снять привязку).
  */
 export async function changeTelegramId(formData: FormData): Promise<void> {
+  const back = backTo(formData);
   const actorId = await requireOwner();
   const userId = String(formData.get("userId") ?? "");
   const raw = String(formData.get("telegramId") ?? "").trim();
-  if (!userId) redirect("/accounts?error=notfound");
+  if (!userId) redirect(`${back}?error=notfound`);
 
   // Пусто → отвязать. Иначе — 1..20 цифр, лидирующие нули убираем.
   let telegramId: string | null = null;
   if (raw) {
     const digits = raw.replace(/[^0-9]/g, "");
-    if (!digits || digits.length > 20) redirect("/accounts?error=tg_format");
+    if (!digits || digits.length > 20) redirect(`${back}?error=tg_format`);
     telegramId = digits.replace(/^0+(?=\d)/, "");
   }
 
@@ -379,9 +397,9 @@ export async function changeTelegramId(formData: FormData): Promise<void> {
     where: { id: userId },
     select: { id: true, role: true },
   });
-  if (!target) redirect("/accounts?error=notfound");
+  if (!target) redirect(`${back}?error=notfound`);
   if (target.role === "OWNER" && target.id !== actorId) {
-    redirect("/accounts?error=owner_protected");
+    redirect(`${back}?error=owner_protected`);
   }
 
   try {
@@ -415,14 +433,14 @@ export async function changeTelegramId(formData: FormData): Promise<void> {
     });
   } catch (e) {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
-      redirect("/accounts?error=tg_taken");
+      redirect(`${back}?error=tg_taken`);
     }
     throw e;
   }
 
   revalidatePath("/accounts");
   revalidatePath("/fotozapros");
-  redirect("/accounts?ok=telegram");
+  redirect(`${back}?ok=telegram`);
 }
 
 /**
@@ -432,6 +450,7 @@ export async function changeTelegramId(formData: FormData): Promise<void> {
  * «Отвязать» button path for /accounts and /fotozapros.
  */
 export async function unlinkTelegram(formData: FormData): Promise<void> {
+  const back = backTo(formData);
   const actorId = await requireOwner();
   const userId = String(formData.get("userId") ?? "");
   const nextRaw = String(formData.get("next") ?? "").trim();
@@ -439,13 +458,13 @@ export async function unlinkTelegram(formData: FormData): Promise<void> {
   const next =
     nextRaw === "/fotozapros" || nextRaw.startsWith("/fotozapros?")
       ? nextRaw.split("?")[0]
-      : "/accounts";
+      : back;
 
   if (!userId) {
     redirect(
       next === "/fotozapros"
         ? "/fotozapros?tgErr=notfound"
-        : "/accounts?error=notfound",
+        : `${back}?error=notfound`,
     );
   }
 
@@ -457,14 +476,14 @@ export async function unlinkTelegram(formData: FormData): Promise<void> {
     redirect(
       next === "/fotozapros"
         ? "/fotozapros?tgErr=notfound"
-        : "/accounts?error=notfound",
+        : `${back}?error=notfound`,
     );
   }
   if (target.role === "OWNER" && target.id !== actorId) {
     redirect(
       next === "/fotozapros"
         ? "/fotozapros?tgErr=denied"
-        : "/accounts?error=owner_protected",
+        : `${back}?error=owner_protected`,
     );
   }
 
@@ -472,7 +491,7 @@ export async function unlinkTelegram(formData: FormData): Promise<void> {
     redirect(
       next === "/fotozapros"
         ? "/fotozapros?tgUnlink=ok"
-        : "/accounts?ok=telegram",
+        : `${back}?ok=telegram`,
     );
   }
 
@@ -492,7 +511,7 @@ export async function unlinkTelegram(formData: FormData): Promise<void> {
   redirect(
     next === "/fotozapros"
       ? "/fotozapros?tgUnlink=ok"
-      : "/accounts?ok=telegram",
+      : `${back}?ok=telegram`,
   );
 }
 
@@ -506,16 +525,17 @@ export async function unlinkTelegram(formData: FormData): Promise<void> {
  * yashirin false + checkbox true juftligi).
  */
 export async function setCanSeePurchasePrice(formData: FormData): Promise<void> {
+  const back = backTo(formData);
   const actorId = await requireOwner();
   const userId = String(formData.get("userId") ?? "");
-  if (!userId) redirect("/accounts?error=notfound");
+  if (!userId) redirect(`${back}?error=notfound`);
 
   // Checkbox + yashirin juftlik: checked bo'lsa getAll ichida "true" bor;
   // unchecked — faqat "false". getAll ishonchli (tartib mustaqil).
   const raws = formData.getAll("value").map((v) => String(v).toLowerCase());
-  if (raws.length === 0) redirect("/accounts?error=flag");
+  if (raws.length === 0) redirect(`${back}?error=flag`);
   if (raws.some((r) => r !== "true" && r !== "false")) {
-    redirect("/accounts?error=flag");
+    redirect(`${back}?error=flag`);
   }
   const value = raws.includes("true");
 
@@ -523,12 +543,12 @@ export async function setCanSeePurchasePrice(formData: FormData): Promise<void> 
     where: { id: userId },
     select: { id: true, role: true, canSeePurchasePrice: true },
   });
-  if (!target) redirect("/accounts?error=notfound");
+  if (!target) redirect(`${back}?error=notfound`);
   // Boshqa OWNER himoyalangan; o'zini ham bu action orqali o'zgartirmaymiz
   // (OWNER.canSeePurchasePrice capability'da baribir e'tiborga olinmaydi).
-  if (target.role === "OWNER") redirect("/accounts?error=owner_protected");
+  if (target.role === "OWNER") redirect(`${back}?error=owner_protected`);
   if (target.canSeePurchasePrice === value) {
-    redirect("/accounts?ok=purchase_price"); // no-op
+    redirect(`${back}?ok=purchase_price`); // no-op
   }
 
   await db.$transaction(async (tx) => {
@@ -544,7 +564,7 @@ export async function setCanSeePurchasePrice(formData: FormData): Promise<void> 
   });
 
   revalidatePath("/accounts");
-  redirect("/accounts?ok=purchase_price");
+  redirect(`${back}?ok=purchase_price`);
 }
 
 /**

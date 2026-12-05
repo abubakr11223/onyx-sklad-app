@@ -424,7 +424,7 @@ export async function returnSalePartialAction(formData: FormData): Promise<void>
   const locale = await getLocale();
   const t = prodazhaDict[locale].act;
   const back = (msg: string) =>
-    redirect(`/prodazha?retErr=${encodeURIComponent(msg)}#sales`);
+    redirect(`/prodazha?retErr=${encodeURIComponent(msg)}&view=history`);
   if (!(await getCapabilities()).canSell) back(t.retNoAccess);
   const managerId = await currentActorId();
   if (!managerId) back(t.retNoManager);
@@ -483,7 +483,7 @@ export async function returnSalePartialAction(formData: FormData): Promise<void>
     .filter(Boolean)
     .join(", ");
   const note = [volumeReturnNote(result, locale), money].filter(Boolean).join(" · ");
-  redirect(`/prodazha?retOk=${encodeURIComponent(note)}#sales`);
+  redirect(`/prodazha?retOk=${encodeURIComponent(note)}&view=history`);
 }
 
 /**

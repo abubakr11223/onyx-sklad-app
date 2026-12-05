@@ -262,7 +262,7 @@ export default async function KlientyPage({
             href={buildHref({ after: page.nextCursor })}
             className={buttonClass("secondary", "sm")}
           >
-            {c.showMore} →
+            {c.showMore}
           </Link>
         </div>
       )}
