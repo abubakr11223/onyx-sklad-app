@@ -119,9 +119,11 @@ const priceFmt = new Intl.NumberFormat("ru-RU", {
 // зона касания 44px (складчик работает с телефона).
 // ТЗ №21 А3 — компактное поле в строке «Локаций»: тот же вид, что общее поле
 // ТЗ №20 §7.2 (marble, рамка line-strong, фокус honey), только по ширине.
+// U2-B — размер по указателю (`desk:`), не по ширине: планшет пальцем
+// получает те же 44px / 16px, что телефон (как inputClass в Field).
 const inlineInput =
-  "min-h-11 md:min-h-9 rounded-field border border-line-strong bg-marble px-2 " +
-  "text-base md:text-sm text-ink placeholder:text-ink-3 " +
+  "min-h-11 desk:min-h-9 rounded-field border border-line-strong bg-marble px-2 " +
+  "text-base desk:text-sm text-ink placeholder:text-ink-3 " +
   "transition-[border-color,box-shadow] duration-150 " +
   "focus:border-honey focus:outline-none focus:ring-[3px] focus:ring-honey-soft";
 
@@ -1366,7 +1368,7 @@ export default async function KamenPage({
         {/* Отдельные плиты в наличии — как в /poisk (иначе полностью
             разобранная партия читается как «нет в наличии»). */}
         {batches.some((x) => x.availableSlabs.length > 0) && (
-          <div className="mt-3">
+          <div className="mt-3 scroll-mt-4" id="slabs">
             <h3 className="text-sm font-semibold text-ink-2">
               {m.separateSlabs}
             </h3>
@@ -1805,7 +1807,7 @@ export default async function KamenPage({
       {/* §6.7: физические локации (блок/ориентир) — складская информация;
           скрыта от партнёра/клиента (без canSeeExactRemainder). */}
       {caps.canSeeExactRemainder && (
-      <Card className="mt-4">
+      <Card className="mt-4 scroll-mt-4" id="locations">
         <h2 className="text-base font-semibold text-ink">{m.locTitle}</h2>
         {st.batches.length === 0 ? (
           <p className="mt-2 text-sm text-ink-2">{m.noBatches}</p>
@@ -2198,7 +2200,7 @@ export default async function KamenPage({
       {/* 7. Запросить фото — по каждой локации, либо по партии целиком */}
       {/* R2: запрос фото — только роли с canRequestPhoto (OWNER/MANAGER). */}
       {caps.canRequestPhoto && st.batches.length > 0 && (
-        <Card className="mt-4">
+        <Card className="mt-4 scroll-mt-4" id="photo-request">
           <h2 className="text-base font-semibold text-ink">{m.requestPhoto}</h2>
           <ul className="mt-2 space-y-2">
             {st.batches.map((b) => (

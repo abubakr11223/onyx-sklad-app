@@ -8,6 +8,7 @@ import { getCapabilities, currentActorId } from "@/lib/session";
 import { formatTashkentDate, formatTashkentDateTime } from "@/lib/datetime";
 import {
   listShipmentsPage,
+  shipmentsListWhere,
   SHIPMENTS_PAGE_SIZE,
   shipmentFiltersActive,
   shipmentFiltersFromSearchParams,
@@ -16,10 +17,11 @@ import {
 import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
-import Button, { buttonClass } from "@/components/ui/Button";
+import { buttonClass } from "@/components/ui/Button";
 import SubmitButton from "@/components/ui/SubmitButton";
 import Alert from "@/components/ui/Alert";
-import Field, { inputClass } from "@/components/ui/Field";
+import Field, { inputClass, labelClass } from "@/components/ui/Field";
+import { ChevronDownIcon } from "@/components/ui/Icons";
 import {
   acceptSaleReturnAction,
   confirmShipmentAction,
@@ -38,6 +40,8 @@ import type { Locale } from "@/lib/i18n/locale";
 import common from "@/i18n/common";
 import otgruzki, { otgruzkiMessage } from "@/i18n/otgruzki";
 import PendingSubmit from "@/app/_components/PendingSubmit";
+import ShipForm from "./ShipForm";
+import ScrollToHash from "./ScrollToHash";
 
 export const dynamic = "force-dynamic";
 
@@ -77,6 +81,15 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 type SP = Record<string, string | string[] | undefined>;
+
+/** «2026-12-01» → «01.12» для сводки фильтра; мусор — как есть. */
+function shortDate(iso: string): string {
+  const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(iso);
+  return m ? `${m[2]}.${m[1]}` : iso;
+}
+
+/** Строка «Подробнее»: подпись + значение (ничего не рисуем без значения). */
+const detailRow = "text-sm text-ink";
 function first(v: string | string[] | undefined): string {
   return (Array.isArray(v) ? v[0] : v)?.trim() ?? "";
 }
@@ -108,6 +121,13 @@ export default async function OtgruzkiPage({
   // Do not use canSeeHistory alone — managers lack it, warehouse has confirm.
   const canSeeAll = caps.canConfirmShipment || caps.canSeeAllClients;
 
+  // U2-B — складу (подтверждает, но не продаёт) по умолчанию «На сегодня».
+  // Явный ?today=0 — «все к отгрузке»; задачи на другие дни не теряются:
+  // над списком стоит строка «Ещё N … — Показать все».
+  const isWarehouse = caps.canConfirmShipment && !caps.canSell;
+  const todayRaw = first(sp.today);
+  const todayDefault = tab === "open" && isWarehouse && todayRaw === "";
+
   // ТЗ №15 §3.2/§7.7 — поиск/фильтр по клиенту, типу, дате, менеджеру.
   const filters = shipmentFiltersFromSearchParams({
     client: first(sp.client),
@@ -115,9 +135,11 @@ export default async function OtgruzkiPage({
     from: first(sp.from),
     to: first(sp.to),
     manager: first(sp.manager),
-    today: first(sp.today),
+    today: todayDefault ? "1" : todayRaw,
   });
-  const filtersOn = shipmentFiltersActive(filters);
+  const todayOn = tab === "open" && !!filters.today;
+  // «На сегодня» — вкладка, не фильтр: в сводке фильтра её нет.
+  const fieldFiltersOn = shipmentFiltersActive({ ...filters, today: false });
   // W3-T5 — keyset-курсор (isUrgent+createdAt+id). Раньше архив обрывался на
   // «последних 100» без всякой ссылки дальше.
   const after = first(sp.after) || null;
@@ -133,11 +155,28 @@ export default async function OtgruzkiPage({
   });
   const items = page.items;
 
+  // «На сегодня»: сколько ещё задач к отгрузке на другие дни / без даты
+  // (те же фильтры, без «сегодня»). Тем же where-хелпером, что и список.
+  const otherDays = todayOn
+    ? (await db.shipment.count({
+        where: shipmentsListWhere({
+          canSeeAll,
+          actorId,
+          tab: "open",
+          filters: { ...filters, today: false },
+        }),
+      })) -
+      (await db.shipment.count({
+        where: shipmentsListWhere({ canSeeAll, actorId, tab: "open", filters }),
+      }))
+    : 0;
+
   // Ссылка «Показать ещё» несёт вкладку и все фильтры: следующая страница —
   // продолжение ТОГО ЖЕ отфильтрованного списка.
-  const buildHref = (over: { after?: string }) => {
+  const buildHref = (over: { after?: string; today?: boolean }) => {
     const p = new URLSearchParams();
     if (tab === "archive") p.set("tab", "archive");
+    else p.set("today", (over.today ?? todayOn) ? "1" : "0");
     if (filters.client?.trim()) p.set("client", filters.client.trim());
     if (filters.kind) p.set("kind", filters.kind);
     if (first(sp.from)) p.set("from", first(sp.from));
@@ -149,6 +188,8 @@ export default async function OtgruzkiPage({
     const s = p.toString();
     return "/otgruzki" + (s ? `?${s}` : "");
   };
+  const resetHref =
+    tab === "archive" ? "/otgruzki?tab=archive" : `/otgruzki?today=${todayOn ? "1" : "0"}`;
 
   // ТЗ №20 F — возвраты, ждущие приёма складом (отгруженный камень едет назад).
   const pendingReturns =
@@ -179,9 +220,24 @@ export default async function OtgruzkiPage({
       })
     : [];
 
+  // Сводка активных фильтров — видна и при свёрнутой панели.
+  const kindLabel = { SALE: t.kindSale, SAMPLE: t.kindSample, SHOWROOM: t.kindShowroom } as const;
+  const managerName =
+    canSeeAll && filters.managerId?.trim()
+      ? (managers.find((m) => m.id === filters.managerId?.trim())?.name ?? null)
+      : null;
+  const filterSummary = [
+    filters.client?.trim() ? `${t.fClient}: ${filters.client.trim()}` : null,
+    filters.kind ? kindLabel[filters.kind] : null,
+    filters.from && first(sp.from) ? t.filterFrom(shortDate(first(sp.from))) : null,
+    filters.to && first(sp.to) ? t.filterTo(shortDate(first(sp.to))) : null,
+    managerName ? `${t.fManager}: ${managerName}` : null,
+  ].filter((x): x is string => Boolean(x));
+
   return (
     <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
-      <header className="mb-6">
+      <ScrollToHash />
+      <header className="mb-4">
         <h1 className="text-display font-semibold text-ink">{t.title}</h1>
       </header>
 
@@ -214,99 +270,124 @@ export default async function OtgruzkiPage({
       )}
 
       <Tabs
-        className="mb-4"
+        className="mb-3"
         label={c.tabs}
         items={[
-          { href: "/otgruzki", label: t.tabOpen, active: tab === "open" && !filters.today },
-          // ТЗ №20 B — задачи с плановой датой сегодня.
-          { href: "/otgruzki?today=1", label: t.tabToday, active: tab === "open" && !!filters.today },
+          // ТЗ №20 B — «На сегодня»: задачи с плановой датой сегодня.
+          { href: "/otgruzki?today=1", label: t.tabToday, active: todayOn },
+          { href: "/otgruzki?today=0", label: t.tabOpen, active: tab === "open" && !todayOn },
           { href: "/otgruzki?tab=archive", label: t.tabArchive, active: tab === "archive" },
         ]}
       />
 
       {/* ТЗ №15 §3.2/§7.7 — поиск/фильтр: клиент, тип, дата, менеджер.
-          GET-форма: фильтр остаётся в ссылке — её можно сохранить и переслать. */}
-      <form method="get" className="mb-4">
-        <input type="hidden" name="tab" value={tab} />
-        {/* Телефон: две колонки, клиент — на всю ширину (фильтры не
-            занимают весь экран над списком задач). */}
-        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-          <div className="col-span-2 lg:col-span-1">
-            <Field
-              id="f-client"
-              name="client"
-              label={t.fClient}
-              defaultValue={filters.client ?? ""}
-            />
-          </div>
-          <div>
-            <label htmlFor="f-kind" className="mb-1 block text-xs font-medium text-ink-2">
-              {t.fKind}
-            </label>
-            <select
-              id="f-kind"
-              name="kind"
-              defaultValue={filters.kind ?? ""}
-              className={inputClass}
-            >
-              <option value="">{c.all}</option>
-              <option value="SALE">{t.kindSale}</option>
-              <option value="SAMPLE">{t.kindSample}</option>
-              <option value="SHOWROOM">{t.kindShowroom}</option>
-            </select>
-          </div>
-          <Field
-            id="f-from"
-            name="from"
-            type="date"
-            label={t.fFrom}
-            defaultValue={first(sp.from)}
-          />
-          <Field
-            id="f-to"
-            name="to"
-            type="date"
-            label={t.fTo}
-            defaultValue={first(sp.to)}
-          />
-          {managers.length > 0 && (
-            <div>
-              <label
-                htmlFor="f-manager"
-                className="mb-1 block text-xs font-medium text-ink-2"
-              >
-                {t.fManager}
+          U2-B — за одной кнопкой «Фильтр»; что выбрано — видно рядом и при
+          свёрнутой панели. GET-форма: фильтр остаётся в ссылке. */}
+      <details className="group mb-4">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 desk:min-h-9 [&::-webkit-details-marker]:hidden">
+          <span className={buttonClass("secondary", "md", "pointer-events-none shrink-0")}>
+            {t.filter}
+            {filterSummary.length > 0 && (
+              <span className="tnum rounded-badge bg-honey-soft px-1.5 text-xs font-semibold text-ink">
+                {filterSummary.length}
+              </span>
+            )}
+            <ChevronDownIcon className="h-4 w-4 group-open:rotate-180" />
+          </span>
+          {filterSummary.length > 0 && (
+            <span className="min-w-0 text-sm text-ink-2">{filterSummary.join(" · ")}</span>
+          )}
+        </summary>
+        <form method="get" className="mt-3 rounded-card border border-line bg-marble p-4">
+          {tab === "archive" ? (
+            <input type="hidden" name="tab" value="archive" />
+          ) : (
+            <input type="hidden" name="today" value={todayOn ? "1" : "0"} />
+          )}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <div className="col-span-2 lg:col-span-1">
+              <Field
+                id="f-client"
+                name="client"
+                label={t.fClient}
+                defaultValue={filters.client ?? ""}
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="f-kind" className={labelClass}>
+                {t.fKind}
               </label>
               <select
-                id="f-manager"
-                name="manager"
-                defaultValue={filters.managerId ?? ""}
+                id="f-kind"
+                name="kind"
+                defaultValue={filters.kind ?? ""}
                 className={inputClass}
               >
                 <option value="">{c.all}</option>
-                {managers.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
+                <option value="SALE">{t.kindSale}</option>
+                <option value="SAMPLE">{t.kindSample}</option>
+                <option value="SHOWROOM">{t.kindShowroom}</option>
               </select>
             </div>
-          )}
-        </div>
-        <div className="mt-2 flex items-center gap-2">
-          <Button type="submit" variant="secondary" size="sm">
-            {c.show}
-          </Button>
-          {filtersOn && (
-            <Link
-              href={tab === "archive" ? "/otgruzki?tab=archive" : "/otgruzki"}
-              className="inline-flex min-h-11 items-center text-sm text-ink-2 underline md:min-h-0"
-            >
-              {t.resetFilter}
-            </Link>
-          )}
-        </div>
-      </form>
+            {managers.length > 0 && (
+              <div className="flex flex-col gap-1">
+                <label htmlFor="f-manager" className={labelClass}>
+                  {t.fManager}
+                </label>
+                <select
+                  id="f-manager"
+                  name="manager"
+                  defaultValue={filters.managerId ?? ""}
+                  className={inputClass}
+                >
+                  <option value="">{c.all}</option>
+                  {managers.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <Field
+              id="f-from"
+              name="from"
+              type="date"
+              label={t.fFrom}
+              defaultValue={first(sp.from)}
+            />
+            <Field
+              id="f-to"
+              name="to"
+              type="date"
+              label={t.fTo}
+              defaultValue={first(sp.to)}
+            />
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button type="submit" className={buttonClass("primary", "md")}>
+              {c.show}
+            </button>
+            {fieldFiltersOn && (
+              <Link href={resetHref} className={buttonClass("ghost", "md")}>
+                {t.resetFilter}
+              </Link>
+            )}
+          </div>
+        </form>
+      </details>
+
+      {otherDays > 0 && (
+        <p className="mb-3 flex flex-wrap items-center gap-x-2 text-sm text-ink-2">
+          {t.otherDays(otherDays)}
+          <Link
+            href={buildHref({ today: false })}
+            className="inline-flex min-h-11 items-center font-medium text-honey-ink underline underline-offset-4 desk:min-h-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
+          >
+            {t.showAll}
+          </Link>
+        </p>
+      )}
 
       {pendingReturns.rows.length > 0 && (
         <section className="mb-4">
@@ -363,7 +444,7 @@ export default async function OtgruzkiPage({
                     {caps.canConfirmShipment && (
                       <form action={acceptSaleReturnAction} className="mt-3 border-t border-line pt-3">
                         <input type="hidden" name="saleReturnId" value={r.id} />
-                        <SubmitButton className="w-full sm:w-auto">
+                        <SubmitButton size="lg" className="w-full desk:w-auto">
                           {t.acceptReturn}
                         </SubmitButton>
                       </form>
@@ -380,272 +461,280 @@ export default async function OtgruzkiPage({
         <EmptyState title={tab === "open" ? t.emptyOpen : t.emptyArchive} />
       ) : (
         <ul className="flex flex-col gap-3">
-          {items.map((s) => (
-            <li key={s.id}>
-              <Card className={s.planOverdue ? "border-carnelian-line" : undefined}>
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    {/* ТЗ №20 §7.4 — тип задачи: бейдж с рамкой (не путать со статусом). */}
-                    <div className="mb-1 flex flex-wrap items-center gap-2">
-                      {s.isSample ? (
-                        <Badge variant="type-sample">{t.kindSample}</Badge>
-                      ) : s.isShowroom ? (
-                        <Badge variant="type-showroom">{t.kindShowroom}</Badge>
-                      ) : (
-                        <Badge variant="type-sale">{t.kindSale}</Badge>
-                      )}
+          {items.map((s) => {
+            const plan = formatShipmentPlan(s, locale);
+            const single = s.lines.length <= 1;
+            const canShip =
+              tab === "open" && caps.canConfirmShipment && s.status !== "CANCELLED";
+            const loc = single && s.locationSnapshot ? snapshotLoc(s.locationSnapshot, locale) : null;
+            const qty = single ? t.qtyFull(s.qtyOrderedSlabs, s.qtyOrderedAreaM2) : "";
+            const shipped =
+              single && (s.qtyShippedSlabs > 0 || s.qtyShippedAreaM2 > 0)
+                ? t.qty(
+                    s.qtyShippedSlabs > 0 ? s.qtyShippedSlabs : null,
+                    s.qtyShippedAreaM2 > 0 ? s.qtyShippedAreaM2 : null,
+                  )
+                : "";
+            const formId = `ship-${s.id}`;
+            const showPart = canShip && single && s.targetType === "BATCH_VOLUME";
+            const canPlan =
+              caps.canSell && tab === "open" && s.kind === "SALE" && s.status !== "CANCELLED";
+            const canUrgent = caps.canSell && tab === "open" && s.status !== "CANCELLED";
+            const badges =
+              s.isSample || s.isShowroom || s.isUrgent || s.planOverdue || s.status !== "OPEN";
+            return (
+              // id — якорь для «Отгрузить» с карточки камня (/k/…).
+              <li key={s.id} id={`s-${s.id}`} className="scroll-mt-4">
+                <Card
+                  className={[
+                    s.planOverdue ? "border-carnelian-line" : "",
+                    "[li:target_&]:border-honey",
+                  ]
+                    .filter(Boolean)
+                    .join(" ")}
+                >
+                  {/* ТЗ №20 §7.4 — тип задачи (продажа — без бейджа), срочность,
+                      просрочка и статус, если он не «к отгрузке». */}
+                  {badges && (
+                    <div className="mb-2 flex flex-wrap items-center gap-2">
+                      {s.isSample && <Badge variant="type-sample">{t.kindSample}</Badge>}
+                      {s.isShowroom && <Badge variant="type-showroom">{t.kindShowroom}</Badge>}
                       {/* ТЗ №15 §8.5 — клиент ждёт: задача идёт первой в очереди. */}
                       {s.isUrgent && <Badge variant="danger">{t.urgent}</Badge>}
+                      {s.planOverdue && <Badge variant="danger">{t.overdue}</Badge>}
+                      {s.status !== "OPEN" && (
+                        <Badge
+                          variant={
+                            s.status === "DONE"
+                              ? "success"
+                              : s.status === "CANCELLED"
+                                ? "neutral"
+                                : "warning"
+                          }
+                        >
+                          {s.statusLabel}
+                        </Badge>
+                      )}
                     </div>
-                    <p className="text-base font-semibold text-ink">{s.stoneLabel}</p>
-                    <p className="text-sm text-ink-2">
-                      {s.clientName ?? "—"}
-                      {s.siteName ? ` · ${s.siteName}` : ""}
+                  )}
+
+                  {/* U2-B — кому, что, где взять. Остальное — в «Подробнее». */}
+                  <p className="text-base font-semibold text-ink">
+                    {s.clientName ?? (s.isShowroom ? t.kindShowroom : "—")}
+                    {s.siteName && (
+                      <span className="font-normal text-ink-2"> · {s.siteName}</span>
+                    )}
+                  </p>
+                  <p className="text-base text-ink">{s.stoneLabel}</p>
+                  {(s.gabarit || qty) && (
+                    <p className="tnum text-sm text-ink">
+                      {/* ТЗ №15 §3.1 — что выдать: габарит в см. */}
+                      {s.gabarit && <span className="font-mono">{s.gabarit}</span>}
+                      {s.gabarit && qty && " · "}
+                      {qty}
+                      {shipped && ` · ${t.shipped} ${shipped}`}
                     </p>
-                    {/* ТЗ №20 B — «Заберут: 05.11, 10:00 · самовывоз»; в архиве
-                        — план рядом с фактом выдачи (видно опоздания). */}
-                    {formatShipmentPlan(s, locale) && (
-                      <p className={`text-sm ${s.planOverdue ? "font-medium text-carnelian" : "text-ink"}`}>
-                        {tab === "archive" ? t.plan : t.pickup}: {formatShipmentPlan(s, locale)}
-                        {s.planOverdue && ` · ${t.overdue}`}
-                        {tab === "archive" && s.completedAt && (
-                          <> · {t.issued} {formatTashkentDateTime(s.completedAt)}</>
-                        )}
-                      </p>
-                    )}
-                    {s.isSample && s.returnDueDate && (
-                      <p className="text-sm text-ink">
-                        {t.returnDue(formatTashkentDate(s.returnDueDate))}
-                      </p>
-                    )}
-                    {/* ТЗ №15 §3.1 — что выдать: габарит в см. */}
-                    {s.gabarit && (
-                      <p className="font-mono text-sm text-ink">{s.gabarit}</p>
-                    )}
-                    {/* Локация — крупно, моно (ТЗ №20 §8). */}
-                    {s.lines.length <= 1 && s.locationSnapshot && (
-                      <p className="mt-1 font-mono text-lg font-medium text-ink">{snapshotLoc(s.locationSnapshot, locale)}</p>
-                    )}
-                    {/* ТЗ №15 §3.1 — комментарий менеджера к задаче. */}
-                    {s.note && (
-                      <p className="mt-1 text-sm text-ink-2">
-                        <span className="text-ink-2">{t.comment}</span>{" "}
-                        {s.note}
-                      </p>
-                    )}
-                    <p className="mt-1 text-xs text-ink-2">
-                      {t.managerLine(s.managerName)}
-                      {s.soldAt
-                        ? ` · ${t.soldOn(formatTashkentDate(s.soldAt))}`
-                        : s.isSample
-                          ? ` · ${t.sampleWord}`
-                          : ""}
-                      {" · "}
-                      {formatTashkentDateTime(s.createdAt)}
+                  )}
+                  {loc && (
+                    <p className="mt-1 text-base text-ink">
+                      <span className="text-ink-2">{t.takeFrom}</span>{" "}
+                      <span className="font-medium">{loc}</span>
                     </p>
-                    {s.lines.length <= 1 &&
-                      (s.qtyOrderedSlabs != null ||
-                      s.qtyOrderedAreaM2 != null) && (
-                      <p className="tnum text-sm text-ink">
-                        {t.ordered}{" "}
-                        {t.qty(s.qtyOrderedSlabs, s.qtyOrderedAreaM2)}
-                        {(s.qtyShippedSlabs > 0 ||
-                          s.qtyShippedAreaM2 > 0) && (
-                          <>
-                            {" "}
-                            · {t.shipped}{" "}
-                            {t.qty(
-                              s.qtyShippedSlabs > 0 ? s.qtyShippedSlabs : null,
-                              s.qtyShippedAreaM2 > 0 ? s.qtyShippedAreaM2 : null,
+                  )}
+
+                  {/* ТЗ №19 C1 — продажа затронула два узора/места: строка на
+                      каждое, складчик отмечает каждую отдельно. */}
+                  {!single && (() => {
+                    const linesList = (
+                    <ul
+                      className={
+                        tab === "archive"
+                          ? "flex flex-col gap-2"
+                          : "mt-3 flex flex-col gap-2 border-t border-line pt-3"
+                      }
+                    >
+                      {s.lines.map((l) => (
+                        <li
+                          key={l.id}
+                          className="flex flex-col gap-2 rounded-field border border-line p-3 sm:flex-row sm:items-center sm:justify-between"
+                        >
+                          <div className="min-w-0">
+                            {l.patternLabel && (
+                              <p className="text-base font-medium text-ink">{l.patternLabel}</p>
                             )}
-                          </>
-                        )}
+                            <p className="tnum text-sm text-ink">
+                              {t.qtyFull(l.qtyOrderedSlabs, l.qtyOrderedAreaM2)}
+                            </p>
+                            {l.locationSnapshot && (
+                              <p className="text-base text-ink">
+                                <span className="text-ink-2">{t.takeFrom}</span>{" "}
+                                <span className="font-medium">{snapshotLoc(l.locationSnapshot, locale)}</span>
+                              </p>
+                            )}
+                          </div>
+                          {l.fullyShipped ? (
+                            <Badge variant="success">{t.lineShipped}</Badge>
+                          ) : (
+                            canShip && (
+                              <form action={confirmShipmentAction}>
+                                <input type="hidden" name="shipmentId" value={s.id} />
+                                <input type="hidden" name="lineId" value={l.id} />
+                                <SubmitButton size="lg" className="w-full desk:w-auto">
+                                  {t.shipLine}
+                                </SubmitButton>
+                              </form>
+                            )
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                    );
+                    // В архиве строки только для справки — свёрнуты в сводку.
+                    return tab === "archive" ? (
+                      <CollapsibleList
+                        className="mt-3 border-t border-line pt-3 text-sm"
+                        count={s.lines.length}
+                        summary={shipmentLinesSummary(s.lines, locale)}
+                      >
+                        {linesList}
+                      </CollapsibleList>
+                    ) : (
+                      linesList
+                    );
+                  })()}
+
+                  {canShip && single && (
+                    <ShipForm id={formId} shipmentId={s.id} action={confirmShipmentAction} />
+                  )}
+
+                  <details className="group mt-3 border-t border-line">
+                    <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 text-sm font-medium text-ink-2 desk:min-h-9 [&::-webkit-details-marker]:hidden">
+                      {t.more}
+                      <ChevronDownIcon className="h-4 w-4 group-open:rotate-180" />
+                    </summary>
+                    <div className="flex flex-col gap-2 pb-1 pt-1">
+                      {/* ТЗ №20 B — «Заберут: 05.11, 10:00 · самовывоз»; в архиве
+                          — план рядом с фактом выдачи (видно опоздания). */}
+                      {(plan || (tab === "archive" && s.completedAt)) && (
+                        <p className={`${detailRow} ${s.planOverdue ? "font-medium text-carnelian" : ""}`}>
+                          {plan && (
+                            <>
+                              {tab === "archive" ? t.plan : t.pickup}: {plan}
+                              {s.planOverdue && ` · ${t.overdue}`}
+                            </>
+                          )}
+                          {tab === "archive" && s.completedAt && (
+                            <>
+                              {plan ? " · " : ""}
+                              {t.issued} {formatTashkentDateTime(s.completedAt)}
+                            </>
+                          )}
+                        </p>
+                      )}
+                      {s.isSample && s.returnDueDate && (
+                        <p className={detailRow}>
+                          {t.returnDue(formatTashkentDate(s.returnDueDate))}
+                        </p>
+                      )}
+                      {/* ТЗ №15 §3.1 — комментарий менеджера к задаче. */}
+                      {s.note && (
+                        <p className={detailRow}>
+                          <span className="text-ink-2">{t.comment}</span> {s.note}
+                        </p>
+                      )}
+                      <p className="text-xs text-ink-2">
+                        {t.managerLine(s.managerName)}
+                        {s.soldAt
+                          ? ` · ${t.soldOn(formatTashkentDate(s.soldAt))}`
+                          : s.isSample
+                            ? ` · ${t.sampleWord}`
+                            : ""}
+                        {" · "}
+                        {formatTashkentDateTime(s.createdAt)}
                       </p>
-                    )}
-                  </div>
-                  <Badge
-                    variant={
-                      s.status === "DONE"
-                        ? "success"
-                        : s.status === "PARTIAL"
-                          ? "warning"
-                          : s.status === "CANCELLED"
-                            ? "neutral"
-                            : "warning"
-                    }
-                  >
-                    {s.statusLabel}
-                  </Badge>
-                </div>
 
-                {/* ТЗ №15 §8.3 — накладная к товару: печатается со страницы. */}
-                <div className="mt-2 flex flex-wrap items-center gap-3">
-                  <Link
-                    href={`/otgruzki/${s.id}`}
-                    className={buttonClass("secondary", "sm")}
-                  >
-                    {t.waybill}
-                  </Link>
-                  {/* ТЗ №20 B — менеджер может перенести дату отгрузки. */}
-                  {caps.canSell && tab === "open" && s.kind === "SALE" && s.status !== "CANCELLED" && (
-                    <details className="text-sm">
-                      <summary className="flex min-h-11 cursor-pointer items-center text-ink-2 underline md:min-h-0">
-                        {s.plannedAt ? t.changeDate : t.setDate}
-                      </summary>
-                      <form action={updateShipmentPlanAction} className="mt-2 flex flex-wrap items-end gap-2">
-                        <input type="hidden" name="shipmentId" value={s.id} />
-                        <input type="date" name="plannedDate" className={inputClass + " w-40"} />
-                        <input type="time" name="plannedTime" className={inputClass + " w-28"} />
-                        <select name="deliveryMode" className={inputClass + " w-44"} defaultValue={s.deliveryMode ?? ""}>
-                          <option value="">{t.modeNone}</option>
-                          <option value="PICKUP">{t.modePickup}</option>
-                          <option value="DELIVERY">{t.modeDelivery}</option>
-                        </select>
-                        <SubmitButton size="sm" variant="secondary">
-                          {c.save}
-                        </SubmitButton>
-                      </form>
-                    </details>
-                  )}
-                  {/* ТЗ №15 §8.5 — срочность ставит тот, кто говорит с клиентом. */}
-                  {caps.canSell && tab === "open" && s.status !== "CANCELLED" && (
-                    <form action={toggleShipmentUrgentAction}>
-                      <input type="hidden" name="shipmentId" value={s.id} />
-                      <input
-                        type="hidden"
-                        name="urgent"
-                        value={s.isUrgent ? "0" : "1"}
-                      />
-                      <PendingSubmit className="inline-flex min-h-11 items-center text-sm text-ink-2 underline md:min-h-0 disabled:opacity-40">
-                        {s.isUrgent ? t.unmarkUrgent : t.markUrgent}
-                      </PendingSubmit>
-                    </form>
-                  )}
-                </div>
+                      {/* Отгрузить не всё: поля принадлежат форме «Отгрузить»
+                          (атрибут form), пусто — весь остаток, как раньше. */}
+                      {showPart && (
+                        <fieldset className="mt-1 flex flex-col gap-2">
+                          <legend className="mb-1 text-sm font-medium text-ink">{t.partTitle}</legend>
+                          <div className="grid grid-cols-2 gap-3">
+                            <Field
+                              id={`qs-${s.id}`}
+                              form={formId}
+                              name="qtySlabs"
+                              inputMode="numeric"
+                              label={t.qtySlabsLabel}
+                            />
+                            <Field
+                              id={`qa-${s.id}`}
+                              form={formId}
+                              name="qtyAreaM2"
+                              inputMode="decimal"
+                              label={t.qtyAreaLabel}
+                            />
+                          </div>
+                          <p className="text-xs text-ink-2">{t.partHint}</p>
+                        </fieldset>
+                      )}
 
-                {/* ТЗ №19 C1 — продажа затронула два узора/места: строка на
-                    каждое, складчик отмечает каждую отдельно. */}
-                {s.lines.length > 1 && (() => {
-                  const linesList = (
-                  <ul
-                    className={
-                      tab === "archive"
-                        ? "flex flex-col gap-2"
-                        : "mt-3 flex flex-col gap-2 border-t border-line pt-3"
-                    }
-                  >
-                    {s.lines.map((l) => (
-                      <li
-                        key={l.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-field border border-line p-2"
-                      >
-                        <div className="min-w-0 text-sm">
-                          {l.patternLabel && (
-                            <p className="font-medium text-ink">{l.patternLabel}</p>
-                          )}
-                          <p className="tnum text-ink">
-                            {t.qty(l.qtyOrderedSlabs, l.qtyOrderedAreaM2)}
-                          </p>
-                          {l.locationSnapshot && (
-                            <p className="font-mono text-base font-medium text-ink">{snapshotLoc(l.locationSnapshot, locale)}</p>
-                          )}
-                        </div>
-                        {l.fullyShipped ? (
-                          <Badge variant="success">{t.lineShipped}</Badge>
-                        ) : (
-                          tab === "open" &&
-                          caps.canConfirmShipment &&
-                          s.status !== "CANCELLED" && (
-                            <form action={confirmShipmentAction}>
-                              <input type="hidden" name="shipmentId" value={s.id} />
-                              <input type="hidden" name="lineId" value={l.id} />
-                              <SubmitButton size="sm">
-                                {t.shipLine}
-                              </SubmitButton>
-                            </form>
-                          )
+                      <div className="mt-1 flex flex-wrap items-center gap-2">
+                        {/* ТЗ №15 §8.3 — накладная к товару: печатается со страницы. */}
+                        <Link href={`/otgruzki/${s.id}`} className={buttonClass("secondary", "md")}>
+                          {t.waybill}
+                        </Link>
+                        {/* ТЗ №15 §8.5 — срочность ставит тот, кто говорит с клиентом. */}
+                        {canUrgent && (
+                          <form action={toggleShipmentUrgentAction}>
+                            <input type="hidden" name="shipmentId" value={s.id} />
+                            <input type="hidden" name="urgent" value={s.isUrgent ? "0" : "1"} />
+                            <PendingSubmit className={buttonClass("secondary", "md")}>
+                              {s.isUrgent ? t.unmarkUrgent : t.markUrgent}
+                            </PendingSubmit>
+                          </form>
                         )}
-                      </li>
-                    ))}
-                  </ul>
-                  );
-                  // В архиве строки только для справки — свёрнуты в сводку.
-                  return tab === "archive" ? (
-                    <CollapsibleList
-                      className="mt-3 border-t border-line pt-3 text-sm"
-                      count={s.lines.length}
-                      summary={shipmentLinesSummary(s.lines, locale)}
-                    >
-                      {linesList}
-                    </CollapsibleList>
-                  ) : (
-                    linesList
-                  );
-                })()}
+                      </div>
 
-                {tab === "open" &&
-                  caps.canConfirmShipment &&
-                  s.lines.length <= 1 &&
-                  s.status !== "CANCELLED" && (
-                    <form
-                      action={confirmShipmentAction}
-                      className="mt-3 border-t border-line pt-3"
-                    >
-                      <input type="hidden" name="shipmentId" value={s.id} />
-                      {s.targetType === "BATCH_VOLUME" ? (
-                        <div className="mb-2 grid grid-cols-2 gap-2">
-                          <Field
-                            id={`qs-${s.id}`}
-                            name="qtySlabs"
-                            inputMode="numeric"
-                            label={t.qtySlabsLabel}
-                            placeholder={
-                              s.qtyOrderedSlabs != null
-                                ? String(
-                                    Math.max(
-                                      0,
-                                      (s.qtyOrderedSlabs ?? 0) -
-                                        s.qtyShippedSlabs,
-                                    ),
-                                  )
-                                : ""
-                            }
-                            className={inputClass}
-                          />
-                          <Field
-                            id={`qa-${s.id}`}
-                            name="qtyAreaM2"
-                            inputMode="decimal"
-                            label={t.qtyAreaLabel}
-                            className={inputClass}
-                          />
-                        </div>
-                      ) : null}
-                      {/* ТЗ №15 §3.3/§8.1 — фото факта отгрузки: «что именно
-                          выдали» (сверка при спорах). Необязательное: без него
-                          отгрузка записывается как обычно. */}
-                      <label
-                        htmlFor={`ph-${s.id}`}
-                        className="mb-2 block text-sm text-ink-2"
-                      >
-                        {t.factPhoto}
-                      </label>
-                      <input
-                        id={`ph-${s.id}`}
-                        name="factPhoto"
-                        type="file"
-                        accept="image/*"
-                        capture="environment"
-                        className="mb-3 block w-full rounded-card border border-dashed border-line-strong p-3 text-sm text-ink-2 file:mr-3 file:rounded-field file:border file:border-line-strong file:bg-marble file:px-3 file:py-2 file:text-sm file:font-medium file:text-ink hover:file:bg-stone-100"
-                      />
-                      <SubmitButton className="w-full sm:w-auto">
-                        {t.ship}
-                      </SubmitButton>
-                    </form>
-                  )}
-              </Card>
-            </li>
-          ))}
+                      {/* ТЗ №20 B — менеджер может перенести дату отгрузки. */}
+                      {canPlan && (
+                        <form action={updateShipmentPlanAction} className="mt-1 flex flex-col gap-2">
+                          <p className="text-sm font-medium text-ink">
+                            {s.plannedAt ? t.changeDate : t.setDate}
+                          </p>
+                          <input type="hidden" name="shipmentId" value={s.id} />
+                          <div className="flex flex-wrap items-end gap-2">
+                            <input
+                              type="date"
+                              name="plannedDate"
+                              aria-label={s.plannedAt ? t.changeDate : t.setDate}
+                              className={inputClass + " w-40"}
+                            />
+                            <input
+                              type="time"
+                              name="plannedTime"
+                              aria-label={t.pickup}
+                              className={inputClass + " w-28"}
+                            />
+                            <select
+                              name="deliveryMode"
+                              aria-label={t.modePickup}
+                              className={inputClass + " w-44"}
+                              defaultValue={s.deliveryMode ?? ""}
+                            >
+                              <option value="">{t.modeNone}</option>
+                              <option value="PICKUP">{t.modePickup}</option>
+                              <option value="DELIVERY">{t.modeDelivery}</option>
+                            </select>
+                            <SubmitButton variant="secondary">{c.save}</SubmitButton>
+                          </div>
+                        </form>
+                      )}
+                    </div>
+                  </details>
+                </Card>
+              </li>
+            );
+          })}
         </ul>
       )}
 
@@ -654,9 +743,9 @@ export default async function OtgruzkiPage({
         <div className="mt-4">
           <Link
             href={buildHref({ after: page.nextCursor })}
-            className={buttonClass("secondary", "sm")}
+            className={buttonClass("secondary", "md")}
           >
-            {c.showMore} →
+            {c.showMore}
           </Link>
         </div>
       )}

@@ -138,7 +138,7 @@ export default async function ShipmentDocPage({
                     replace
                     scroll={false}
                     className={[
-                      "flex min-h-11 min-w-11 items-center justify-center rounded-badge px-3 text-xs font-medium md:min-h-9",
+                      "flex min-h-11 min-w-11 items-center justify-center rounded-badge px-3 text-sm font-medium desk:min-h-9 desk:text-xs",
                       "transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold",
                       on
                         ? "bg-marble text-ink shadow-[inset_0_0_0_1px_var(--color-line)]"
@@ -150,7 +150,10 @@ export default async function ShipmentDocPage({
                 );
               })}
             </nav>
-            <PrintButton />
+            {/* С мышью «Печать» — в панели; на касании — большая кнопка внизу. */}
+            <span className="hidden desk:inline-flex">
+              <PrintButton />
+            </span>
           </div>
         </div>
 
@@ -278,6 +281,13 @@ export default async function ShipmentDocPage({
             ))}
           </div>
         </article>
+
+        {/* U2-B — главное действие экрана на касании: «Печать» (lg) прилипает
+            к низу (таб-бара на этой странице нет — bottom 0). С мышью скрыта:
+            кнопка стоит в панели сверху. На бумагу не попадает. */}
+        <div className="sticky bottom-0 -mx-4 mt-4 border-t border-line bg-travertine px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:-mx-8 md:px-8 desk:hidden print:hidden">
+          <PrintButton size="lg" className="w-full" />
+        </div>
       </div>
     </div>
   );

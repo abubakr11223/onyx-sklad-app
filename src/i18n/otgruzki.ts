@@ -29,6 +29,12 @@ const ru = {
   fTo: "По дату",
   fManager: "Менеджер",
   resetFilter: "Сбросить фильтр",
+  filter: "Фильтр",
+  filterFrom: (d: string) => `с ${d}`,
+  filterTo: (d: string) => `по ${d}`,
+  otherDays: (n: number) =>
+    `Ещё ${n} ${pluralRu(n, "задача", "задачи", "задач")} на другие дни или без даты.`,
+  showAll: "Показать все",
 
   // Тип задачи.
   kindSale: "Продажа",
@@ -66,7 +72,7 @@ const ru = {
   sampleWord: "образец",
   ordered: "Заказано:",
   shipped: "отгружено:",
-  waybill: "Накладная →",
+  waybill: "Накладная",
   changeDate: "Изменить дату",
   setDate: "Указать дату",
   modeNone: "не указано",
@@ -76,10 +82,28 @@ const ru = {
   markUrgent: "Отметить срочной",
   lineShipped: "Отгружено",
   shipLine: "Отгрузить строку",
-  qtySlabsLabel: "Плит (пусто = весь остаток)",
-  qtyAreaLabel: "м² (пусто = весь остаток)",
-  factPhoto: "Фото выдачи (необязательно)",
+  qtySlabsLabel: "Плит",
+  qtyAreaLabel: "м²",
+  partTitle: "Отгрузить часть",
+  partHint: "Пусто — весь остаток.",
+  factPhoto: "Фото выдачи",
   ship: "Отгрузить",
+  takeFrom: "Где взять:",
+  more: "Подробнее",
+  photo: "Фото",
+  gallery: "Галерея",
+  photoAdded: "Фото добавлено",
+  photoRemove: "Убрать",
+  photoTooBig: (mb: string) => `Фото слишком большое (${mb} МБ) — снимите ещё раз.`,
+  /** «3 плиты · 12,6 м²» — пустые части не пишем. */
+  qtyFull: (slabs: number | null, areaM2: number | null) =>
+    [
+      slabs !== null && slabs !== undefined &&
+        `${slabs} ${pluralRu(slabs, "плита", "плиты", "плит")}`,
+      areaM2 !== null && areaM2 !== undefined && `${m2Fmt.format(areaM2)} м²`,
+    ]
+      .filter(Boolean)
+      .join(" · "),
 
   /** «12 пл. · 40,5 м²» — пустые части не пишем. */
   qty: (slabs: number | null, areaM2: number | null) =>
@@ -173,6 +197,11 @@ const uz: typeof ru = {
   fTo: "Sanagacha",
   fManager: "Menejer",
   resetFilter: "Filtrni tozalash",
+  filter: "Filtr",
+  filterFrom: (d: string) => `${d} dan`,
+  filterTo: (d: string) => `${d} gacha`,
+  otherDays: (n: number) => `Boshqa kunlarga yoki sanasiz yana ${n} ta vazifa.`,
+  showAll: "Hammasini ko‘rsatish",
 
   kindSale: "Sotuv",
   kindSample: "Namuna",
@@ -207,7 +236,7 @@ const uz: typeof ru = {
   sampleWord: "namuna",
   ordered: "Buyurtma:",
   shipped: "jo‘natildi:",
-  waybill: "Yuk xati →",
+  waybill: "Yuk xati",
   changeDate: "Sanani o‘zgartirish",
   setDate: "Sanani belgilash",
   modeNone: "ko‘rsatilmagan",
@@ -217,10 +246,26 @@ const uz: typeof ru = {
   markUrgent: "Shoshilinch deb belgilash",
   lineShipped: "Jo‘natildi",
   shipLine: "Qatorni jo‘natish",
-  qtySlabsLabel: "Plita (bo‘sh = butun qoldiq)",
-  qtyAreaLabel: "m² (bo‘sh = butun qoldiq)",
-  factPhoto: "Berish fotosi (ixtiyoriy)",
+  qtySlabsLabel: "Plita",
+  qtyAreaLabel: "m²",
+  partTitle: "Bir qismini jo‘natish",
+  partHint: "Bo‘sh — butun qoldiq.",
+  factPhoto: "Berish fotosi",
   ship: "Jo‘natish",
+  takeFrom: "Qayerdan olish:",
+  more: "Batafsil",
+  photo: "Foto",
+  gallery: "Galereya",
+  photoAdded: "Foto qo‘shildi",
+  photoRemove: "Olib tashlash",
+  photoTooBig: (mb: string) => `Foto juda katta (${mb} MB) — qaytadan suratga oling.`,
+  qtyFull: (slabs: number | null, areaM2: number | null) =>
+    [
+      slabs !== null && slabs !== undefined && `${slabs} plita`,
+      areaM2 !== null && areaM2 !== undefined && `${m2Fmt.format(areaM2)} m²`,
+    ]
+      .filter(Boolean)
+      .join(" · "),
 
   qty: (slabs: number | null, areaM2: number | null) =>
     [

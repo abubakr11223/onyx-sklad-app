@@ -281,11 +281,11 @@ export default async function KartaSkladaPage({
         {/* ТЗ №6 / №17 §6 — режим редактирования: владелец или зав. складом. */}
         {canEditMap &&
           (editMode ? (
-            <Link href="/karta-sklada" className={buttonClass("primary", "sm")}>
+            <Link href="/karta-sklada" className={buttonClass("primary", "md")}>
               {m.done}
             </Link>
           ) : (
-            <Link href="/karta-sklada?edit=1" className={buttonClass("secondary", "sm")}>
+            <Link href="/karta-sklada?edit=1" className={buttonClass("secondary", "md")}>
               {m.editMap}
             </Link>
           ))}
@@ -321,7 +321,7 @@ export default async function KartaSkladaPage({
               aria-label={m.blockAreaAria}
               className={`${inputClass} sm:max-w-[12rem]`}
             />
-            <SubmitButton size="sm">
+            <SubmitButton>
               {m.addBlock}
             </SubmitButton>
           </form>
@@ -413,7 +413,7 @@ export default async function KartaSkladaPage({
                       aria-label={m.codeAria}
                       className={`${inputClass} max-w-[6rem]`}
                     />
-                    <SubmitButton variant="secondary" size="sm">
+                    <SubmitButton variant="secondary">
                       {m.rename}
                     </SubmitButton>
                   </form>
@@ -442,23 +442,24 @@ export default async function KartaSkladaPage({
                       aria-label={m.noteAria}
                       className={inputClass}
                     />
-                    <label className="flex items-center gap-2 text-sm text-ink">
+                    <label className="flex min-h-11 items-center gap-2 text-sm text-ink desk:min-h-0">
                       <input
                         type="checkbox"
                         name="isFull"
                         value="1"
                         defaultChecked={blk.isFull}
-                        className="h-4 w-4"
+                        className="h-5 w-5 desk:h-4 desk:w-4"
                       />
                       {m.fullCheckbox}
                     </label>
-                    <SubmitButton variant="secondary" size="sm">
+                    <SubmitButton variant="secondary">
                       {c.save}
                     </SubmitButton>
                   </form>
                   <form action={deleteBlock} className="flex flex-col gap-1">
                     {idField}
                     <ConfirmSubmitButton
+                      size="md"
                       disabled={stonesInBlock > 0}
                       message={m.deleteBlockConfirm(blk.letter, blk.landmarks.length)}
                       title={
@@ -511,6 +512,7 @@ export default async function KartaSkladaPage({
                           {/* ТЗ №18 §9.2 — то же подтверждение, что у блока. */}
                           <ConfirmSubmitButton
                             variant="ghost"
+                            size="md"
                             className="text-danger"
                             disabled={lm.stones.length > 0}
                             message={m.removeLandmarkConfirm(lm.number, blk.letter)}
@@ -543,7 +545,7 @@ export default async function KartaSkladaPage({
                       aria-label={m.numberAria}
                       className={`${inputClass} max-w-[8rem]`}
                     />
-                    <SubmitButton variant="secondary" size="sm">
+                    <SubmitButton variant="secondary">
                       {m.addLandmark}
                     </SubmitButton>
                   </form>

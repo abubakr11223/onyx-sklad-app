@@ -335,6 +335,10 @@ const ru = {
     reserve: "Забронировать",
     toShowroom: "В шоу-рум",
     toCollection: "В подборку",
+    ship: "Отгрузить",
+    split: "Разбить",
+    move: "Переместить",
+    requestPhoto: "Запросить фото",
   },
 };
 
@@ -640,6 +644,10 @@ const uz: typeof ru = {
     reserve: "Bron qilish",
     toShowroom: "Shourumga",
     toCollection: "To‘plamga",
+    ship: "Jo‘natish",
+    split: "Bo‘lish",
+    move: "Ko‘chirish",
+    requestPhoto: "Foto so‘rash",
   },
 };
 
