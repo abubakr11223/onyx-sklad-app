@@ -37,23 +37,17 @@ import {
 } from "@/lib/public-i18n";
 import { recordScan } from "@/lib/stone-scans";
 import { recordPassiveView } from "@/lib/leads";
-import {
-  notifyPartnerLeadSafe,
-  VOLUME_REQUEST_ERROR_RU,
-  type VolumeRequestError,
-} from "@/lib/partners";
+import { notifyPartnerLeadSafe, VOLUME_REQUEST_ERROR_RU } from "@/lib/partners";
 import { sendMessage } from "@/lib/telegram";
 import { formatTashkentDate } from "@/lib/datetime";
 import { formatPriceHint } from "@/lib/price-hint";
-import { requestLead } from "@/app/kamen/[id]/lead-actions";
 import LocaleSwitch from "@/components/public/LocaleSwitch";
 import CardLeadForm from "./CardLeadForm";
+import PartnerRequestForm, { type PartnerRequestTexts } from "./PartnerRequestForm";
 import SimilarStones from "./SimilarStones";
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
-import Alert from "@/components/ui/Alert";
-import Button, { buttonClass } from "@/components/ui/Button";
-import { inputClass } from "@/components/ui/Field";
+import { buttonClass } from "@/components/ui/Button";
 
 export const dynamic = "force-dynamic";
 
@@ -292,8 +286,50 @@ function StaffBlock({ view }: { view: StaffCardView }) {
   );
 }
 
-function first(v: string | string[] | undefined): string | undefined {
-  return Array.isArray(v) ? v[0] : v;
+// Тексты партнёрской заявки, которых нет в public-i18n (ответ о наличии
+// по §6.8 шаг 4, «текстуры нет»). Ошибки полей по-русски — VOLUME_REQUEST_ERROR_RU.
+const NO_TEXTURE: Record<PublicLocale, string> = {
+  ru: "Текстуры для 3D у этого камня пока нет — попросите в заявке.",
+  uz: "Bu tosh uchun 3D tekstura hozircha yo‘q — arizada so‘rang.",
+};
+const TEXTURE_FILE_MISSING: Record<PublicLocale, string> = {
+  ru: "Файл сейчас недоступен — попросите текстуру в заявке, менеджер пришлёт.",
+  uz: "Fayl hozir mavjud emas — arizada so‘rang, menejer yuboradi.",
+};
+const REQUEST_OK: Record<PublicLocale, { enough: string; short: string }> = {
+  ru: {
+    enough: "Есть в наличии. Заявка у менеджера — он свяжется с вами.",
+    short: "Столько сейчас нет. Заявка принята — менеджер свяжется и предложит варианты.",
+  },
+  uz: {
+    enough: "Omborda bor. Ariza menejerda — u siz bilan bog‘lanadi.",
+    short: "Hozir buncha yo‘q. Ariza qabul qilindi — menejer bog‘lanib, variant taklif qiladi.",
+  },
+};
+
+function partnerRequestTexts(t: PublicDict, locale: PublicLocale): PartnerRequestTexts {
+  const ru = locale === "ru";
+  return {
+    slabs: t.slabsShort,
+    m2: t.m2,
+    site: t.siteLabel,
+    sitePlaceholder: t.sitePlaceholder,
+    due: t.dueLabel,
+    comment: t.comment,
+    commentPlaceholder: t.commentPlaceholder,
+    submit: t.submit,
+    sending: t.sending,
+    myLeads: t.myLeads,
+    okEnough: REQUEST_OK[locale].enough,
+    okShort: REQUEST_OK[locale].short,
+    okPlain: t.leadOk,
+    errors: {
+      ...(ru ? VOLUME_REQUEST_ERROR_RU : {}),
+      volume: t.volumeRequired,
+      failed: t.errFailed,
+    },
+    errFallback: t.partnerLeadErr,
+  };
 }
 
 export default async function StoneByCodePage({
@@ -366,8 +402,8 @@ export default async function StoneByCodePage({
     }
   }
 
-  const leadOk = first(sp.lead) === "ok";
-  const leadErr = first(sp.leadErr);
+  // /api/texture вернул сюда: файла текстуры нет в хранилище.
+  const textureMissing = sp.tex === "missing";
   const kLabel = kindLabel(view.kind, t);
   const staffKind = viewer === "staff" && view.kind !== "STONE_TYPE" ? STONE_CODE_KIND_RU[view.kind] : null;
 
@@ -477,18 +513,30 @@ export default async function StoneByCodePage({
         </Card>
       )}
 
-      {/* ТЗ №20 J (§11.2) — «Скачать текстуру для 3D»: партнёр и сотрудник. */}
+      {/* ТЗ №20 J (§11.2) — «Скачать текстуру для 3D»: партнёр и сотрудник.
+          Партнёру и при отсутствии текстуры — прямо: файла пока нет. */}
       {view.viewer !== "client" && view.textureDownloads.length > 0 && (
-        <Card className="mt-4">
+        <Card className="mt-4" id="texture">
           <h2 className="text-xl font-semibold text-ink">{t.downloadTexture}</h2>
           <p className="mt-1 text-sm text-ink-2">{t.downloadTextureHint}</p>
-          <div className="mt-3 flex flex-wrap gap-2">
+          {textureMissing && (
+            <p role="alert" className="mt-2 text-sm font-medium text-danger">
+              {TEXTURE_FILE_MISSING[locale]}
+            </p>
+          )}
+          <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             {view.textureDownloads.map((d) => (
-              <a key={d.code} href={d.href} className={buttonClass("secondary", "sm")}>
+              <a key={d.code} href={d.href} className={buttonClass("secondary", "md", "w-full sm:w-auto")}>
                 {view.textureDownloads.length > 1 ? `ZIP · ${d.label}` : "ZIP"}
               </a>
             ))}
           </div>
+        </Card>
+      )}
+      {view.viewer === "partner" && view.textureDownloads.length === 0 && (
+        <Card className="mt-4" id="texture">
+          <h2 className="text-xl font-semibold text-ink">{t.downloadTexture}</h2>
+          <p className="mt-1 text-sm text-ink-2">{NO_TEXTURE[locale]}</p>
         </Card>
       )}
 
@@ -527,60 +575,17 @@ export default async function StoneByCodePage({
         </Card>
       )}
 
-      {/* Партнёр: «Заявка на объём» — тот же поток, что в /kamen (A1); часть L
-          расширит его (закреплённый менеджер, «Мои заявки»). */}
+      {/* ТЗ §6.8 / ТЗ №20 L (§13.2) — «Заявка на объём»: ответ о наличии,
+          ошибки без потери введённого (PartnerRequestForm). */}
       {view.viewer === "partner" && (
         <Card className="mt-4" id="zayavka">
           <h2 className="text-xl font-semibold text-ink">{t.volumeRequest}</h2>
           <p className="mt-1 text-sm text-ink-2">{t.volumeRequestHint}</p>
-          {leadOk && (
-            <Alert variant="success" className="mt-3">
-              {t.leadOk}{" "}
-              <Link href="/moi-zayavki" className="font-semibold underline">
-                {t.myLeads}
-              </Link>
-            </Alert>
-          )}
-          {leadErr && (
-            // Код ошибки → текст (из ссылки показываем только известные коды).
-            <Alert variant="danger" className="mt-3">
-              {leadErr === "volume"
-                ? t.volumeRequired
-                : leadErr in VOLUME_REQUEST_ERROR_RU && locale === "ru"
-                  ? VOLUME_REQUEST_ERROR_RU[leadErr as VolumeRequestError]
-                  : t.partnerLeadErr}
-            </Alert>
-          )}
-          <form action={requestLead} className="mt-3 flex flex-col gap-3">
-            <input type="hidden" name="stoneTypeId" value={view.stoneTypeId} />
-            <input type="hidden" name="stoneCode" value={view.code} />
-            <input type="hidden" name="next" value={back} />
-            <div className="grid grid-cols-2 gap-2">
-              <label className="flex flex-col gap-1 text-sm font-semibold text-ink">
-                {t.slabsShort}
-                <input name="requestedSlabs" inputMode="numeric" placeholder="10" className={inputClass + " tnum"} />
-              </label>
-              <label className="flex flex-col gap-1 text-sm font-semibold text-ink">
-                {t.m2}
-                <input name="requestedAreaM2" inputMode="decimal" placeholder="12,5" className={inputClass + " tnum"} />
-              </label>
-            </div>
-            <label className="flex flex-col gap-1 text-sm font-semibold text-ink">
-              {t.siteLabel}
-              <input name="siteText" maxLength={200} placeholder={t.sitePlaceholder} className={inputClass} />
-            </label>
-            <label className="flex flex-col gap-1 text-sm font-semibold text-ink">
-              {t.dueLabel}
-              <input name="dueDate" type="date" className={inputClass} />
-            </label>
-            <label className="flex flex-col gap-1 text-sm font-semibold text-ink">
-              {t.comment}
-              <textarea name="note" rows={2} maxLength={1000} placeholder={t.commentPlaceholder} className={inputClass + " py-2"} />
-            </label>
-            <Button type="submit" className="w-full sm:w-auto">
-              {t.submit}
-            </Button>
-          </form>
+          <PartnerRequestForm
+            stoneTypeId={view.stoneTypeId}
+            stoneCode={view.code}
+            t={partnerRequestTexts(t, locale)}
+          />
         </Card>
       )}
     </main>

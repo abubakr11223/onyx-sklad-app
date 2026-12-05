@@ -6,7 +6,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { getCapabilities, getCurrentUser } from "@/lib/session";
-import { loadMyLeads } from "@/lib/partners";
+import { loadMyLeads, loadMyManager } from "@/lib/partners";
 import { LEAD_STATUS_RU } from "@/lib/leads";
 import { formatTashkentDate } from "@/lib/datetime";
 import NoAccess from "@/components/NoAccess";
@@ -33,22 +33,34 @@ export default async function MyLeadsPage() {
       </main>
     );
   }
-  const leads = await loadMyLeads(db, me.id);
+  const [leads, manager] = await Promise.all([loadMyLeads(db, me.id), loadMyManager(db, me.id)]);
 
   return (
     <main className="max-w-5xl p-4 pb-12 md:p-6 xl:p-8">
       <header className="mb-6">
         <h1 className="text-display font-semibold text-ink">Мои заявки</h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Заявки на объём, которые вы оставили в карточке камня. Менеджер свяжется с вами;
-          статус меняется здесь.
-        </p>
+        {manager && (
+          <p className="mt-1 text-sm text-ink-2">
+            Ваш менеджер: <span className="font-medium text-ink">{manager.name}</span>
+            {manager.phone && (
+              <>
+                {" · "}
+                <a
+                  href={`tel:${manager.phone.replace(/[^\d+]/g, "")}`}
+                  className="tnum font-medium text-gold-deep underline"
+                >
+                  {manager.phone}
+                </a>
+              </>
+            )}
+          </p>
+        )}
       </header>
 
       {leads.length === 0 ? (
         <Card>
           <p className="text-sm text-ink-2">
-            Заявок пока нет. Откройте камень в каталоге и нажмите «Заявка на объём».
+            Заявок пока нет. Откройте камень в каталоге и отправьте заявку на объём.
           </p>
           <Link href="/katalog" className={buttonClass("secondary", "md", "mt-3")}>
             Открыть каталог
