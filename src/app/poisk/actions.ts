@@ -12,6 +12,8 @@ import {
   PhotoRequestError,
   createAndDispatchPhotoRequest,
 } from "@/lib/photo-requests";
+import { getLocale } from "@/lib/i18n/server";
+import poisk from "@/i18n/poisk";
 
 /**
  * Куда вернуться после запроса фото. По умолчанию /poisk (поведение как было).
@@ -31,21 +33,23 @@ export async function requestPhoto(formData: FormData): Promise<void> {
   const batchLocationId = String(formData.get("batchLocationId") ?? "").trim() || null;
   const comment = String(formData.get("comment") ?? "").trim() || null;
   const next = safeNext(formData.get("next"));
+  // Текст ошибки — на языке сотрудника (?photoErr показывается как есть).
+  const pe = poisk[await getLocale()].photoErr;
 
   // R2 — DEFENSE-IN-DEPTH: запрос фото — canRequestPhoto (OWNER/MANAGER). Склад
   // видит наличие, но не шлёт фотозапросы. Прямой POST блокируется на сервере.
   if (!(await getCapabilities()).canRequestPhoto) {
-    redirect(`${next}?photoErr=${encodeURIComponent("Запросить фото может только менеджер или владелец")}`);
+    redirect(`${next}?photoErr=${encodeURIComponent(pe.denied)}`);
   }
 
   if (!batchId) {
-    redirect(`${next}?photoErr=${encodeURIComponent("Партия не выбрана — откройте карточку камня заново")}`);
+    redirect(`${next}?photoErr=${encodeURIComponent(pe.noBatch)}`);
   }
 
   const managerId = await currentActorId();
   if (!managerId) {
     redirect(
-      `${next}?photoErr=${encodeURIComponent("Учётная запись не найдена — войдите снова")}`,
+      `${next}?photoErr=${encodeURIComponent(pe.noUser)}`,
     );
   }
 

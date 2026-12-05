@@ -33,6 +33,8 @@ import {
   type PublicLocale,
 } from "@/lib/public-i18n";
 import { CUTTING_MARGIN_CM, formatThickness } from "@/lib/dimensions";
+import { getLocale } from "@/lib/i18n/server";
+import poisk from "@/i18n/poisk";
 import LocaleSwitch from "@/components/public/LocaleSwitch";
 import StoneTile from "@/components/public/StoneTile";
 import Alert from "@/components/ui/Alert";
@@ -42,11 +44,18 @@ import { DisclosureChevron, summaryClass } from "@/components/ui/Icons";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Каталог камня — Onyx",
-  // §9.3 — публичные страницы закрыты от поисковиков.
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const [cookieStore, h] = await Promise.all([cookies(), headers()]);
+  const locale = resolvePublicLocale({
+    cookie: cookieStore.get(PUBLIC_LOCALE_COOKIE)?.value,
+    acceptLanguage: h.get("accept-language"),
+  });
+  return {
+    title: `${publicDict(locale).catalogTitle} — Onyx`,
+    // §9.3 — публичные страницы закрыты от поисковиков.
+    robots: { index: false, follow: false },
+  };
+}
 
 const selectClass = inputClass + " pr-8";
 
@@ -65,14 +74,16 @@ export default async function CatalogPage({
   const caps = user
     ? capabilitiesFor(user.role, { canSeePurchasePrice: user.canSeePurchasePrice })
     : DENY_ALL;
+  // Сотрудник — язык интерфейса (cookie → User.locale), как на /poisk.
   const locale: PublicLocale =
     viewer === "staff"
-      ? "ru"
+      ? await getLocale()
       : resolvePublicLocale({
           cookie: cookieStore.get(PUBLIC_LOCALE_COOKIE)?.value,
           acceptLanguage: h.get("accept-language"),
         });
   const t = publicDict(locale);
+  const ps = poisk[locale];
   const filters = parseCatalogFilters(sp);
   // ТЗ №20 K — тон/рисунок/прожилки/цвет по признакам (ИИ-поиск) ранжируют.
   const wanted = parseWantedTraits(sp);
@@ -128,7 +139,7 @@ export default async function CatalogPage({
           {viewer !== "staff" && <LocaleSwitch locale={locale} back={back} t={t} />}
           {viewer === "staff" && caps.canManageCollections && (
             <Link href="/podborki" className="text-sm font-semibold text-gold-deep underline">
-              Мои подборки
+              {ps.myCollections}
             </Link>
           )}
         </div>
@@ -137,7 +148,7 @@ export default async function CatalogPage({
         </h1>
         <p className="mt-1 text-sm text-ink-2">
           {viewer === "staff"
-            ? "Так его видят клиенты; виды без фото и скрытые отмечены."
+            ? ps.staffCatalogSubtitle
             : t.catalogSubtitle}
         </p>
       </header>
@@ -242,7 +253,7 @@ export default async function CatalogPage({
             </div>
             <p className="text-sm font-normal text-ink-2">
               {viewer === "staff"
-                ? `С запасом на рез ${CUTTING_MARGIN_CM} см, с учётом поворота.`
+                ? ps.marginHint(CUTTING_MARGIN_CM)
                 : t.sizeHint}
             </p>
           </fieldset>
@@ -339,7 +350,7 @@ export default async function CatalogPage({
                     href={`/podborki/dobavit?code=${encodeURIComponent(item.code)}`}
                     className={buttonClass("secondary", "sm", "w-full")}
                   >
-                    В подборку
+                    {ps.addToCollection}
                   </Link>
                 )}
               </StoneTile>

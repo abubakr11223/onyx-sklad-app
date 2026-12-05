@@ -17,6 +17,9 @@ import type {
   PartnerType,
 } from "@prisma/client";
 
+import type { Locale } from "@/lib/i18n/locale";
+import leadsDict from "@/i18n/leads";
+
 export type { LeadStatus, LeadKind, LeadSource };
 
 /** Минимальный контракт клиента БД (реальный PrismaClient или tx). */
@@ -30,26 +33,28 @@ export const LEAD_STATUSES: readonly LeadStatus[] = [
 ] as const;
 
 /** RU-подписи статусов (только для отображения; код-статус остаётся EN). */
-export const LEAD_STATUS_RU: Record<LeadStatus, string> = {
-  NEW: "Новая",
-  CONTACTED: "Менеджер связался",
-  CLOSED: "Закрыта",
-};
+export const LEAD_STATUS_RU: Record<LeadStatus, string> = leadsDict.ru.status;
+
+/** Подпись статуса на языке интерфейса (src/i18n/leads.ts). */
+export function leadStatusLabel(s: LeadStatus, locale: Locale = "ru"): string {
+  return (leadsDict[locale] ?? leadsDict.ru).status[s] ?? s;
+}
 
 /** W8-A — kind labels: manager must never confuse view with request. */
-export const LEAD_KIND_RU: Record<LeadKind, string> = {
-  REQUEST: "Заявка",
-  VIEW: "Интерес (посмотрел)",
-  TEXTURE_DOWNLOAD: "Интерес: скачал текстуру",
-};
+export const LEAD_KIND_RU: Record<LeadKind, string> = leadsDict.ru.kind;
+
+export function leadKindLabel(k: LeadKind, locale: Locale = "ru"): string {
+  return (leadsDict[locale] ?? leadsDict.ru).kind[k] ?? k;
+}
 
 export const LEAD_KINDS: readonly LeadKind[] = ["REQUEST", "VIEW", "TEXTURE_DOWNLOAD"] as const;
 
 /** ТЗ №20 H (§9.2) — источник заявки в «Заявках». */
-export const LEAD_SOURCE_RU: Record<LeadSource, string> = {
-  PARTNER: "Партнёр",
-  QR_CATALOG: "QR / каталог",
-};
+export const LEAD_SOURCE_RU: Record<LeadSource, string> = leadsDict.ru.source;
+
+export function leadSourceLabel(s: LeadSource, locale: Locale = "ru"): string {
+  return (leadsDict[locale] ?? leadsDict.ru).source[s] ?? s;
+}
 
 export function isLeadKind(v: string): v is LeadKind {
   return (LEAD_KINDS as readonly string[]).includes(v);

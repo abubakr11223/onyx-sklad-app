@@ -8,6 +8,8 @@
 //   • масштаб текстуры в 3D-сцене: одна плита = её реальный размер.
 
 import { createHash } from "node:crypto";
+import type { Locale } from "@/lib/i18n/locale";
+import kamen from "@/i18n/kamen";
 
 export const TEXTURE_MIN_LONG_PX = 4000;
 export const TEXTURE_PREVIEW_PX = 2048;
@@ -21,19 +23,31 @@ export const INTERIOR_MAX = 10;
 
 
 export type TextureCheckError = "notJpeg" | "tooSmall" | "tooBig" | "unreadable";
+export type TextureErrorCode = TextureCheckError | "noTarget" | "hasPatterns" | "denied" | "failed";
 
-export const TEXTURE_ERROR_RU: Record<TextureCheckError | "noTarget" | "hasPatterns" | "denied" | "failed", string> = {
-  notJpeg: "Нужен файл JPG.",
-  tooSmall: `Фото слишком маленькое: нужно не меньше ${TEXTURE_MIN_LONG_PX} px по длинной стороне.`,
-  tooBig: "Файл слишком большой (больше 60 МБ).",
-  unreadable: "Не удалось прочитать фото — попробуйте другой файл.",
-  noTarget: "Код не найден: текстура грузится на узор или на партию без узоров.",
-  hasPatterns: "У партии есть узоры — загрузите текстуру на конкретный узор.",
-  denied: "Недостаточно прав.",
-  failed: "Не удалось сохранить текстуру — попробуйте ещё раз.",
+/** Текст ошибки текстуры на языке интерфейса (строки — src/i18n/kamen.ts). */
+export function textureErrorText(code: TextureErrorCode, locale: Locale = "ru"): string {
+  const m = kamen[locale] ?? kamen.ru;
+  return code === "tooSmall" ? m.texErrTooSmall(TEXTURE_MIN_LONG_PX) : m.texErr[code];
+}
+
+export const TEXTURE_ERROR_RU: Record<TextureErrorCode, string> = {
+  notJpeg: textureErrorText("notJpeg"),
+  tooSmall: textureErrorText("tooSmall"),
+  tooBig: textureErrorText("tooBig"),
+  unreadable: textureErrorText("unreadable"),
+  noTarget: textureErrorText("noTarget"),
+  hasPatterns: textureErrorText("hasPatterns"),
+  denied: textureErrorText("denied"),
+  failed: textureErrorText("failed"),
 };
 
-export const ASPECT_WARNING_RU = "Пропорции фото не совпадают с размером плиты.";
+/** Предупреждение «пропорции не совпадают» на языке интерфейса. */
+export function aspectWarningText(locale: Locale = "ru"): string {
+  return (kamen[locale] ?? kamen.ru).texAspectWarning;
+}
+
+export const ASPECT_WARNING_RU = aspectWarningText();
 
 /** Длинная сторона фото достаточна? */
 export function checkTextureSize(

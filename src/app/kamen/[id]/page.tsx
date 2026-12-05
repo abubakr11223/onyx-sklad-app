@@ -53,7 +53,6 @@ import Badge from "@/components/ui/Badge";
 import {
   clampPatternRemainder,
   patternStatus,
-  PATTERN_STATUS_RU,
 } from "@/lib/pattern-status";
 import { sortNeedsCheckLast } from "@/lib/checks";
 import Button, { buttonClass } from "@/components/ui/Button";
@@ -62,7 +61,6 @@ import { CameraIcon, DisclosureChevron, summaryClass } from "@/components/ui/Ico
 import SharePhotoButton from "@/components/SharePhotoButton";
 import CollapsibleList from "@/components/ui/CollapsibleList";
 import {
-  countRu,
   formatQtyParts,
   locationsSummaryLine,
   patternSummaryLine,
@@ -70,7 +68,14 @@ import {
 import PhotoLightbox, { type LightboxPhoto } from "./PhotoLightbox";
 import TextureUploader from "./TextureUploader";
 import { saveTraitsAction } from "../traits-actions";
-import { PATTERN_RU, STONE_PATTERNS, STONE_TONES, TONE_RU, TRAIT_COLORS } from "@/lib/stone-traits";
+import {
+  STONE_PATTERNS,
+  STONE_TONES,
+  TRAIT_COLORS,
+  patternLabel,
+  toneLabel,
+  traitColorLabel,
+} from "@/lib/stone-traits";
 import InteriorUploader from "./InteriorUploader";
 import { deleteInteriorPhoto } from "../texture-actions";
 import { resolveDriver } from "@/lib/storage/photo-storage";
@@ -87,23 +92,25 @@ import {
   loadStockLevels,
   thresholdOf,
 } from "@/lib/min-stock";
+import { volumeRequestErrorText } from "@/lib/partners";
+import { getLocale } from "@/lib/i18n/server";
+import common from "@/i18n/common";
+import kamen, { type KamenMessages } from "@/i18n/kamen";
+import poisk from "@/i18n/poisk";
+
+type CommonMessages = (typeof common)["ru"];
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Карточка камня — Onyx",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: kamen[await getLocale()].metaTitle };
+}
 
 const m2Fmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
 const priceFmt = new Intl.NumberFormat("ru-RU", {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
 });
-
-const PIECE_KIND_RU: Record<string, string> = {
-  BROKEN: "бой",
-  OFFCUT: "остаток",
-};
 
 // Стиль узкого инлайн-поля склада (SK-1) — бренд-токены, но фиксированная
 // ширина под горизонтальную форму (Field даёт w-full/столбец). min-h-11 —
@@ -149,11 +156,11 @@ function toNum(d: { toString(): string } | null): number | null {
   return d === null ? null : Number(d.toString());
 }
 
-function NeedsCheckBadge() {
+function NeedsCheckBadge({ m }: { m: KamenMessages }) {
   // TZ §5.3: «требует проверки» — ЯНТАРНЫЙ (warning), отделён от danger=ошибка.
   return (
     <Badge variant="warning" className="ml-2 align-middle">
-      требует проверки
+      {m.needsCheck}
     </Badge>
   );
 }
@@ -170,11 +177,13 @@ function NeedsCheckToggle({
   entityId,
   needsCheck,
   backTo,
+  m,
 }: {
   entityType: "Batch" | "Slab" | "Piece";
   entityId: string;
   needsCheck: boolean;
   backTo: string;
+  m: KamenMessages;
 }) {
   return (
     <form action={setNeedsCheck} className="ml-2 inline">
@@ -184,7 +193,7 @@ function NeedsCheckToggle({
       <input type="hidden" name="value" value={needsCheck ? "0" : "1"} />
       <input type="hidden" name="next" value={backTo} />
       <Button type="submit" variant="secondary" size="sm" className="align-middle">
-        {needsCheck ? "Снять отметку (проверено)" : "Отметить: требует проверки"}
+        {needsCheck ? m.checkOff : m.checkOn}
       </Button>
     </form>
   );
@@ -200,11 +209,15 @@ function SlabLocationForm({
   block,
   landmark,
   backTo,
+  m,
+  c,
 }: {
   slabId: string;
   block: string;
   landmark: string;
   backTo: string;
+  m: KamenMessages;
+  c: CommonMessages;
 }) {
   return (
     <form
@@ -213,16 +226,16 @@ function SlabLocationForm({
     >
       <input type="hidden" name="slabId" value={slabId} />
       <input type="hidden" name="next" value={backTo} />
-      <label className="text-ink-2">Блок</label>
+      <label className="text-ink-2">{c.locBlock}</label>
       <input name="block" defaultValue={block} className={inlineInput + " w-16"} />
-      <label className="text-ink-2">Ориентир</label>
+      <label className="text-ink-2">{c.locLandmark}</label>
       <input
         name="landmark"
         defaultValue={landmark}
         className={inlineInput + " w-20"}
       />
       <Button type="submit" variant="secondary" size="sm">
-        Сохранить локацию плиты
+        {m.saveSlabLocation}
       </Button>
     </form>
   );
@@ -238,23 +251,27 @@ function MoveQtyForm({
   sourceId,
   others,
   backTo,
+  m,
+  c,
 }: {
   sourceId: string;
   others: Array<{ id: string; block: string; landmark: string }>;
   backTo: string;
+  m: KamenMessages;
+  c: CommonMessages;
 }) {
   return (
     <form action={moveQty} className="mt-1 flex flex-wrap items-center gap-1.5">
       <input type="hidden" name="sourceLocationId" value={sourceId} />
       <input type="hidden" name="next" value={backTo} />
-      <span className="text-ink-2">Перенести в</span>
+      <span className="text-ink-2">{m.moveTo}</span>
       <select
         name="destLocationId"
         defaultValue=""
         className={inlineInput + " w-44"}
       >
         <option value="" disabled>
-          выберите локацию
+          {m.pickLocation}
         </option>
         {others.map((o) => (
           <option key={o.id} value={o.id}>
@@ -265,17 +282,17 @@ function MoveQtyForm({
       <input
         name="qtySlabs"
         inputMode="numeric"
-        placeholder="плит"
+        placeholder={m.slabsPh}
         className={inlineInput + " w-16"}
       />
       <input
         name="qtyAreaM2"
         inputMode="decimal"
-        placeholder="м²"
+        placeholder={c.m2}
         className={inlineInput + " w-16"}
       />
       <Button type="submit" variant="secondary" size="sm">
-        Переместить
+        {m.move}
       </Button>
     </form>
   );
@@ -289,37 +306,41 @@ function MoveQtyForm({
 function AddLocationForm({
   batchId,
   backTo,
+  m,
+  c,
 }: {
   batchId: string;
   backTo: string;
+  m: KamenMessages;
+  c: CommonMessages;
 }) {
   return (
     <form action={addLocation} className="mt-2 flex flex-wrap items-center gap-1.5">
       <input type="hidden" name="batchId" value={batchId} />
       <input type="hidden" name="next" value={backTo} />
-      <label className="text-ink-2">Блок</label>
+      <label className="text-ink-2">{c.locBlock}</label>
       <input name="block" placeholder="A1" className={inlineInput + " w-16"} />
-      <label className="text-ink-2">Ориентир</label>
+      <label className="text-ink-2">{c.locLandmark}</label>
       <input name="landmark" placeholder="2" className={inlineInput + " w-20"} />
       <input
         name="slabsHere"
         inputMode="numeric"
-        placeholder="плит"
+        placeholder={m.slabsPh}
         className={inlineInput + " w-16"}
       />
       <input
         name="areaHereM2"
         inputMode="decimal"
-        placeholder="м²"
+        placeholder={c.m2}
         className={inlineInput + " w-16"}
       />
       <input
         name="note"
-        placeholder="примечание"
+        placeholder={m.notePh}
         className={inlineInput + " w-32"}
       />
       <Button type="submit" variant="secondary" size="sm">
-        + Добавить локацию
+        {m.addLocation}
       </Button>
     </form>
   );
@@ -349,6 +370,10 @@ export default async function KamenPage({
 }) {
   const { id } = await params; // Next 16: params — Promise.
   const sp = await searchParams;
+  const locale = await getLocale();
+  const m = kamen[locale];
+  const c = common[locale];
+  const ps = poisk[locale];
   // Результат фотозапроса (redirect'дан қайтган байроқлар, как в /poisk).
   const photoOk = firstParam(sp.photo) === "ok";
   // BUG-04: запрос создан, но НИ ОДИН складчик не получил (нет привязанного
@@ -594,16 +619,16 @@ export default async function KamenPage({
     return (
       <main className="max-w-5xl p-4 pb-12 md:p-6 xl:p-8">
         <h1 className="text-display font-semibold text-ink">
-          Камень не найден
+          {m.notFound}
         </h1>
         <p className="mt-1 text-sm text-ink-2">
-          Возможно, он в архиве или ссылка устарела.
+          {m.notFoundBody}
         </p>
         <Link
           href="/poisk"
           className="mt-4 inline-block text-sm font-medium text-gold-deep hover:underline"
         >
-          ← Поиск
+          {m.backToSearch}
         </Link>
       </main>
     );
@@ -699,14 +724,19 @@ export default async function KamenPage({
   if (slabsKnown)
     totalParts.push(
       reservedSlabsSum > 0
-        ? `плит: всего ~${slabsTotalSum}${slabsUnknown ? "+" : ""}, свободно ${slabsFreeSum}, в брони ${reservedSlabsSum}`
-        : `плит ~${slabsFreeSum}${slabsUnknown ? "+" : ""}`,
+        ? ps.slabsTotalHeld(slabsTotalSum, slabsUnknown ? "+" : "", slabsFreeSum, reservedSlabsSum)
+        : ps.slabsFree(slabsFreeSum, slabsUnknown ? "+" : ""),
     );
   if (areaKnown)
     totalParts.push(
       reservedAreaSum > 0
-        ? `≈${m2Fmt.format(areaTotalSum)} м² всего${areaUnknown ? "+" : ""}, свободно ${m2Fmt.format(areaFreeSum)}, в брони ${m2Fmt.format(reservedAreaSum)}`
-        : `≈${m2Fmt.format(areaFreeSum)} м²${areaUnknown ? "+" : ""}`,
+        ? ps.areaTotalHeld(
+            m2Fmt.format(areaTotalSum),
+            areaUnknown ? "+" : "",
+            m2Fmt.format(areaFreeSum),
+            m2Fmt.format(reservedAreaSum),
+          )
+        : ps.areaFree(m2Fmt.format(areaFreeSum), areaUnknown ? "+" : ""),
     );
 
   // §6.7: клиент/партнёр (без canSeeExactRemainder) НЕ видит точных остатков,
@@ -745,7 +775,7 @@ export default async function KamenPage({
   // «Свежесть» (TG-C, §5.3) считается на сервере — как и раньше.
   const photoItems: LightboxPhoto[] = st.photos.map((p) => ({
     id: p.id,
-    caption: `Снято ${formatTashkentDate(p.takenAt)}`,
+    caption: m.photoTaken(formatTashkentDate(p.takenAt)),
     stale: isPhotoStale(p.takenAt, now, photoStaleMonths),
   }));
 
@@ -755,7 +785,7 @@ export default async function KamenPage({
         href="/poisk"
         className="text-sm font-medium text-gold-deep hover:underline"
       >
-        ← Поиск
+        {m.backToSearch}
       </Link>
 
       {/* 1. Заголовок */}
@@ -791,19 +821,19 @@ export default async function KamenPage({
             download
             className="mt-2 inline-block text-sm font-medium text-gold-deep hover:underline"
           >
-            Скачать файл (текстура)
+            {m.downloadTextureFile}
           </a>
         )}
       </header>
 
       {photoOk && (
         <Alert variant="success" className="mt-4">
-          Запрос на фото отправлен складчикам.
+          {m.photoSent}
         </Alert>
       )}
       {photoNoDelivery && (
         <Alert variant="warning" className="mt-4">
-          Запрос сохранён, но не доставлен: ни у одного складчика нет Telegram.
+          {m.photoNoDelivery}
         </Alert>
       )}
       {photoErr && (
@@ -815,7 +845,7 @@ export default async function KamenPage({
       {/* SK-1: результат правки локации (§5.7). */}
       {locOk && (
         <Alert variant="success" className="mt-4">
-          Локация обновлена.
+          {m.locOk}
         </Alert>
       )}
       {locErr && (
@@ -827,7 +857,7 @@ export default async function KamenPage({
       {/* SK-2: результат ручной пометки «проверить» (пересорт). */}
       {checkOk && (
         <Alert variant="success" className="mt-4">
-          Отметка «проверить» обновлена.
+          {m.checkOk}
         </Alert>
       )}
       {checkErr && (
@@ -839,35 +869,27 @@ export default async function KamenPage({
       {/* A1 (§6.8): результат запроса объёма партнёром. */}
       {leadOk && (
         <Alert variant="success" className="mt-4">
-          Заявка принята — менеджер свяжется с вами.
+          {m.leadOk}
         </Alert>
       )}
       {leadErr && (
         <Alert variant="danger" className="mt-4">
-          {leadErr}
+          {leadErr === "denied"
+            ? c.forbidden
+            : leadErr === "stone"
+              ? m.leadStone
+              : (volumeRequestErrorText(leadErr, locale) ?? leadErr)}
         </Alert>
       )}
       {/* OWN-02: результат правки карточки. */}
       {cardOk && (
         <Alert variant="success" className="mt-4">
-          Карточка обновлена.
+          {m.cardOk}
         </Alert>
       )}
       {cardErr && (
         <Alert variant="danger" className="mt-4">
-          {cardErr === "denied"
-            ? "Карточку правит только владелец."
-            : cardErr === "name_taken"
-              ? "Камень с таким названием уже есть — выберите другое."
-              : cardErr === "name"
-                ? "Укажите название."
-                : cardErr === "rockType"
-                  ? "Укажите породу."
-                  : cardErr === "basePrice"
-                    ? "Укажите цену продажи числом, например 95."
-                    : cardErr === "purchasePrice"
-                      ? "Укажите закупочную цену числом, например 60."
-                      : "Не удалось сохранить карточку — попробуйте ещё раз."}
+          {m.cardErr[cardErr as keyof typeof m.cardErr] ?? m.cardErr.failed}
         </Alert>
       )}
 
@@ -876,7 +898,7 @@ export default async function KamenPage({
       {isOwner && (
         <details className="mt-4 rounded-card border border-line bg-marble p-4">
           <summary className={`${summaryClass} font-semibold text-ink`}>
-            Редактировать карточку
+            {m.editCard}
             <DisclosureChevron />
           </summary>
           <form
@@ -886,7 +908,7 @@ export default async function KamenPage({
             <input type="hidden" name="stoneTypeId" value={st.id} />
             <input type="hidden" name="next" value={`/kamen/${st.id}`} />
             <label className="flex flex-col gap-1 text-sm">
-              <span className="text-xs font-medium text-ink-2">Название</span>
+              <span className="text-xs font-medium text-ink-2">{m.fName}</span>
               <input
                 name="name"
                 defaultValue={st.name}
@@ -896,7 +918,7 @@ export default async function KamenPage({
             </label>
             <div className="flex flex-col gap-3 sm:flex-row">
               <label className="flex flex-1 flex-col gap-1 text-sm">
-                <span className="text-xs font-medium text-ink-2">Порода</span>
+                <span className="text-xs font-medium text-ink-2">{m.fRockType}</span>
                 <input
                   name="rockType"
                   defaultValue={st.rockType}
@@ -905,7 +927,7 @@ export default async function KamenPage({
                 />
               </label>
               <label className="flex flex-1 flex-col gap-1 text-sm">
-                <span className="text-xs font-medium text-ink-2">Цвет</span>
+                <span className="text-xs font-medium text-ink-2">{m.fColor}</span>
                 <input
                   name="color"
                   defaultValue={st.color ?? ""}
@@ -915,7 +937,7 @@ export default async function KamenPage({
             </div>
             <div className="flex flex-col gap-3 sm:flex-row">
               <label className="flex flex-1 flex-col gap-1 text-sm">
-                <span className="text-xs font-medium text-ink-2">Цена продажи (за м²)</span>
+                <span className="text-xs font-medium text-ink-2">{m.fBasePrice}</span>
                 <input
                   name="basePrice"
                   inputMode="decimal"
@@ -925,7 +947,7 @@ export default async function KamenPage({
                 />
               </label>
               <label className="flex flex-1 flex-col gap-1 text-sm">
-                <span className="text-xs font-medium text-ink-2">Закупочная цена (за м²)</span>
+                <span className="text-xs font-medium text-ink-2">{m.fPurchasePrice}</span>
                 <input
                   name="purchasePrice"
                   inputMode="decimal"
@@ -936,7 +958,7 @@ export default async function KamenPage({
               </label>
             </div>
             <label className="flex flex-col gap-1 text-sm">
-              <span className="text-xs font-medium text-ink-2">Описание</span>
+              <span className="text-xs font-medium text-ink-2">{m.fDescription}</span>
               <textarea
                 name="description"
                 defaultValue={st.description ?? ""}
@@ -946,18 +968,18 @@ export default async function KamenPage({
             </label>
             <label className="flex flex-col gap-1 text-sm">
               <span className="text-xs font-medium text-ink-2">
-                Свойства — по строке «ключ: значение»
+                {m.fProperties}
               </span>
               <textarea
                 name="properties"
                 defaultValue={propRows.map(([k, v]) => `${k}: ${v}`).join("\n")}
                 rows={3}
-                placeholder={"finish: полированный\norigin: Турция"}
+                placeholder={m.propertiesPh}
                 className={inputClass}
               />
             </label>
             <Button type="submit" className="w-full sm:w-auto">
-              Сохранить карточку
+              {m.saveCard}
             </Button>
           </form>
         </details>
@@ -966,9 +988,9 @@ export default async function KamenPage({
       {/* §6.7 — публичная QR-ссылка для шоу-рума. Все, кто открыл /kamen, —
           сотрудники (страница за login-gate), поэтому показываем всем им. */}
       <Card className="mt-6">
-        <h2 className="text-base font-semibold text-ink">QR для шоу-рума</h2>
+        <h2 className="text-base font-semibold text-ink">{m.qrTitle}</h2>
         <p className="mt-1 text-sm text-ink-2">
-          Страница для клиента, без остатков и цен.
+          {m.qrBody}
         </p>
         <Link
           href={`/q/${st.qrSlug}`}
@@ -981,26 +1003,26 @@ export default async function KamenPage({
 
       {/* §6.7 «B» — AI-интерьеры камня (генерирует OWNER/MANAGER по фото). */}
       <Card className="mt-6">
-        <h2 className="text-base font-semibold text-ink">Интерьеры (ИИ)</h2>
+        <h2 className="text-base font-semibold text-ink">{m.aiTitle}</h2>
         <p className="mt-1 text-sm text-ink-2">
-          Клиент видит их на QR-странице.
+          {m.aiBody}
         </p>
         {aiOk && (
           <Alert variant="success" className="mt-3">
-            Создано интерьеров: {aiOk}.
+            {m.aiCreated(aiOk)}
           </Alert>
         )}
         {aiErr && (
           <Alert variant="danger" className="mt-3">
             {aiErr === "nophoto"
-              ? "Сначала добавьте хотя бы одно фото камня."
+              ? m.aiErrNoPhoto
               : aiErr === "denied"
-                ? "Интерьеры создают только владелец и менеджер."
+                ? m.aiErrDenied
                 : aiErr.startsWith("failed:")
-                  ? `Не удалось создать интерьеры: ${aiErr.slice(7)}`
+                  ? m.aiErrFailedWith(aiErr.slice(7))
                   : aiErr === "failed"
-                    ? "Не удалось создать интерьеры — попробуйте позже."
-                    : "Не удалось создать интерьеры — попробуйте ещё раз."}
+                    ? m.aiErrFailed
+                    : m.aiErrOther}
           </Alert>
         )}
         {interiors.length > 0 ? (
@@ -1016,7 +1038,7 @@ export default async function KamenPage({
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={`/api/photo/${p.id}`}
-                  alt="Интерьер"
+                  alt={m.interiorAlt}
                   loading="lazy"
                   className="aspect-square w-full rounded-card object-cover"
                 />
@@ -1024,15 +1046,13 @@ export default async function KamenPage({
             ))}
           </div>
         ) : (
-          <p className="mt-3 text-sm text-ink-2">Интерьеров пока нет</p>
+          <p className="mt-3 text-sm text-ink-2">{m.noInteriors}</p>
         )}
         {canGenAI && (
           <form action={generateInteriors} className="mt-3">
             <input type="hidden" name="stoneTypeId" value={st.id} />
             <Button type="submit" variant="secondary" size="sm">
-              {interiors.length > 0
-                ? "Создать заново"
-                : "Создать интерьеры"}
+              {interiors.length > 0 ? m.regenerate : m.generate}
             </Button>
           </form>
         )}
@@ -1040,20 +1060,18 @@ export default async function KamenPage({
 
       {/* ТЗ №20 J (§11.1) — «В интерьере»: фото/рендеры готовых работ. */}
       <Card className="mt-6" id="interior">
-        <h2 className="text-base font-semibold text-ink">В интерьере</h2>
+        <h2 className="text-base font-semibold text-ink">{m.inInterior}</h2>
         <p className="mt-1 text-sm text-ink-2">
-          Фото готовых работ, до {INTERIOR_MAX}. Видны клиенту в каталоге и по QR.
+          {m.inInteriorBody(INTERIOR_MAX)}
         </p>
         {intDel && (
           <Alert variant="success" className="mt-3">
-            Фото удалено.
+            {m.photoDeleted}
           </Alert>
         )}
         {intErr && (
           <Alert variant="danger" className="mt-3">
-            {intErr === "denied"
-              ? "Фото готовых работ загружают только владелец и менеджер."
-              : "Не удалось выполнить — попробуйте ещё раз."}
+            {intErr === "denied" ? m.intErrDenied : m.intErrFailed}
           </Alert>
         )}
         {ownInteriors.length > 0 ? (
@@ -1064,7 +1082,7 @@ export default async function KamenPage({
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
                     src={`/api/photo/${p.id}`}
-                    alt="В интерьере"
+                    alt={m.inInterior}
                     loading="lazy"
                     className="aspect-square w-full rounded-card object-cover"
                   />
@@ -1073,7 +1091,7 @@ export default async function KamenPage({
                   <form action={deleteInteriorPhoto} className="absolute right-1 top-1">
                     <input type="hidden" name="stoneTypeId" value={st.id} />
                     <input type="hidden" name="photoId" value={p.id} />
-                    <Button type="submit" size="sm" variant="danger" aria-label="Удалить фото">
+                    <Button type="submit" size="sm" variant="danger" aria-label={m.deletePhoto}>
                       ✕
                     </Button>
                   </form>
@@ -1082,7 +1100,7 @@ export default async function KamenPage({
             ))}
           </div>
         ) : (
-          <p className="mt-3 text-sm text-ink-2">Фото готовых работ пока нет</p>
+          <p className="mt-3 text-sm text-ink-2">{m.noOwnInteriors}</p>
         )}
         {caps.canUploadInterior && (
           <InteriorUploader stoneTypeId={st.id} remaining={INTERIOR_MAX - ownInteriors.length} />
@@ -1098,8 +1116,8 @@ export default async function KamenPage({
             ? b.patterns.map((p) => ({
                 key: p.id,
                 code: p.code,
-                label: `Узор «${p.description}»`,
-                sub: `партия от ${formatTashkentDate(b.arrivedAt)}`,
+                label: m.patternLabel(p.description),
+                sub: m.batchFrom(formatTashkentDate(b.arrivedAt)),
                 lengthCm: p.lengthMm ?? b.lengthMm,
                 widthCm: p.widthMm ?? b.widthMm,
                 tex: byPattern.get(p.id) ?? null,
@@ -1108,7 +1126,7 @@ export default async function KamenPage({
                 {
                   key: b.id,
                   code: b.code,
-                  label: `Партия от ${formatTashkentDate(b.arrivedAt)}`,
+                  label: m.batchFromCap(formatTashkentDate(b.arrivedAt)),
                   sub: null as string | null,
                   lengthCm: b.lengthMm,
                   widthCm: b.widthMm,
@@ -1121,18 +1139,18 @@ export default async function KamenPage({
         return (
           <Card className="mt-6" id="texture">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base font-semibold text-ink">Текстуры для 3D</h2>
+              <h2 className="text-base font-semibold text-ink">{m.texTitle}</h2>
               {any && (
                 <Link href={`/k/${st.code}/3d`} target="_blank" className={buttonClass("secondary", "sm")}>
-                  Показать в интерьере
+                  {m.showInInterior}
                 </Link>
               )}
             </div>
             <p className="mt-1 text-sm text-ink-2">
-              Фото плиты анфас, без бликов: JPG от 4000 px по длинной стороне.
+              {m.texHint}
             </p>
             {rows.length === 0 ? (
-              <p className="mt-3 text-sm text-ink-2">Партий нет — текстуру не к чему привязать.</p>
+              <p className="mt-3 text-sm text-ink-2">{m.texNoBatches}</p>
             ) : (
               <ul className="mt-3 divide-y divide-line rounded-card border border-line">
                 {rows.map((r) => (
@@ -1140,7 +1158,7 @@ export default async function KamenPage({
                     <div className="min-w-0">
                       <p className="font-medium text-ink">{r.label}</p>
                       <p className="text-xs text-ink-2">
-                        {[r.sub, r.lengthCm && r.widthCm ? `плита ${r.lengthCm} × ${r.widthCm} см` : "размер плиты не указан", r.code]
+                        {[r.sub, r.lengthCm && r.widthCm ? m.texSlabSize(r.lengthCm, r.widthCm) : m.texSlabSizeUnknown, r.code]
                           .filter(Boolean)
                           .join(" · ")}
                       </p>
@@ -1150,17 +1168,17 @@ export default async function KamenPage({
                             {r.tex.widthPx} × {r.tex.heightPx} px · {formatTashkentDate(r.tex.updatedAt)}
                           </span>
                           {r.tex.aspectMismatch && (
-                            <Badge variant="warning">пропорции не совпадают с размером плиты</Badge>
+                            <Badge variant="warning">{m.texAspect}</Badge>
                           )}
                         </p>
                       ) : (
-                        <p className="mt-1 text-xs text-ink-2">Текстуры нет</p>
+                        <p className="mt-1 text-xs text-ink-2">{m.texNone}</p>
                       )}
                     </div>
                     <div className="flex flex-wrap items-start gap-2">
                       {r.tex && caps.canDownloadTexture && (
                         <a href={`/api/texture/${r.code}`} className={buttonClass("ghost", "sm")}>
-                          Скачать ZIP
+                          {m.downloadZip}
                         </a>
                       )}
                       {caps.canUploadTexture && (
@@ -1184,7 +1202,7 @@ export default async function KamenPage({
           b.patterns.length > 0
             ? b.patterns.map((p) => ({
                 key: p.id,
-                label: `Узор «${p.description}»`,
+                label: m.patternLabel(p.description),
                 batchId: "",
                 batchPatternId: p.id,
                 tr: trByPattern.get(p.id) ?? null,
@@ -1192,7 +1210,7 @@ export default async function KamenPage({
             : [
                 {
                   key: b.id,
-                  label: `Партия от ${formatTashkentDate(b.arrivedAt)}`,
+                  label: m.batchFromCap(formatTashkentDate(b.arrivedAt)),
                   batchId: b.id,
                   batchPatternId: "",
                   tr: trByBatch.get(b.id) ?? null,
@@ -1204,18 +1222,18 @@ export default async function KamenPage({
         const trErr = firstParam(sp.trErr);
         return (
           <Card className="mt-6" id="traits">
-            <h2 className="text-base font-semibold text-ink">Признаки для ИИ-поиска</h2>
+            <h2 className="text-base font-semibold text-ink">{m.trTitle}</h2>
             <p className="mt-1 text-sm text-ink-2">
-              ИИ ставит их по фото узора. Ручную правку ИИ не меняет.
+              {m.trBody}
             </p>
             {trOk && (
               <Alert variant="success" className="mt-3">
-                Признаки сохранены.
+                {m.trOk}
               </Alert>
             )}
             {trErr && (
               <Alert variant="danger" className="mt-3">
-                {trErr === "denied" ? "Недостаточно прав для правки признаков." : "Не удалось сохранить признаки — попробуйте ещё раз."}
+                {trErr === "denied" ? m.trDenied : m.trFailed}
               </Alert>
             )}
             <ul className="mt-3 divide-y divide-line rounded-card border border-line">
@@ -1225,10 +1243,10 @@ export default async function KamenPage({
                     {r.label}
                     {r.tr ? (
                       <Badge variant={r.tr.source === "MANUAL" ? "success" : "neutral"}>
-                        {r.tr.source === "MANUAL" ? "поправлено вручную" : "ИИ"}
+                        {r.tr.source === "MANUAL" ? m.trManual : m.trAi}
                       </Badge>
                     ) : (
-                      <Badge variant="warning">ещё не определены</Badge>
+                      <Badge variant="warning">{m.trPending}</Badge>
                     )}
                   </p>
                   {caps.canUploadTexture ? (
@@ -1237,58 +1255,60 @@ export default async function KamenPage({
                       <input type="hidden" name="batchId" value={r.batchId} />
                       <input type="hidden" name="batchPatternId" value={r.batchPatternId} />
                       <label className="flex flex-col gap-1 text-xs text-ink-2">
-                        Цвет
+                        {m.trColor}
                         <select name="color" defaultValue={r.tr?.color ?? ""} className={inputClass}>
                           <option value="">—</option>
-                          {TRAIT_COLORS.map((c) => (
-                            <option key={c} value={c}>
-                              {c}
+                          {TRAIT_COLORS.map((col) => (
+                            <option key={col} value={col}>
+                              {traitColorLabel(col, locale)}
                             </option>
                           ))}
                         </select>
                       </label>
                       <label className="flex flex-col gap-1 text-xs text-ink-2">
-                        Тон
+                        {m.trTone}
                         <select name="tone" defaultValue={r.tr?.tone ?? ""} className={inputClass}>
                           <option value="">—</option>
                           {STONE_TONES.map((x) => (
                             <option key={x} value={x}>
-                              {TONE_RU[x]}
+                              {toneLabel(x, locale)}
                             </option>
                           ))}
                         </select>
                       </label>
                       <label className="flex flex-col gap-1 text-xs text-ink-2">
-                        Рисунок
+                        {m.trPattern}
                         <select name="pattern" defaultValue={r.tr?.pattern ?? ""} className={inputClass}>
                           <option value="">—</option>
                           {STONE_PATTERNS.map((x) => (
                             <option key={x} value={x}>
-                              {PATTERN_RU[x]}
+                              {patternLabel(x, locale)}
                             </option>
                           ))}
                         </select>
                       </label>
                       <label className="flex flex-col gap-1 text-xs text-ink-2">
-                        Прожилки
+                        {m.trVeins}
                         <select name="veinColor" defaultValue={r.tr?.veinColor ?? ""} className={inputClass}>
                           <option value="">—</option>
-                          {TRAIT_COLORS.map((c) => (
-                            <option key={c} value={c}>
-                              {c}
+                          {TRAIT_COLORS.map((col) => (
+                            <option key={col} value={col}>
+                              {traitColorLabel(col, locale)}
                             </option>
                           ))}
                         </select>
                       </label>
                       <Button type="submit" variant="secondary" size="sm" className="col-span-2 sm:col-span-1">
-                        Сохранить
+                        {c.save}
                       </Button>
                     </form>
                   ) : (
                     r.tr && (
                       <p className="mt-1 text-sm text-ink-2">
-                        {[r.tr.color, r.tr.tone ? TONE_RU[r.tr.tone] : null, r.tr.pattern ? PATTERN_RU[r.tr.pattern] : null,
-                          r.tr.veinColor ? `прожилки ${r.tr.veinColor}` : null]
+                        {[r.tr.color ? traitColorLabel(r.tr.color, locale) : null,
+                          r.tr.tone ? toneLabel(r.tr.tone, locale) : null,
+                          r.tr.pattern ? patternLabel(r.tr.pattern, locale) : null,
+                          r.tr.veinColor ? m.trVeinsWith(traitColorLabel(r.tr.veinColor, locale)) : null]
                           .filter(Boolean)
                           .join(" · ")}
                       </p>
@@ -1306,13 +1326,13 @@ export default async function KamenPage({
           canSeeExactRemainder (OWNER/MANAGER/WAREHOUSE). Партнёр/клиент видит
           лишь нейтральный признак «в наличии», без чисел и без локаций. */}
       <Card className="mt-6">
-        <h2 className="text-base font-semibold text-ink">Наличие</h2>
+        <h2 className="text-base font-semibold text-ink">{m.avTitle}</h2>
         {!caps.canSeeExactRemainder ? (
           <p className="mt-1 text-sm text-ink-2">
             {hasStock ? (
-              <span className="font-semibold text-success">В наличии</span>
+              <span className="font-semibold text-success">{m.inStock}</span>
             ) : (
-              <span className="text-ink-2">Нет в наличии</span>
+              <span className="text-ink-2">{m.outOfStock}</span>
             )}
           </p>
         ) : (
@@ -1320,26 +1340,26 @@ export default async function KamenPage({
         <p className="mt-1 text-sm text-ink-2">
           {totalParts.length > 0 ? (
             <>
-              <span className="font-semibold text-success">Свободно:</span>{" "}
+              <span className="font-semibold text-success">{m.freeLabel}</span>{" "}
               {totalParts.join(" · ")}
               {(slabsUnknown && !slabsKnown) ||
               (areaUnknown && !areaKnown) ||
               remainderNegative ? (
-                <NeedsCheckBadge />
+                <NeedsCheckBadge m={m} />
               ) : null}
             </>
           ) : (
-            <span className="text-ink-2">Нет в наличии (по объёму партий)</span>
+            <span className="text-ink-2">{m.outOfStockByVolume}</span>
           )}
         </p>
         {remainderNegative && (
           <p className="mt-1 text-xs text-ink-2">
-            Свободный остаток ушёл в минус — сверьте партии.
+            {m.negative}
           </p>
         )}
         {slabsUnknown && !slabsKnown && (
           <p className="mt-1 text-xs text-ink-2">
-            Количество плит неизвестно — партия учтена только в м².
+            {m.slabsUnknown}
           </p>
         )}
 
@@ -1348,7 +1368,7 @@ export default async function KamenPage({
         {batches.some((x) => x.availableSlabs.length > 0) && (
           <div className="mt-3">
             <h3 className="text-sm font-semibold text-ink-2">
-              Отдельные плиты
+              {m.separateSlabs}
             </h3>
             {/* W1-B — список плит (с фото и правкой места) — по клику. */}
             {(() => {
@@ -1359,7 +1379,7 @@ export default async function KamenPage({
               className="mt-1 text-sm"
               count={all.length}
               summary={[
-                countRu(all.length, "плита", "плиты", "плит"),
+                m.slabsCount(all.length),
                 areas.length > 0
                   ? formatQtyParts(
                       null,
@@ -1377,17 +1397,17 @@ export default async function KamenPage({
                     <span className="font-semibold text-ink">{s.label}</span>
                     <CodeTag code={s.code} />
                     {s.lengthMm !== null && s.widthMm !== null && (
-                      <> · {s.lengthMm}×{s.widthMm} см</>
+                      <> · {s.lengthMm}×{s.widthMm} {c.cm}</>
                     )}
                     {s.areaM2 !== null && (
                       <>
                         {" "}
                         · {s.isAreaEstimated ? "≈" : ""}
-                        {m2Fmt.format(Number(s.areaM2))} м²
+                        {m2Fmt.format(Number(s.areaM2))} {c.m2}
                       </>
                     )}{" "}
                     · {formatLocation(s.block, s.landmark)}
-                    {s.needsCheck && <NeedsCheckBadge />}
+                    {s.needsCheck && <NeedsCheckBadge m={m} />}
                     {caps.canPrintQr && <QrLink codes={[s.code]} />}
                     {/* §6.1 шаг 8: клиент выбрал плиту №N → продажа с preselect.
                         ?slab=<id> — /prodazha server-side tekshiradi (SOLD/чужая
@@ -1397,7 +1417,7 @@ export default async function KamenPage({
                         href={"/prodazha?slab=" + encodeURIComponent(s.id)}
                         className="ml-2 inline-block align-middle text-sm font-medium text-gold-deep hover:underline"
                       >
-                        Купить ({s.label})
+                        {m.buy(s.label)}
                       </Link>
                     )}
                     {/* SK-2: пометку «проверить» переключает только склад. */}
@@ -1407,6 +1427,7 @@ export default async function KamenPage({
                         entityId={s.id}
                         needsCheck={s.needsCheck}
                         backTo={"/kamen/" + id}
+                        m={m}
                       />
                     )}
                     {/* §6.1: фото выделенной плиты (Photo.slabId) — миниатюры под
@@ -1427,7 +1448,7 @@ export default async function KamenPage({
                             >
                               <img
                                 src={"/api/photo/" + ph.id}
-                                alt={"Фото — " + s.label}
+                                alt={m.photoOf(s.label)}
                                 loading="lazy"
                                 className="h-full w-full object-cover"
                               />
@@ -1443,7 +1464,7 @@ export default async function KamenPage({
                       </div>
                     ) : (
                       <span className="ml-2 align-middle text-xs text-ink-2">
-                        без фото
+                        {m.noPhoto}
                       </span>
                     )}
 
@@ -1454,6 +1475,8 @@ export default async function KamenPage({
                         block={s.block}
                         landmark={s.landmark}
                         backTo={"/kamen/" + id}
+                        m={m}
+                        c={c}
                       />
                     )}
                   </li>
@@ -1469,13 +1492,13 @@ export default async function KamenPage({
         {/* Бой и остатки в наличии — как в /poisk. */}
         {availablePieces.length > 0 && (
           <div className="mt-3">
-            <h3 className="text-sm font-semibold text-ink-2">Бой и остатки</h3>
+            <h3 className="text-sm font-semibold text-ink-2">{m.piecesTitle}</h3>
             {/* W1-B — список кусков (с чертежами) — по клику. */}
             <CollapsibleList
               className="mt-1 text-sm"
               count={availablePieces.length}
               summary={[
-                `${availablePieces.length} шт.`,
+                m.pcs(availablePieces.length),
                 availablePieces.some((p) => p.areaM2 !== null)
                   ? formatQtyParts(
                       null,
@@ -1493,18 +1516,18 @@ export default async function KamenPage({
               {availablePieces.map((p) => (
                 <li key={p.id}>
                   <span className="font-semibold text-ink">
-                    {PIECE_KIND_RU[p.kind] ?? p.kind}
+                    {m.pieceKind[p.kind] ?? p.kind}
                   </span>
                   <CodeTag code={p.code} />{" "}
-                  · Габарит {p.boundingLengthMm}×{p.boundingWidthMm} см
+                  · {m.gabarit} {p.boundingLengthMm}×{p.boundingWidthMm} {c.cm}
                   {p.thicknessMm !== null && (
-                    <> · толщина {formatThickness(thicknessToNumber(p.thicknessMm))} см</>
+                    <> · {m.thicknessWord} {formatThickness(thicknessToNumber(p.thicknessMm))} {c.cm}</>
                   )}
                   {p.areaM2 !== null && (
-                    <> · ≈{m2Fmt.format(Number(p.areaM2))} м²</>
+                    <> · ≈{m2Fmt.format(Number(p.areaM2))} {c.m2}</>
                   )}{" "}
                   · {formatLocation(p.block, p.landmark)}
-                  {p.needsCheck && <NeedsCheckBadge />}
+                  {p.needsCheck && <NeedsCheckBadge m={m} />}
                   {caps.canPrintQr && <QrLink codes={[p.code]} />}
                   {/* SK-2: пометку «проверить» переключает только склад. */}
                   {caps.canManageWarehouse && (
@@ -1513,6 +1536,7 @@ export default async function KamenPage({
                       entityId={p.id}
                       needsCheck={p.needsCheck}
                       backTo={"/kamen/" + id}
+                      m={m}
                     />
                   )}
                   {/* AI-чертёж (§5.5): data:image/svg+xml URI. Только <img> —
@@ -1521,7 +1545,7 @@ export default async function KamenPage({
                   {p.drawingUrl && (
                     <img
                       src={p.drawingUrl}
-                      alt="Чертёж (размеры)"
+                      alt={m.drawingAlt}
                       className="mt-1 block w-full max-w-xs rounded-field border border-line"
                     />
                   )}
@@ -1540,47 +1564,39 @@ export default async function KamenPage({
       {caps.canSeeExactRemainder && (
         <Card className="mt-6">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-base font-semibold text-ink">Минимальный остаток</h2>
-            {minLow && <Badge variant="warning">заканчивается</Badge>}
+            <h2 className="text-base font-semibold text-ink">{m.minTitle}</h2>
+            {minLow && <Badge variant="warning">{m.runningLow}</Badge>}
           </div>
           {minThreshold ? (
             <p className="mt-1 text-sm text-ink-2">
-              Порог:{" "}
+              {m.thresholdColon}{" "}
               <span className="tnum font-semibold text-ink">
-                {formatThreshold(minThreshold)}
-                {minThreshold.unit === "SLABS" ? " пл." : ""}
+                {formatThreshold(minThreshold, locale)}
+                {minThreshold.unit === "SLABS" ? m.slabsAbbr : ""}
               </span>
               {minLevel && (
                 <>
                   {" "}
-                  · свободно{" "}
+                  · {m.freeLower}{" "}
                   <span className={"tnum font-semibold " + (minLow ? "text-warning" : "text-ink")}>
-                    {formatStockQty(freeInUnit(minLevel, minThreshold.unit), minThreshold.unit)}
+                    {formatStockQty(freeInUnit(minLevel, minThreshold.unit), minThreshold.unit, locale)}
                   </span>
                 </>
               )}
             </p>
           ) : (
             <p className="mt-1 text-sm text-ink-2">
-              Не задан. Ниже порога владелец получит сообщение в Telegram.
+              {m.minNotSet}
             </p>
           )}
           {minOk && (
             <Alert variant="success" className="mt-3">
-              Минимальный остаток сохранён.
+              {m.minOk}
             </Alert>
           )}
           {minErr && (
             <Alert variant="danger" className="mt-3">
-              {minErr === "denied"
-                ? "Порог задают только владелец и зав. складом."
-                : minErr === "unit"
-                  ? "Выберите единицу: плиты или м²."
-                  : minErr === "qtySlabs"
-                    ? "Укажите число плит целым числом больше нуля, например 10."
-                    : minErr === "qtyArea"
-                      ? "Укажите площадь числом больше нуля, например 25,5."
-                      : "Не удалось сохранить порог — попробуйте ещё раз."}
+              {m.minErr[minErr as keyof typeof m.minErr] ?? m.minErr.failed}
             </Alert>
           )}
           {canSetMin && (
@@ -1591,30 +1607,30 @@ export default async function KamenPage({
               <input type="hidden" name="stoneTypeId" value={st.id} />
               <input type="hidden" name="next" value={`/kamen/${st.id}`} />
               <label htmlFor="minStockQty" className="flex flex-col gap-1 text-sm sm:w-40">
-                <span className="text-xs font-medium text-ink-2">Порог</span>
+                <span className="text-xs font-medium text-ink-2">{m.threshold}</span>
                 <input
                   id="minStockQty"
                   name="minStockQty"
                   inputMode="decimal"
                   defaultValue={minThreshold ? String(minThreshold.qty) : ""}
-                  placeholder="не задан"
+                  placeholder={m.notSetPh}
                   className={inputClass + " tnum"}
                 />
               </label>
               <label htmlFor="minStockUnit" className="flex flex-col gap-1 text-sm sm:w-40">
-                <span className="text-xs font-medium text-ink-2">Единица</span>
+                <span className="text-xs font-medium text-ink-2">{m.unit}</span>
                 <select
                   id="minStockUnit"
                   name="minStockUnit"
                   defaultValue={minThreshold?.unit ?? "SLABS"}
                   className={inputClass}
                 >
-                  <option value="SLABS">плиты</option>
-                  <option value="AREA_M2">м²</option>
+                  <option value="SLABS">{m.unitSlabs}</option>
+                  <option value="AREA_M2">{c.m2}</option>
                 </select>
               </label>
               <Button type="submit" variant="secondary">
-                Сохранить порог
+                {m.saveThreshold}
               </Button>
             </form>
           )}
@@ -1627,28 +1643,26 @@ export default async function KamenPage({
       {caps.canSeePriceHint && (
       <Card className="mt-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-semibold text-ink">Онлайн-каталог</h2>
+          <h2 className="text-base font-semibold text-ink">{m.catTitle}</h2>
           <Badge variant={st.showInCatalog ? "success" : "neutral"}>
-            {st.showInCatalog ? "показывается" : "скрыт"}
+            {st.showInCatalog ? m.catShown : m.catHidden}
           </Badge>
         </div>
         <p className="mt-1 text-sm text-ink-2">
-          В{" "}
+          {m.catBodyPre}{" "}
           <Link href="/katalog" className="font-semibold text-gold-deep underline">
-            каталоге
+            {m.catBodyLink}
           </Link>{" "}
-          камень виден, только если у него есть фото.
+          {m.catBodyPost}
         </p>
         {catOk && (
           <Alert variant="success" className="mt-3">
-            Настройка каталога сохранена.
+            {m.catOk}
           </Alert>
         )}
         {catErr && (
           <Alert variant="danger" className="mt-3">
-            {catErr === "denied"
-              ? "Показ в каталоге меняет только владелец."
-              : "Не удалось сохранить настройку — попробуйте ещё раз."}
+            {catErr === "denied" ? m.catDenied : m.catFailed}
           </Alert>
         )}
         {canToggleCat && (
@@ -1657,7 +1671,7 @@ export default async function KamenPage({
             <input type="hidden" name="next" value={`/kamen/${st.id}`} />
             <input type="hidden" name="show" value={st.showInCatalog ? "0" : "1"} />
             <Button type="submit" variant="secondary">
-              {st.showInCatalog ? "Скрыть из каталога" : "Показывать в каталоге"}
+              {st.showInCatalog ? m.catHide : m.catShow}
             </Button>
           </form>
         )}
@@ -1668,33 +1682,27 @@ export default async function KamenPage({
           сотрудники (canSeePriceHint), меняет только владелец. */}
       {caps.canSeePriceHint && (
         <Card className="mt-4">
-          <h2 className="text-base font-semibold text-ink">Ориентир цены</h2>
+          <h2 className="text-base font-semibold text-ink">{m.hintTitle}</h2>
           <p className="mt-1 text-sm text-ink-2">
             {formatPriceHint(st.priceHintUzsM2, st.priceHintUsdM2) ? (
               <span className="tnum font-semibold text-ink">
                 {formatPriceHint(st.priceHintUzsM2, st.priceHintUsdM2)}
               </span>
             ) : (
-              <span className="text-ink-2">Не задан</span>
+              <span className="text-ink-2">{m.notSet}</span>
             )}
           </p>
           <p className="mt-1 text-sm text-ink-2">
-            Подсказка в продаже, цену менеджер вводит сам.
+            {m.hintBody}
           </p>
           {hintOk && (
             <Alert variant="success" className="mt-3">
-              Ориентир цены сохранён.
+              {m.hintOk}
             </Alert>
           )}
           {hintErr && (
             <Alert variant="danger" className="mt-3">
-              {hintErr === "denied"
-                ? "Ориентир цены задаёт только владелец."
-                : hintErr === "uzs"
-                  ? "Укажите сумму в сумах числом больше нуля, например 450 000."
-                  : hintErr === "usd"
-                    ? "Укажите сумму в долларах числом больше нуля, например 35,5."
-                    : "Не удалось сохранить ориентир — попробуйте ещё раз."}
+              {m.hintErr[hintErr as keyof typeof m.hintErr] ?? m.hintErr.failed}
             </Alert>
           )}
           {canSetHint && (
@@ -1705,29 +1713,29 @@ export default async function KamenPage({
               <input type="hidden" name="stoneTypeId" value={st.id} />
               <input type="hidden" name="next" value={`/kamen/${st.id}`} />
               <label htmlFor="priceHintUzsM2" className="flex flex-col gap-1 text-sm sm:w-44">
-                <span className="text-xs font-medium text-ink-2">сум за м²</span>
+                <span className="text-xs font-medium text-ink-2">{m.uzsPerM2}</span>
                 <input
                   id="priceHintUzsM2"
                   name="priceHintUzsM2"
                   inputMode="decimal"
                   defaultValue={st.priceHintUzsM2 !== null ? String(st.priceHintUzsM2) : ""}
-                  placeholder="не задан"
+                  placeholder={m.notSetPh}
                   className={inputClass + " tnum"}
                 />
               </label>
               <label htmlFor="priceHintUsdM2" className="flex flex-col gap-1 text-sm sm:w-36">
-                <span className="text-xs font-medium text-ink-2">$ за м²</span>
+                <span className="text-xs font-medium text-ink-2">{m.usdPerM2}</span>
                 <input
                   id="priceHintUsdM2"
                   name="priceHintUsdM2"
                   inputMode="decimal"
                   defaultValue={st.priceHintUsdM2 !== null ? String(st.priceHintUsdM2) : ""}
-                  placeholder="не задан"
+                  placeholder={m.notSetPh}
                   className={inputClass + " tnum"}
                 />
               </label>
               <Button type="submit" variant="secondary">
-                Сохранить ориентир
+                {m.saveHint}
               </Button>
             </form>
           )}
@@ -1742,19 +1750,19 @@ export default async function KamenPage({
       {((caps.canSeePrices && basePrice !== null) ||
         (caps.canSeePurchasePrice && purchasePrice !== null)) && (
         <Card className="mt-4">
-          <h2 className="text-base font-semibold text-ink">Цена</h2>
+          <h2 className="text-base font-semibold text-ink">{m.priceTitle}</h2>
           {caps.canSeePrices && basePrice !== null && (
             <p className="mt-1 text-sm text-ink-2">
-              <span className="text-ink-2">Продажная:</span>{" "}
-              {priceFmt.format(basePrice)} за м²
+              <span className="text-ink-2">{m.priceSale}</span>{" "}
+              {priceFmt.format(basePrice)} {m.perM2}
             </p>
           )}
           {/* §5.8: закупочная + маржа — строго под canSeePurchasePrice, поэтому
               менеджер без разрешения (canSeePurchasePrice=false) их НЕ видит. */}
           {caps.canSeePurchasePrice && purchasePrice !== null && (
             <p className="mt-1 text-sm text-ink-2">
-              <span className="text-ink-2">Закупочная:</span>{" "}
-              {priceFmt.format(purchasePrice)} за м²
+              <span className="text-ink-2">{m.pricePurchase}</span>{" "}
+              {priceFmt.format(purchasePrice)} {m.perM2}
             </p>
           )}
           {/* Маржа = продажная − закупочная → раскрывает продажную. Поэтому
@@ -1762,8 +1770,8 @@ export default async function KamenPage({
               маржа не должна утечь базовую цену. */}
           {caps.canSeePrices && caps.canSeePurchasePrice && margin !== null && (
             <p className="mt-1 text-sm text-ink-2">
-              <span className="text-ink-2">Маржа:</span>{" "}
-              {priceFmt.format(margin)} за м²
+              <span className="text-ink-2">{m.priceMargin}</span>{" "}
+              {priceFmt.format(margin)} {m.perM2}
             </p>
           )}
         </Card>
@@ -1772,7 +1780,7 @@ export default async function KamenPage({
       {/* 4. Свойства + описание */}
       {(propRows.length > 0 || st.description) && (
         <Card className="mt-4">
-          <h2 className="text-base font-semibold text-ink">Свойства</h2>
+          <h2 className="text-base font-semibold text-ink">{m.propsTitle}</h2>
           {propRows.length > 0 && (
             <dl className="mt-2 grid grid-cols-1 gap-x-4 gap-y-1 sm:grid-cols-2">
               {propRows.map(([k, v]) => (
@@ -1796,9 +1804,9 @@ export default async function KamenPage({
           скрыта от партнёра/клиента (без canSeeExactRemainder). */}
       {caps.canSeeExactRemainder && (
       <Card className="mt-4">
-        <h2 className="text-base font-semibold text-ink">Локации</h2>
+        <h2 className="text-base font-semibold text-ink">{m.locTitle}</h2>
         {st.batches.length === 0 ? (
-          <p className="mt-2 text-sm text-ink-2">Партий нет.</p>
+          <p className="mt-2 text-sm text-ink-2">{m.noBatches}</p>
         ) : (
           <ul className="mt-2 space-y-3">
             {st.batches.map((b) => (
@@ -1807,9 +1815,9 @@ export default async function KamenPage({
                 className="rounded-card border border-line bg-marble p-3 text-sm"
               >
                 <div className="font-semibold text-ink">
-                  Партия от {formatTashkentDate(b.arrivedAt)}
+                  {m.batchFromCap(formatTashkentDate(b.arrivedAt))}
                   <CodeTag code={b.code} />
-                  {b.needsCheck && <NeedsCheckBadge />}
+                  {b.needsCheck && <NeedsCheckBadge m={m} />}
                   {caps.canPrintQr && <QrLink codes={[b.code]} />}
                   {/* SK-2: пометку «проверить» переключает только склад. */}
                   {caps.canManageWarehouse && (
@@ -1818,16 +1826,17 @@ export default async function KamenPage({
                       entityId={b.id}
                       needsCheck={b.needsCheck}
                       backTo={"/kamen/" + id}
+                      m={m}
                     />
                   )}
                 </div>
                 {(b.lengthMm != null && b.widthMm != null) && (
                   <p className="mt-1 text-ink-2">
-                    Плита: {b.lengthMm}×{b.widthMm}
+                    {m.slabColon} {b.lengthMm}×{b.widthMm}
                     {b.thicknessMm != null
                       ? `×${formatThickness(thicknessToNumber(b.thicknessMm))}`
                       : ""}{" "}
-                    см
+                    {c.cm}
                   </p>
                 )}
                 {/* ТЗ №19 A3 — толщина — ключевой параметр продажи и цены. */}
@@ -1835,12 +1844,12 @@ export default async function KamenPage({
                   ? b.thicknessMm == null
                   : b.patterns.some((p) => p.thicknessMm == null)) && (
                   <p className="mt-1 text-sm font-medium text-warning">
-                    Толщина не указана — укажите её в правке партии
+                    {m.thicknessMissingFix}
                   </p>
                 )}
                 {b.locations.length === 0 ? (
                   // ТЗ №19 E3 — партия без места: складчик не найдёт её по карте.
-                  <p className="mt-1 text-sm font-medium text-warning">локация не указана</p>
+                  <p className="mt-1 text-sm font-medium text-warning">{m.locMissing}</p>
                 ) : (
                   // W1-B — несколько мест партии: строка-сводка, список (и
                   // правка/перенос для склада) — по клику на шеврон.
@@ -1867,13 +1876,13 @@ export default async function KamenPage({
                           >
                             <input type="hidden" name="locationId" value={loc.id} />
                             <input type="hidden" name="next" value={"/kamen/" + id} />
-                            <label className="text-ink-2">Блок</label>
+                            <label className="text-ink-2">{c.locBlock}</label>
                             <input
                               name="block"
                               defaultValue={loc.block}
                               className={inlineInput + " w-16"}
                             />
-                            <label className="text-ink-2">Ориентир</label>
+                            <label className="text-ink-2">{c.locLandmark}</label>
                             <input
                               name="landmark"
                               defaultValue={loc.landmark}
@@ -1882,27 +1891,27 @@ export default async function KamenPage({
                             <input
                               name="note"
                               defaultValue={loc.note ?? ""}
-                              placeholder="примечание"
+                              placeholder={m.notePh}
                               className={inlineInput + " w-32"}
                             />
                             {loc.slabsHere !== null && (
-                              <span className="text-ink-2">~{countRu(loc.slabsHere, "плита", "плиты", "плит")}</span>
+                              <span className="text-ink-2">~{m.slabsCount(loc.slabsHere)}</span>
                             )}
                             {loc.areaHereM2 !== null && (
                               <span className="text-ink-2">
-                                ≈{m2Fmt.format(Number(loc.areaHereM2))} м²
+                                ≈{m2Fmt.format(Number(loc.areaHereM2))} {c.m2}
                               </span>
                             )}
                             <Button type="submit" variant="secondary" size="sm">
-                              Сохранить
+                              {c.save}
                             </Button>
                           </form>
                         ) : (
                           <>
                             {formatLocation(loc.block, loc.landmark)}
-                            {loc.slabsHere !== null && <> · ~{countRu(loc.slabsHere, "плита", "плиты", "плит")}</>}
+                            {loc.slabsHere !== null && <> · ~{m.slabsCount(loc.slabsHere)}</>}
                             {loc.areaHereM2 !== null && (
-                              <> · ≈{m2Fmt.format(Number(loc.areaHereM2))} м²</>
+                              <> · ≈{m2Fmt.format(Number(loc.areaHereM2))} {c.m2}</>
                             )}
                             {loc.note && (
                               <span className="text-ink-2"> ({loc.note})</span>
@@ -1922,6 +1931,8 @@ export default async function KamenPage({
                                 landmark: o.landmark,
                               }))}
                             backTo={"/kamen/" + id}
+                            m={m}
+                            c={c}
                           />
                         )}
                       </li>
@@ -1931,7 +1942,7 @@ export default async function KamenPage({
                 )}
                 {/* SK-1b (1): добавить новую локацию к партии — только склад. */}
                 {caps.canManageWarehouse && (
-                  <AddLocationForm batchId={b.id} backTo={"/kamen/" + id} />
+                  <AddLocationForm batchId={b.id} backTo={"/kamen/" + id} m={m} c={c} />
                 )}
 
                 {/* ТЗ №16 B — общее фото партии. СНАРУЖИ блока узоров: именно
@@ -1941,7 +1952,7 @@ export default async function KamenPage({
                 {b.photos.length > 0 && (
                   <div className="mt-3 border-t border-line pt-3">
                     <p className="mb-2 text-xs font-semibold text-gold-deep">
-                      Фото партии
+                      {m.batchPhotos}
                     </p>
                     <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                       {b.photos.map((ph) => (
@@ -1955,7 +1966,7 @@ export default async function KamenPage({
                             {/* eslint-disable-next-line @next/next/no-img-element */}
                             <img
                               src={"/api/photo/" + ph.id}
-                              alt="Фото партии"
+                              alt={m.batchPhotos}
                               loading="lazy"
                               className="aspect-square w-full rounded-lg object-cover"
                             />
@@ -2011,13 +2022,13 @@ export default async function KamenPage({
                       slabs: clampedById.get(pat.id)?.slabsRemaining ?? null,
                       areaM2: clampedById.get(pat.id)?.areaRemainingM2 ?? null,
                     })),
-                    { qtyPrefix: "свободно" },
+                    { qtyPrefix: m.freeLower },
                   );
                   return (
                   <div className="mt-3 border-t border-line pt-3">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                       <p className="text-xs font-semibold text-gold-deep">
-                        Узоры в партии
+                        {m.patternsInBatch}
                       </p>
                       {/* ТЗ №20 G — пакетная печать: этикетка на каждый узор. */}
                       {caps.canPrintQr && (
@@ -2026,14 +2037,13 @@ export default async function KamenPage({
                           target="_blank"
                           className={buttonClass("secondary", "sm")}
                         >
-                          QR для всех узоров
+                          {m.qrAllPatterns}
                         </Link>
                       )}
                     </div>
                     {unassigned !== 0 && (
                       <p className="mb-2 text-sm text-warning">
-                        Остаток партии и сумма узоров расходятся на {Math.abs(unassigned)} пл. —
-                        сверьте в правке партии.
+                        {m.patternsMismatch(Math.abs(unassigned))}
                       </p>
                     )}
                     {/* W1-B — узоры свёрнуты в строку-сводку; сетка с фото — по
@@ -2056,14 +2066,14 @@ export default async function KamenPage({
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
                                 <img
                                   src={"/api/photo/" + pat.photos[0].id}
-                                  alt={"Узор: " + pat.description}
+                                  alt={m.patternAlt(pat.description)}
                                   loading="lazy"
                                   className="mb-1 aspect-square w-full rounded-lg object-cover"
                                 />
                               </a>
                               {/* TZ §5.3 — дата съёмки узора + «свежесть». */}
                               <p className="mb-1.5 text-[11px] text-ink-2">
-                                Снято {formatTashkentDate(pat.photos[0].takenAt)}
+                                {m.photoTaken(formatTashkentDate(pat.photos[0].takenAt))}
                               </p>
                               {isPhotoStale(
                                 pat.photos[0].takenAt,
@@ -2071,13 +2081,13 @@ export default async function KamenPage({
                                 photoStaleMonths,
                               ) && (
                                 <p className="mb-1.5 text-[11px] font-medium text-gold-deep">
-                                  возможно, переснять
+                                  {m.maybeRetake}
                                 </p>
                               )}
                             </>
                           ) : (
                             <div className="mb-1.5 flex aspect-square w-full items-center justify-center rounded-lg bg-ink/[0.04] text-center text-xs text-ink-2">
-                              фото ожидается
+                              {m.photoExpected}
                             </div>
                           )}
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -2092,9 +2102,9 @@ export default async function KamenPage({
                                 {pat.thicknessMm != null
                                   ? `×${formatThickness(thicknessToNumber(pat.thicknessMm))}`
                                   : ""}{" "}
-                                см
+                                {c.cm}
                                 {/* ТЗ №22 B4 — узор приняли без толщины. */}
-                                {pat.thicknessMm == null ? " · толщина не указана" : ""}
+                                {pat.thicknessMm == null ? ` · ${m.thicknessNotSet}` : ""}
                               </span>
                             )}
                             {/* ТЗ №3 §2 — статус подгруппы (из остатка): узор
@@ -2119,7 +2129,7 @@ export default async function KamenPage({
                                     : "neutral";
                               return (
                                 <Badge variant={variant}>
-                                  {PATTERN_STATUS_RU[st]}
+                                  {m.patternStatus[st]}
                                 </Badge>
                               );
                             })()}
@@ -2132,12 +2142,12 @@ export default async function KamenPage({
                               <>
                                 <p className="tnum text-xs text-ink-2">
                                   {pat.thicknessMm !== null ? (
-                                    <>{formatThickness(thicknessToNumber(pat.thicknessMm))} см · </>
+                                    <>{formatThickness(thicknessToNumber(pat.thicknessMm))} {c.cm} · </>
                                   ) : (
-                                    <>толщина не указана · </>
+                                    <>{m.thicknessNotSet} · </>
                                   )}
-                                  свободно {countRu(clamped.slabsRemaining, "плита", "плиты", "плит")} ·{" "}
-                                  {m2Fmt.format(clamped.areaRemainingM2)} м²
+                                  {m.freeSlabs(clamped.slabsRemaining)} ·{" "}
+                                  {m2Fmt.format(clamped.areaRemainingM2)} {c.m2}
                                 </p>
                                 {ps && (
                                   <p className="text-xs text-ink-2">
@@ -2149,7 +2159,7 @@ export default async function KamenPage({
                           })()}
                           {pat.slabsSold > 0 && (
                             <p className="tnum text-xs text-ink-2">
-                              продано {pat.slabsSold} из {pat.slabsCount}
+                              {m.soldOf(pat.slabsSold, pat.slabsCount)}
                             </p>
                           )}
                         </li>
@@ -2168,9 +2178,9 @@ export default async function KamenPage({
 
       {/* 6. Фото — вечное хранение + дата съёмки и «свежесть» (TZ §5.3) */}
       <Card className="mt-4">
-        <h2 className="text-base font-semibold text-ink">Фото</h2>
+        <h2 className="text-base font-semibold text-ink">{m.photosTitle}</h2>
         {photoItems.length === 0 ? (
-          <p className="mt-2 text-sm text-ink-2">Фото пока нет</p>
+          <p className="mt-2 text-sm text-ink-2">{m.noPhotos}</p>
         ) : (
           <>
             {/* Клиентский лайтбокс: клик по миниатюре → фото во весь экран.
@@ -2184,12 +2194,12 @@ export default async function KamenPage({
       {/* R2: запрос фото — только роли с canRequestPhoto (OWNER/MANAGER). */}
       {caps.canRequestPhoto && st.batches.length > 0 && (
         <Card className="mt-4">
-          <h2 className="text-base font-semibold text-ink">Запросить фото</h2>
+          <h2 className="text-base font-semibold text-ink">{m.requestPhoto}</h2>
           <ul className="mt-2 space-y-2">
             {st.batches.map((b) => (
               <li key={b.id} className="text-sm">
                 <div className="text-ink-2">
-                  Партия от {formatTashkentDate(b.arrivedAt)}
+                  {m.batchFromCap(formatTashkentDate(b.arrivedAt))}
                 </div>
                 {b.locations.length === 0 ? (
                   <form action={requestPhoto} className="mt-1">
@@ -2197,7 +2207,7 @@ export default async function KamenPage({
                     <input type="hidden" name="next" value={"/kamen/" + id} />
                     <Button type="submit" variant="secondary" size="sm">
                       <CameraIcon width={16} height={16} />
-                      Запросить фото
+                      {m.requestPhoto}
                     </Button>
                   </form>
                 ) : (
@@ -2220,7 +2230,7 @@ export default async function KamenPage({
                           </span>
                           <Button type="submit" variant="secondary" size="sm">
                             <CameraIcon width={16} height={16} />
-                            Запросить фото
+                            {m.requestPhoto}
                           </Button>
                         </form>
                       </li>
@@ -2238,42 +2248,42 @@ export default async function KamenPage({
           → Lead(NEW) для менеджера, «ни один интерес не теряется» (§6.8.5). */}
       {caps.requestsRouteToManager && (
         <Card className="mt-4">
-          <h2 className="text-base font-semibold text-ink">Запросить объём</h2>
+          <h2 className="text-base font-semibold text-ink">{m.reqVolTitle}</h2>
           <p className="mt-1 text-sm text-ink-2">
-            Оставьте запрос — менеджер свяжется с вами и подберёт камень под проект.
+            {m.reqVolBody}
           </p>
           <form action={requestLead} className="mt-3 flex flex-col gap-3">
             <input type="hidden" name="stoneTypeId" value={st.id} />
             <input type="hidden" name="next" value={"/kamen/" + id} />
             <div className="flex flex-wrap items-center gap-2">
-              <label className="text-sm text-ink-2">Плиты</label>
+              <label className="text-sm text-ink-2">{m.slabsLabel}</label>
               <input
                 name="requestedSlabs"
                 inputMode="numeric"
-                placeholder="напр. 10"
+                placeholder={m.egSlabs}
                 className={inlineInput + " w-24"}
               />
-              <label className="text-sm text-ink-2">м²</label>
+              <label className="text-sm text-ink-2">{c.m2}</label>
               <input
                 name="requestedAreaM2"
                 inputMode="decimal"
-                placeholder="напр. 12,5"
+                placeholder={m.egArea}
                 className={inlineInput + " w-24"}
               />
             </div>
             <input
               name="contact"
-              placeholder="Ваш контакт (телефон / Telegram)"
+              placeholder={m.contactPh}
               className={inlineInput + " w-full sm:max-w-sm"}
             />
             <textarea
               name="note"
-              placeholder="Комментарий (проект, сроки, пожелания)"
+              placeholder={m.reqNotePh}
               rows={2}
               className={inlineInput + " w-full sm:max-w-sm"}
             />
             <Button type="submit" variant="secondary" size="sm" className="w-full sm:w-auto">
-              Отправить запрос
+              {m.sendRequest}
             </Button>
           </form>
         </Card>

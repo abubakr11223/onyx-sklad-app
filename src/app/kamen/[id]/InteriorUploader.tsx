@@ -6,6 +6,8 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Button from "@/components/ui/Button";
+import { useLocale } from "@/lib/i18n/client";
+import kamen from "@/i18n/kamen";
 import { uploadInteriorPhotos } from "../texture-actions";
 
 const MAX_SIDE = 2560;
@@ -36,6 +38,7 @@ export default function InteriorUploader({
   stoneTypeId: string;
   remaining: number;
 }) {
+  const m = kamen[useLocale()];
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -48,7 +51,7 @@ export default function InteriorUploader({
     const files = [...list].filter((f) => f.type.startsWith("image/"));
     if (files.length === 0) return;
     if (files.length > remaining) {
-      setErr(`Можно добавить ещё ${remaining} фото (всего не больше 10).`);
+      setErr(m.intCanAdd(remaining));
       return;
     }
     setBusy(true);
@@ -83,11 +86,11 @@ export default function InteriorUploader({
         }
       }
       if (saved > 0) {
-        setOk(`Добавлено фото: ${saved}.`);
+        setOk(m.intAdded(saved));
         router.refresh();
       }
     } catch {
-      setErr("Не удалось подготовить фото — попробуйте другой файл.");
+      setErr(m.intPrepFailed);
     } finally {
       setBusy(false);
       if (input.current) input.current.value = "";
@@ -113,7 +116,7 @@ export default function InteriorUploader({
         onClick={() => input.current?.click()}
         className="self-start"
       >
-        {working ? "Загрузка…" : remaining <= 0 ? "Уже 10 фото" : "Добавить фото"}
+        {working ? m.uploading : remaining <= 0 ? m.intFull : m.intAdd}
       </Button>
       {ok && (
         <p role="status" className="text-xs text-success">

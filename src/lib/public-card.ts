@@ -31,6 +31,8 @@ import { loadQrLabels } from "./qr";
 import { reservationListScope } from "./reservations";
 import { loadTexturesForHit } from "./texture-store";
 import { showroomSellHref } from "./showroom-sell-link";
+import type { Locale } from "./i18n/locale";
+import kamen from "@/i18n/kamen";
 
 export type CardViewer = "client" | "partner" | "staff";
 
@@ -259,6 +261,7 @@ export function buildCardView(
   f: CardFacts,
   viewer: CardViewer,
   caps: CardCaps,
+  locale: Locale = "ru",
 ): CardView {
   const base: CardBase = {
     code: f.code,
@@ -278,7 +281,7 @@ export function buildCardView(
   if (viewer === "client") return { viewer, ...base };
   const textureDownloads: TextureDownload[] = f.textures.map((t) => ({
     code: t.code,
-    label: t.detail ? `узор «${t.detail}»` : t.code,
+    label: t.detail ? (kamen[locale] ?? kamen.ru).card.pattern(t.detail) : t.code,
     href: `/api/texture/${encodeURIComponent(t.code)}`,
   }));
   const freeSlabs = Math.max(0, Math.floor(f.free.slabs));
@@ -337,12 +340,14 @@ function formatOf(
   lengthCm: number | null,
   widthCm: number | null,
   thicknessCm: number | null,
+  locale: Locale = "ru",
 ): string | null {
+  const cm = locale === "uz" ? "sm" : "см";
   const parts: string[] = [];
   if (lengthCm != null && widthCm != null) {
-    parts.push(`${formatDim(lengthCm)} × ${formatDim(widthCm)} см`);
+    parts.push(`${formatDim(lengthCm)} × ${formatDim(widthCm)} ${cm}`);
   }
-  if (thicknessCm != null) parts.push(`${formatThickness(thicknessCm)} см`);
+  if (thicknessCm != null) parts.push(`${formatThickness(thicknessCm)} ${cm}`);
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
@@ -429,9 +434,13 @@ export async function loadCardFacts(
     caps: Pick<Capabilities, "canSeeAllReservations">;
     actorId: string | null;
     now?: Date;
+    /** Язык служебных строк сотрудника (партия/узор/бронь); по умолчанию ru. */
+    locale?: Locale;
   },
 ): Promise<CardFacts | null> {
   const now = opts.now ?? new Date();
+  const locale = opts.locale ?? "ru";
+  const lc = (kamen[locale] ?? kamen.ru).card;
   const isStaff = opts.viewer === "staff";
   const { stoneTypeId, batchId, batchPatternId, slabId, pieceId } = hit.ids;
   const scope = scopeWheres(hit);
@@ -632,9 +641,9 @@ export async function loadCardFacts(
       rows.push({
         id: b.id,
         batchId: b.id,
-        label: `партия от ${dateFmt.format(b.arrivedAt)}`,
+        label: lc.batchFrom(dateFmt.format(b.arrivedAt)),
         code: b.code,
-        format: formatOf(b.lengthMm, b.widthMm, toNum(b.thicknessMm)),
+        format: formatOf(b.lengthMm, b.widthMm, toNum(b.thicknessMm), locale),
         freeSlabs: lvl.slabs,
         freeAreaM2: lvl.areaM2,
         heldSlabs: 0,
@@ -649,12 +658,13 @@ export async function loadCardFacts(
       rows.push({
         id: p.id,
         batchId: b.id,
-        label: `узор «${p.description}»`,
+        label: lc.pattern(p.description),
         code: null,
         format: formatOf(
           p.lengthMm ?? b.lengthMm,
           p.widthMm ?? b.widthMm,
           p.thicknessMm ?? toNum(b.thicknessMm),
+          locale,
         ),
         freeSlabs: p.availableSlabs,
         freeAreaM2: p.availableAreaM2,
@@ -683,15 +693,15 @@ export async function loadCardFacts(
       const qa = toNum(r.qtyAreaM2);
       const what =
         r.targetType === "SLAB"
-          ? "плита"
+          ? lc.slab
           : r.targetType === "PIECE"
-            ? "кусок"
+            ? lc.piece
             : [
-                r.qtySlabs ? `${r.qtySlabs} пл.` : null,
-                qa ? `${m2Fmt.format(qa)} м²` : null,
+                r.qtySlabs ? lc.slabsAbbr(r.qtySlabs) : null,
+                qa ? `${m2Fmt.format(qa)} ${locale === "uz" ? "m²" : "м²"}` : null,
               ]
                 .filter(Boolean)
-                .join(" / ") || "объём";
+                .join(" / ") || lc.volume;
       return {
         id: r.id,
         customerName: r.customerName,
