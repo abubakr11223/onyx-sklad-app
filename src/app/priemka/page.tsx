@@ -10,7 +10,10 @@ import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
 import IntakeForm from "./IntakeForm";
 import BatchList, { type BatchListItem } from "./BatchList";
-import { thicknessToNumber } from "@/lib/dimensions";
+import Link from "next/link";
+import { buttonClass } from "@/components/ui/Button";
+import { formatArea2, thicknessToNumber } from "@/lib/dimensions";
+import { qrPrintHref } from "@/lib/qr";
 import { getLocale } from "@/lib/i18n/server";
 import priemka from "@/i18n/priemka";
 import common from "@/i18n/common";
@@ -113,13 +116,34 @@ export default async function PriemkaPage({
   const slabs = first(sp.slabs);
   const area = first(sp.area);
   const slabsN = slabs !== undefined ? Number.parseInt(slabs, 10) : NaN;
+  // W7-A B10 — площадь в баннере с запятой (как в форме): 179.2 → «179,20».
+  const areaN = area !== undefined ? Number(area) : NaN;
   const qty = [
     Number.isFinite(slabsN) && c.slabs(slabsN),
-    area && `${area} ${c.m2}`,
+    Number.isFinite(areaN) && areaN > 0 && `${formatArea2(areaN)} ${c.m2}`,
   ]
     .filter(Boolean)
     .join(" / ");
   const changeN = first(sp.n);
+
+  // W7-A — после приёмки: «Открыть камень» (/kamen/[вид]) и «Печать QR»
+  // (/qr/print — этикетка партии, а у партии с узорами — по этикетке на узор).
+  const acceptedBatchId = ok ? first(sp.batch) : undefined;
+  const accepted = acceptedBatchId
+    ? await db.batch.findUnique({
+        where: { id: acceptedBatchId },
+        select: {
+          code: true,
+          stoneTypeId: true,
+          patterns: { orderBy: { createdAt: "asc" }, select: { code: true } },
+        },
+      })
+    : null;
+  const acceptedQrCodes = accepted
+    ? accepted.patterns.length > 0
+      ? accepted.patterns.map((p) => p.code)
+      : [accepted.code]
+    : [];
 
   const today = todayTashkentISO();
 
@@ -160,6 +184,28 @@ export default async function PriemkaPage({
             <Badge variant="neutral" className="ml-2 align-middle">
               {qty}
             </Badge>
+          )}
+          {accepted && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Link
+                href={`/kamen/${accepted.stoneTypeId}`}
+                className={buttonClass("secondary", "sm")}
+              >
+                {m.openStone}
+              </Link>
+              {caps.canPrintQr && (
+                <Link
+                  href={qrPrintHref(
+                    acceptedQrCodes,
+                    acceptedQrCodes.length > 1 ? "a4" : "label",
+                  )}
+                  target="_blank"
+                  className={buttonClass("secondary", "sm")}
+                >
+                  {m.printQr}
+                </Link>
+              )}
+            </div>
           )}
         </Alert>
       )}

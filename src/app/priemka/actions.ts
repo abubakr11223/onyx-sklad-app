@@ -313,7 +313,12 @@ export async function submitIntake(
   // ТЗ №20 K (§12.1) — признаки узоров по новым фото: после ответа, в фоне.
   scheduleTraitsRefresh([summary.batchId]);
 
-  const params = new URLSearchParams({ ok: "1", stone: summary.stoneName });
+  // W7-A — id партии: баннер успеха ведёт в карточку камня и к печати QR.
+  const params = new URLSearchParams({
+    ok: "1",
+    stone: summary.stoneName,
+    batch: summary.batchId,
+  });
   if (data.slabsTotal !== null) params.set("slabs", String(data.slabsTotal));
   if (data.areaTotalM2 !== null) params.set("area", String(data.areaTotalM2));
   redirect(`/priemka?${params.toString()}`);

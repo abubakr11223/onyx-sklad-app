@@ -15,6 +15,8 @@ const ru = {
   metaTitle: "Приёмка партии — Onyx",
   title: "Приёмка партии",
   accepted: "Партия принята",
+  openStone: "Открыть камень",
+  printQr: "Печать QR",
   updated: "Партия обновлена",
   changedFields: (n: string) => `Изменено полей: ${n}`,
 
@@ -47,6 +49,7 @@ const ru = {
   recalcLower: "пересчитать",
   manualLine: (auto: string) => `Изменено вручную. По размерам выходит ${auto} м² ·`,
   recalc: "Пересчитать",
+  canFixByHand: "можно поправить вручную",
 
   // Форма приёмки (IntakeForm).
   checkData: "Проверьте данные",
@@ -73,29 +76,34 @@ const ru = {
   length: "Длина",
   width: "Ширина",
   thickness: "Толщина",
-  thicknessPlaceholder: "2 или 1,8",
+  thicknessPlaceholder: "1,8",
   quantity: "Количество",
   sumOfPatterns: "Сумма узоров ниже.",
   slabsFromPatterns: "Плит (из узоров)",
   areaFromPatterns: "Площадь, м² (из узоров)",
   slabsLabel: "Плит",
   area: "Площадь",
-  multiPatterns: "В партии несколько узоров / толщин",
+  multiPatterns: "Разные размеры, узоры или толщины",
   homogeneousHint: "Для однородной партии оставьте выключенным.",
   pattern: (n: number) => `Узор ${n}`,
+  slabsShort: (n: number) => `${n} пл.`,
   remove: "Убрать",
   patternDesc: "Описание узора",
   patternDescPlaceholder: "светлый с прожилками",
   patternPhoto: "Фото узора",
   patternPhotoHint: "Без фото придёт фотозапрос в Telegram.",
-  addPattern: "+ Добавить узор",
+  addPhoto: "+ Фото",
+  hidePhoto: "Скрыть фото",
+  addPattern: "+ Ещё узор",
   patternsTotal: "Итого по узорам",
+  totalLine: (slabs: number, area: string) => `Всего: ${slabs} пл. · ${area} м²`,
   locations: "Локации",
   locationsHint: "Куда разгрузили. Мест может быть несколько.",
   location: (n: number) => `Локация ${n}`,
   whatHere: "Что здесь",
   wholeArrival: "весь приход",
-  patternOption: (n: number, desc: string) => `Узор ${n}${desc ? ` — ${desc}` : ""}`,
+  patternOption: (n: number, size: string, desc: string) =>
+    `Узор ${n}${size ? ` · ${size}` : ""}${desc ? ` — ${desc}` : ""}`,
   wholeHere: "Пусто — здесь весь приход",
   fromPattern: (n: number) => `Из узора: ${n} пл.`,
   slabsHere: "Плит здесь",
@@ -128,6 +136,8 @@ const ru = {
   freeLabel: "Свободно:",
   inHolds: (slabs: number, area: string) => ` (в брони и образцах: ${slabs} пл. / ${area} м²)`,
   ownerOnlyQty: "Количество меняет только владелец.",
+  warehouseCanEdit:
+    "Вы можете менять размеры, толщину, описание, фото и места. Количество меняет только владелец.",
   slabsPlural: "Плиты",
   slabsPluralFromPatterns: "Плиты (из узоров)",
   notLess: (n: number) => `Не меньше ${n}`,
@@ -207,7 +217,7 @@ const ru = {
       `Узор «${desc}»: разложено ${placed} плит, а в узоре только ${total}`,
     slabsNotPlaced: (placed: number, total: number) =>
       `Разложено ${placed} из ${total} плит — разложите остальные по локациям`,
-    areaMismatch: (placed: string, total: number) =>
+    areaMismatch: (placed: string, total: string) =>
       `По локациям ${placed} м², а в партии ${total} м² — исправьте площадь по локациям`,
   },
 
@@ -226,13 +236,15 @@ const ru = {
     ownerPatternQty: "Менять количество в узоре может только владелец",
     patSlabsFloor: (desc: string, n: number) =>
       `Узор «${desc}»: нельзя меньше ${n} плит (уже продано)`,
-    patAreaFloor: (desc: string, area: number) =>
+    patAreaFloor: (desc: string, area: string) =>
       `Узор «${desc}»: нельзя меньше ${area} м² (уже продано)`,
+    patAreaHeld: (desc: string, area: string, used: string) =>
+      `Узор «${desc}»: по размеру выходит ${area} м², а продано или забронировано ${used} м² — так нельзя`,
     locNotInBatch: "Локация не принадлежит этой партии — обновите страницу",
     locPatternNotInBatch: "Узор в строке локации не принадлежит этой партии",
     slabsSumMismatch: (sum: number, total: number) =>
       `Разложено ${sum} из ${total} плит — суммы по локациям должны сойтись`,
-    areaSumMismatch: (sum: string, total: number) =>
+    areaSumMismatch: (sum: string, total: string) =>
       `По локациям ${sum} м², а в партии ${total} м² — суммы должны сойтись`,
     lenWidthPair: "Длина и ширина — оба пусто или оба целые см > 0",
     patternNotInBatchPhoto: "Узор не принадлежит этой партии (фото)",
@@ -258,6 +270,8 @@ const uz: typeof ru = {
   metaTitle: "Partiya qabuli — Onyx",
   title: "Partiya qabuli",
   accepted: "Partiya qabul qilindi",
+  openStone: "Toshni ochish",
+  printQr: "QR chop etish",
   updated: "Partiya yangilandi",
   changedFields: (n: string) => `O‘zgargan maydonlar: ${n}`,
 
@@ -287,6 +301,7 @@ const uz: typeof ru = {
   recalcLower: "qayta hisoblash",
   manualLine: (auto: string) => `Qo‘lda o‘zgartirildi. O‘lchamlar bo‘yicha ${auto} m² chiqadi ·`,
   recalc: "Qayta hisoblash",
+  canFixByHand: "qo‘lda tuzatsa bo‘ladi",
 
   checkData: "Ma’lumotlarni tekshiring",
   offline: "Aloqa yo‘q. Ma’lumotlar saqlandi — aloqa paydo bo‘lganda «Partiyani qabul qilish»ni bosing.",
@@ -319,22 +334,27 @@ const uz: typeof ru = {
   areaFromPatterns: "Maydon, m² (naqshlardan)",
   slabsLabel: "Plitalar",
   area: "Maydon",
-  multiPatterns: "Partiyada bir nechta naqsh / qalinlik",
+  multiPatterns: "Har xil o‘lcham, naqsh yoki qalinlik",
   homogeneousHint: "Bir xil partiya uchun o‘chiq qoldiring.",
-  pattern: (n: number) => `Naqsh ${n}`,
+  pattern: (n: number) => `${n}-naqsh`,
+  slabsShort: (n: number) => `${n} plita`,
   remove: "Olib tashlash",
   patternDesc: "Naqsh tavsifi",
   patternDescPlaceholder: "och, tomirli",
   patternPhoto: "Naqsh fotosi",
   patternPhotoHint: "Foto bo‘lmasa, Telegramga foto so‘rov keladi.",
-  addPattern: "+ Naqsh qo‘shish",
+  addPhoto: "+ Foto",
+  hidePhoto: "Fotoni yashirish",
+  addPattern: "+ Yana naqsh",
   patternsTotal: "Naqshlar bo‘yicha jami",
+  totalLine: (slabs: number, area: string) => `Jami: ${slabs} plita · ${area} m²`,
   locations: "Joylar",
   locationsHint: "Qayerga tushirildi. Joylar bir nechta bo‘lishi mumkin.",
   location: (n: number) => `Joy ${n}`,
   whatHere: "Bu yerda nima",
   wholeArrival: "butun kirim",
-  patternOption: (n: number, desc: string) => `Naqsh ${n}${desc ? ` — ${desc}` : ""}`,
+  patternOption: (n: number, size: string, desc: string) =>
+    `${n}-naqsh${size ? ` · ${size}` : ""}${desc ? ` — ${desc}` : ""}`,
   wholeHere: "Bo‘sh — bu yerda butun kirim",
   fromPattern: (n: number) => `Naqshdan: ${n} plita`,
   slabsHere: "Bu yerda plitalar",
@@ -366,6 +386,8 @@ const uz: typeof ru = {
   freeLabel: "Bo‘sh:",
   inHolds: (slabs: number, area: string) => ` (bron va namunalarda: ${slabs} plita / ${area} m²)`,
   ownerOnlyQty: "Miqdorni faqat egasi o‘zgartiradi.",
+  warehouseCanEdit:
+    "Siz o‘lcham, qalinlik, tavsif, foto va joylarni o‘zgartira olasiz. Miqdorni faqat egasi o‘zgartiradi.",
   slabsPlural: "Plitalar",
   slabsPluralFromPatterns: "Plitalar (naqshlardan)",
   notLess: (n: number) => `Kamida ${n}`,
@@ -442,7 +464,7 @@ const uz: typeof ru = {
       `«${desc}» naqshi: ${placed} plita joylashtirildi, naqshda esa faqat ${total}`,
     slabsNotPlaced: (placed: number, total: number) =>
       `${placed} / ${total} plita joylashtirildi — qolganlarini joylarga taqsimlang`,
-    areaMismatch: (placed: string, total: number) =>
+    areaMismatch: (placed: string, total: string) =>
       `Joylar bo‘yicha ${placed} m², partiyada esa ${total} m² — joylar bo‘yicha maydonni tuzating`,
   },
 
@@ -461,13 +483,15 @@ const uz: typeof ru = {
     ownerPatternQty: "Naqshdagi miqdorni faqat egasi o‘zgartira oladi",
     patSlabsFloor: (desc: string, n: number) =>
       `«${desc}» naqshi: ${n} plitadan kam bo‘lmaydi (allaqachon sotilgan)`,
-    patAreaFloor: (desc: string, area: number) =>
+    patAreaFloor: (desc: string, area: string) =>
       `«${desc}» naqshi: ${area} m² dan kam bo‘lmaydi (allaqachon sotilgan)`,
+    patAreaHeld: (desc: string, area: string, used: string) =>
+      `«${desc}» naqshi: o‘lcham bo‘yicha ${area} m² chiqadi, sotilgan yoki bron qilingan esa ${used} m² — bunday bo‘lmaydi`,
     locNotInBatch: "Joy bu partiyaga tegishli emas — sahifani yangilang",
     locPatternNotInBatch: "Joy qatoridagi naqsh bu partiyaga tegishli emas",
     slabsSumMismatch: (sum: number, total: number) =>
       `${sum} / ${total} plita joylashtirildi — joylar bo‘yicha yig‘indilar mos kelishi kerak`,
-    areaSumMismatch: (sum: string, total: number) =>
+    areaSumMismatch: (sum: string, total: string) =>
       `Joylar bo‘yicha ${sum} m², partiyada esa ${total} m² — yig‘indilar mos kelishi kerak`,
     lenWidthPair: "Uzunlik va eni — ikkalasi bo‘sh yoki ikkalasi butun sm > 0",
     patternNotInBatchPhoto: "Naqsh bu partiyaga tegishli emas (foto)",

@@ -12,15 +12,21 @@
 // приёмке). Строки существующих локаций несут hidden locId — сервер правит их
 // НА МЕСТЕ, а не пересоздаёт: так переживают привязка узора и фотозапросы.
 
-import { useActionState, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import { submitBatchEdit, type BatchEditFormState } from "./edit-actions";
 import Button, { buttonClass } from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import Field, { inputClass } from "@/components/ui/Field";
 import Alert from "@/components/ui/Alert";
-import { batchEditErrorItems } from "./intake-form-errors";
+import { orderedErrorMessages } from "@/lib/form-errors";
 import WarehouseLocationSelect from "@/components/WarehouseLocationSelect";
-import { autoAreaM2Text, formatArea2 } from "@/lib/dimensions";
+import {
+  autoAreaM2Text,
+  formatArea2,
+  formatThickness,
+  parseThicknessCm,
+  shareAreaM2,
+} from "@/lib/dimensions";
 import AreaHint from "./AreaHint";
 import { useLocale } from "@/lib/i18n/client";
 import priemka from "@/i18n/priemka";
@@ -92,6 +98,24 @@ function nArea(v: number | null | undefined): string {
   return String(v).replace(".", ",");
 }
 
+/** Число из поля формы («12,5» → 12.5); NaN — пусто/мусор. */
+function num(raw: string): number {
+  return Number.parseFloat((raw ?? "").replace(",", "."));
+}
+
+/** «280×160» (без единицы) — для заголовка узора и «Что здесь»; "" — не введено. */
+function sizeText(l: string, w: string): string {
+  const a = l.trim();
+  const b = w.trim();
+  return /^\d+$/.test(a) && /^\d+$/.test(b) ? `${a}×${b}` : "";
+}
+
+/** Стоит ли м² строки локации на авто: пусто в БД или совпало с долей. */
+function isAutoLocArea(stored: number | null, auto: number | null): boolean {
+  if (stored === null) return true;
+  return auto !== null && Math.abs(stored - auto) < 0.0011;
+}
+
 /** Контролируемые значения одной строки локации. */
 type LocRow = {
   /** React-key строки (стабилен при добавлении/удалении). */
@@ -101,6 +125,7 @@ type LocRow = {
   block: string;
   landmark: string;
   slabsHere: string;
+  /** W7-A B6 — то, что ввели руками; "" = авто (плит здесь × м² плиты). */
   areaHereM2: string;
   /** «Что здесь»: id узора; "" = весь приход. */
   pattern: string;
@@ -114,10 +139,22 @@ type PatRow = {
   lengthMm: string;
   widthMm: string;
   slabsCount: string;
+  /** У владельца — то, что ввели руками ("" = авто); у склада — как в БД. */
   areaM2: string;
   /** ТЗ №22 — "1" вручную, "" авто. */
   areaManual: string;
 };
+
+/** Поля узора по порядку в карточке: ключ ошибки → id DOM-элемента. */
+const PAT_FIELDS = [
+  ["desc", "patDesc"],
+  ["th", "patTh"],
+  ["len", "patLen"],
+  ["wid", "patWid"],
+  ["slabs", "patSlabs"],
+  ["area", "patArea"],
+  ["photo", "patPhoto"],
+] as const;
 
 export default function BatchEditForm(props: EditBatchProps) {
   const [state, action, pending] = useActionState(submitBatchEdit, initial);
@@ -125,14 +162,25 @@ export default function BatchEditForm(props: EditBatchProps) {
   const m = priemka[locale];
   const c = common[locale];
   const e = state.errors;
+  const bannerRef = useRef<HTMLDivElement>(null);
+
+  // ТЗ №22 — «Авто»: м² = плит × длина × ширина (пока все три заданы); правит
+  // количество только владелец. W7-A B1 — в поле площади только то, что ввёл
+  // человек; авто-число — подсказкой (placeholder). Иначе очищенное поле тут
+  // же заполнялось расчётом обратно.
+  const autoOn = props.canEditQuantity;
+  const batchAutoInit =
+    autoOn &&
+    !props.areaManual &&
+    autoAreaM2Text(n(props.lengthMm), n(props.widthMm), n(props.slabsTotal)) !== "";
 
   const [vals, setVals] = useState(() => ({
     slabsTotal: n(props.slabsTotal),
-    areaTotalM2: nArea(props.areaTotalM2),
-    areaManual: props.areaManual ? "1" : "",
+    areaTotalM2: batchAutoInit ? "" : nArea(props.areaTotalM2),
+    areaManual: batchAutoInit ? "" : "1",
     lengthMm: n(props.lengthMm),
     widthMm: n(props.widthMm),
-    thicknessMm: n(props.thicknessMm),
+    thicknessMm: nArea(props.thicknessMm), // «1,8» — с запятой, как вводят
     arrivedAt: props.arrivedAtIso,
     supplierNote: props.supplierNote ?? "",
   }));
@@ -141,31 +189,53 @@ export default function BatchEditForm(props: EditBatchProps) {
       setVals((v) => ({ ...v, [key]: ev.target.value }));
 
   const [patRows, setPatRows] = useState<PatRow[]>(() =>
-    props.patterns.map((p) => ({
-      id: p.id,
-      description: p.description,
-      thicknessMm: n(p.thicknessMm),
-      lengthMm: n(p.lengthMm),
-      widthMm: n(p.widthMm),
-      slabsCount: n(p.slabsCount),
-      areaM2: nArea(p.areaM2),
-      areaManual: p.areaManual ? "1" : "",
-    })),
+    props.patterns.map((p) => {
+      const auto =
+        autoOn &&
+        !p.areaManual &&
+        autoAreaM2Text(n(p.lengthMm), n(p.widthMm), n(p.slabsCount)) !== "";
+      return {
+        id: p.id,
+        description: p.description,
+        thicknessMm: nArea(p.thicknessMm),
+        lengthMm: n(p.lengthMm),
+        widthMm: n(p.widthMm),
+        slabsCount: n(p.slabsCount),
+        areaM2: auto ? "" : nArea(p.areaM2),
+        areaManual: auto ? "" : "1",
+      };
+    }),
   );
-  // ТЗ №22 — «Авто»: м² = плит × длина × ширина (пока все три заданы); правит
-  // количество только владелец — у остальных площадь показывается как есть.
-  const autoOn = props.canEditQuantity;
-  const patAreaOf = (r: PatRow): string => {
-    if (!autoOn || r.areaManual === "1") return r.areaM2;
-    return autoAreaM2Text(r.lengthMm, r.widthMm, r.slabsCount);
+
+  /**
+   * м² узора, как их сохранит сервер. Владелец: «Вручную» — введённое, «Авто» —
+   * плит × размер. Склад (W7-A B3): количество не правит, но размер — да; у
+   * авто-узора новый размер сразу пересчитывает м² (те же плиты).
+   */
+  const patAreaOf = (r: PatRow, i: number): string => {
+    if (autoOn) {
+      return r.areaManual === "1"
+        ? r.areaM2
+        : autoAreaM2Text(r.lengthMm, r.widthMm, r.slabsCount);
+    }
+    const p = props.patterns[i];
+    if (
+      p &&
+      !p.areaManual &&
+      (r.lengthMm.trim() !== n(p.lengthMm) || r.widthMm.trim() !== n(p.widthMm))
+    ) {
+      const a = autoAreaM2Text(r.lengthMm, r.widthMm, n(p.slabsCount));
+      if (a !== "") return a;
+    }
+    return r.areaM2;
   };
   // ТЗ №19 §D — у партии с узорами «Плиты / Площадь» = Σ узоров (только
   // чтение; сервер считает итог сам — applyBatchEdit). Без узоров — как было.
   const hasPatterns = props.patterns.length > 0;
   const patSum = patRows.reduce(
-    (acc, r) => {
+    (acc, r, i) => {
       const sc = Number.parseInt(r.slabsCount, 10);
-      const ar = Number.parseFloat(patAreaOf(r).replace(",", "."));
+      const ar = num(patAreaOf(r, i));
       return {
         slabs: acc.slabs + (Number.isFinite(sc) ? sc : 0),
         area: acc.area + (Number.isFinite(ar) ? ar : 0),
@@ -175,13 +245,31 @@ export default function BatchEditForm(props: EditBatchProps) {
   );
   const shownSlabsTotal = hasPatterns ? String(patSum.slabs) : vals.slabsTotal;
   const batchAreaManual = !autoOn || vals.areaManual === "1";
+  const batchAutoText = autoAreaM2Text(vals.lengthMm, vals.widthMm, vals.slabsTotal);
+  // Склад: авто-площадь однородной партии следует за новым размером (B3).
+  const warehouseBatchArea = (() => {
+    if (autoOn || hasPatterns || props.areaManual) return vals.areaTotalM2;
+    const sizeChanged =
+      vals.lengthMm.trim() !== n(props.lengthMm) ||
+      vals.widthMm.trim() !== n(props.widthMm);
+    if (!sizeChanged) return vals.areaTotalM2;
+    return autoAreaM2Text(vals.lengthMm, vals.widthMm, n(props.slabsTotal)) || vals.areaTotalM2;
+  })();
+  /** Значение в поле площади партии (у владельца-«Авто» — пусто). */
   const shownAreaTotal = hasPatterns
     ? patSum.area > 0
       ? formatArea2(patSum.area)
       : ""
-    : batchAreaManual
-      ? vals.areaTotalM2
-      : autoAreaM2Text(vals.lengthMm, vals.widthMm, vals.slabsTotal);
+    : autoOn
+      ? batchAreaManual
+        ? vals.areaTotalM2
+        : ""
+      : warehouseBatchArea;
+  /** Площадь партии, как её сохранит сервер (для авто-м² локаций). */
+  const effAreaTotal = hasPatterns
+    ? patSum.area
+    : num(autoOn && !batchAreaManual ? batchAutoText : warehouseBatchArea);
+
   const setPatArea = (idx: number) => (ev: React.ChangeEvent<HTMLInputElement>) => {
     const v = ev.target.value;
     setPatRows((rows) =>
@@ -202,6 +290,9 @@ export default function BatchEditForm(props: EditBatchProps) {
         rows.map((r, i) => (i === idx ? { ...r, [key]: ev.target.value } : r)),
       );
 
+  // W7-A — фото узора свёрнуто в «+ Фото» (карточка узора короче).
+  const [photoOpen, setPhotoOpen] = useState<Record<string, boolean>>({});
+
   const emptyLocRow = (key: number): LocRow => ({
     key,
     id: null,
@@ -212,15 +303,30 @@ export default function BatchEditForm(props: EditBatchProps) {
     pattern: "",
   });
   const [locRows, setLocRows] = useState<LocRow[]>(() => {
-    const rows = props.locations.map((l, i) => ({
-      key: i,
-      id: l.id,
-      block: l.block,
-      landmark: l.landmark,
-      slabsHere: n(l.slabsHere),
-      areaHereM2: nArea(l.areaHereM2),
-      pattern: l.batchPatternId ?? "",
-    }));
+    const rows = props.locations.map((l, i) => {
+      // W7-A B6 — м² строки, совпадающие с долей по плитам, — «авто» (пусто,
+      // число подсказкой): поменяли плиты здесь или размер — м² следуют.
+      let auto: number | null = null;
+      if (l.slabsHere !== null) {
+        const p = l.batchPatternId
+          ? props.patterns.find((x) => x.id === l.batchPatternId)
+          : undefined;
+        if (p) auto = shareAreaM2(p.areaM2, p.slabsCount, l.slabsHere);
+        else if (!hasPatterns) {
+          auto = shareAreaM2(props.areaTotalM2, props.slabsTotal, l.slabsHere);
+        }
+      }
+      const autoRow = l.slabsHere !== null && isAutoLocArea(l.areaHereM2, auto);
+      return {
+        key: i,
+        id: l.id,
+        block: l.block,
+        landmark: l.landmark,
+        slabsHere: n(l.slabsHere),
+        areaHereM2: autoRow ? "" : nArea(l.areaHereM2),
+        pattern: l.batchPatternId ?? "",
+      };
+    });
     return rows.length > 0 ? rows : [emptyLocRow(0)];
   });
   const nextLocKey = useRef(Math.max(1, props.locations.length));
@@ -229,6 +335,83 @@ export default function BatchEditForm(props: EditBatchProps) {
       setLocRows((rows) =>
         rows.map((r, i) => (i === idx ? { ...r, [key]: value } : r)),
       );
+
+  /** W7-A B6 — авто-м² строки локации (то же, что подставит сервер). */
+  const autoLocArea = (loc: LocRow): number | null => {
+    const sh = Number.parseInt(loc.slabsHere, 10);
+    if (!Number.isFinite(sh)) return null;
+    if (loc.pattern) {
+      const i = patRows.findIndex((r) => r.id === loc.pattern);
+      if (i < 0) return null;
+      const r = patRows[i];
+      return shareAreaM2(num(patAreaOf(r, i)), Number.parseInt(r.slabsCount, 10), sh);
+    }
+    if (hasPatterns) return null;
+    return shareAreaM2(effAreaTotal, Number.parseInt(vals.slabsTotal, 10), sh);
+  };
+
+  // ── W7-A B5/B7 — ошибки: у своего поля, в баннере — в порядке экрана с
+  // номером узора/локации; после ответа сервера — фокус на первое поле.
+  const errorOrder = (): Array<[string, string]> => {
+    const order: Array<[string, string]> = [
+      ["lengthMm", "lengthMm"],
+      ["widthMm", "widthMm"],
+      ["thicknessMm", "thicknessMm"],
+      ["slabsTotal", "slabsTotal"],
+      ["areaTotalM2", "areaTotalM2"],
+      ["arrivedAt", "arrivedAt"],
+      ["patterns", "patDesc-0"],
+    ];
+    for (let i = 0; i < patRows.length; i++) {
+      for (const [k, dom] of PAT_FIELDS) order.push([`pat-${i}-${k}`, `${dom}-${i}`]);
+    }
+    order.push(["locations", "locBlock-0"]);
+    for (let i = 0; i < locRows.length; i++) {
+      order.push([`loc-${i}`, `locBlock-${i}`]);
+      order.push([`loc-${i}-slabs`, `locSlabs-${i}`]);
+      order.push([`loc-${i}-area`, `locArea-${i}`]);
+    }
+    return order;
+  };
+
+  const bannerMessages = (errs: Record<string, string | undefined>): string[] => {
+    const labelled: Record<string, string> = {};
+    for (const [k, msg] of Object.entries(errs)) {
+      if (!msg) continue;
+      const pm = /^pat-(\d+)-/.exec(k);
+      const lm = /^loc-(\d+)(?:-|$)/.exec(k);
+      labelled[k] = pm
+        ? `${m.pattern(Number(pm[1]) + 1)}: ${msg}`
+        : lm
+          ? `${m.location(Number(lm[1]) + 1)}: ${msg}`
+          : msg;
+    }
+    // Сервер дублирует ошибку поля в form — без номера она повторилась бы.
+    if (
+      labelled.form &&
+      Object.entries(errs).some(([k, msg]) => k !== "form" && msg === errs.form)
+    ) {
+      delete labelled.form;
+    }
+    return orderedErrorMessages(labelled, ["form", ...errorOrder().map(([k]) => k)]);
+  };
+
+  useEffect(() => {
+    const errs = state.errors;
+    if (Object.keys(errs).length === 0) return;
+    const hit = errorOrder().find(([k]) => errs[k]);
+    const el =
+      (hit ? document.getElementById(hit[1]) : null) ?? bannerRef.current;
+    if (!el) return;
+    // Поле — в центр экрана: снизу его не закрывает липкая кнопка «Сохранить».
+    el.scrollIntoView?.({ block: "center" });
+    if (el !== bannerRef.current) el.focus({ preventScroll: true });
+    // Только на новый ответ сервера, не на каждый ввод.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state]);
+
+  const photoInputClass =
+    "block w-full rounded-card border border-dashed border-line-strong bg-marble p-3 text-sm text-ink-2 file:mr-3 file:rounded-field file:border file:border-line-strong file:bg-marble file:px-3 file:py-2 file:text-sm file:font-medium file:text-ink hover:file:bg-stone-100";
 
   return (
     <form action={action} className="flex flex-col gap-6">
@@ -269,20 +452,22 @@ export default function BatchEditForm(props: EditBatchProps) {
 
 
       {(() => {
-        const banner = batchEditErrorItems(e);
+        const banner = bannerMessages(e);
         if (banner.length === 0) return null;
         return (
-          <Alert variant="danger" title={m.checkData}>
-            {banner.length === 1 ? (
-              <p className="text-base font-semibold">{banner[0]}</p>
-            ) : (
-              <ul className="list-disc space-y-1 pl-4 text-sm">
-                {banner.map((msg) => (
-                  <li key={msg}>{msg}</li>
-                ))}
-              </ul>
-            )}
-          </Alert>
+          <div ref={bannerRef} tabIndex={-1} className="scroll-mt-4 outline-none">
+            <Alert variant="danger" title={m.checkData}>
+              {banner.length === 1 ? (
+                <p className="text-base font-semibold">{banner[0]}</p>
+              ) : (
+                <ul className="list-disc space-y-1 pl-4 text-sm">
+                  {banner.map((msg) => (
+                    <li key={msg}>{msg}</li>
+                  ))}
+                </ul>
+              )}
+            </Alert>
+          </div>
         );
       })()}
 
@@ -310,8 +495,9 @@ export default function BatchEditForm(props: EditBatchProps) {
           </p>
         )}
         {!props.canEditQuantity && (
+          // W7-A — склад сразу видит, что ему можно менять.
           <p className="mt-1 text-sm font-medium text-amber">
-            {m.ownerOnlyQty}
+            {m.warehouseCanEdit}
           </p>
         )}
       </Alert>
@@ -354,6 +540,7 @@ export default function BatchEditForm(props: EditBatchProps) {
             }
             suffix={c.cm}
             inputMode="decimal"
+            placeholder={m.thicknessPlaceholder}
             value={vals.thicknessMm}
             onChange={setVal("thicknessMm")}
             error={e.thicknessMm}
@@ -392,7 +579,7 @@ export default function BatchEditForm(props: EditBatchProps) {
             label={hasPatterns ? m.areaFromPatterns : m.areaM2}
             inputMode="decimal"
             value={shownAreaTotal}
-            placeholder={hasPatterns ? undefined : m.auto}
+            placeholder={hasPatterns ? undefined : batchAutoText || m.auto}
             onChange={(ev) => {
               // ТЗ №22 A3 — ввели руками → «Вручную»; очистили → «Авто».
               const v = ev.target.value;
@@ -476,7 +663,7 @@ export default function BatchEditForm(props: EditBatchProps) {
               accept="image/*"
               capture="environment"
               multiple
-              className="block w-full rounded-card border border-dashed border-line-strong bg-marble p-3 text-sm text-ink-2 file:mr-3 file:rounded-field file:border file:border-line-strong file:bg-marble file:px-3 file:py-2 file:text-sm file:font-medium file:text-ink hover:file:bg-stone-100"
+              className={photoInputClass}
             />
             <p className="text-xs text-ink-2">
               {props.batchPhotos.length > 0
@@ -490,234 +677,325 @@ export default function BatchEditForm(props: EditBatchProps) {
       {props.patterns.length > 0 && (
         <Card>
           <h2 className="mb-3 text-base font-semibold text-ink">{m.patternsSub}</h2>
-          <div className="flex flex-col gap-4">
-            {props.patterns.map((p, i) => (
-              <div
-                key={p.id}
-                className="rounded-card border border-line p-3"
-              >
-                <input type="hidden" name="patId" value={p.id} />
-                <Field
-                  id={`patDesc-${i}`}
-                  name="patDesc"
-                  label={m.description}
-                  placeholder={`Узор ${i + 1}`}
-                  value={patRows[i]?.description ?? ""}
-                  onChange={setPat(i, "description")}
-                  error={e[`pat-${i}-desc`]}
-                />
-                <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {e.patterns && (
+            <p className="mb-3 text-sm font-medium text-carnelian">{e.patterns}</p>
+          )}
+          <div className="flex flex-col gap-3">
+            {props.patterns.map((p, i) => {
+              const r = patRows[i];
+              if (!r) return null;
+              // W7-A — заголовок узора говорит, что в нём: размер, толщина, плиты.
+              const th = parseThicknessCm(r.thicknessMm);
+              const sc = Number.parseInt(r.slabsCount, 10);
+              const heading = [
+                m.pattern(i + 1),
+                sizeText(r.lengthMm, r.widthMm),
+                typeof th === "number" ? `${formatThickness(th)} ${c.cm}` : "",
+                Number.isFinite(sc) && sc > 0 ? m.slabsShort(sc) : "",
+              ]
+                .filter(Boolean)
+                .join(" · ");
+              const shownArea = patAreaOf(r, i);
+              const ownerAuto = autoOn && r.areaManual !== "1";
+              const open = photoOpen[p.id] === true || Boolean(e[`pat-${i}-photo`]);
+              return (
+                <div
+                  key={p.id}
+                  className="rounded-card border border-line bg-marble p-3"
+                >
+                  <input type="hidden" name="patId" value={p.id} />
+                  <p className="tnum mb-2 text-base font-semibold text-ink">{heading}</p>
                   <Field
-                    id={`patTh-${i}`}
-                    name="patThickness"
-                    label={m.thickShort}
-                    inputMode="decimal"
-                    value={patRows[i]?.thicknessMm ?? ""}
-                    onChange={setPat(i, "thicknessMm")}
-                    error={e[`pat-${i}-th`]}
+                    id={`patDesc-${i}`}
+                    name="patDesc"
+                    label={m.description}
+                    placeholder={m.pattern(i + 1)}
+                    value={r.description}
+                    onChange={setPat(i, "description")}
+                    error={e[`pat-${i}-desc`]}
                   />
-                  <Field
-                    id={`patLen-${i}`}
-                    name="patLength"
-                    label={m.length} suffix={c.cm}
-                    inputMode="numeric"
-                    value={patRows[i]?.lengthMm ?? ""}
-                    onChange={setPat(i, "lengthMm")}
-                    error={e[`pat-${i}-len`]}
-                  />
-                  <Field
-                    id={`patWid-${i}`}
-                    name="patWidth"
-                    label={m.width} suffix={c.cm}
-                    inputMode="numeric"
-                    value={patRows[i]?.widthMm ?? ""}
-                    onChange={setPat(i, "widthMm")}
-                    error={e[`pat-${i}-wid`]}
-                  />
-                  <Field
-                    id={`patSlabs-${i}`}
-                    name="patSlabs"
-                    label={m.slabsSold(p.slabsSold)}
-                    inputMode="numeric"
-                    value={patRows[i]?.slabsCount ?? ""}
-                    onChange={setPat(i, "slabsCount")}
-                    readOnly={!props.canEditQuantity}
-                    error={e[`pat-${i}-slabs`]}
-                  />
-                  <div className="flex flex-col gap-1">
-                    <Field
-                      id={`patArea-${i}`}
-                      name="patArea"
-                      label={m.m2Sold(p.areaSoldM2)}
-                      inputMode="decimal"
-                      placeholder={m.auto}
-                      value={patRows[i] ? patAreaOf(patRows[i]) : ""}
-                      onChange={setPatArea(i)}
-                      readOnly={!props.canEditQuantity}
-                      error={e[`pat-${i}-area`]}
-                    />
-                    {autoOn && patRows[i] && (
-                      <>
-                        <input
-                          type="hidden"
-                          name="patAreaManual"
-                          value={patRows[i].areaManual === "1" ? "1" : "0"}
-                        />
-                        <AreaHint
-                          compact
-                          slabs={patRows[i].slabsCount}
-                          lengthCm={patRows[i].lengthMm}
-                          widthCm={patRows[i].widthMm}
-                          manual={patRows[i].areaManual === "1"}
-                          value={patRows[i].areaM2}
-                          onRecalc={() => resetPatArea(i)}
-                        />
-                      </>
-                    )}
+                  {/* W7-A — компактно: размер и толщина одной строкой, плиты и
+                      м² — следующей (на ≥sm — всё в одну строку). */}
+                  <div className="mt-3 grid grid-cols-6 gap-3 sm:grid-cols-5">
+                    <div className="col-span-2 sm:col-span-1">
+                      <Field
+                        id={`patTh-${i}`}
+                        name="patThickness"
+                        label={m.thickShort}
+                        inputMode="decimal"
+                        placeholder={m.thicknessPlaceholder}
+                        value={r.thicknessMm}
+                        onChange={setPat(i, "thicknessMm")}
+                        error={e[`pat-${i}-th`]}
+                      />
+                    </div>
+                    <div className="col-span-2 sm:col-span-1">
+                      <Field
+                        id={`patLen-${i}`}
+                        name="patLength"
+                        label={`${m.length}, ${c.cm}`}
+                        inputMode="numeric"
+                        value={r.lengthMm}
+                        onChange={setPat(i, "lengthMm")}
+                        error={e[`pat-${i}-len`]}
+                      />
+                    </div>
+                    <div className="col-span-2 sm:col-span-1">
+                      <Field
+                        id={`patWid-${i}`}
+                        name="patWidth"
+                        label={`${m.width}, ${c.cm}`}
+                        inputMode="numeric"
+                        value={r.widthMm}
+                        onChange={setPat(i, "widthMm")}
+                        error={e[`pat-${i}-wid`]}
+                      />
+                    </div>
+                    <div className="col-span-3 sm:col-span-1">
+                      <Field
+                        id={`patSlabs-${i}`}
+                        name="patSlabs"
+                        label={m.slabsSold(p.slabsSold)}
+                        inputMode="numeric"
+                        value={r.slabsCount}
+                        onChange={setPat(i, "slabsCount")}
+                        readOnly={!props.canEditQuantity}
+                        error={e[`pat-${i}-slabs`]}
+                      />
+                    </div>
+                    <div className="col-span-3 flex flex-col gap-1 sm:col-span-1">
+                      <Field
+                        id={`patArea-${i}`}
+                        name="patArea"
+                        label={m.m2Sold(p.areaSoldM2)}
+                        inputMode="decimal"
+                        // W7-A B1 — у владельца пусто = авто, расчёт подсказкой;
+                        // у склада — м² как сохранятся (с пересчётом по размеру).
+                        placeholder={
+                          ownerAuto
+                            ? autoAreaM2Text(r.lengthMm, r.widthMm, r.slabsCount) || m.auto
+                            : m.auto
+                        }
+                        value={ownerAuto ? "" : shownArea}
+                        onChange={setPatArea(i)}
+                        readOnly={!props.canEditQuantity}
+                        error={e[`pat-${i}-area`]}
+                      />
+                      {autoOn && (
+                        <>
+                          <input
+                            type="hidden"
+                            name="patAreaManual"
+                            value={r.areaManual === "1" ? "1" : "0"}
+                          />
+                          <AreaHint
+                            compact
+                            slabs={r.slabsCount}
+                            lengthCm={r.lengthMm}
+                            widthCm={r.widthMm}
+                            manual={r.areaManual === "1"}
+                            value={r.areaM2}
+                            onRecalc={() => resetPatArea(i)}
+                          />
+                        </>
+                      )}
+                      {!autoOn && !p.areaManual && (
+                        <span className="text-xs text-ink-2">{m.auto}</span>
+                      )}
+                    </div>
+                  </div>
+                  {/* ТЗ №14 §3 — фото узора: тот же SAMPLE+batchPatternId путь,
+                      что приёмка. W7-A — свёрнуто в «+ Фото»; сами input'ы есть
+                      всегда (скрыты): patPhoto — параллельный массив с patId. */}
+                  <div className="mt-2 flex flex-col gap-1.5">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-expanded={open}
+                        aria-controls={`patPhotoBox-${i}`}
+                        onClick={() =>
+                          setPhotoOpen((o) => ({ ...o, [p.id]: !open }))
+                        }
+                      >
+                        {open ? m.hidePhoto : m.addPhoto}
+                      </Button>
+                      {p.photoId ? (
+                        <span className="text-sm text-ink-2">
+                          {m.now}{" "}
+                          <a
+                            href={`/api/photo/${p.photoId}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex min-h-11 items-center font-medium text-honey-ink underline md:min-h-0"
+                          >
+                            {m.open}
+                          </a>
+                        </span>
+                      ) : (
+                        <span className="text-sm text-ink-2">{m.noPhotoYet}</span>
+                      )}
+                    </div>
+                    <div
+                      id={`patPhotoBox-${i}`}
+                      className={open ? "flex flex-col gap-1.5" : "hidden"}
+                    >
+                      <label htmlFor={`patPhoto-${i}`} className="sr-only">
+                        {m.patternPhoto}
+                      </label>
+                      <input
+                        id={`patPhoto-${i}`}
+                        name="patPhoto"
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        className={photoInputClass}
+                        aria-invalid={e[`pat-${i}-photo`] ? true : undefined}
+                      />
+                      {e[`pat-${i}-photo`] && (
+                        <p className="text-sm font-medium text-carnelian">
+                          {e[`pat-${i}-photo`]}
+                        </p>
+                      )}
+                      {p.photoId && (
+                        <label className="mt-1 flex min-h-11 items-center gap-2 text-sm text-ink">
+                          <input
+                            type="checkbox"
+                            name={`patPhotoClear-${p.id}`}
+                            value="1"
+                            className="h-5 w-5 accent-ink"
+                          />
+                          {m.removePatternPhoto}
+                        </label>
+                      )}
+                      <p className="text-xs text-ink-2">
+                        {m.oldPhotoArchive}
+                      </p>
+                    </div>
                   </div>
                 </div>
-                {/* ТЗ №14 §3 — фото узора: тот же SAMPLE+batchPatternId путь, что приёмка. */}
-                <div className="mt-3 flex flex-col gap-1.5">
-                  <p className="text-sm font-semibold text-ink">{m.patternPhoto}</p>
-                  {p.photoId ? (
-                    <p className="text-sm text-ink-2">
-                      {m.now}{" "}
-                      <a
-                        href={`/api/photo/${p.photoId}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex min-h-11 items-center font-medium text-honey-ink underline md:min-h-0"
-                      >
-                        {m.open}
-                      </a>
-                    </p>
-                  ) : (
-                    <p className="text-sm text-ink-2">{m.noPhotoYet}</p>
-                  )}
-                  <input
-                    id={`patPhoto-${i}`}
-                    name="patPhoto"
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    className="block w-full rounded-card border border-dashed border-line-strong bg-marble p-3 text-sm text-ink-2 file:mr-3 file:rounded-field file:border file:border-line-strong file:bg-marble file:px-3 file:py-2 file:text-sm file:font-medium file:text-ink hover:file:bg-stone-100"
-                    aria-invalid={e[`pat-${i}-photo`] ? true : undefined}
-                  />
-                  {e[`pat-${i}-photo`] && (
-                    <p className="text-sm font-medium text-carnelian">
-                      {e[`pat-${i}-photo`]}
-                    </p>
-                  )}
-                  {p.photoId && (
-                    <label className="mt-1 flex min-h-11 items-center gap-2 text-sm text-ink">
-                      <input
-                        type="checkbox"
-                        name={`patPhotoClear-${p.id}`}
-                        value="1"
-                        className="h-5 w-5 accent-ink"
-                      />
-                      {m.removePatternPhoto}
-                    </label>
-                  )}
-                  <p className="text-xs text-ink-2">
-                    {m.oldPhotoArchive}
-                  </p>
-                </div>
-              </div>
-            ))}
+              );
+            })}
+            {/* W7-A — живой итог: сколько всего плит и м² в партии. */}
+            <p
+              className="tnum rounded-card border border-line bg-stone-100 px-3 py-2 text-sm font-semibold text-ink"
+              aria-live="polite"
+            >
+              {m.totalLine(patSum.slabs, formatArea2(patSum.area))}
+            </p>
           </div>
         </Card>
       )}
 
       <Card>
         <h2 className="mb-3 text-base font-semibold text-ink">{m.locations}</h2>
+        {e.locations && (
+          <p className="mb-3 text-sm font-medium text-carnelian">{e.locations}</p>
+        )}
         <div className="flex flex-col gap-4">
-          {locRows.map((loc, i) => (
-            <div
-              key={loc.key}
-              className="rounded-card border border-line p-3"
-            >
-              <div className="mb-2 flex items-center justify-between">
-                <span className="text-base font-semibold text-ink">
-                  {m.location(i + 1)}
-                </span>
-                {locRows.length > 1 && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() =>
-                      setLocRows((rows) => rows.filter((_, ri) => ri !== i))
-                    }
-                    className="text-carnelian hover:bg-carnelian-bg"
-                  >
-                    {m.remove}
-                  </Button>
-                )}
-              </div>
-              {/* id существующей строки — сервер правит её на месте (фотозапросы
-                  и «Что здесь» переживают правку); пусто = новая строка. */}
-              <input type="hidden" name="locId" value={loc.id ?? ""} />
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {/* ТЗ №17 §6 — локация только из карты склада (см. приёмку). */}
-                <WarehouseLocationSelect
-                  blocks={props.blocks}
-                  index={i}
-                  block={loc.block}
-                  landmark={loc.landmark}
-                  onBlockChange={(v) => {
-                    setLocRows((rows) =>
-                      rows.map((r, ri) =>
-                        ri === i ? { ...r, block: v, landmark: "" } : r,
-                      ),
-                    );
-                  }}
-                  onLandmarkChange={setLoc(i, "landmark")}
-                  blockError={e[`loc-${i}`]}
-                />
-                {/* ТЗ №18 §3 — «Что здесь»: какой узор лежит в этом месте.
-                    Тот же селект, что в приёмке: список по описанию узора. */}
-                {props.patterns.length > 0 && (
-                  <div className="col-span-2 sm:col-span-4">
-                    <Field id={`locPattern-${i}`} label={m.whatHere}>
-                      <select
-                        id={`locPattern-${i}`}
-                        name="locPattern"
-                        value={loc.pattern}
-                        onChange={(ev) => setLoc(i, "pattern")(ev.target.value)}
-                        className={inputClass}
-                      >
-                        <option value="">{m.wholeArrival}</option>
-                        {patRows.map((p, pidx) => {
-                          const desc = p.description.trim();
-                          return (
-                            <option key={p.id} value={p.id}>
-                              {m.patternOption(pidx + 1, desc)}
-                            </option>
-                          );
-                        })}
-                      </select>
-                    </Field>
+          {locRows.map((loc, i) => {
+            const autoA = autoLocArea(loc);
+            return (
+              <div
+                key={loc.key}
+                className="rounded-card border border-line p-3"
+              >
+                <div className="mb-2 flex items-center justify-between">
+                  <span className="text-base font-semibold text-ink">
+                    {m.location(i + 1)}
+                  </span>
+                  {locRows.length > 1 && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() =>
+                        setLocRows((rows) => rows.filter((_, ri) => ri !== i))
+                      }
+                      className="text-carnelian hover:bg-carnelian-bg"
+                    >
+                      {m.remove}
+                    </Button>
+                  )}
+                </div>
+                {/* id существующей строки — сервер правит её на месте (фотозапросы
+                    и «Что здесь» переживают правку); пусто = новая строка. */}
+                <input type="hidden" name="locId" value={loc.id ?? ""} />
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                  {/* ТЗ №17 §6 — локация только из карты склада (см. приёмку).
+                      W7-A B11 — на телефоне по одному в строке: «— выберите
+                      блок —» в половину ширины 390 px обрезался. */}
+                  <div className="col-span-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <WarehouseLocationSelect
+                      blocks={props.blocks}
+                      index={i}
+                      block={loc.block}
+                      landmark={loc.landmark}
+                      onBlockChange={(v) => {
+                        setLocRows((rows) =>
+                          rows.map((r, ri) =>
+                            ri === i ? { ...r, block: v, landmark: "" } : r,
+                          ),
+                        );
+                      }}
+                      onLandmarkChange={setLoc(i, "landmark")}
+                      blockError={e[`loc-${i}`]}
+                    />
                   </div>
-                )}
-                <Field
-                  id={`locSlabs-${i}`}
-                  name="locSlabs"
-                  label={m.slabsHere}
-                  inputMode="numeric"
-                  value={loc.slabsHere}
-                  onChange={(ev) => setLoc(i, "slabsHere")(ev.target.value)}
-                />
-                <Field
-                  id={`locArea-${i}`}
-                  name="locArea"
-                  label={m.m2Here}
-                  inputMode="decimal"
-                  value={loc.areaHereM2}
-                  onChange={(ev) => setLoc(i, "areaHereM2")(ev.target.value)}
-                />
+                  {/* ТЗ №18 §3 — «Что здесь»: какой узор лежит в этом месте.
+                      Тот же селект, что в приёмке: номер, размер, описание. */}
+                  {props.patterns.length > 0 && (
+                    <div className="col-span-2 sm:col-span-4">
+                      <Field id={`locPattern-${i}`} label={m.whatHere}>
+                        <select
+                          id={`locPattern-${i}`}
+                          name="locPattern"
+                          value={loc.pattern}
+                          onChange={(ev) => setLoc(i, "pattern")(ev.target.value)}
+                          className={inputClass}
+                        >
+                          <option value="">{m.wholeArrival}</option>
+                          {patRows.map((p, pidx) => (
+                            <option key={p.id} value={p.id}>
+                              {m.patternOption(
+                                pidx + 1,
+                                sizeText(p.lengthMm, p.widthMm),
+                                // «Узор N» — описание по умолчанию: дважды не пишем.
+                                p.description.trim() === m.pattern(pidx + 1) ||
+                                  p.description.trim() === `Узор ${pidx + 1}`
+                                  ? ""
+                                  : p.description.trim(),
+                              )}
+                            </option>
+                          ))}
+                        </select>
+                      </Field>
+                    </div>
+                  )}
+                  <Field
+                    id={`locSlabs-${i}`}
+                    name="locSlabs"
+                    label={m.slabsHere}
+                    inputMode="numeric"
+                    value={loc.slabsHere}
+                    onChange={(ev) => setLoc(i, "slabsHere")(ev.target.value)}
+                    error={e[`loc-${i}-slabs`]}
+                  />
+                  <Field
+                    id={`locArea-${i}`}
+                    name="locArea"
+                    label={m.m2Here}
+                    inputMode="decimal"
+                    // W7-A B6 — пусто = авто (плит здесь × м² плиты узора или
+                    // партии); число видно подсказкой, руками — можно.
+                    placeholder={autoA === null ? undefined : formatArea2(autoA)}
+                    value={loc.areaHereM2}
+                    onChange={(ev) => setLoc(i, "areaHereM2")(ev.target.value)}
+                    error={e[`loc-${i}-area`]}
+                  />
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
         <Button
           type="button"

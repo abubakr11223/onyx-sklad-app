@@ -27,9 +27,15 @@ import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import Field, { inputClass } from "@/components/ui/Field";
 import Alert from "@/components/ui/Alert";
-import { intakeErrorItems } from "./intake-form-errors";
+import { orderedErrorMessages } from "@/lib/form-errors";
 import WarehouseLocationSelect from "@/components/WarehouseLocationSelect";
-import { autoAreaM2Text, formatArea2 } from "@/lib/dimensions";
+import {
+  autoAreaM2Text,
+  formatArea2,
+  formatThickness,
+  parseThicknessCm,
+  shareAreaM2,
+} from "@/lib/dimensions";
 import AreaHint from "./AreaHint";
 import { MAX_BATCH_PHOTOS } from "@/lib/photos";
 import { useLocale } from "@/lib/i18n/client";
@@ -118,6 +124,28 @@ function patAreaOf(p: PatValues): string {
     ? (p.areaM2 ?? "")
     : autoAreaM2Text(p.lengthMm, p.widthMm, p.slabs);
 }
+
+/** «280×160» (без единицы) — для заголовка узора и «Что здесь»; "" — не введено. */
+function patSizeText(p: PatValues | undefined): string {
+  const l = (p?.lengthMm ?? "").trim();
+  const w = (p?.widthMm ?? "").trim();
+  return /^\d+$/.test(l) && /^\d+$/.test(w) ? `${l}×${w}` : "";
+}
+
+/** Число из поля формы («12,5» → 12.5); NaN — пусто/мусор. */
+function num(raw: string): number {
+  return Number.parseFloat((raw ?? "").replace(",", "."));
+}
+
+/** Поля узора по порядку в карточке — для фокуса и порядка баннера. */
+const PAT_FIELDS = [
+  ["description", "patDescription"],
+  ["length", "patLength"],
+  ["width", "patWidth"],
+  ["thickness", "patThickness"],
+  ["slabs", "patSlabs"],
+  ["area", "patArea"],
+] as const;
 
 // Ошибка-ключ локации → id DOM-элемента строки (для перевода фокуса).
 const LOC_FIELD_ID: Record<keyof LocValues, (i: number) => string> = {
@@ -423,11 +451,24 @@ export default function IntakeForm({
   const resetPatArea = (id: number) =>
     setPats((m) => ({ ...m, [id]: { ...m[id], areaM2: "", areaManual: "" } }));
 
+  // W7-A — «+ Ещё узор» берёт толщину и размер предыдущего узора (чаще всего
+  // они те же); плиты, описание и фото — свои у каждого узора.
   const addPat = () => {
     const id = nextPatId.current++;
+    const prev = pats[patRowIds[patRowIds.length - 1]];
     setPatRowIds((ids) => [...ids, id]);
-    setPats((m) => ({ ...m, [id]: emptyPat() }));
+    setPats((m) => ({
+      ...m,
+      [id]: {
+        ...emptyPat(),
+        thicknessMm: prev?.thicknessMm ?? "",
+        lengthMm: prev?.lengthMm ?? "",
+        widthMm: prev?.widthMm ?? "",
+      },
+    }));
   };
+  // W7-A — фото узора свёрнуто в кнопку «+ Фото» (карточка узора короче).
+  const [photoOpen, setPhotoOpen] = useState<Record<number, boolean>>({});
   const removePat = (id: number) => {
     if (patRowIds.length <= 1) return;
     setPatRowIds((ids) => ids.filter((x) => x !== id));
@@ -563,6 +604,7 @@ export default function IntakeForm({
   });
 
   // Первое проблемное поле (в порядке формы) → id DOM-элемента для фокуса.
+  // W7-A B7 — порядок как на экране: партия → узоры → локации → детали.
   const firstErrorFieldId = (errs: IntakeErrors): string | null => {
     const simple = [
       "stoneTypeId",
@@ -579,30 +621,29 @@ export default function IntakeForm({
     ];
     for (const k of simple) if (errs[k]) return k;
     if (errs.quantity) return "slabsTotal";
+    // ТЗ №3 — узоры.
+    if (errs.patternsTotals || errs.patterns || errs.patternsSum) {
+      return patRowIds.length > 0 ? "patDescription-0" : "slabsTotal";
+    }
+    for (let i = 0; i < patRowIds.length; i++) {
+      for (const [key, dom] of PAT_FIELDS) {
+        if (errs[`pattern-${i}-${key}`]) return `${dom}-${i}`;
+      }
+    }
+    if (errs.locations) return "locBlock-0";
     for (let i = 0; i < rowIds.length; i++) {
-      for (const s of [
+      for (const f of [
         "block",
         "landmark",
         "pattern",
         "slabsHere",
         "areaHereM2",
       ] as const) {
-        if (errs[`loc-${i}-${s}`]) return LOC_FIELD_ID[s](i);
+        if (errs[`loc-${i}-${f}`]) return LOC_FIELD_ID[f](i);
       }
     }
     // ТЗ №18 §4.3 — раскладка не сошлась: ведём к количеству первой строки.
     if (errs.locationsSum) return "locSlabsHere-0";
-    // ТЗ №3 — узоры.
-    if (errs.patternsTotals || errs.patterns || errs.patternsSum) return "slabsTotal";
-    for (let i = 0; i < patRowIds.length; i++) {
-      if (errs[`pattern-${i}-description`]) return `patDescription-${i}`;
-      // sweep: length/width focus was missed — errors under field but no auto-focus
-      if (errs[`pattern-${i}-length`]) return `patLength-${i}`;
-      if (errs[`pattern-${i}-width`]) return `patWidth-${i}`;
-      if (errs[`pattern-${i}-thickness`]) return `patThickness-${i}`;
-      if (errs[`pattern-${i}-slabs`]) return `patSlabs-${i}`;
-      if (errs[`pattern-${i}-area`]) return `patArea-${i}`;
-    }
     if (errs.arrivedAt) return "arrivedAt";
     return null;
   };
@@ -611,8 +652,67 @@ export default function IntakeForm({
     const id = firstErrorFieldId(errs);
     if (!id) return;
     // Field не пробрасывает ref (общий компонент — вне зоны правки), поэтому
-    // фокусируемся по стабильному id элемента. Реальный DOM-фокус перемещается.
-    requestAnimationFrame(() => document.getElementById(id)?.focus());
+    // фокусируемся по стабильному id элемента. W7-A B5/B7 — поле в центр
+    // экрана: снизу его не закрывает липкая кнопка «Принять партию».
+    requestAnimationFrame(() => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.scrollIntoView?.({ block: "center" });
+      el.focus({ preventScroll: true });
+    });
+  };
+
+  /**
+   * W7-A B7 — строки баннера в порядке экрана (партия → узоры → локации),
+   * с номером узора/локации: «Узор 2: Плиты — целое положительное число».
+   * Неизвестные ключи всё равно попадают в конец (orderedErrorMessages).
+   */
+  const bannerMessages = (errs: IntakeErrors): string[] => {
+    const labelled: Record<string, string> = {};
+    for (const [k, msg] of Object.entries(errs)) {
+      const pm = /^pattern-(\d+)-/.exec(k);
+      const lm = /^loc-(\d+)-/.exec(k);
+      labelled[k] = pm
+        ? `${tr.pattern(Number(pm[1]) + 1)}: ${msg}`
+        : lm
+          ? `${tr.location(Number(lm[1]) + 1)}: ${msg}`
+          : msg;
+    }
+    // Сервер дублирует первую ошибку в form — без номера она повторилась бы.
+    if (
+      labelled.form &&
+      Object.entries(errs).some(([k, msg]) => k !== "form" && msg === errs.form)
+    ) {
+      delete labelled.form;
+    }
+    const order: string[] = [
+      "form",
+      "stoneTypeId",
+      "newName",
+      "newRockType",
+      "newDescription",
+      "newBasePrice",
+      "lengthMm",
+      "widthMm",
+      "thicknessMm",
+      "slabsTotal",
+      "areaTotalM2",
+      "quantity",
+      "patterns",
+      "patternsTotals",
+      "patternsSum",
+    ];
+    for (let i = 0; i < patRowIds.length; i++) {
+      for (const [key] of PAT_FIELDS) order.push(`pattern-${i}-${key}`);
+    }
+    order.push("locations");
+    for (let i = 0; i < rowIds.length; i++) {
+      for (const f of ["block", "landmark", "pattern", "slabsHere", "areaHereM2"]) {
+        order.push(`loc-${i}-${f}`);
+      }
+    }
+    order.push("locationsSum", "arrivedAt");
+    return orderedErrorMessages(labelled, order);
   };
 
   // BUG-01: клиентская валидация ДО отправки. Невалидно ⇒ preventDefault
@@ -650,6 +750,23 @@ export default function IntakeForm({
   // ТЗ №18 §4.4 — расчёт раскладки (сколько плит/м² уже разложено по
   // локациям). Чистое производное от состояния формы: им пользуются живой
   // счётчик под локациями и сводка справа (ТЗ №20 §8, ≥1280px).
+  /**
+   * W7-A B8 — авто-м² строки локации без узора (то же, что подставит
+   * validateIntake): одна строка — вся партия; несколько — плит здесь × м²
+   * одной плиты. «Весь приход» среди нескольких строк с узорами — руками.
+   */
+  const autoLocArea = (loc: LocValues, idx: number): number | null => {
+    const totArea = num(effAreaTotal);
+    if (patternsEnabled) {
+      return rowIds.length === 1 && loc.pattern === "" && totArea > 0 ? totArea : null;
+    }
+    if (rowIds.length === 1) return totArea > 0 ? totArea : null;
+    void idx;
+    const n = Number.parseInt(loc.slabsHere, 10);
+    if (!Number.isFinite(n)) return null;
+    return shareAreaM2(totArea, Number.parseInt(effSlabsTotal, 10), n);
+  };
+
   const placement = (() => {
       const rows = rowIds.map((id) => locs[id] ?? emptyLoc());
       const tgtSlabs = Number.parseInt(effSlabsTotal, 10);
@@ -671,8 +788,8 @@ export default function IntakeForm({
         }
         const a = Number.parseFloat(loc.areaHereM2.replace(",", "."));
         if (Number.isFinite(a)) return a;
-        // Единственная строка «весь приход» — сервер подставит всю площадь.
-        return rows.length === 1 && hasAreaTgt ? tgtArea : 0;
+        // Пусто = авто (как посчитает сервер).
+        return autoLocArea(loc, idx) ?? 0;
       };
       const placedSlabs = rows.reduce(
         (s, l, i) => s + effectiveLocSlabs(l, i),
@@ -740,7 +857,7 @@ export default function IntakeForm({
       {(() => {
         // Preferred top keys + any leftover (unknown / dynamic not in TOP list
         // still append via orderedErrorMessages). form always listed first.
-        const banner = intakeErrorItems(e);
+        const banner = bannerMessages(e);
         if (banner.length === 0) return null;
         return (
           <Alert variant="danger" title={tr.checkData}>
@@ -968,8 +1085,11 @@ export default function IntakeForm({
                 name="areaTotalM2"
                 inputMode="decimal"
                 label={tr.area} suffix={co.m2}
-                placeholder={tr.auto}
-                value={effAreaTotal}
+                // W7-A B1 — в поле только то, что ввёл человек; авто-число —
+                // подсказкой. Иначе очищенное поле тут же заполнялось расчётом,
+                // и набранное приписывалось к нему («53,7652,75»).
+                placeholder={autoArea || tr.auto}
+                value={areaManual ? values.areaTotalM2 : ""}
                 onChange={(ev) => {
                   // ТЗ №22 A3 — ввели число руками → «Вручную» (расчёт его
                   // не перезаписывает); очистили поле → снова «Авто».
@@ -1028,10 +1148,23 @@ export default function IntakeForm({
 
             {patRowIds.map((id, idx) => {
               const p = pats[id] ?? emptyPat();
+              // W7-A — заголовок узора говорит, что в нём: размер, толщина, плиты.
+              const th = parseThicknessCm(p.thicknessMm);
+              const slabsN = Number.parseInt(p.slabs, 10);
+              const heading = [
+                tr.pattern(idx + 1),
+                patSizeText(p),
+                typeof th === "number" ? `${formatThickness(th)} ${co.cm}` : "",
+                Number.isFinite(slabsN) && slabsN > 0 ? tr.slabsShort(slabsN) : "",
+              ]
+                .filter(Boolean)
+                .join(" · ");
+              const autoText = autoAreaM2Text(p.lengthMm, p.widthMm, p.slabs);
+              const open = photoOpen[id] === true;
               return (
                 <div key={id} className="rounded-card border border-line bg-marble p-3">
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="text-base font-semibold text-ink">{tr.pattern(idx + 1)}</span>
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <span className="tnum min-w-0 text-base font-semibold text-ink">{heading}</span>
                     {patRowIds.length > 1 && (
                       <Button variant="ghost" size="sm" onClick={() => removePat(id)}>
                         {tr.remove}
@@ -1047,55 +1180,66 @@ export default function IntakeForm({
                     onChange={setPat(id, "description")}
                     error={e[`pattern-${idx}-description`]}
                   />
-                  <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-5">
-                    <Field
-                      id={`patLength-${idx}`}
-                      name="patLength"
-                      inputMode="numeric"
-                      label={<>{tr.length} <Req /></>} suffix={co.cm}
-                      placeholder="280"
-                      value={p.lengthMm}
-                      onChange={setPat(id, "lengthMm")}
-                      error={e[`pattern-${idx}-length`]}
-                    />
-                    <Field
-                      id={`patWidth-${idx}`}
-                      name="patWidth"
-                      inputMode="numeric"
-                      label={<>{tr.width} <Req /></>} suffix={co.cm}
-                      placeholder="160"
-                      value={p.widthMm}
-                      onChange={setPat(id, "widthMm")}
-                      error={e[`pattern-${idx}-width`]}
-                    />
-                    <Field
-                      id={`patThickness-${idx}`}
-                      name="patThickness"
-                      inputMode="decimal"
-                      label={tr.thickness} suffix={co.cm}
-                      placeholder={tr.thicknessPlaceholder}
-                      value={p.thicknessMm}
-                      onChange={setPat(id, "thicknessMm")}
-                      error={e[`pattern-${idx}-thickness`]}
-                    />
-                    <Field
-                      id={`patSlabs-${idx}`}
-                      name="patSlabs"
-                      inputMode="numeric"
-                      label={<>{tr.slabsLabel} <Req /></>}
-                      placeholder="50"
-                      value={p.slabs}
-                      onChange={setPat(id, "slabs")}
-                      error={e[`pattern-${idx}-slabs`]}
-                    />
-                    <div className="flex flex-col gap-1">
+                  {/* W7-A — компактно: размер и толщина одной строкой, плиты и
+                      м² — следующей (на ≥sm — всё в одну строку). */}
+                  <div className="mt-3 grid grid-cols-6 gap-3 sm:grid-cols-5">
+                    <div className="col-span-2 sm:col-span-1">
+                      <Field
+                        id={`patLength-${idx}`}
+                        name="patLength"
+                        inputMode="numeric"
+                        label={<>{tr.length}, {co.cm} <Req /></>}
+                        placeholder="280"
+                        value={p.lengthMm}
+                        onChange={setPat(id, "lengthMm")}
+                        error={e[`pattern-${idx}-length`]}
+                      />
+                    </div>
+                    <div className="col-span-2 sm:col-span-1">
+                      <Field
+                        id={`patWidth-${idx}`}
+                        name="patWidth"
+                        inputMode="numeric"
+                        label={<>{tr.width}, {co.cm} <Req /></>}
+                        placeholder="160"
+                        value={p.widthMm}
+                        onChange={setPat(id, "widthMm")}
+                        error={e[`pattern-${idx}-width`]}
+                      />
+                    </div>
+                    <div className="col-span-2 sm:col-span-1">
+                      <Field
+                        id={`patThickness-${idx}`}
+                        name="patThickness"
+                        inputMode="decimal"
+                        label={`${tr.thickness}, ${co.cm}`}
+                        placeholder={tr.thicknessPlaceholder}
+                        value={p.thicknessMm}
+                        onChange={setPat(id, "thicknessMm")}
+                        error={e[`pattern-${idx}-thickness`]}
+                      />
+                    </div>
+                    <div className="col-span-3 sm:col-span-1">
+                      <Field
+                        id={`patSlabs-${idx}`}
+                        name="patSlabs"
+                        inputMode="numeric"
+                        label={<>{tr.slabsLabel} <Req /></>}
+                        placeholder="50"
+                        value={p.slabs}
+                        onChange={setPat(id, "slabs")}
+                        error={e[`pattern-${idx}-slabs`]}
+                      />
+                    </div>
+                    <div className="col-span-3 flex flex-col gap-1 sm:col-span-1">
                       <Field
                         id={`patArea-${idx}`}
                         name="patArea"
                         inputMode="decimal"
                         label={co.m2}
-                        placeholder={tr.auto}
-                        value={patAreaOf(p)}
+                        // W7-A B1 — пусто = авто, расчёт виден подсказкой.
+                        placeholder={autoText || tr.auto}
+                        value={patAreaManual(p) ? (p.areaM2 ?? "") : ""}
                         onChange={setPatArea(id)}
                         error={e[`pattern-${idx}-area`]}
                       />
@@ -1118,25 +1262,40 @@ export default function IntakeForm({
 
                   {/* ТЗ №7 §3 (BUG-02) — фото узора прямо в приёмке: менеджер
                       покажет готовое фото B2C-клиенту без нового фотозапроса.
-                      Необязательно: без фото узор уйдёт в Telegram-фотозапрос. */}
-                  <div className="mt-3 flex flex-col gap-1.5">
-                    <label
-                      htmlFor={`patPhoto-${idx}`}
-                      className="text-sm font-semibold text-ink"
+                      Необязательно: без фото узор уйдёт в Telegram-фотозапрос.
+                      W7-A — свёрнуто в «+ Фото». Сам input есть всегда (скрыт):
+                      patPhoto — параллельный массив с узорами, его индексы не
+                      должны съезжать. */}
+                  <div className="mt-2 flex flex-col gap-1.5">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="self-start"
+                      aria-expanded={open}
+                      aria-controls={`patPhotoBox-${idx}`}
+                      onClick={() => setPhotoOpen((o) => ({ ...o, [id]: !open }))}
                     >
-                      {tr.patternPhoto}
-                    </label>
-                    <input
-                      id={`patPhoto-${idx}`}
-                      name="patPhoto"
-                      type="file"
-                      accept="image/*"
-                      capture="environment"
-                      className="block w-full rounded-card border border-dashed border-line-strong bg-marble p-3 text-sm text-ink-2 file:mr-3 file:rounded-field file:border file:border-line-strong file:bg-marble file:px-3 file:py-2 file:text-sm file:font-medium file:text-ink hover:file:bg-stone-100"
-                    />
-                    <p className="text-xs text-ink-2">
-                      {tr.patternPhotoHint}
-                    </p>
+                      {open ? tr.hidePhoto : tr.addPhoto}
+                    </Button>
+                    <div
+                      id={`patPhotoBox-${idx}`}
+                      className={open ? "flex flex-col gap-1.5" : "hidden"}
+                    >
+                      <label htmlFor={`patPhoto-${idx}`} className="sr-only">
+                        {tr.patternPhoto}
+                      </label>
+                      <input
+                        id={`patPhoto-${idx}`}
+                        name="patPhoto"
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        className="block w-full rounded-card border border-dashed border-line-strong bg-marble p-3 text-sm text-ink-2 file:mr-3 file:rounded-field file:border file:border-line-strong file:bg-marble file:px-3 file:py-2 file:text-sm file:font-medium file:text-ink hover:file:bg-stone-100"
+                      />
+                      <p className="text-xs text-ink-2">
+                        {tr.patternPhotoHint}
+                      </p>
+                    </div>
                   </div>
                 </div>
               );
@@ -1149,12 +1308,12 @@ export default function IntakeForm({
             {/* BUG-03 (ТЗ №4) → ТЗ №19 A1: живой ИТОГО по узорам. Он же —
                 количество партии (поля «Количество» выше только для чтения),
                 поэтому сверки «не сходится с партией» больше нет. */}
-            <div className="flex items-center justify-between rounded-card border border-line bg-stone-100 px-3 py-2 text-sm">
-              <span className="font-semibold text-ink">{tr.patternsTotal}</span>
-              <span className="tnum text-ink-2">
-                {co.slabs(patTotals.slabs)} · {patTotalArea.toFixed(2).replace(".", ",")} {co.m2}
-              </span>
-            </div>
+            <p
+              className="tnum rounded-card border border-line bg-stone-100 px-3 py-2 text-sm font-semibold text-ink"
+              aria-live="polite"
+            >
+              {tr.totalLine(patTotals.slabs, formatArea2(patTotalArea))}
+            </p>
             <CrossError msg={e.patternsSum} />
           </div>
         )}
@@ -1189,7 +1348,10 @@ export default function IntakeForm({
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   {/* ТЗ №17 §6 — блок и ориентир выбираются из карты склада.
-                      Свободный ввод убран: он плодил дубли справочника. */}
+                      Свободный ввод убран: он плодил дубли справочника.
+                      W7-A B11 — на телефоне по одному в строке: «— выберите
+                      блок —» в половину ширины 390 px обрезался. */}
+                  <div className="col-span-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <WarehouseLocationSelect
                     blocks={blocks}
                     index={idx}
@@ -1200,6 +1362,7 @@ export default function IntakeForm({
                     blockError={e[`loc-${idx}-block`]}
                     landmarkError={e[`loc-${idx}-landmark`]}
                   />
+                  </div>
                   {/* ТЗ №18 §3 — «Что здесь»: какой узор лежит в этом месте.
                       Список — из уже заполненных узоров ЭТОЙ формы, по описанию
                       (складчику говорит «тёмный с прожилками», а не «Узор 2»). */}
@@ -1226,7 +1389,7 @@ export default function IntakeForm({
                             const desc = (pats[pid]?.description ?? "").trim();
                             return (
                               <option key={pid} value={String(pid)}>
-                                {tr.patternOption(pidx + 1, desc)}
+                                {tr.patternOption(pidx + 1, patSizeText(pats[pid]), desc)}
                               </option>
                             );
                           })}
@@ -1276,14 +1439,16 @@ export default function IntakeForm({
                         ? pats[Number(loc.pattern)]
                         : null;
                     if (patRow) {
-                      const pa = Number.parseFloat(
-                        patRow.areaM2.replace(",", "."),
-                      );
-                      const ps = Number.parseInt(patRow.slabs, 10);
+                      // W7-A B4 — м² узора с учётом авто-расчёта (patAreaOf):
+                      // сырое areaM2 пусто, пока узор «авто».
                       const n = effectiveLocSlabs(loc, idx);
                       const computed =
-                        pa > 0 && ps > 0 && n > 0
-                          ? Math.round(((pa * n) / ps) * 1000) / 1000
+                        n > 0
+                          ? shareAreaM2(
+                              num(patAreaOf(patRow)),
+                              Number.parseInt(patRow.slabs, 10),
+                              n,
+                            )
                           : null;
                       return (
                         <Field
@@ -1293,7 +1458,7 @@ export default function IntakeForm({
                           <input
                             id={`locAreaHereM2-${idx}`}
                             name="locAreaHereM2"
-                            value={computed === null ? "" : String(computed)}
+                            value={computed === null ? "" : formatArea2(computed)}
                             readOnly
                             tabIndex={-1}
                             className={inputClass + " bg-stone-100 text-ink-2"}
@@ -1316,7 +1481,11 @@ export default function IntakeForm({
                             tr.m2Here
                           )
                         }
-                        placeholder="137,5"
+                        // W7-A B8 — пусто = авто (плит здесь × м² плиты).
+                        placeholder={(() => {
+                          const a = autoLocArea(loc, idx);
+                          return a === null ? "137,5" : formatArea2(a);
+                        })()}
                         value={loc.areaHereM2}
                         onChange={setLoc(id, "areaHereM2")}
                         error={e[`loc-${idx}-areaHereM2`]}
@@ -1380,7 +1549,9 @@ export default function IntakeForm({
                 {!converged && hasSlabsTgt && placedSlabs < tgtSlabs
                   ? tr.notPlaced(tgtSlabs - placedSlabs)
                   : null}
-                {!converged && (
+                {converged ? (
+                  <span aria-hidden="true" className="ml-1">✓</span>
+                ) : (
                   <AlertTriangleIcon className="ml-1 inline align-[-2px]" />
                 )}
               </p>

@@ -402,7 +402,11 @@ describe("applyBatchEdit — фотозапрос держит локацию (F
   });
 
   it("happy path без правки локаций: строки локаций не трогаются вовсе", async () => {
-    M.batchFindUnique.mockResolvedValue(batchRow());
+    // W7-A B6 — пустые м² строки с узором теперь считаются (5 из 5 плит узора
+    // = 20 м²); у «неизменной» строки они уже сохранены — правки нет.
+    const row = batchRow();
+    (row.locations[0] as Record<string, unknown>).areaHereM2 = { toString: () => "20" };
+    M.batchFindUnique.mockResolvedValue(row);
     const res = await applyBatchEdit(baseInput({ lengthMm: 120 }));
     expect(res.changes).toContainEqual({
       field: "lengthMm",
