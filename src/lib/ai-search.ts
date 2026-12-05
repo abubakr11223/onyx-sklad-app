@@ -25,6 +25,8 @@ import {
   type AiSearchFilters,
 } from "./stone-traits";
 import { decideThrottle, nextFailureState } from "./login-throttle";
+import type { Locale } from "./i18n/locale";
+import telegram from "@/i18n/telegram";
 
 export const AI_IP_SCOPE = "ai_ip";
 export const AI_IP_LIMIT = 20;
@@ -252,30 +254,33 @@ export function formatBotTop(
   res: Pick<AiSearchResult, "items" | "aiOk" | "params">,
   baseUrl: string,
   kind: "text" | "photo",
+  locale: Locale = "ru",
 ): string {
+  // Тексты — src/i18n/telegram.ts, на языке сотрудника, приславшего /naiti.
+  const t = telegram[locale] ?? telegram.ru;
   const base = baseUrl.replace(/\/+$/, "");
   const top = res.items.slice(0, 5);
   const head =
     kind === "photo"
       ? res.aiOk
-        ? "Похожие по фото:"
-        : "Фото разобрать не удалось — камни в наличии:"
+        ? t.searchPhotoHead
+        : t.searchPhotoFallbackHead
       : res.aiOk
-        ? "Нашёл по запросу:"
-        : "ИИ не ответил — обычный поиск по тексту:";
-  if (top.length === 0) return `${head}\nНичего не нашлось. Каталог: ${base}/katalog`;
+        ? t.searchTextHead
+        : t.searchTextFallbackHead;
+  if (top.length === 0) return `${head}\n${t.searchNothing(`${base}/katalog`)}`;
   const lines = top.map((it, i) => {
     const stock =
       it.availability === "IN_STOCK"
         ? "viewer" in it && it.viewer !== "client" && "freeSlabs" in it
-          ? `в наличии ${it.freeSlabs} пл. · ${m2.format(it.freeAreaM2)} м²`
-          : "в наличии"
+          ? t.searchInStockQty(it.freeSlabs, m2.format(it.freeAreaM2))
+          : t.searchInStock
         : it.availability === "IN_SHOWROOM"
-          ? "в шоу-руме"
-          : "нет в наличии";
+          ? t.searchInShowroom
+          : t.searchOutOfStock;
     return `${i + 1}. ${it.name} — ${stock}\n${base}/k/${it.code}`;
   });
-  return [head, ...lines, `Все результаты: ${base}/katalog?${res.params.toString()}`].join("\n");
+  return [head, ...lines, t.searchAll(`${base}/katalog?${res.params.toString()}`)].join("\n");
 }
 
 /** Ответ бота на /naiti (текст или file_id фото). Никогда не бросает. */
@@ -284,17 +289,19 @@ export async function botAiSearchReply(
   input: { text: string } | { photoFileId: string },
   baseUrl: string,
   io: { downloadPhoto: (fileId: string) => Promise<Buffer | null> },
+  locale: Locale = "ru",
 ): Promise<string> {
   try {
     if ("text" in input) {
       const res = await aiTextSearch(db, { text: input.text, viewer: "staff", channel: "BOT" });
-      return formatBotTop(res, baseUrl, "text");
+      return formatBotTop(res, baseUrl, "text", locale);
     }
     const bytes = await io.downloadPhoto(input.photoFileId);
     const res = await aiPhotoSearch(db, { bytes: bytes ?? Buffer.alloc(0), viewer: "staff", channel: "BOT" });
-    return formatBotTop(res, baseUrl, "photo");
+    return formatBotTop(res, baseUrl, "photo", locale);
   } catch (err) {
     console.warn("[ai-search] bot:", (err as Error).message);
-    return `Поиск сейчас недоступен. Каталог: ${baseUrl.replace(/\/+$/, "")}/katalog`;
+    const t = telegram[locale] ?? telegram.ru;
+    return t.searchUnavailable(`${baseUrl.replace(/\/+$/, "")}/katalog`);
   }
 }

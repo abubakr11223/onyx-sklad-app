@@ -17,6 +17,17 @@ import type {
 import { capabilitiesFor, type Role } from "@/lib/permissions";
 import type { SeparateSlabInput } from "@/lib/slab-separation";
 import { normalizeStoneCode, type StoneCodeCard } from "@/lib/stone-code";
+import { userLocale, type Locale } from "@/lib/i18n/locale";
+import {
+  LANG_PICKER_TEXT,
+  chatLocaleOf,
+  isLangCommand,
+  languageKeyboard,
+  parseLangCallback,
+  tgMessages,
+  tgText,
+  type ChatLocale,
+} from "@/lib/telegram-i18n";
 
 // ───────────────────────── Document image format control ─────────────────────────
 //
@@ -67,6 +78,7 @@ export type ResolveImageResult =
  */
 export function resolveIncomingImage(
   message: NonNullable<TgUpdate["message"]>,
+  locale: ChatLocale = "ru",
 ): ResolveImageResult | null {
   // 1) Siqilgan photo[] — Telegram o'sish tartibi, oxirgisi eng katta.
   if (Array.isArray(message.photo) && message.photo.length > 0) {
@@ -77,14 +89,17 @@ export function resolveIncomingImage(
   // 2) Document (Send as File).
   const doc = message.document;
   if (doc && typeof doc.file_id === "string" && doc.file_id.length > 0) {
-    return resolveImageDocument(doc);
+    return resolveImageDocument(doc, locale);
   }
 
   return null;
 }
 
 /** Faqat document maydoni — mime + size + HEIC. Export unit-test. */
-export function resolveImageDocument(doc: TgDocument): ResolveImageResult {
+export function resolveImageDocument(
+  doc: TgDocument,
+  locale: ChatLocale = "ru",
+): ResolveImageResult {
   const mime = (doc.mime_type ?? "").toLowerCase().trim();
   const name = (doc.file_name ?? "").toLowerCase();
 
@@ -94,7 +109,7 @@ export function resolveImageDocument(doc: TgDocument): ResolveImageResult {
     name.endsWith(".heic") ||
     name.endsWith(".heif");
   if (looksHeic) {
-    return { ok: false, reply: MSG_DOCUMENT_HEIC };
+    return { ok: false, reply: tgText(locale, (m) => m.documentHeic) };
   }
 
   const looksAcceptedExt =
@@ -105,12 +120,15 @@ export function resolveImageDocument(doc: TgDocument): ResolveImageResult {
   const mimeOk = mime.length > 0 && ACCEPTED_IMAGE_MIME_SET.has(mime);
   // mime bo'sh bo'lsa (ba'zi Android klientlar) — faqat ishonchli kengaytma.
   if (!mimeOk && !(mime === "" && looksAcceptedExt)) {
-    return { ok: false, reply: MSG_DOCUMENT_NOT_IMAGE };
+    return { ok: false, reply: tgText(locale, (m) => m.documentNotImage) };
   }
 
   const size = typeof doc.file_size === "number" ? doc.file_size : undefined;
   if (size !== undefined && size > MAX_IMAGE_DOCUMENT_BYTES) {
-    return { ok: false, reply: MSG_DOCUMENT_TOO_LARGE };
+    return {
+      ok: false,
+      reply: tgText(locale, (m) => m.documentTooLarge(MAX_IMAGE_DOCUMENT_MB)),
+    };
   }
 
   return { ok: true, fileId: doc.file_id, source: "document" };
@@ -122,11 +140,12 @@ export function resolveImageDocument(doc: TgDocument): ResolveImageResult {
  */
 export function unsupportedMediaReply(
   message: NonNullable<TgUpdate["message"]>,
+  locale: ChatLocale = "ru",
 ): string | null {
-  if (message.video || message.video_note) return MSG_UNSUPPORTED_VIDEO;
-  if (message.voice || message.audio) return MSG_UNSUPPORTED_VOICE;
-  if (message.sticker) return MSG_UNSUPPORTED_STICKER;
-  if (message.animation) return MSG_UNSUPPORTED_ANIMATION;
+  if (message.video || message.video_note) return tgText(locale, (m) => m.unsupportedVideo);
+  if (message.voice || message.audio) return tgText(locale, (m) => m.unsupportedVoice);
+  if (message.sticker) return tgText(locale, (m) => m.unsupportedSticker);
+  if (message.animation) return tgText(locale, (m) => m.unsupportedAnimation);
   return null;
 }
 
@@ -158,18 +177,24 @@ export type LinkUserRow = {
   name: string;
   phone: string | null;
   telegramId: string | null;
+  /** Язык сотрудника (User.locale) — ответы бота на нём. */
+  locale?: Locale | null;
 };
+
+/** Привязанный активный сотрудник этого чата (роль + язык). */
+type ChatUser = { id: string; role: string; locale?: Locale | null };
 
 export interface WebhookDeps {
   db: {
     user: {
       findMany(args: {
         where: { isActive: boolean; phone: { not: null } };
-        select: { id: true; name: true; phone: true; telegramId: true };
+        select: { id: true; name: true; phone: true; telegramId: true; locale: true };
       }): Promise<LinkUserRow[]>;
+      // Bog'lash (telegramId) yoki bot tilini saqlash (/til tugmalari → locale).
       update(args: {
         where: { id: string };
-        data: { telegramId: string | null };
+        data: { telegramId: string | null } | { locale: Locale };
       }): Promise<unknown>;
       // Foto oqimi (TG-B2): yuboruvchini telegramId bo'yicha topish.
       // W11-B: also used to find who currently holds a chat id (isActive any).
@@ -178,10 +203,10 @@ export interface WebhookDeps {
           | { telegramId: string; isActive: boolean }
           | { telegramId: string };
         select:
-          | { id: true; role: true }
+          | { id: true; role: true; locale: true }
           | { id: true; name: true; phone: true; telegramId: true; role: true };
       }): Promise<
-        | { id: string; role: string }
+        | { id: string; role: string; locale?: Locale | null }
         | {
             id: string;
             name: string;
@@ -194,8 +219,8 @@ export interface WebhookDeps {
       // Menejerni xabardor qilish uchun telegramId'ni olish.
       findUnique(args: {
         where: { id: string };
-        select: { telegramId: true };
-      }): Promise<{ telegramId: string | null } | null>;
+        select: { telegramId: true; locale: true };
+      }): Promise<{ telegramId: string | null; locale?: Locale | null } | null>;
     };
     // Onboarding — заявка на доступ через Telegram. Телефон не привязан ни к
     // одному аккаунту → создаём/обновляем PENDING-заявку (владелец одобрит в /accounts).
@@ -322,7 +347,7 @@ export interface WebhookDeps {
    * Inject: route → stone-code.loadStoneCodeCard; тесты — mock. Необязателен:
    * без него код обрабатывается как обычный текст (подсказка).
    */
-  lookupStoneCode?(code: string): Promise<StoneCodeCard | null>;
+  lookupStoneCode?(code: string, locale?: Locale): Promise<StoneCodeCard | null>;
   /** База ссылки на карточку (PUBLIC_BASE_URL, lib/qr.publicBaseUrl). */
   stoneCodeBaseUrl?: string;
   /**
@@ -332,140 +357,63 @@ export interface WebhookDeps {
    */
   handleCallbackQuery?(cq: TgCallbackQuery): Promise<unknown>;
   /**
+   * Ответ на нажатие кнопки языка («O‘zbekcha» / «Русский»): убирает «часики»
+   * и показывает подтверждение. Inject: route → answerCallbackQuery. Без него
+   * язык всё равно сохраняется и приходит сообщение-подтверждение.
+   */
+  answerCallbackQuery?(
+    callbackQueryId: string,
+    text: string,
+    showAlert?: boolean,
+  ): Promise<unknown>;
+  /**
    * ТЗ №20 K (§12.4) — `/naiti` текст или фото с подписью `/naiti` → топ-5
    * камней с наличием и ссылками. Inject: route → ai-search. Без него
    * команда отвечает подсказкой.
    */
-  aiSearch?(input: { text: string } | { photoFileId: string }): Promise<string>;
+  aiSearch?(
+    input: { text: string } | { photoFileId: string },
+    locale?: Locale,
+  ): Promise<string>;
 }
 
-// ───────────────────────── Matnlar (uz/ru) ─────────────────────────
-
-// W11-B — /start aniq yo'riqnoma (bitta tugma → kontakt → bog'lanish).
-const MSG_ASK_CONTACT =
-  "Onyx bot — привязка аккаунта.\n\n" +
-  "1) Нажмите кнопку «📱 Поделиться номером» ниже (свой контакт, не чужой).\n" +
-  "2) Если номер есть в списке сотрудников — Telegram привяжется сразу.\n" +
-  "3) Если нет — заявка уйдёт владельцу на одобрение.\n\n" +
-  "Фото-задания приходят только после привязки к складу.";
-const MSG_NOT_FOUND =
-  "Ваш номер телефона не найден в списке сотрудников. " +
-  "Заявка владельцу уже может быть создана при повторной отправке контакта, " +
-  "или попросите владельца добавить ваш номер в «Сотрудники».";
-const MSG_AMBIGUOUS =
-  "По вашему номеру в системе несколько сотрудников — автоматически привязать нельзя. " +
-  "Заявка с пометкой отправлена владельцу: он оставит один аккаунт с этим номером. " +
-  "Потом снова нажмите /start и «Поделиться номером».";
-const MSG_ALREADY_LINKED =
-  "Этот Telegram уже привязан к другому сотруднику. " +
-  "Владельцу отправлена заявка «конфликт чата» — пусть в «Сотрудники» снимет старую привязку " +
-  "или подтвердит перенос. Потом повторите /start.";
-const MSG_TRY_LATER = "Произошла ошибка. Попробуйте ещё раз чуть позже.";
-// Onboarding — номер не привязан ни к одному аккаунту: создаём заявку на доступ,
-// её одобряет владелец в панели. Доступ НЕ выдаётся автоматически.
-const MSG_ACCESS_REQUESTED =
-  "Заявка на доступ отправлена. Как только владелец её одобрит, доступ откроется и вы получите сообщение.";
-const successMessage = (name: string) =>
-  `Вы зарегистрированы, ${name}. Теперь фотозапросы будут приходить сюда.`;
-const reclaimSuccessMessage = (name: string, previousName: string) =>
-  `Вы зарегистрированы, ${name}. ` +
-  `Telegram раньше был привязан к «${previousName}» — та привязка снята (чат не может висеть на двух аккаунтах). ` +
-  `Владелец видит пометку в заявках.`;
-
-// Foto oqimi (TG-B2) matnlari — skladchi/menejer ruscha ko'radi.
-const MSG_PHOTO_NOT_REGISTERED =
-  "Вас нет в списке. Отправьте /start.";
-// D3 — foto qabul (fotozapros) FAQAT sklad xodimlari uchun (TZ §3:
-// canManageWarehouse — OWNER/WAREHOUSE). MANAGER/PARTNER va noma'lum rol
-// bu funksiyani ishga tushira olmaydi (zapros egallamaydi).
-const MSG_PHOTO_NOT_WAREHOUSE =
-  "Эта функция доступна только складчикам.";
-const MSG_PHOTO_NO_REQUEST = "Пока нет активного фото-запроса.";
-// §6.1 — reply yopilgan (DONE/CANCELLED) zaprosga tushdi: yangi plita AJRATMAYMIZ
-// (menejer «Готово» bosgach, eski vazifaga javob berilgan foto inventarni buzmasin).
-const MSG_PHOTO_REQUEST_CLOSED =
-  "Этот запрос уже закрыт. Обратитесь к вашему менеджеру для нового запроса.";
-const MSG_PHOTO_SAVED = "✅ Фото сохранено, спасибо!";
-// Плита не выделилась — раньше складчик не получал НИЧЕГО.
+// ───────────────────────── Matnlar (ru/uz) ─────────────────────────
 //
-// separateSlabWithPhoto бросает SlabSeparationError («в партии не осталось
-// свободных плит», «партия не найдена»). Исключение улетало в общий catch
-// handleUpdate, тот освобождал claim — и Telegram повторял тот же update,
-// который падал снова. Складчик видел тишину: ни ✅, ни ошибки, а фото нигде.
-// Теперь ловим здесь: человек получает понятный текст и знает, что делать.
-const MSG_PHOTO_SLAB_FULL =
-  "❌ Фото не сохранено: в партии не осталось свободных плит. " +
-  "Сообщите менеджеру — нужно поправить количество в приёмке.";
-const MSG_PHOTO_SLAB_FAILED =
-  "❌ Фото не сохранено — техническая ошибка. Попробуйте ещё раз; " +
-  "если повторится — сообщите менеджеру.";
-// Audit 3.1 — bare foto + 2+ PENDING: FIFO adashmasin; reply-first saqlanadi.
-const MSG_PHOTO_AMBIGUOUS_HEADER =
-  "Открыто несколько фото-запросов. Не могу выбрать автоматически — ответьте (reply) фото на нужное задание:";
-const managerNotifyMessage = (stoneTypeName: string) =>
-  `📷 Фото готово: ${stoneTypeName}.`;
+// Matnlar — src/i18n/telegram.ts; til — QABUL QILUVCHINIKI (User.locale).
+// Chat hali bog'lanmagan (locale = null) → ikki til bitta xabarda (ru, keyin uz).
 
-// Document / unsupported media — hech qachon jimlik (3 haftalik «foto yo'q» bug).
-const MSG_DOCUMENT_NOT_IMAGE =
-  "Этот файл не является фото. Отправьте снимок как «Фото» (не «Файл») " +
-  "или пришлите jpeg/png/webp.";
-const MSG_DOCUMENT_HEIC =
-  "Формат HEIC/HEIF в браузере обычно не открывается. " +
-  "Отправьте снимок как «Фото» (не «Файл») — Telegram сожмёт в JPEG, " +
-  "или конвертируйте в JPEG/PNG.";
-const MSG_DOCUMENT_TOO_LARGE =
-  `Файл слишком большой (лимит ${Math.floor(MAX_IMAGE_DOCUMENT_BYTES / (1024 * 1024))} МБ). ` +
-  "Сожмите снимок или отправьте как «Фото» — Telegram уменьшит сам.";
-const MSG_UNSUPPORTED_VIDEO =
-  "Видео бот не принимает. Отправьте обычное фото камня (как «Фото»).";
-const MSG_UNSUPPORTED_VOICE =
-  "Голосовые и аудио бот не принимает. Отправьте фото по заданию.";
-const MSG_UNSUPPORTED_STICKER =
-  "Стикеры бот не принимает. Отправьте фото камня по заданию.";
-const MSG_UNSUPPORTED_ANIMATION =
-  "GIF/анимацию бот не принимает. Отправьте обычное фото.";
-// W2-T4 — edited_message foto oqimi uchun qayta ishlanMAYDI (pastda qarang).
-const MSG_EDITED_MEDIA_IGNORED =
-  "Изменение сообщения не обрабатывается — отправьте новое фото отдельным сообщением.";
-const MSG_UNKNOWN_HELP =
-  "Onyx bot: отправьте фото по заданию (лучше ответом/reply на сообщение бота). " +
-  "/start — привязка номера. /login — вход на сайт. " +
-  "/katalog — каталог камней. /naiti — ИИ-поиск (текст или фото с подписью /naiti). " +
-  "Код с этикетки (ONX-…) — карточка камня.";
-
-// ТЗ №20 (§8.4) — «Каталог» отдельной кнопкой. Кнопка меню бота у Telegram
-// одна (там остаётся «Открыть склад»), поэтому каталог — команда /katalog и
-// кнопки под сообщением: обе ссылки рядом, каждая открывает своё.
-const MSG_KATALOG =
-  "Каталог камней — откройте кнопкой ниже. Ссылку на каталог можно переслать клиенту.";
+const MAX_IMAGE_DOCUMENT_MB = Math.floor(MAX_IMAGE_DOCUMENT_BYTES / (1024 * 1024));
 
 /** Две отдельные кнопки под сообщением: «Каталог» и «Открыть склад». */
-export function quickLinksKeyboard(baseUrl: string): TgInlineKeyboardMarkup {
+export function quickLinksKeyboard(
+  baseUrl: string,
+  locale: Locale = "ru",
+): TgInlineKeyboardMarkup {
   const base = baseUrl.replace(/\/+$/, "");
+  const m = tgMessages(locale);
   return {
     inline_keyboard: [
       [
-        { text: "📖 Каталог", url: `${base}/katalog` },
-        { text: "📦 Открыть склад", web_app: { url: `${base}/tg` } },
+        { text: m.katalogButton, url: `${base}/katalog` },
+        { text: m.openWarehouseButton, web_app: { url: `${base}/tg` } },
       ],
     ],
   };
 }
 
-// ТЗ №20 G (§8.4) — ответы на код камня.
-const MSG_CODE_NOT_STAFF =
-  "Поиск по коду доступен сотрудникам. Отправьте /start, чтобы привязать номер.";
-const MSG_CODE_NOT_FOUND = (code: string) =>
-  `Код ${code} не найден. Проверьте символы на этикетке.`;
-
 /** Ответ бота по коду: название, наличие, локация, ссылка. Export — unit-test. */
-export function stoneCodeReply(card: StoneCodeCard, baseUrl: string): string {
+export function stoneCodeReply(
+  card: StoneCodeCard,
+  baseUrl: string,
+  locale: Locale = "ru",
+): string {
   const base = baseUrl.replace(/\/+$/, "");
+  const m = tgMessages(locale);
   return [
     `${card.title}`,
     `${card.kindLabel} · ${card.code}`,
-    `Наличие: ${card.availability}`,
-    `Локация: ${card.location}`,
+    m.codeAvailability(card.availability),
+    m.codeLocation(card.location),
     `${base}/k/${card.code}`,
   ].join("\n");
 }
@@ -476,40 +424,46 @@ export function buildPhotoAmbiguousMessage(
     batch: { stoneType: { name: string } | null };
     batchLocation: { block: string; landmark: string } | null;
   }>,
+  locale: ChatLocale = "ru",
 ): string {
-  const lines = pending.map((r, i) => {
-    const name = r.batch.stoneType?.name ?? "камень";
-    const loc = r.batchLocation
-      ? `блок ${r.batchLocation.block}, ориентир ${r.batchLocation.landmark}`
-      : "локация не указана";
-    return `${i + 1}) ${name} — ${loc}`;
+  return tgText(locale, (m) => {
+    const lines = pending.map((r, i) => {
+      const name = r.batch.stoneType?.name ?? m.stoneFallback;
+      const loc = r.batchLocation
+        ? m.photoAmbiguousLocation(r.batchLocation.block, r.batchLocation.landmark)
+        : m.photoAmbiguousNoLocation;
+      return `${i + 1}) ${name} — ${loc}`;
+    });
+    return [m.photoAmbiguousHeader, ...lines].join("\n");
   });
-  return [MSG_PHOTO_AMBIGUOUS_HEADER, ...lines].join("\n");
 }
-
-// SK-4b login matnlari (o'zbekcha — skladchi ko'radi).
-const MSG_LOGIN_NOT_REGISTERED =
-  "Вас нет в списке. Отправьте /start, чтобы привязать номер телефона.";
-const loginLinkMessage = (url: string) =>
-  `Ссылка для входа (действует 2 минуты):\n${url}\nНикому не пересылайте эту ссылку.`;
-// Sozlama yetishmasa (AUTH_COOKIE_SECRET yoki APP_BASE_URL yo'q) — buzuq havola
-// o'rniga shu xabar. Skladchini chalg'itmaydi; sabab log'da qoladi.
-const MSG_LOGIN_UNAVAILABLE =
-  "Сейчас войти не удалось. Попробуйте чуть позже или обратитесь к вашему менеджеру.";
 
 // Бой камня (фото, контур ИИ, замеры) — только в панели, раздел «Разбить».
 // Бот на «бой»/«singan» и /singan отвечает одной строкой со ссылкой.
-const brokenStoneMoved = (appBaseUrl: string) =>
-  appBaseUrl
-    ? `Бой камня записывается в панели: ${appBaseUrl.replace(/\/+$/, "")}/razbit`
-    : "Бой камня записывается в панели, раздел «Разбить».";
+const brokenStoneMoved = (appBaseUrl: string, locale: ChatLocale) =>
+  tgText(locale, (m) =>
+    appBaseUrl
+      ? m.brokenMovedTo(`${appBaseUrl.replace(/\/+$/, "")}/razbit`)
+      : m.brokenMoved,
+  );
 
 // request_contact klaviaturasi — telefonni bir tugma bilan ulashish.
-const CONTACT_KEYBOARD: TgReplyKeyboardMarkup = {
-  keyboard: [[{ text: "📱 Поделиться номером", request_contact: true }]],
-  one_time_keyboard: true,
-  resize_keyboard: true,
-};
+// Chat bog'lanmagan → tugma ikki tilda («📱 Поделиться номером · Raqamni yuborish»).
+function contactKeyboard(locale: ChatLocale): TgReplyKeyboardMarkup {
+  const text = locale
+    ? tgMessages(locale).contactButton
+    : `${tgMessages("ru").contactButton} · ${tgMessages("uz").contactButton.replace(/^📱\s*/u, "")}`;
+  return {
+    keyboard: [[{ text, request_contact: true }]],
+    one_time_keyboard: true,
+    resize_keyboard: true,
+  };
+}
+
+/** Bog'langandan keyin — tilni tanlash tugmalari (ikki tilda yozuv). */
+async function sendLanguagePicker(chatId: number | string, deps: WebhookDeps): Promise<void> {
+  await deps.sendMessage(chatId, LANG_PICKER_TEXT, { reply_markup: languageKeyboard() });
+}
 
 // ───────────────────────── Yordamchilar ─────────────────────────
 
@@ -582,10 +536,6 @@ export function naitiCommandText(text: string | undefined): string | null {
   return m ? (m[1] ?? "").trim() : null;
 }
 
-const MSG_NAITI_HELP =
-  "ИИ-поиск камня: «/naiti светлый оникс 3 на 1,6» или фото с подписью /naiti — пришлю 5 подходящих камней в наличии.";
-const MSG_NAITI_NOT_STAFF =
-  "ИИ-поиск в боте доступен сотрудникам. Отправьте /start, чтобы привязать номер.";
 
 /** `/katalog` (или `/catalog`, с @BotName) — открыть каталог. */
 function isKatalogCommand(text: string): boolean {
@@ -632,7 +582,13 @@ export async function handleUpdate(
 
     // ТЗ №20 H — inline-кнопка. Повтор того же update_id уже отсечён claim'ом
     // выше; сам захват заявки и так атомарный (первый нажавший — один).
+    // Кнопки языка (`lang:…`) — свои; остальные — обработчику заявок.
     if (update.callback_query) {
+      const lang = parseLangCallback(update.callback_query.data);
+      if (lang !== null) {
+        await handleLangCallback(update.callback_query, lang, deps);
+        return;
+      }
       if (deps.handleCallbackQuery) await deps.handleCallbackQuery(update.callback_query);
       return;
     }
@@ -641,6 +597,24 @@ export async function handleUpdate(
     if (!message) return; // boshqa update turlari — chat yo'q / e'tiborsiz.
 
     const chatId = message.chat.id;
+
+    // 1) Kontakt ulashildi → telefon bo'yicha User topib bog'lash.
+    //    (Kontakt tahrirlanmaydi — edited_message tekshiruvidan oldin xavfsiz.)
+    if (message.contact) {
+      await handleContact(
+        message.contact,
+        message.from?.id,
+        chatId,
+        deps,
+        message.from?.username,
+      );
+      return;
+    }
+
+    // Kim yozyapti va qaysi tilda javob beramiz: bog'langan faol xodim → uning
+    // tili (User.locale); bog'lanmagan chat → ikki til (null).
+    const chatUser = await findChatUser(chatId, deps);
+    const locale = chatLocaleOf(chatUser);
 
     // W2-T4 — edited_message KONTRAKTI: foto/hujjat tahriri qayta ishlanMAYDI.
     // Telegram tahrir uchun YANGI update_id beradi (update_id-claim ushlamaydi),
@@ -655,26 +629,14 @@ export async function handleUpdate(
         (Array.isArray(message.photo) && message.photo.length > 0) ||
         message.document !== undefined;
       if (editedHasMedia) {
-        await deps.sendMessage(chatId, MSG_EDITED_MEDIA_IGNORED);
+        await deps.sendMessage(chatId, tgText(locale, (m) => m.editedMediaIgnored));
         return;
       }
     }
 
-    // 1) Kontakt ulashildi → telefon bo'yicha User topib bog'lash.
-    if (message.contact) {
-      await handleContact(
-        message.contact,
-        message.from?.id,
-        chatId,
-        deps,
-        message.from?.username,
-      );
-      return;
-    }
-
     // 2) Rasm: photo[] YOKI image document — bitta resolve → bitta claim/attach yo'li.
     //    Document non-image / HEIC / oversized → darhol qisqa javob (jimlik YO'Q).
-    const image = resolveIncomingImage(message);
+    const image = resolveIncomingImage(message, locale);
     if (image) {
       if (!image.ok) {
         await deps.sendMessage(chatId, image.reply);
@@ -682,7 +644,7 @@ export async function handleUpdate(
       }
       // 2a0) ТЗ №20 K — фото с подписью /naiti → ИИ-поиск по фото.
       if (naitiCommandText(message.caption) !== null) {
-        await handleNaiti(chatId, { photoFileId: image.fileId }, deps);
+        await handleNaiti(chatId, { photoFileId: image.fileId }, deps, chatUser, locale);
         return;
       }
       // 2a) Фото с подписью «бой»/«singan» — бой камня теперь в панели
@@ -692,16 +654,16 @@ export async function handleUpdate(
         typeof message.caption === "string" &&
         isBrokenStoneCaption(message.caption)
       ) {
-        await deps.sendMessage(chatId, brokenStoneMoved(deps.appBaseUrl));
+        await deps.sendMessage(chatId, brokenStoneMoved(deps.appBaseUrl, locale));
         return;
       }
       // 2b) Fotozapros: PENDING claim + multi-pending 05ba2a3 + file_id storageKey.
-      await handlePhoto(message, deps, image.fileId);
+      await handlePhoto(message, deps, image.fileId, chatUser, locale);
       return;
     }
 
     // 2c) Video / voice / sticker / GIF — qisqa rad (jimlik bug'ini yopish).
-    const unsupported = unsupportedMediaReply(message);
+    const unsupported = unsupportedMediaReply(message, locale);
     if (unsupported) {
       await deps.sendMessage(chatId, unsupported);
       return;
@@ -709,30 +671,44 @@ export async function handleUpdate(
 
     // 2d) `/singan` — бой камня теперь в панели: одна строка со ссылкой.
     if (typeof message.text === "string" && isSinganCommand(message.text)) {
-      await deps.sendMessage(chatId, brokenStoneMoved(deps.appBaseUrl));
+      await deps.sendMessage(chatId, brokenStoneMoved(deps.appBaseUrl, locale));
       return;
     }
 
     // 2d0) ТЗ №20 K (§12.4) — `/naiti текст` → топ-5 по ИИ-поиску.
     const naiti = naitiCommandText(message.text);
     if (naiti !== null) {
-      if (!naiti) await deps.sendMessage(chatId, MSG_NAITI_HELP);
-      else await handleNaiti(chatId, { text: naiti }, deps);
+      if (!naiti) await deps.sendMessage(chatId, tgText(locale, (m) => m.naitiHelp));
+      else await handleNaiti(chatId, { text: naiti }, deps, chatUser, locale);
       return;
     }
 
     // 2e) ТЗ №20 (§8.4) — /katalog → кнопки «Каталог» и «Открыть склад».
     if (typeof message.text === "string" && isKatalogCommand(message.text)) {
-      await deps.sendMessage(chatId, MSG_KATALOG, {
-        reply_markup: quickLinksKeyboard(deps.stoneCodeBaseUrl || deps.appBaseUrl),
+      await deps.sendMessage(chatId, tgText(locale, (m) => m.katalog), {
+        reply_markup: quickLinksKeyboard(
+          deps.stoneCodeBaseUrl || deps.appBaseUrl,
+          locale ?? "ru",
+        ),
       });
+      return;
+    }
+
+    // 2f) `/til` (`/lang`) — tilni tanlash tugmalari. Faqat bog'langan xodim:
+    //     til User.locale'ga yoziladi, bog'lanmagan chatda yozadigan joy yo'q.
+    if (isLangCommand(message.text)) {
+      if (!chatUser) {
+        await deps.sendMessage(chatId, tgText(null, (m) => m.langNotLinked));
+      } else {
+        await sendLanguagePicker(chatId, deps);
+      }
       return;
     }
 
     // 3) /login (yoki `/start login` deep-link) → magic-link yuborish.
     //    /start dan OLDIN tekshiriladi (chunki `/start login` ikkalasiga ham mos).
     if (typeof message.text === "string" && isLoginCommand(message.text)) {
-      await handleLogin(chatId, deps);
+      await handleLogin(chatId, deps, chatUser, locale);
       return;
     }
 
@@ -741,23 +717,26 @@ export async function handleUpdate(
     if (typeof message.text === "string" && deps.lookupStoneCode) {
       const code = normalizeStoneCode(message.text, { requirePrefix: true });
       if (code) {
-        await handleStoneCode(chatId, code, deps);
+        await handleStoneCode(chatId, code, deps, chatUser, locale);
         return;
       }
     }
 
     // 4) /start buyrug'i → kontakt so'rash klaviaturasi.
     if (typeof message.text === "string" && isStartCommand(message.text)) {
-      await deps.sendMessage(chatId, MSG_ASK_CONTACT, {
-        reply_markup: CONTACT_KEYBOARD,
+      await deps.sendMessage(chatId, tgText(locale, (m) => m.askContact), {
+        reply_markup: contactKeyboard(locale),
       });
       return;
     }
 
     // 5) Boshqa matn / noma'lum xabar — qisqa yo'riqnoma (jimlik YO'Q) +
     //    ТЗ №20 — те же две кнопки, чтобы каталог был под рукой.
-    await deps.sendMessage(chatId, MSG_UNKNOWN_HELP, {
-      reply_markup: quickLinksKeyboard(deps.stoneCodeBaseUrl || deps.appBaseUrl),
+    await deps.sendMessage(chatId, tgText(locale, (m) => m.unknownHelp), {
+      reply_markup: quickLinksKeyboard(
+        deps.stoneCodeBaseUrl || deps.appBaseUrl,
+        locale ?? "ru",
+      ),
     });
   } catch (err) {
     // W10-B — domain yiqilsa claim'ni bo'shat: Telegram qayta yuborsa qayta urinadi.
@@ -777,6 +756,48 @@ export async function handleUpdate(
   }
 }
 
+/** Shu chatga bog'langan FAOL xodim (rol + til) yoki null. */
+async function findChatUser(
+  chatId: number | string,
+  deps: WebhookDeps,
+): Promise<ChatUser | null> {
+  const user = await deps.db.user.findFirst({
+    where: { telegramId: String(chatId), isActive: true },
+    select: { id: true, role: true, locale: true },
+  });
+  return (user as ChatUser | null) ?? null;
+}
+
+/**
+ * Tugma «O‘zbekcha» / «Русский» (callback_data `lang:uz` / `lang:ru`).
+ * Faqat bosgan odamning O'Z yozuvi o'zgaradi: from.id → bog'langan faol xodim.
+ * Noto'g'ri data yoki bog'lanmagan odam → hech narsa yozilmaydi.
+ */
+async function handleLangCallback(
+  cq: TgCallbackQuery,
+  lang: Locale | "invalid",
+  deps: WebhookDeps,
+): Promise<void> {
+  const answer = async (text: string, alert = false) => {
+    if (deps.answerCallbackQuery) await deps.answerCallbackQuery(cq.id, text, alert);
+  };
+  const fromId = cq.from?.id;
+  const user = typeof fromId === "number" ? await findChatUser(fromId, deps) : null;
+  if (lang === "invalid") {
+    await answer(tgText(chatLocaleOf(user), (m) => m.langUnknown), true);
+    return;
+  }
+  if (!user || typeof fromId !== "number") {
+    await answer(tgText(null, (m) => m.langNotLinked), true);
+    return;
+  }
+  await deps.db.user.update({ where: { id: user.id }, data: { locale: lang } });
+  const text = tgMessages(lang).langSaved;
+  await answer(text);
+  // Shaxsiy chat id = foydalanuvchi id — tasdiq aynan bosgan odamga boradi.
+  await deps.sendMessage(fromId, text);
+}
+
 /**
  * ТЗ №20 G (§8.4) — сводка камня по коду. Только привязанный активный
  * сотрудник (печать QR / наличие и локации — не для партнёра, §15).
@@ -786,46 +807,43 @@ async function handleNaiti(
   chatId: number,
   input: { text: string } | { photoFileId: string },
   deps: WebhookDeps,
+  user: ChatUser | null,
+  locale: ChatLocale,
 ): Promise<void> {
-  const user = await deps.db.user.findFirst({
-    where: { telegramId: String(chatId), isActive: true },
-    select: { id: true, role: true },
-  });
   if (!user || !capabilitiesFor(user.role as Role, { canSeePurchasePrice: false }).canPrintQr) {
-    await deps.sendMessage(chatId, MSG_NAITI_NOT_STAFF);
+    await deps.sendMessage(chatId, tgText(locale, (m) => m.naitiNotStaff));
     return;
   }
   if (!deps.aiSearch) {
-    await deps.sendMessage(chatId, MSG_NAITI_HELP);
+    await deps.sendMessage(chatId, tgText(locale, (m) => m.naitiHelp));
     return;
   }
-  await deps.sendMessage(chatId, await deps.aiSearch(input));
+  await deps.sendMessage(chatId, await deps.aiSearch(input, userLocale(user)));
 }
 
 async function handleStoneCode(
   chatId: number,
   code: string,
   deps: WebhookDeps,
+  user: ChatUser | null,
+  locale: ChatLocale,
 ): Promise<void> {
-  const user = await deps.db.user.findFirst({
-    where: { telegramId: String(chatId), isActive: true },
-    select: { id: true, role: true },
-  });
   if (
     !user ||
     !capabilitiesFor(user.role as Role, { canSeePurchasePrice: false }).canPrintQr
   ) {
-    await deps.sendMessage(chatId, MSG_CODE_NOT_STAFF);
+    await deps.sendMessage(chatId, tgText(locale, (m) => m.codeNotStaff));
     return;
   }
-  const card = await deps.lookupStoneCode!(code);
+  const lang = userLocale(user);
+  const card = await deps.lookupStoneCode!(code, lang);
   if (!card) {
-    await deps.sendMessage(chatId, MSG_CODE_NOT_FOUND(code));
+    await deps.sendMessage(chatId, tgMessages(lang).codeNotFound(code));
     return;
   }
   await deps.sendMessage(
     chatId,
-    stoneCodeReply(card, deps.stoneCodeBaseUrl || deps.appBaseUrl),
+    stoneCodeReply(card, deps.stoneCodeBaseUrl || deps.appBaseUrl, lang),
   );
 }
 
@@ -837,13 +855,14 @@ async function handleStoneCode(
  * ⚠️ Stateless token DB'siz haqiqiy bir-martalik bo'la olmaydi — 2 daqiqalik
  * qisqa muddat yumshatuvi (deps.signMagicLinkToken'ga now+ttl beriladi).
  */
-async function handleLogin(chatId: number, deps: WebhookDeps): Promise<void> {
-  const user = await deps.db.user.findFirst({
-    where: { telegramId: String(chatId), isActive: true },
-    select: { id: true, role: true },
-  });
+async function handleLogin(
+  chatId: number,
+  deps: WebhookDeps,
+  user: ChatUser | null,
+  locale: ChatLocale,
+): Promise<void> {
   if (!user) {
-    await deps.sendMessage(chatId, MSG_LOGIN_NOT_REGISTERED);
+    await deps.sendMessage(chatId, tgText(locale, (m) => m.loginNotRegistered));
     return;
   }
   const expiresAtMs = Date.now() + 2 * 60 * 1000; // 2 daqiqa.
@@ -854,11 +873,11 @@ async function handleLogin(chatId: number, deps: WebhookDeps): Promise<void> {
     console.warn(
       "[telegram-webhook] /login: token yoki appBaseUrl bo'sh — env sozlanmagan (AUTH_COOKIE_SECRET / APP_BASE_URL).",
     );
-    await deps.sendMessage(chatId, MSG_LOGIN_UNAVAILABLE);
+    await deps.sendMessage(chatId, tgText(locale, (m) => m.loginUnavailable));
     return;
   }
   const url = `${deps.appBaseUrl}/login/tg?token=${token}`;
-  await deps.sendMessage(chatId, loginLinkMessage(url));
+  await deps.sendMessage(chatId, tgText(locale, (m) => m.loginLink(url)));
 }
 
 /**
@@ -903,16 +922,13 @@ async function handleContact(
   // Guard: faqat foydalanuvchining O'Z kontakti bog'lanadi (forward emas).
   // contact.user_id — kontakt egasi; from.id — xabar yuboruvchi.
   if (contact.user_id == null || fromId == null || contact.user_id !== fromId) {
-    await deps.sendMessage(
-      chatId,
-      "Нужен ваш собственный номер. Нажмите «📱 Поделиться номером» (не пересылайте чужой контакт).",
-    );
+    await deps.sendMessage(chatId, tgText(null, (m) => m.ownContactOnly));
     return;
   }
 
   const wanted = normalizePhone(contact.phone_number);
   if (!wanted) {
-    await deps.sendMessage(chatId, MSG_NOT_FOUND);
+    await deps.sendMessage(chatId, tgText(null, (m) => m.notFound));
     return;
   }
 
@@ -924,7 +940,7 @@ async function handleContact(
   // Faol, telefonli userlar — normal shakl bo'yicha solishtiramiz.
   const users = await deps.db.user.findMany({
     where: { isActive: true, phone: { not: null } },
-    select: { id: true, name: true, phone: true, telegramId: true },
+    select: { id: true, name: true, phone: true, telegramId: true, locale: true },
   });
 
   const matches = users.filter((u) => phonesEqual(u.phone, wanted));
@@ -938,10 +954,10 @@ async function handleContact(
         username: username ?? null,
         phone: wanted,
       });
-      await deps.sendMessage(chatId, MSG_ACCESS_REQUESTED);
+      await deps.sendMessage(chatId, tgText(null, (m) => m.accessRequested));
     } catch (err) {
       console.error("[telegram-webhook] access-request upsert xatosi:", err);
-      await deps.sendMessage(chatId, MSG_TRY_LATER);
+      await deps.sendMessage(chatId, tgText(null, (m) => m.tryLater));
     }
     return;
   }
@@ -960,17 +976,20 @@ async function handleContact(
     } catch (err) {
       console.error("[telegram-webhook] ambiguous access-request xatosi:", err);
     }
-    await deps.sendMessage(chatId, MSG_AMBIGUOUS);
+    await deps.sendMessage(chatId, tgText(null, (m) => m.ambiguous));
     return;
   }
 
   const match = matches[0]!;
+  // Endi kim ekani ma'lum — javoblar uning tilida (User.locale).
+  const m = tgMessages(userLocale(match));
 
   // Allaqachon shu chat shu akkauntga bog'langan — no-op success.
   if (match.telegramId === chatKey) {
-    await deps.sendMessage(chatId, successMessage(match.name), {
+    await deps.sendMessage(chatId, m.linked(match.name), {
       reply_markup: { remove_keyboard: true },
     });
+    await sendLanguagePicker(chatId, deps);
     return;
   }
 
@@ -1024,9 +1043,10 @@ async function handleContact(
       }
       await deps.sendMessage(
         chatId,
-        reclaimSuccessMessage(match.name, holder.name),
+        m.relinked(match.name, holder.name),
         { reply_markup: { remove_keyboard: true } },
       );
+      await sendLanguagePicker(chatId, deps);
     } catch (err) {
       console.error("[telegram-webhook] reclaim link xatosi:", err);
       const code = (err as { code?: string })?.code;
@@ -1041,9 +1061,9 @@ async function handleContact(
         } catch {
           /* ignore */
         }
-        await deps.sendMessage(chatId, MSG_ALREADY_LINKED);
+        await deps.sendMessage(chatId, m.alreadyLinked);
       } else {
-        await deps.sendMessage(chatId, MSG_TRY_LATER);
+        await deps.sendMessage(chatId, m.tryLater);
       }
     }
     return;
@@ -1071,15 +1091,16 @@ async function handleContact(
       } catch {
         /* ignore */
       }
-      await deps.sendMessage(chatId, MSG_ALREADY_LINKED);
+      await deps.sendMessage(chatId, m.alreadyLinked);
     } else {
-      await deps.sendMessage(chatId, MSG_TRY_LATER);
+      await deps.sendMessage(chatId, m.tryLater);
     }
     return;
   }
-  await deps.sendMessage(chatId, successMessage(match.name), {
+  await deps.sendMessage(chatId, m.linked(match.name), {
     reply_markup: { remove_keyboard: true },
   });
+  await sendLanguagePicker(chatId, deps);
 }
 
 /**
@@ -1096,18 +1117,18 @@ async function handlePhoto(
   deps: WebhookDeps,
   /** photo[] eng katta yoki image document file_id (resolveIncomingImage). */
   fileId: string,
+  /** Shu chatning bog'langan faol xodimi (findChatUser) yoki null. */
+  user: ChatUser | null,
+  locale: ChatLocale,
 ): Promise<void> {
   const chatId = message.chat.id;
 
   // (1) Yuboruvchi bog'langan va faol bo'lishi shart.
-  const user = await deps.db.user.findFirst({
-    where: { telegramId: String(chatId), isActive: true },
-    select: { id: true, role: true },
-  });
   if (!user) {
-    await deps.sendMessage(chatId, MSG_PHOTO_NOT_REGISTERED);
+    await deps.sendMessage(chatId, tgText(locale, (m) => m.photoNotRegistered));
     return;
   }
+  const m = tgMessages(userLocale(user));
 
   // (1b) D3 — foto-zaproslar FAQAT sklad xodimlariga yuboriladi (photo-requests.ts:
   // role WAREHOUSE). Sklad huquqi bo'lmagan rol (MANAGER/PARTNER/noma'lum) navbatdagi
@@ -1116,7 +1137,7 @@ async function handlePhoto(
     !capabilitiesFor(user.role as Role, { canSeePurchasePrice: false })
       .canManageWarehouse
   ) {
-    await deps.sendMessage(chatId, MSG_PHOTO_NOT_WAREHOUSE);
+    await deps.sendMessage(chatId, m.photoNotWarehouse);
     return;
   }
 
@@ -1163,13 +1184,13 @@ async function handlePhoto(
   // skladchiga zapros yopilganini aytamiz (aks holda yopilgandan keyingi har bir
   // javob yangi plita ajratib inventarni cheksiz shishirar edi).
   if (replyToResolved && claimed && claimed.status !== "PENDING") {
-    await deps.sendMessage(chatId, MSG_PHOTO_REQUEST_CLOSED);
+    await deps.sendMessage(chatId, m.photoRequestClosed);
     return;
   }
 
   // (4) Bare / begona-reply fallback — FAQAT tanish vazifaga reply BO'LMAGANDA.
   // Reply aynan vazifaga tushgan-u, lekin zapros topilmasa (o'chirilgan) —
-  // bu yerga TUSHMAYMIZ (boshqa toshga noto'g'ri biriktirmaslik): MSG_PHOTO_NO_REQUEST.
+  // bu yerga TUSHMAYMIZ (boshqa toshga noto'g'ri biriktirmaslik): «faol so'rov yo'q».
   //
   // Audit 3.1 xavfsiz disambiguation:
   //  • 0 PENDING → «faol so'rov yo'q»
@@ -1186,18 +1207,18 @@ async function handlePhoto(
       include: requestInclude,
     });
     if (pending.length === 0) {
-      await deps.sendMessage(chatId, MSG_PHOTO_NO_REQUEST);
+      await deps.sendMessage(chatId, m.photoNoRequest);
       return;
     }
     if (pending.length === 1) {
       claimed = pending[0]!;
     } else {
-      await deps.sendMessage(chatId, buildPhotoAmbiguousMessage(pending));
+      await deps.sendMessage(chatId, buildPhotoAmbiguousMessage(pending, userLocale(user)));
       return;
     }
   }
   if (!claimed) {
-    await deps.sendMessage(chatId, MSG_PHOTO_NO_REQUEST);
+    await deps.sendMessage(chatId, m.photoNoRequest);
     return;
   }
 
@@ -1221,16 +1242,17 @@ async function handlePhoto(
       where: { id: claimed.id },
       data: { status: "DONE", completedAt: new Date() },
     });
-    await deps.sendMessage(chatId, MSG_PHOTO_SAVED);
+    await deps.sendMessage(chatId, m.photoSaved);
     // Менежерни хабардор қиламиз (алоҳида try/catch — асосий оқим бузилмасин).
     try {
       const manager = await deps.db.user.findUnique({
         where: { id: claimed.managerId },
-        select: { telegramId: true },
+        select: { telegramId: true, locale: true },
       });
       if (manager?.telegramId) {
-        const stoneName = claimed.batch.stoneType?.name ?? "камень";
-        await deps.sendMessage(manager.telegramId, managerNotifyMessage(stoneName));
+        const mm = tgMessages(userLocale(manager));
+        const stoneName = claimed.batch.stoneType?.name ?? mm.stoneFallback;
+        await deps.sendMessage(manager.telegramId, mm.managerPhotoReady(stoneName));
       }
     } catch (err) {
       console.error("[telegram-webhook] менежерни хабардор қилиш хатоси (узор):", err);
@@ -1271,8 +1293,8 @@ async function handlePhoto(
         await deps.sendMessage(
           chatId,
           code === "INSUFFICIENT_REMAINDER"
-            ? MSG_PHOTO_SLAB_FULL
-            : MSG_PHOTO_SLAB_FAILED,
+            ? m.photoSlabFull
+            : m.photoSlabFailed,
         );
         return;
       }
@@ -1295,7 +1317,7 @@ async function handlePhoto(
   }
 
   // (6) Skladchiga tasdiq — DB TX tashqarisida (sekin tarmoq lock ushlamasin).
-  await deps.sendMessage(chatId, MSG_PHOTO_SAVED);
+  await deps.sendMessage(chatId, m.photoSaved);
 
   // (7) Menejerni xabardor qilamiz — ALOHIDA try/catch: bu yiqilsa skladchining
   // saqlash+javob oqimi buzilmasin. Muvaffaqiyatsizlik claim'ni BO'SHATMAYDI
@@ -1303,14 +1325,12 @@ async function handlePhoto(
   try {
     const manager = await deps.db.user.findUnique({
       where: { id: claimed.managerId },
-      select: { telegramId: true },
+      select: { telegramId: true, locale: true },
     });
     if (manager?.telegramId) {
-      const stoneName = claimed.batch.stoneType?.name ?? "камень";
-      await deps.sendMessage(
-        manager.telegramId,
-        managerNotifyMessage(stoneName),
-      );
+      const mm = tgMessages(userLocale(manager));
+      const stoneName = claimed.batch.stoneType?.name ?? mm.stoneFallback;
+      await deps.sendMessage(manager.telegramId, mm.managerPhotoReady(stoneName));
     }
   } catch (err) {
     console.error("[telegram-webhook] menejerni xabardor qilish xatosi:", err);

@@ -35,6 +35,8 @@ import {
   type DispatchRecipient,
   type PhotoRequestWorker,
 } from "@/lib/photo-requests";
+import { userLocale, type Locale } from "@/lib/i18n/locale";
+import { tgMessages, type TgMessages } from "@/lib/telegram-i18n";
 
 // ───────────────────────── Errors ─────────────────────────
 
@@ -158,6 +160,7 @@ export interface ShipmentNotifyDeps {
           telegramId: true;
           name: true;
           phone: true;
+          locale: true;
         };
         take: number;
       }): Promise<PhotoRequestWorker[]>;
@@ -224,19 +227,19 @@ export interface NotifyWarehouseResult {
 
 // ───────────────────────── Pure helpers ─────────────────────────
 
-function kindLabelRu(kind: string): string {
+function kindLabel(kind: string, m: TgMessages): string {
   switch (kind) {
     case "SAMPLE":
-      return "ОБРАЗЕЦ";
+      return m.shipmentKind.SAMPLE;
     case "SHOWROOM":
-      return "ШОУ-РУМ";
+      return m.shipmentKind.SHOWROOM;
     case "SALE":
     default:
-      return "Продажа";
+      return m.shipmentKind.SALE;
   }
 }
 
-function stoneLabelFromLine(line: ShipmentNotifyLine): string {
+function stoneLabelFromLine(line: ShipmentNotifyLine, m: TgMessages): string {
   if (line.slab?.stoneType?.name) {
     const lab = line.slab.label?.trim();
     return lab
@@ -250,12 +253,12 @@ function stoneLabelFromLine(line: ShipmentNotifyLine): string {
       : line.piece.stoneType.name;
   }
   if (line.batch?.stoneType?.name) return line.batch.stoneType.name;
-  return "камень";
+  return m.stoneFallback;
 }
 
-function qtyLabelFromLine(line: ShipmentNotifyLine): string {
+function qtyLabelFromLine(line: ShipmentNotifyLine, m: TgMessages): string {
   if (line.targetType === "SLAB" || line.targetType === "PIECE") {
-    return "1 ед.";
+    return m.shipmentOneUnit;
   }
   const slabs = line.qtyOrderedSlabs ?? 0;
   const areaRaw = line.qtyOrderedAreaM2;
@@ -266,32 +269,37 @@ function qtyLabelFromLine(line: ShipmentNotifyLine): string {
         ? areaRaw
         : Number(areaRaw.toString());
   const parts: string[] = [];
-  if (slabs > 0) parts.push(`${slabs} пл.`);
-  if (area > 0) parts.push(`${area} м²`);
-  return parts.length > 0 ? parts.join(" / ") : "объём";
+  if (slabs > 0) parts.push(m.shipmentSlabs(slabs));
+  if (area > 0) parts.push(m.shipmentArea(area));
+  return parts.length > 0 ? parts.join(" / ") : m.shipmentVolume;
 }
 
 /**
  * Warehouse task text (ru). Pure — unit-tested.
  * Mirrors photo-request buildTaskText style: clear action + location + comment.
  */
-export function buildShipmentTaskText(ship: ShipmentNotifyRecord): string {
+export function buildShipmentTaskText(
+  ship: ShipmentNotifyRecord,
+  /** Язык складчика-получателя (User.locale). */
+  locale: Locale = "ru",
+): string {
+  const m = tgMessages(locale);
   const line = ship.lines[0] ?? null;
-  const stone = line ? stoneLabelFromLine(line) : "камень";
-  const qty = line ? qtyLabelFromLine(line) : "—";
-  const loc = line?.locationSnapshot?.trim() || "локация не указана";
+  const stone = line ? stoneLabelFromLine(line, m) : m.stoneFallback;
+  const qty = line ? qtyLabelFromLine(line, m) : "—";
+  const loc = line?.locationSnapshot?.trim() || m.noLocation;
   const client = ship.client?.name?.trim() || "—";
   const manager = ship.manager?.name?.trim() || "—";
   const lines = [
-    `📦 Задача: отгрузка (${kindLabelRu(ship.kind)})`,
-    `Что: ${stone} · ${qty}`,
-    `Где: ${loc}`,
-    `Кому: ${client}`,
-    `Оформил: ${manager}`,
+    m.shipmentTitle(kindLabel(ship.kind, m)),
+    m.shipmentWhat(stone, qty),
+    m.shipmentWhere(loc),
+    m.shipmentTo(client),
+    m.shipmentBy(manager),
   ];
   const note = ship.note?.trim();
-  if (note) lines.push(`Комментарий: ${note}`);
-  lines.push("Откройте «Отгрузки» → «К отгрузке» и подтвердите выдачу.");
+  if (note) lines.push(m.comment(note));
+  lines.push(m.shipmentFooter);
   return lines.join("\n");
 }
 
@@ -482,7 +490,7 @@ export async function notifyWarehouseOfShipment(
       isActive: true,
       telegramId: { not: null },
     },
-    select: { id: true, telegramId: true, name: true, phone: true },
+    select: { id: true, telegramId: true, name: true, phone: true, locale: true },
     take: 50,
   });
   const { eligible, skippedDemo } = partitionDispatchWorkers(workers);
@@ -529,7 +537,6 @@ export async function notifyWarehouseOfShipment(
     };
   }
 
-  const text = buildShipmentTaskText(ship);
   let dispatchedTo = 0;
   let attemptedSends = 0;
 
@@ -540,7 +547,8 @@ export async function notifyWarehouseOfShipment(
       shipmentId: ship.id,
       actorId,
       chatId,
-      text,
+      // Текст — на языке этого складчика (User.locale).
+      text: buildShipmentTaskText(ship, userLocale(w)),
     });
     if (sentNow) attemptedSends += 1;
     if (delivered) dispatchedTo += 1;

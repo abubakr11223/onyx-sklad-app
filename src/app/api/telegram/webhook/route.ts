@@ -76,11 +76,12 @@ export async function POST(req: Request) {
     // W10-B — domain fail → release claim (retry ishlasin).
     releaseTelegramUpdate: (updateId) => releaseTelegramUpdateId(updateId),
     // ТЗ №20 G (§8.4) — код камня → сводка (наличие из общих помощников).
-    lookupStoneCode: (code) => loadStoneCodeCard(db, code),
+    // Подписи карточки — на языке сотрудника, приславшего код.
+    lookupStoneCode: (code, locale) => loadStoneCodeCard(db, code, locale),
     stoneCodeBaseUrl: publicBaseUrl(),
     // ТЗ №20 K (§12.4) — /naiti: ИИ-поиск, топ-5 с наличием и ссылками.
-    aiSearch: (input) =>
-      botAiSearchReply(db, input, publicBaseUrl(), { downloadPhoto: readPhotoBytes }),
+    aiSearch: (input, locale) =>
+      botAiSearchReply(db, input, publicBaseUrl(), { downloadPhoto: readPhotoBytes }, locale),
     // ТЗ №20 H (§9.2) — «Менеджер связался»: первый нажавший берёт заявку.
     handleCallbackQuery: (cq) =>
       handleLeadClaimCallback(cq, {
@@ -88,6 +89,8 @@ export async function POST(req: Request) {
         answer: (id, text, alert) => answerCallbackQuery(id, text, alert),
         edit: (chatId, messageId, text) => editMessageText(chatId, messageId, text),
       }),
+    // Кнопки языка «O‘zbekcha» / «Русский» — подтверждение нажатия.
+    answerCallbackQuery: (id, text, alert) => answerCallbackQuery(id, text, alert),
   });
   return Response.json({ ok: true });
 }

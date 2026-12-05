@@ -56,7 +56,7 @@ describe("stoneCodeReply", () => {
 describe("handleUpdate — код камня", () => {
   it("сотрудник: код в любом регистре → карточка", async () => {
     await handleUpdate(textUpdate("onx-7k3qd"), deps());
-    expect(lookupStoneCode).toHaveBeenCalledWith("ONX-7K3QD");
+    expect(lookupStoneCode).toHaveBeenCalledWith("ONX-7K3QD", "ru");
     expect(sendMessage).toHaveBeenCalledTimes(1);
     const [chat, text] = sendMessage.mock.calls[0];
     expect(chat).toBe(555);
@@ -65,7 +65,7 @@ describe("handleUpdate — код камня", () => {
 
   it("ссылка с этикетки тоже работает", async () => {
     await handleUpdate(textUpdate("https://onyx-sklad-app.vercel.app/k/ONX-7K3QD"), deps());
-    expect(lookupStoneCode).toHaveBeenCalledWith("ONX-7K3QD");
+    expect(lookupStoneCode).toHaveBeenCalledWith("ONX-7K3QD", "ru");
   });
 
   it("код не найден — честный ответ", async () => {
