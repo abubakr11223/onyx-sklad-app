@@ -48,6 +48,11 @@ describe("assertPhotoStorageKey", () => {
     expect(() => assertPhotoStorageKey("")).toThrow(ShipmentPhotoError);
     expect(() => assertPhotoStorageKey("not a key!")).toThrow(ShipmentPhotoError);
   });
+  it("accepts safe local: keys and rejects traversal", () => {
+    expect(assertPhotoStorageKey("local:shipments/2026/a.jpg")).toBe("local:shipments/2026/a.jpg");
+    expect(() => assertPhotoStorageKey("local:../etc/passwd")).toThrow(ShipmentPhotoError);
+    expect(() => assertPhotoStorageKey("local:/abs.jpg")).toThrow(ShipmentPhotoError);
+  });
 });
 
 describe("resolveShipmentPhotoAnchors", () => {

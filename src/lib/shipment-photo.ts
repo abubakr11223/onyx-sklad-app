@@ -41,6 +41,7 @@
 // confirm (standalone, own query + create). Prefer InTx when possible.
 
 import type { PhotoKind, Prisma } from "@prisma/client";
+import { isLocalKey, localKeyToRelPath } from "@/lib/storage/photo-storage";
 
 // ───────────────────────── Errors ─────────────────────────
 
@@ -92,6 +93,14 @@ export function assertPhotoStorageKey(storageKey: string): string {
   }
   // Blob URL
   if (/^https?:\/\//i.test(k)) return k;
+  // O'z diskimiz (BLOB token yo'q): `local:sub/x.jpg` — photo-storage shunday
+  // kalit beradi. Yo'l ildizdan chiqmasligi shu yerda ham tekshiriladi.
+  if (isLocalKey(k)) {
+    if (localKeyToRelPath(k) === null) {
+      throw new ShipmentPhotoError("VALIDATION", "storageKey: yaroqsiz local yo'l");
+    }
+    return k;
+  }
   // Telegram file_id alphabet (same idea as singan.ts) — keep permissive:
   // Bot API file_id is [A-Za-z0-9_-] plus sometimes longer tokens.
   if (!/^[A-Za-z0-9_\-]+$/.test(k)) {
