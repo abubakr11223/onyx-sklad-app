@@ -12,6 +12,8 @@ import {
   separateSlabInTx,
 } from "@/lib/slab-separation";
 import { formatLocation } from "@/lib/locations";
+import type { Locale } from "@/lib/i18n/locale";
+import shourum from "@/i18n/shourum";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -506,8 +508,13 @@ export type ShowroomListItem = {
 /** Bounded list of units currently in showroom (status SHOWROOM + open placement). */
 export async function listShowroom(
   database: Db,
-  args?: { take?: number },
+  /** locale — язык подписей «бой/остаток» и места (по умолчанию русский). */
+  args?: { take?: number; locale?: Locale },
 ): Promise<ShowroomListItem[]> {
+  const locale = args?.locale ?? "ru";
+  const t = shourum[locale];
+  const where = (block: string, landmark: string | null) =>
+    locale === "ru" ? formatLocation(block, landmark) : t.location(block, landmark ?? "");
   const take = Math.min(MAX_SHOWROOM_PAGE, args?.take ?? MAX_SHOWROOM_PAGE);
   const rows = await database.showroomPlacement.findMany({
     where: { closedAt: null },
@@ -567,14 +574,14 @@ export async function listShowroom(
         standNote: r.standNote,
         sentAt: r.sentAt,
         sentByName: r.sentBy.name,
-        location: formatLocation(r.slab.block, r.slab.landmark),
+        location: where(r.slab.block, r.slab.landmark),
         block: r.slab.block,
         landmark: r.slab.landmark,
         photoId: r.slab.photos?.[0]?.id ?? null,
       });
     } else if (r.piece) {
       if (r.piece.status !== "SHOWROOM") continue;
-      const k = r.piece.kind === "BROKEN" ? "бой" : "остаток";
+      const k = r.piece.kind === "BROKEN" ? t.broken : t.remainder;
       out.push({
         placementId: r.id,
         targetType: "PIECE",
@@ -583,7 +590,7 @@ export async function listShowroom(
         standNote: r.standNote,
         sentAt: r.sentAt,
         sentByName: r.sentBy.name,
-        location: formatLocation(r.piece.block, r.piece.landmark),
+        location: where(r.piece.block, r.piece.landmark),
         block: r.piece.block,
         landmark: r.piece.landmark,
         photoId: r.piece.photos?.[0]?.id ?? null,

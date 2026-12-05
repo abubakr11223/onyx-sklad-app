@@ -16,6 +16,8 @@ import {
 } from "@/lib/payments";
 import { parseTashkentDayStart } from "@/lib/sale-history";
 import { todayTashkentISO } from "@/lib/datetime";
+import { getLocale } from "@/lib/i18n/server";
+import dolzhniki, { dolzhnikiMessage } from "@/i18n/dolzhniki";
 
 function safeReturnTo(raw: unknown): string {
   const s = String(raw ?? "").trim();
@@ -124,6 +126,8 @@ export async function addDebtPaymentAction(formData: FormData): Promise<void> {
 
 /** ТЗ №20 A §2.4 — одна сумма клиента по нескольким долгам (раскладка из формы). */
 export async function applyClientPaymentAction(formData: FormData): Promise<void> {
+  const locale = await getLocale();
+  const msg = dolzhniki[locale].domain;
   const caps = await getCapabilities();
   const actorId = await currentActorId();
   if (!actorId || (!caps.canSeeDebts && !caps.canSell)) {
@@ -139,12 +143,12 @@ export async function applyClientPaymentAction(formData: FormData): Promise<void
     if (!k.startsWith("alloc_")) continue;
     const n = Number(String(v).replace(/\s/g, "").replace(",", "."));
     if (!Number.isFinite(n) || n < 0) {
-      redirect(`${back}&err=${encodeURIComponent("Суммы раскладки — неотрицательные числа")}`);
+      redirect(`${back}&err=${encodeURIComponent(msg.allocNegative)}`);
     }
     lines.push({ debtId: k.slice("alloc_".length), amountCents: toCents(n) });
   }
   if (!clientId || !day || !isPayMethod(method)) {
-    redirect(`${back}&err=${encodeURIComponent("Проверьте способ и дату платежа")}`);
+    redirect(`${back}&err=${encodeURIComponent(msg.checkMethodDate)}`);
   }
   try {
     await applyClientPayment(db, {
@@ -158,7 +162,7 @@ export async function applyClientPaymentAction(formData: FormData): Promise<void
     });
   } catch (e) {
     if (!(e instanceof PaymentError)) throw e;
-    redirect(`${back}&err=${encodeURIComponent(e.message)}`);
+    redirect(`${back}&err=${encodeURIComponent(dolzhnikiMessage(e.message, locale))}`);
   }
   revalidatePath("/dolzhniki");
   redirect(caps.canSeeDebts ? "/dolzhniki?ok=clientpaid" : `/klienty/${encodeURIComponent(clientId)}`);
