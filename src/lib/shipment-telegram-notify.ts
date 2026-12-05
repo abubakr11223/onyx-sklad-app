@@ -257,9 +257,8 @@ function stoneLabelFromLine(line: ShipmentNotifyLine, m: TgMessages): string {
 }
 
 function qtyLabelFromLine(line: ShipmentNotifyLine, m: TgMessages): string {
-  if (line.targetType === "SLAB" || line.targetType === "PIECE") {
-    return m.shipmentOneUnit;
-  }
+  if (line.targetType === "SLAB") return m.shipmentOneSlab;
+  if (line.targetType === "PIECE") return m.shipmentOneUnit;
   const slabs = line.qtyOrderedSlabs ?? 0;
   const areaRaw = line.qtyOrderedAreaM2;
   const area =

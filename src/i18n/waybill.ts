@@ -50,8 +50,9 @@ const ru = {
     whatRemnant: "остаток",
     whatBatchVolume: "объём из партии",
     whatPattern: (description: string) => `узор «${description}»`,
-    // «отгружено 2 шт, 3,50 м²» — только у частично выданной строки.
-    pcs: (n: number) => `${n} шт`,
+    // «отгружено 2 пл., 3,50 м²» — только у частично выданной строки
+    // объёма из партии (поштучные плиты/бой выдаются целиком).
+    slabs: (n: number) => `${n} пл.`,
     area: (value: string) => `${value} м²`,
     shippedPartly: (parts: string) => `отгружено ${parts}`,
     // Размер «118×64×1,8 см» (+ «· толщина не указана»).
@@ -113,7 +114,7 @@ const uz: typeof ru = {
     whatRemnant: "qoldiq",
     whatBatchVolume: "partiyadan hajm",
     whatPattern: (description: string) => `naqsh «${description}»`,
-    pcs: (n: number) => `${n} dona`,
+    slabs: (n: number) => `${n} plita`,
     area: (value: string) => `${value} m²`,
     shippedPartly: (parts: string) => `jo‘natildi: ${parts}`,
     cm: "sm",
