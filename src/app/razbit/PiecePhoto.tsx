@@ -2,9 +2,10 @@
 
 // «Разбить» — фото куска → контур → стороны (TZ §5.5), прямо в панели.
 //
-// Телефон: кнопка открывает камеру (capture="environment"); компьютер — выбор
-// файла. Снимок ужимается в браузере до 1600 px JPEG (слабая сеть на складе,
-// предел ИИ на размер картинки), уходит в outlinePiecePhoto, назад приходит
+// Две кнопки: «Сфотографировать» (камера, capture="environment") и «Из
+// галереи» (снимок, сделанный раньше; без capture). Снимок ужимается в
+// браузере общим lib/client-image (≤ 1600 px, JPEG, поворот по EXIF — иначе
+// фото «лёжа» уходило к ИИ боком), уходит в outlinePiecePhoto, назад приходит
 // ключ фото и контур. Контур рисуется с номерами сторон; складчик вводит длину
 // каждой стороны — цифры сразу появляются на чертеже.
 //
@@ -12,6 +13,7 @@
 // чтобы ошибка сервера ничего не стёрла), здесь только отрисовка и загрузка.
 
 import { useRef, useState, type ChangeEvent } from "react";
+import { shrinkImageFile } from "@/lib/client-image";
 import { renderChertyoj, type Vertex } from "@/lib/chertyoj";
 import Field from "@/components/ui/Field";
 import Button, { ButtonSpinner } from "@/components/ui/Button";
@@ -39,34 +41,8 @@ export const EMPTY_PHOTO: PiecePhotoValue = {
   preview: "",
 };
 
-const MAX_EDGE_PX = 1600;
-
-/**
- * Ужать снимок: длинная сторона ≤ 1600 px, JPEG 0.85. Если браузер не умеет
- * декодировать файл (например HEIC на компьютере) — отдаём как есть, сервер
- * ответит понятной ошибкой.
- */
-async function shrinkPhoto(file: File): Promise<Blob> {
-  try {
-    const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, MAX_EDGE_PX / Math.max(bitmap.width, bitmap.height));
-    const w = Math.max(1, Math.round(bitmap.width * scale));
-    const h = Math.max(1, Math.round(bitmap.height * scale));
-    const canvas = document.createElement("canvas");
-    canvas.width = w;
-    canvas.height = h;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return file;
-    ctx.drawImage(bitmap, 0, 0, w, h);
-    bitmap.close();
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, "image/jpeg", 0.85),
-    );
-    return blob ?? file;
-  } catch {
-    return file;
-  }
-}
+/** Снимок для контура: 1600 px хватает ИИ, качество чуть выше, чем у приёмки. */
+const SHRINK = { maxEdge: 1600, quality: 0.85 } as const;
 
 export default function PiecePhoto({
   index,
@@ -86,7 +62,8 @@ export default function PiecePhoto({
 }) {
   const locale = useLocale();
   const m = razbit[locale];
-  const fileRef = useRef<HTMLInputElement>(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
+  const galleryRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [uploadError, setUploadError] = useState("");
 
@@ -97,7 +74,7 @@ export default function PiecePhoto({
     setBusy(true);
     setUploadError("");
     try {
-      const blob = await shrinkPhoto(file);
+      const blob = await shrinkImageFile(file, SHRINK);
       const fd = new FormData();
       const type = blob.type || file.type;
       fd.set("photo", blob, type === "image/png" ? "piece.png" : "piece.jpg");
@@ -132,34 +109,63 @@ export default function PiecePhoto({
     onChange({ ...value, sides });
   };
 
-  const fileInput = (
-    <input
-      ref={fileRef}
-      type="file"
-      accept="image/*"
-      capture="environment"
-      className="hidden"
-      tabIndex={-1}
-      aria-hidden="true"
-      onChange={pick}
-      disabled={busy}
-    />
+  // Скрытые input'ы: один с камерой, другой — выбор из галереи/файлов.
+  const fileInputs = (
+    <>
+      <input
+        ref={cameraRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        tabIndex={-1}
+        aria-hidden="true"
+        onChange={pick}
+        disabled={busy}
+      />
+      <input
+        ref={galleryRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        tabIndex={-1}
+        aria-hidden="true"
+        onChange={pick}
+        disabled={busy}
+      />
+    </>
   );
   const message = uploadError || error;
 
   if (!value.photoKey) {
     return (
       <div className="flex flex-col gap-1.5">
-        {fileInput}
-        <Button
-          variant="secondary"
-          disabled={busy}
-          onClick={() => fileRef.current?.click()}
-          className="min-h-14 w-full text-base md:min-h-11"
-        >
-          {busy ? <ButtonSpinner /> : <CameraIcon />}
-          {busy ? m.outlining : m.takePhoto}
-        </Button>
+        {fileInputs}
+        {busy ? (
+          <Button variant="secondary" disabled className="w-full">
+            <ButtonSpinner />
+            {m.outlining}
+          </Button>
+        ) : (
+          <div className="grid grid-cols-2 gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => cameraRef.current?.click()}
+              className="w-full"
+            >
+              {/* На узком телефоне полкнопки — только текст (иначе не влезает). */}
+              <CameraIcon className="hidden shrink-0 sm:block" />
+              {m.takePhoto}
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => galleryRef.current?.click()}
+              className="w-full"
+            >
+              {m.fromGallery}
+            </Button>
+          </div>
+        )}
         {message && <p className="text-xs font-medium text-carnelian">{message}</p>}
       </div>
     );
@@ -174,7 +180,7 @@ export default function PiecePhoto({
 
   return (
     <div className="flex flex-col gap-3">
-      {fileInput}
+      {fileInputs}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
         {value.outline ? (
           <div
@@ -203,9 +209,18 @@ export default function PiecePhoto({
               size="sm"
               className="justify-start px-0"
               disabled={busy}
-              onClick={() => fileRef.current?.click()}
+              onClick={() => cameraRef.current?.click()}
             >
               {busy ? m.outlining : m.retake}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="justify-start px-0"
+              disabled={busy}
+              onClick={() => galleryRef.current?.click()}
+            >
+              {m.fromGallery}
             </Button>
             <Button
               variant="ghost"

@@ -11,8 +11,13 @@
 // ТЗ №18 §3 — «Что здесь»: у каждой строки локации селект узора (как в
 // приёмке). Строки существующих локаций несут hidden locId — сервер правит их
 // НА МЕСТЕ, а не пересоздаёт: так переживают привязка узора и фотозапросы.
+//
+// U2 — отправка через onSubmit + startTransition (как IntakeForm/BreakForm),
+// не `action=`: после ответа сервера с ошибкой React 19 сбрасывал форму, и
+// управляемые <select> (блок, ориентир, «Что здесь») показывали «— выберите —»,
+// хотя в состоянии — выбранное; повтор уходил с пустыми полями.
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { submitBatchEdit, type BatchEditFormState } from "./edit-actions";
 import Button, { buttonClass } from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
@@ -30,6 +35,7 @@ import {
   shareAreaM2,
 } from "@/lib/dimensions";
 import AreaHint from "./AreaHint";
+import { STICKY_CTA } from "./sticky-cta";
 import { useLocale } from "@/lib/i18n/client";
 import priemka from "@/i18n/priemka";
 import common from "@/i18n/common";
@@ -194,12 +200,16 @@ export default function BatchEditForm(props: EditBatchProps) {
   const { shrinking, onPhotoChange } = usePhotoShrink();
   const [photoErr, setPhotoErr] = useState<string | null>(null);
   const onSubmit = (ev: React.FormEvent<HTMLFormElement>) => {
-    const block = photoSubmitBlock(ev.currentTarget, shrinking);
+    ev.preventDefault();
+    if (pending) return;
+    const form = ev.currentTarget;
+    const block = photoSubmitBlock(form, shrinking);
     if (!block) {
       setPhotoErr(null);
+      const fd = new FormData(form);
+      startTransition(() => action(fd));
       return;
     }
-    ev.preventDefault();
     setPhotoErr(block.kind === "busy" ? m.photosBusy : m.photosTooBig(formatMegabytes(block.bytes)));
     requestAnimationFrame(() =>
       document.getElementById("batchPhoto")?.scrollIntoView?.({ block: "center" }),
@@ -570,7 +580,7 @@ export default function BatchEditForm(props: EditBatchProps) {
     "block w-full rounded-card border border-dashed border-line-strong bg-marble p-3 text-sm text-ink-2 file:mr-3 file:rounded-field file:border file:border-line-strong file:bg-marble file:px-3 file:py-2 file:text-sm file:font-medium file:text-ink hover:file:bg-stone-100";
 
   return (
-    <form action={action} onSubmit={onSubmit} className="flex flex-col gap-6">
+    <form onSubmit={onSubmit} className="flex flex-col gap-6">
       <input type="hidden" name="batchId" value={props.batchId} />
       <input
         type="hidden"
@@ -705,7 +715,6 @@ export default function BatchEditForm(props: EditBatchProps) {
             }
             suffix={c.cm}
             inputMode="decimal"
-            placeholder={m.thicknessPlaceholder}
             value={vals.thicknessMm}
             onChange={setVal("thicknessMm")}
             error={e.thicknessMm}
@@ -915,8 +924,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                         name="patThickness"
                         label={m.thickShort}
                         inputMode="decimal"
-                        placeholder={m.thicknessPlaceholder}
-                        value={r.thicknessMm}
+                                    value={r.thicknessMm}
                         onChange={setPat(r.id, "thicknessMm")}
                         error={e[`pat-${i}-th`]}
                       />
@@ -1019,7 +1027,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                             href={`/api/photo/${p.photoId}`}
                             target="_blank"
                             rel="noreferrer"
-                            className="inline-flex min-h-11 items-center font-medium text-honey-ink underline md:min-h-0"
+                            className="inline-flex min-h-11 items-center font-medium text-honey-ink underline desk:min-h-0"
                           >
                             {m.open}
                           </a>
@@ -1278,11 +1286,13 @@ export default function BatchEditForm(props: EditBatchProps) {
         </Button>
       </Card>
 
-      <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 -mx-4 flex gap-2 border-t border-line bg-marble px-4 py-3 md:static md:mx-0 md:flex-row-reverse md:justify-start md:border-0 md:bg-transparent md:p-0">
-        <Button type="submit" pending={pending} className="flex-1 md:flex-none">
+      {/* U2 — одна главная кнопка (lg), липкая на касании; «Отмена» —
+          второстепенная, к списку принятых партий. */}
+      <div className={`${STICKY_CTA} flex items-center gap-2 desk:flex-row-reverse desk:justify-start`}>
+        <Button type="submit" size="lg" pending={pending} className="flex-1 desk:flex-none">
           {pending ? m.saving : c.save}
         </Button>
-        <a href="/priemka" className={buttonClass("secondary", "md", "flex-1 md:flex-none")}>
+        <a href="/priemka?list=1" className={buttonClass("secondary", "md", "desk:flex-none")}>
           {c.cancel}
         </a>
       </div>

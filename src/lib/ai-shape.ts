@@ -3,6 +3,11 @@
 // konturi) — REAL o'lchamlarni odam keyin o'lchaydi. Shu tufayli AI normalizatsiya
 // qilingan (unit) polygon qaytaradi, o'lcham EMAS.
 //
+// U2 — modeldan PIKSEL koordinatalar so'raladi (rasm o'lchami W×H promptda),
+// [0,1] ga kodda keltiriladi: modellar piksel nuqtalarni aniqroq beradi.
+// Rasm o'lchami baytlardan (PNG IHDR / JPEG SOF) o'qiladi; noma'lum — null.
+// Chaqiruv: timeout 20 s, 1 qayta urinish (server action uzoq osilib qolmasin).
+//
 // Bu — SDK'ni import qiladigan YAGONA fayl. chertyoj.ts SOF qoladi va biz undan
 // validatePolygon/sideCount'ni import qilamiz (teskarisi emas).
 //
@@ -29,13 +34,29 @@ export interface ShapeResult {
  */
 export interface MinimalAnthropicClient {
   messages: {
-    parse(args: Record<string, unknown>): Promise<{ parsed_output: unknown }>;
+    parse(
+      args: Record<string, unknown>,
+      options?: { timeout?: number; maxRetries?: number },
+    ): Promise<{ parsed_output: unknown }>;
   };
+}
+
+export interface ImageSize {
+  width: number;
+  height: number;
 }
 
 export interface AnalyzeShapeDeps {
   client?: MinimalAnthropicClient;
+  /** Rasm o'lchami (test/DI); berilmasa — baytlardan o'qiladi. */
+  imageSize?: ImageSize;
 }
+
+/** Bitta chaqiruv: 20 s kutish, tarmoq xatosida 1 marta qayta (SDK). */
+export const SHAPE_REQUEST_OPTIONS = { timeout: 20_000, maxRetries: 1 } as const;
+
+/** Ramkadan biroz chiqish (piksel yaxlitlash) — kesiladi; undan ko'pi — yaroqsiz. */
+const EDGE_TOLERANCE = 0.02;
 
 // ──────────────────── Structured-output sxemasi ────────────────────
 // json_schema qo'lda quriladi (Zod DEPENDENCY qo'shmaymiz). Cheklovlar:
@@ -66,14 +87,103 @@ const SHAPE_JSON_SCHEMA = {
   },
 };
 
-const PROMPT =
-  "You are given a photograph of a broken / irregular stone slab. " +
-  "Trace ONLY the outer outline (silhouette) of the stone as a simple closed polygon. " +
-  "Return the ordered vertices of that outline in normalized [0,1] coordinates, " +
-  "with the origin at the top-left corner of the image (x → right, y → down). " +
-  "Also return the number of sides (edges). Approximate the shape — 4 to 12 sides " +
-  "is typical. Do NOT measure real-world dimensions; a human will measure each side " +
-  "later. Order the vertices consistently around the perimeter (clockwise).";
+export function shapePrompt(size: ImageSize): string {
+  return (
+    "You are given a photograph of a broken / irregular stone slab. " +
+    `The image is ${size.width} × ${size.height} pixels. ` +
+    "Trace ONLY the outer outline (silhouette) of the stone as a simple closed polygon. " +
+    "Return the ordered vertices of that outline as PIXEL coordinates in this image " +
+    `(x from 0 to ${size.width}, y from 0 to ${size.height}), ` +
+    "with the origin at the top-left corner of the image (x → right, y → down). " +
+    "Also return the number of sides (edges). Approximate the shape — 4 to 12 sides " +
+    "is typical. Do NOT measure real-world dimensions; a human will measure each side " +
+    "later. Order the vertices consistently around the perimeter (clockwise)."
+  );
+}
+
+// ──────────────────── Rasm o'lchami / Размер картинки ────────────────────
+
+const JPEG_SOF = new Set([
+  0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf,
+]);
+
+/**
+ * PNG (IHDR) yoki JPEG (SOFn) sarlavhasidan kenglik/balandlik. Tanilmasa — null.
+ * Ширина/высота из заголовка PNG/JPEG; не распознали — null.
+ */
+export function readImageSize(bytes: Uint8Array): ImageSize | null {
+  const b = bytes;
+  const u16 = (i: number) => (b[i] << 8) | b[i + 1];
+  const u32 = (i: number) =>
+    ((b[i] << 24) >>> 0) + (b[i + 1] << 16) + (b[i + 2] << 8) + b[i + 3];
+  // PNG: 8 bayt imzo, keyin IHDR: uzunlik(4) "IHDR"(4) width(4) height(4).
+  if (
+    b.length >= 24 &&
+    b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 &&
+    b[12] === 0x49 && b[13] === 0x48 && b[14] === 0x44 && b[15] === 0x52
+  ) {
+    const width = u32(16);
+    const height = u32(20);
+    return width > 0 && height > 0 ? { width, height } : null;
+  }
+  // JPEG: FFD8, keyin segmentlar FF <marker> <uzunlik 2 bayt> ...
+  if (b.length >= 4 && b[0] === 0xff && b[1] === 0xd8) {
+    let i = 2;
+    while (i + 3 < b.length) {
+      if (b[i] !== 0xff) return null;
+      const marker = b[i + 1];
+      if (marker === 0xff) {
+        i += 1; // to'ldiruvchi bayt
+        continue;
+      }
+      // Uzunliksiz markerlar (RSTn, TEM).
+      if ((marker >= 0xd0 && marker <= 0xd7) || marker === 0x01) {
+        i += 2;
+        continue;
+      }
+      if (marker === 0xd9 || marker === 0xda) return null; // EOI/SOS — SOF yo'q
+      const len = u16(i + 2);
+      if (len < 2) return null;
+      if (JPEG_SOF.has(marker)) {
+        if (i + 8 >= b.length) return null;
+        const height = u16(i + 5);
+        const width = u16(i + 7);
+        return width > 0 && height > 0 ? { width, height } : null;
+      }
+      i += 2 + len;
+    }
+  }
+  return null;
+}
+
+/**
+ * Piksel uchlarni [0,1] ga keltiradi. Ramkadan EDGE_TOLERANCE gacha chiqish
+ * kesiladi; undan ko'pi yoki son emas — null (model boshqa ramkada javob bergan).
+ */
+export function normalizePixelVertices(
+  vertices: unknown,
+  size: ImageSize,
+): { x: number; y: number }[] | null {
+  if (!Array.isArray(vertices)) return null;
+  const out: { x: number; y: number }[] = [];
+  for (const v of vertices) {
+    if (v == null || typeof v !== "object") return null;
+    const { x, y } = v as { x?: unknown; y?: unknown };
+    if (typeof x !== "number" || typeof y !== "number") return null;
+    const nx = x / size.width;
+    const ny = y / size.height;
+    if (!Number.isFinite(nx) || !Number.isFinite(ny)) return null;
+    if (
+      nx < -EDGE_TOLERANCE || nx > 1 + EDGE_TOLERANCE ||
+      ny < -EDGE_TOLERANCE || ny > 1 + EDGE_TOLERANCE
+    ) {
+      return null;
+    }
+    const clamp = (n: number) => Math.round(Math.min(1, Math.max(0, n)) * 10000) / 10000;
+    out.push({ x: clamp(nx), y: clamp(ny) });
+  }
+  return out;
+}
 
 // ──────────────────── Asosiy amal / Основная операция ────────────────────
 
@@ -88,7 +198,8 @@ const PROMPT =
  * (2) API/tarmoq xatosi (reject: 429/400/network) → console.warn + null;
  * (3) SDK'ning messages.parse'i model JSON'ini parse qilolmay THROW qilsa
  *     (masalan max_tokens kesgan — AnthropicError) → console.warn + null;
- * (4) parsed_output null yoki polygon yaroqsiz → null.
+ * (4) parsed_output null yoki polygon yaroqsiz → null;
+ * (5) rasm o'lchami aniqlanmadi (PNG/JPEG emas) → null, API chaqirilmaydi.
  */
 export async function analyzeBrokenStoneShape(
   imageBase64: string,
@@ -114,31 +225,43 @@ export async function analyzeBrokenStoneShape(
   // ularni qabul qilmaydi, defensiv tozalaymiz.
   const data = imageBase64.replace(/\s+/g, "");
 
+  // Piksel koordinatalar uchun rasm o'lchami kerak; bilmasak — so'ramaymiz.
+  const size = deps.imageSize ?? readImageSize(Buffer.from(data, "base64"));
+  if (!size || !(size.width > 0) || !(size.height > 0)) {
+    console.warn("[ai-shape] rasm o'lchami aniqlanmadi — null qaytarildi.");
+    return null;
+  }
+
   // Butun API-chaqiruv + validatsiya try ichida: SDK parse'i tarmoq xatosida
   // reject qiladi, buzuq model-JSON'da esa AnthropicError THROW qiladi (parsed_output:
   // null QAYTARMAYDI) — ikkalasi ham fail-closed kontraktga ko'ra null bo'lishi kerak.
   try {
-    const response = await client.messages.parse({
-      model: AI_VISION_MODEL,
-      max_tokens: 2048,
-      messages: [
-        {
-          role: "user",
-          content: [
-            {
-              type: "image",
-              source: { type: "base64", media_type: mediaType, data },
-            },
-            { type: "text", text: PROMPT },
-          ],
-        },
-      ],
-      output_config: { format: SHAPE_JSON_SCHEMA },
-    });
+    const response = await client.messages.parse(
+      {
+        model: AI_VISION_MODEL,
+        max_tokens: 2048,
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "image",
+                source: { type: "base64", media_type: mediaType, data },
+              },
+              { type: "text", text: shapePrompt(size) },
+            ],
+          },
+        ],
+        output_config: { format: SHAPE_JSON_SCHEMA },
+      },
+      SHAPE_REQUEST_OPTIONS,
+    );
 
     // parsed_output null bo'lishi mumkin — himoyalaymiz.
     const parsed = response.parsed_output as { vertices?: unknown } | null;
-    if (parsed == null || !validatePolygon(parsed.vertices)) {
+    const normalized =
+      parsed == null ? null : normalizePixelVertices(parsed.vertices, size);
+    if (normalized == null || !validatePolygon(normalized)) {
       console.warn("[ai-shape] AI polygon yaroqsiz yoki bo'sh — null qaytarildi.");
       return null;
     }
@@ -149,7 +272,7 @@ export async function analyzeBrokenStoneShape(
     // ortiqcha «tomon» paydo bo'ladi. Модель иногда замыкает полигон, повторяя
     // первую вершину — убираем дубликат.
     const EPS = 0.02;
-    const vertices = [...parsed.vertices];
+    const vertices = [...normalized];
     const first = vertices[0];
     const last = vertices[vertices.length - 1];
     if (Math.abs(last.x - first.x) <= EPS && Math.abs(last.y - first.y) <= EPS) {

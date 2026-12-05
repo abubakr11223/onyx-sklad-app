@@ -21,6 +21,7 @@ import {
   patternRemovalBlocks,
 } from "@/lib/batch-edit";
 import NoAccess from "@/components/NoAccess";
+import { ChevronDownIcon } from "@/components/ui/Icons";
 import BatchEditForm from "../../BatchEditForm";
 import { thicknessToNumber } from "@/lib/dimensions";
 import { loadPatternStock } from "@/lib/pattern-stock";
@@ -183,13 +184,18 @@ export default async function PriemkaEditBatchPage({
 
   return (
     <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
-      <header className="mb-6">
+      <header className="mb-4">
         <h1 className="text-display font-semibold text-ink">
           {m.editTitle}
         </h1>
         <p className="mt-1 text-sm text-ink-2">
-          <Link href="/priemka" className="inline-flex min-h-11 items-center text-honey-ink underline md:min-h-0">
-            {m.backToIntake}
+          {/* U2 — назад к списку, откуда открыли партию (не к пустой форме). */}
+          <Link
+            href="/priemka?list=1"
+            className="inline-flex min-h-11 items-center gap-1 font-medium text-honey-ink underline-offset-4 hover:underline desk:min-h-9"
+          >
+            <ChevronDownIcon className="rotate-90" />
+            {m.backToList}
           </Link>
         </p>
       </header>

@@ -239,10 +239,9 @@ describe("IntakeForm — черновик и hydrated-гейт", () => {
       /Светлый травертин/i,
     ) as HTMLTextAreaElement;
     expect(desc.value).toBe("");
-    expect((screen.getByPlaceholderText("95") as HTMLInputElement).value)
-      .toBe("");
-    for (const ph of ["280", "160", "1,8"]) {
-      expect((screen.getByPlaceholderText(ph) as HTMLInputElement).value).toBe("");
+    // U2 — у размеров нет плейсхолдеров, ищем по id.
+    for (const id of ["newBasePrice", "lengthMm", "widthMm", "thicknessMm"]) {
+      expect((document.getElementById(id) as HTMLInputElement).value).toBe("");
     }
 
     // Отсутствующий в черновике arrivedAt не стал undefined — остался дефолт.

@@ -1,6 +1,7 @@
 // Страница приёмки партии (TZ §5.1, §6.3) — server component:
 // загружает виды камня из каталога и показывает уведомление об успехе.
-// ТЗ №14 §3: ниже формы — «Ранее принятые партии» (список + Редактировать).
+// ТЗ №14 §3: «Принятые партии» (список + Редактировать). U2 — не под формой:
+// ссылка «Принятые партии» вверху открывает ту же страницу с ?list=1.
 
 import { db } from "@/lib/db";
 import { getCapabilities } from "@/lib/session";
@@ -12,6 +13,7 @@ import IntakeForm from "./IntakeForm";
 import BatchList, { type BatchListItem } from "./BatchList";
 import Link from "next/link";
 import { buttonClass } from "@/components/ui/Button";
+import { ChevronDownIcon } from "@/components/ui/Icons";
 import { formatArea2, thicknessToNumber } from "@/lib/dimensions";
 import { qrPrintHref } from "@/lib/qr";
 import { getLocale } from "@/lib/i18n/server";
@@ -49,6 +51,8 @@ export default async function PriemkaPage({
 
   const sp = await searchParams;
   const q = (first(sp.q) ?? "").trim();
+  // U2 — список партий отдельно от формы приёмки (форма короче на телефоне).
+  const listView = first(sp.list) === "1";
 
   const [stoneTypes, gridBlocks, batchRows] = await Promise.all([
     db.stoneType.findMany({
@@ -61,7 +65,8 @@ export default async function PriemkaPage({
       orderBy: { sortOrder: "asc" },
       select: { letter: true, landmarks: { select: { number: true } } },
     }),
-    db.batch.findMany({
+    // Список грузим только для его вида — форме он не нужен.
+    !listView ? Promise.resolve([]) : db.batch.findMany({
       orderBy: { arrivedAt: "desc" },
       take: 80,
       where: q
@@ -169,12 +174,38 @@ export default async function PriemkaPage({
     })),
   }));
 
+  const linkClass =
+    "inline-flex min-h-11 items-center gap-1 text-sm font-medium text-honey-ink underline-offset-4 hover:underline desk:min-h-9";
+
+  if (listView) {
+    return (
+      <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:max-w-[1084px] xl:p-8">
+        <header className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <h1 className="text-display font-semibold text-ink">{m.listTitle}</h1>
+          <Link href="/priemka" className={linkClass}>
+            <ChevronDownIcon className="rotate-90" />
+            {m.newIntake}
+          </Link>
+        </header>
+        {edited && (
+          <Alert variant="success" title={m.updated} className="mb-6">
+            {changeN ? m.changedFields(changeN) : null}
+          </Alert>
+        )}
+        <BatchList batches={listItems} q={q} locale={locale} />
+      </main>
+    );
+  }
+
   return (
     <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:max-w-[1084px] xl:p-8">
-      <header className="mb-6">
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
         <h1 className="text-display font-semibold text-ink">
           {m.title}
         </h1>
+        <Link href="/priemka?list=1" className={linkClass}>
+          {m.listTitle}
+        </Link>
       </header>
 
       {ok && stone && (
@@ -222,9 +253,6 @@ export default async function PriemkaPage({
         blocks={blocks}
         canSeePrices={caps.canSeePrices}
       />
-
-      {/* ТЗ №14 §3: список в приёмке — здесь же «ошибка после приёмки» чинится. */}
-      <BatchList batches={listItems} q={q} locale={locale} />
     </main>
   );
 }

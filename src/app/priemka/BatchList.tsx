@@ -1,5 +1,6 @@
-// ТЗ №14 §3 — «Ранее принятые партии» на /priemka (server component list).
+// ТЗ №14 §3 — «Принятые партии» на /priemka?list=1 (server component list).
 // Поиск по виду / поставщику / дате; «Редактировать» → /priemka/edit/[id].
+// U2 — отдельный вид страницы: заголовок — h1 страницы, здесь только счётчик.
 
 import Link from "next/link";
 import { formatTashkentDate } from "@/lib/datetime";
@@ -106,15 +107,9 @@ export default function BatchList({
   const m = priemka[locale];
   const c = common[locale];
   return (
-    <Card className="mt-6">
-      <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
-        <h2 className="text-base font-semibold text-ink">
-          {m.listTitle}
-        </h2>
-        <Badge variant="neutral">{m.inList(batches.length)}</Badge>
-      </div>
-
+    <Card>
       <form method="get" action="/priemka" className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-end">
+        <input type="hidden" name="list" value="1" />
         <div className="min-w-0 flex-1">
           <Field
             id="q"
@@ -129,13 +124,16 @@ export default function BatchList({
             {m.find}
           </Button>
           {q ? (
-            <Link href="/priemka" className={buttonClass("ghost", "md")}>
+            <Link href="/priemka?list=1" className={buttonClass("ghost", "md")}>
               {m.resetShort}
             </Link>
           ) : null}
         </div>
       </form>
 
+      <div className="mb-3">
+        <Badge variant="neutral">{m.inList(batches.length)}</Badge>
+      </div>
       {batches.length === 0 ? (
         <EmptyState
           bare
@@ -226,7 +224,7 @@ export default function BatchList({
                 </div>
                 <Link
                   href={`/priemka/edit/${b.id}`}
-                  className={buttonClass("secondary", "sm", "w-full")}
+                  className={buttonClass("secondary", "md", "w-full")}
                 >
                   {m.edit}
                 </Link>

@@ -91,7 +91,7 @@ describe("приёмка (priemka)", () => {
       </LocaleProvider>,
     );
     expect(
-      screen.getByText("Miqdor va o‘lchamni kiriting — maydon o‘zi hisoblanadi"),
+      screen.getByText("Maydon o‘lchamdan hisoblanadi"),
     ).toBeTruthy();
     cleanup();
     render(
@@ -107,7 +107,7 @@ describe("приёмка (priemka)", () => {
 
   it("AreaHint без провайдера — русский, как раньше", () => {
     render(<AreaHint slabs="" lengthCm="" widthCm="" manual={false} value="" onRecalc={() => {}} />);
-    expect(screen.getByText("Укажите количество и размер — площадь посчитается сама")).toBeTruthy();
+    expect(screen.getByText("Площадь посчитается из размера")).toBeTruthy();
   });
 });
 
@@ -155,7 +155,8 @@ describe("разбить (razbit)", () => {
         <PiecePhoto index={0} value={EMPTY_PHOTO} onChange={() => {}} />
       </LocaleProvider>,
     );
-    expect(screen.getByText("Bo‘lakni suratga olish")).toBeTruthy();
+    expect(screen.getByText("Suratga olish")).toBeTruthy();
+    expect(screen.getByText("Galereyadan")).toBeTruthy();
   });
 });
 
