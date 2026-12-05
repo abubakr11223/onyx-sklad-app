@@ -5,7 +5,7 @@
 // C-pilot: разметка переведена на бренд-дизайн-систему (Button/Field/Alert).
 // Поведение, имена полей и контракт валидации НЕ менялись.
 
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState, type FormEvent } from "react";
 import {
   createReservation,
   type ReserveFormState,
@@ -16,7 +16,9 @@ import {
 } from "./reserve-form-errors";
 import {
   emptyReserveValues,
+  firstMissingReserveField,
   nextReserveValues,
+  type ReserveMissing,
   type ReserveValues,
 } from "./reserve-form-values";
 import { leftoverErrorMessages } from "@/lib/form-errors";
@@ -103,10 +105,57 @@ export default function ReserveForm({
   }
   const setValue = (key: keyof ReserveValues) => (v: string) =>
     setValues((prev) => ({ ...prev, [key]: v }));
-  const e = state.errors;
-
   const stone = stones.find((s) => s.id === stoneId) ?? null;
   const isBatch = target.startsWith("BATCH:") || target.startsWith("PATTERN:");
+
+  // U1-C — «Забронировать» не бывает молча серой (как «Далее» в продаже):
+  // тап без данных → сообщение у первого пустого поля (по порядку экрана) и
+  // фокус на нём; экшен не зовём. Сообщение держится, пока поле не заполнено.
+  const [missing, setMissing] = useState<ReserveMissing | null>(null);
+  const liveMissing = firstMissingReserveField(
+    {
+      stoneId,
+      target,
+      isBatch,
+      qtySlabs: values.qtySlabs,
+      hasClient: Boolean(client),
+    },
+    {
+      stone: t.errStone,
+      target: t.errTarget,
+      qtySlabs: sl.res.slabsHowMany,
+      customerName: t.errClient,
+    },
+  );
+  const shownMissing =
+    missing && liveMissing && liveMissing.key === missing.key ? liveMissing : null;
+  const e: Record<string, string | undefined> = shownMissing
+    ? { [shownMissing.key]: shownMissing.message }
+    : state.errors;
+
+  // U1-C — не `action={formAction}`: после любого вызова экшена (и отказа)
+  // React 19 сбрасывает форму в DOM, и управляемый <select> показывал первый
+  // пункт («Плита №1»), хотя в состоянии — выбранная партия. Отправляем сами
+  // (паттерн BreakForm): preventDefault + startTransition(formAction(fd)).
+  const handleSubmit = (ev: FormEvent<HTMLFormElement>) => {
+    ev.preventDefault();
+    if (pending) return;
+    const miss = liveMissing;
+    if (miss) {
+      setMissing(miss);
+      // Field не пробрасывает ref — фокус по стабильному id (как в IntakeForm).
+      requestAnimationFrame(() => {
+        const el = document.getElementById(miss.fieldId);
+        if (!el) return;
+        el.scrollIntoView?.({ block: "center" });
+        el.focus({ preventScroll: true });
+      });
+      return;
+    }
+    setMissing(null);
+    const fd = new FormData(ev.currentTarget);
+    startTransition(() => formAction(fd));
+  };
   const batchOption = isBatch
     ? (stone?.batches.find((b) => b.value === target) ?? null)
     : null;
@@ -130,9 +179,11 @@ export default function ReserveForm({
   // Structural leftover: unmounted target/qty + unknown keys never silent.
   // Preferred list always includes target/qty*; mount-aware leftovers add
   // anything not on a live Field (e.g. target when stone not chosen).
-  const bannerItems = reserveErrorItems(e);
+  // Баннер — только ответ сервера; подсказка «не заполнено» живёт у поля.
+  const serverErrors = shownMissing ? {} : state.errors;
+  const bannerItems = reserveErrorItems(serverErrors);
   const mountLeftovers = leftoverErrorMessages(
-    e,
+    serverErrors,
     reserveRenderedKeys({
       stoneSelected: Boolean(stone),
       isBatch,
@@ -145,7 +196,7 @@ export default function ReserveForm({
   ];
 
   return (
-    <form action={formAction} className="flex flex-col gap-4">
+    <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
       {errorBanner.length > 0 && (
         <Alert variant="danger" title={t.errTitle}>
           {errorBanner.length === 1 ? (
@@ -193,11 +244,12 @@ export default function ReserveForm({
       )}
 
       {/* ── Вид камня (клиентский фильтр — без name, не уходит на сервер) ── */}
-      <Field id="bron-stone" label={<>{c.stoneType} <Req /></>}>
+      <Field id="bron-stone" label={<>{c.stoneType} <Req /></>} error={e.stone}>
         <select
           id="bron-stone"
           className={inputClass}
           value={stoneId}
+          aria-invalid={e.stone ? true : undefined}
           onChange={(ev) => {
             setStoneId(ev.target.value);
             setTarget("");
@@ -318,7 +370,6 @@ export default function ReserveForm({
       <div className="mt-2">
         <Button
           type="submit"
-          disabled={!target || !client}
           pending={pending}
           className="w-full md:w-auto"
         >

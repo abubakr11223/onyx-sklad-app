@@ -103,6 +103,7 @@ const ru = {
 
   // ── Ошибки action ──
   errNoAccess: "Нет доступа: бронь доступна менеджеру",
+  errStone: "Выберите вид камня",
   errTarget: "Выберите камень, объём партии или узор",
   errClient: "Выберите клиента из справочника — анонимных броней не бывает",
   errDays: "Срок — целое число дней",
@@ -199,6 +200,7 @@ const uz: typeof ru = {
   clientCreate: "Mijoz yaratish",
 
   errNoAccess: "Ruxsat yo‘q: bron menejer uchun",
+  errStone: "Tosh turini tanlang",
   errTarget: "Tosh, partiya hajmi yoki naqshni tanlang",
   errClient: "Mijozni ro‘yxatdan tanlang — anonim bron bo‘lmaydi",
   errDays: "Muddat — butun kunlar soni",

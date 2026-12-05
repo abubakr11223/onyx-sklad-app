@@ -45,3 +45,55 @@ export function nextReserveValues(
 ): ReserveValues {
   return reserveFailed(state) ? prev : emptyReserveValues();
 }
+
+/** U1-C — что ещё не заполнено перед отправкой брони. */
+export interface ReserveMissingInput {
+  stoneId: string;
+  target: string;
+  isBatch: boolean;
+  qtySlabs: string;
+  hasClient: boolean;
+}
+
+export interface ReserveMissingMessages {
+  stone: string;
+  target: string;
+  qtySlabs: string;
+  customerName: string;
+}
+
+export interface ReserveMissing {
+  /** Ключ ошибки поля (Field error=…). */
+  key: "stone" | "target" | "qtySlabs" | "customerName";
+  /** id элемента для фокуса. */
+  fieldId: string;
+  message: string;
+}
+
+/**
+ * Первое пустое обязательное поле по порядку экрана: вид камня → что
+ * бронируем → сколько плит (для партии) → клиент. null — можно отправлять
+ * (остальное, напр. формат срока, проверяет сервер).
+ */
+export function firstMissingReserveField(
+  input: ReserveMissingInput,
+  msg: ReserveMissingMessages,
+): ReserveMissing | null {
+  if (!input.stoneId) {
+    return { key: "stone", fieldId: "bron-stone", message: msg.stone };
+  }
+  if (!input.target) {
+    return { key: "target", fieldId: "bron-target", message: msg.target };
+  }
+  if (input.isBatch && !input.qtySlabs.trim()) {
+    return { key: "qtySlabs", fieldId: "bron-qty-slabs", message: msg.qtySlabs };
+  }
+  if (!input.hasClient) {
+    return {
+      key: "customerName",
+      fieldId: "bron-client-search",
+      message: msg.customerName,
+    };
+  }
+  return null;
+}

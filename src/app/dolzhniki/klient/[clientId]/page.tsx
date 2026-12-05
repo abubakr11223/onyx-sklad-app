@@ -19,6 +19,7 @@ import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import Alert from "@/components/ui/Alert";
 import Button from "@/components/ui/Button";
+import SubmitButton from "@/components/ui/SubmitButton";
 import { inputClass } from "@/components/ui/Field";
 import { applyClientPaymentAction } from "../../actions";
 import { getLocale } from "@/lib/i18n/server";
@@ -189,7 +190,7 @@ export default async function ClientPaymentPage({
                         defaultValue={todayTashkentISO()}
                         className={inputClass + " w-44"}
                       />
-                      <Button type="submit">{td.addPayment}</Button>
+                      <SubmitButton>{td.addPayment}</SubmitButton>
                     </div>
                   </form>
                 </Card>

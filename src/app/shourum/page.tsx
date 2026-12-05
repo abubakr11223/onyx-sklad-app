@@ -20,7 +20,8 @@ import { parseShowroomSellParam, pickShowroomSellItem } from "@/lib/showroom-sel
 import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
-import Button, { buttonClass } from "@/components/ui/Button";
+import { buttonClass } from "@/components/ui/Button";
+import SubmitButton from "@/components/ui/SubmitButton";
 import Alert from "@/components/ui/Alert";
 import Field, { inputClass } from "@/components/ui/Field";
 import {
@@ -341,13 +342,12 @@ export default async function ShourumPage({
                   {t.noBatches}
                 </p>
               )}
-              <Button
-                type="submit"
+              <SubmitButton
                 className="w-full sm:w-auto sm:self-start"
                 disabled={batches.length === 0}
               >
                 {t.allocateSend}
-              </Button>
+              </SubmitButton>
             </form>
             }
             slabForm={
@@ -380,14 +380,13 @@ export default async function ShourumPage({
               {availSlabs.length === 0 && (
                 <p className="text-xs text-ink-2">{t.noSlabs}</p>
               )}
-              <Button
-                type="submit"
+              <SubmitButton
                 variant="secondary"
                 className="w-full sm:w-auto sm:self-start"
                 disabled={availSlabs.length === 0}
               >
                 {t.sendTitle}
-              </Button>
+              </SubmitButton>
             </form>
             }
             pieceForm={
@@ -421,14 +420,13 @@ export default async function ShourumPage({
               {availPieces.length === 0 && (
                 <p className="text-xs text-ink-2">{t.noPieces}</p>
               )}
-              <Button
-                type="submit"
+              <SubmitButton
                 variant="secondary"
                 className="w-full sm:w-auto sm:self-start"
                 disabled={availPieces.length === 0}
               >
                 {t.sendTitle}
-              </Button>
+              </SubmitButton>
             </form>
             }
           />
@@ -457,9 +455,9 @@ export default async function ShourumPage({
                       placeholder={t.standShort}
                       className={inputClass + " min-w-[8rem]"}
                     />
-                    <Button type="submit" size="sm">
+                    <SubmitButton size="sm">
                       {t.toShowroom}
-                    </Button>
+                    </SubmitButton>
                   </form>
                 </li>
               ))}
@@ -552,9 +550,9 @@ export default async function ShourumPage({
                       value={it.targetType}
                     />
                     <input type="hidden" name="unitId" value={it.unitId} />
-                    <Button type="submit" variant="secondary" size="sm">
+                    <SubmitButton variant="secondary" size="sm">
                       {t.returnToStock}
-                    </Button>
+                    </SubmitButton>
                   </form>
 
                   {caps.canSell && (
@@ -615,9 +613,9 @@ export default async function ShourumPage({
                             className={inputClass + " mt-0.5"}
                           />
                         </label>
-                        <Button type="submit" size="sm" variant="ghost">
+                        <SubmitButton size="sm" variant="ghost">
                           {t.issueSample}
-                        </Button>
+                        </SubmitButton>
                       </form>
                     </>
                   )}

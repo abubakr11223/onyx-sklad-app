@@ -18,6 +18,7 @@ import Card from "@/components/ui/Card";
 import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
+import SubmitButton from "@/components/ui/SubmitButton";
 import { inputClass } from "@/components/ui/Field";
 import { DisclosureChevron, summaryClass } from "@/components/ui/Icons";
 
@@ -161,7 +162,7 @@ export default async function PartnersPage({
             </select>
           </label>
           <div className="sm:col-span-2">
-            <Button type="submit">{m.create}</Button>
+            <SubmitButton>{m.create}</SubmitButton>
           </div>
         </form>
       </details>
@@ -242,18 +243,18 @@ export default async function PartnersPage({
                       {managerOptions}
                     </select>
                   </label>
-                  <Button type="submit" variant="secondary" size="sm">
+                  <SubmitButton variant="secondary" size="sm">
                     {m.save}
-                  </Button>
+                  </SubmitButton>
                 </form>
 
                 <div className="mt-3 flex flex-wrap items-start gap-2">
                   <form action={setPartnerActive}>
                     <input type="hidden" name="id" value={p.id} />
                     <input type="hidden" name="active" value={p.isActive ? "0" : "1"} />
-                    <Button type="submit" variant={p.isActive ? "ghost" : "secondary"} size="sm">
+                    <SubmitButton variant={p.isActive ? "ghost" : "secondary"} size="sm">
                       {p.isActive ? m.disableLogin : m.enableLogin}
-                    </Button>
+                    </SubmitButton>
                   </form>
                   <details>
                     <summary className={`${summaryClass} w-fit py-1.5 text-sm font-semibold text-honey-ink`}>
@@ -271,9 +272,9 @@ export default async function PartnersPage({
                         placeholder={m.passwordPlaceholder(MIN_PASSWORD_LENGTH)}
                         className={inputClass}
                       />
-                      <Button type="submit" size="sm">
+                      <SubmitButton size="sm">
                         {m.change}
-                      </Button>
+                      </SubmitButton>
                     </form>
                   </details>
                 </div>

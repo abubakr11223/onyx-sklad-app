@@ -9,11 +9,13 @@
 // на сервер уходит нормализованное число (name="price" через hidden input).
 
 import {
+  startTransition,
   useActionState,
   useLayoutEffect,
   useRef,
   useState,
   type ChangeEvent,
+  type FormEvent,
 } from "react";
 import Alert from "@/components/ui/Alert";
 import Button from "@/components/ui/Button";
@@ -72,9 +74,21 @@ export default function SellSampleForm({ sampleId }: { sampleId: string }) {
   const e = state.errors;
   const banner = state.conflict ?? e.form;
 
+  // U1-C — не `action={formAction}`: после отказа React 19 сбрасывает форму в
+  // DOM, и управляемые <select> показывали «Сум / Наличные», хотя выбраны
+  // USD / Карта (и повторная отправка уходила с DOM-значениями). Отправляем
+  // сами — паттерн BreakForm: preventDefault + startTransition.
+  const handleSubmit = (ev: FormEvent<HTMLFormElement>) => {
+    ev.preventDefault();
+    if (pending) return;
+    const fd = new FormData(ev.currentTarget);
+    startTransition(() => formAction(fd));
+  };
+
   return (
     <form
-      action={formAction}
+      onSubmit={handleSubmit}
+      noValidate
       className="flex flex-col gap-3 rounded-field border border-line bg-marble p-3"
     >
       <input type="hidden" name="sampleId" value={sampleId} />

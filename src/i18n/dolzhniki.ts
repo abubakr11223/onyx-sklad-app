@@ -72,7 +72,7 @@ const ru = {
   // Деньги и покупка (src/lib/debts-ui.ts).
   money: { som: "сум" },
   purchase: {
-    slabs: (n: number) => `${n} плит`,
+    slabs: (n: number) => `${n} ${pluralRu(n, "плита", "плиты", "плит")}`,
     area: (a: string) => `${a} м²`,
     SLAB: "Плита",
     PIECE: "Бой/остаток",

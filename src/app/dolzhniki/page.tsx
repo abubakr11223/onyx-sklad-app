@@ -28,6 +28,7 @@ import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
 import Button, { buttonClass } from "@/components/ui/Button";
+import SubmitButton from "@/components/ui/SubmitButton";
 import Alert from "@/components/ui/Alert";
 import Field, { inputClass } from "@/components/ui/Field";
 import { addDebtPaymentAction } from "./actions";
@@ -110,13 +111,13 @@ function DebtPaymentForm({
           name="amount"
           inputMode="decimal"
           defaultValue={Number(d.remaining).toString()}
-          className={inputClass + " tnum min-h-10 w-36 text-sm"}
+          className={inputClass + " tnum w-36"}
           required
         />
       </label>
       <label className="flex flex-col gap-0.5 text-xs text-ink-2">
         {t.method}
-        <select name="method" className={inputClass + " min-h-10 text-sm"} defaultValue="CASH">
+        <select name="method" className={inputClass} defaultValue="CASH">
           {PAY_METHODS.map((m) => (
             <option key={m} value={m}>
               {t.payMethod[m]}
@@ -130,17 +131,17 @@ function DebtPaymentForm({
           type="date"
           name="paidAt"
           defaultValue={todayTashkentISO()}
-          className={inputClass + " min-h-10 w-40 text-sm"}
+          className={inputClass + " w-40"}
           required
         />
       </label>
-      <Button type="submit" size="sm" variant="primary">
+      <SubmitButton size="sm" variant="primary">
         {t.addPayment}
-      </Button>
+      </SubmitButton>
       {d.clientId && (
         <Link
           href={`/dolzhniki/klient/${d.clientId}?currency=${d.currency}`}
-          className="text-xs text-honey-ink hover:underline"
+          className="inline-flex min-h-11 items-center text-sm text-honey-ink hover:underline"
         >
           {t.payAllDebts}
         </Link>

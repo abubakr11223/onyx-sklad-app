@@ -55,7 +55,8 @@ import {
   patternStatus,
 } from "@/lib/pattern-status";
 import { sortNeedsCheckLast } from "@/lib/checks";
-import Button, { buttonClass } from "@/components/ui/Button";
+import { buttonClass } from "@/components/ui/Button";
+import SubmitButton from "@/components/ui/SubmitButton";
 import { inputClass } from "@/components/ui/Field";
 import { CameraIcon, DisclosureChevron, summaryClass } from "@/components/ui/Icons";
 import SharePhotoButton from "@/components/SharePhotoButton";
@@ -193,9 +194,9 @@ function NeedsCheckToggle({
       {/* value = ПРОТИВОПОЛОЖНОЕ текущему → toggle */}
       <input type="hidden" name="value" value={needsCheck ? "0" : "1"} />
       <input type="hidden" name="next" value={backTo} />
-      <Button type="submit" variant="secondary" size="sm" className="align-middle">
+      <SubmitButton variant="secondary" size="sm" className="align-middle">
         {needsCheck ? m.checkOff : m.checkOn}
-      </Button>
+      </SubmitButton>
     </form>
   );
 }
@@ -235,9 +236,9 @@ function SlabLocationForm({
         defaultValue={landmark}
         className={inlineInput + " w-20"}
       />
-      <Button type="submit" variant="secondary" size="sm">
+      <SubmitButton variant="secondary" size="sm">
         {m.saveSlabLocation}
-      </Button>
+      </SubmitButton>
     </form>
   );
 }
@@ -294,9 +295,9 @@ function MoveQtyForm({
         placeholder={c.m2}
         className={inlineInput + " w-16"}
       />
-      <Button type="submit" variant="secondary" size="sm">
+      <SubmitButton variant="secondary" size="sm">
         {m.move}
-      </Button>
+      </SubmitButton>
     </form>
   );
 }
@@ -342,9 +343,9 @@ function AddLocationForm({
         placeholder={m.notePh}
         className={inlineInput + " w-32"}
       />
-      <Button type="submit" variant="secondary" size="sm">
+      <SubmitButton variant="secondary" size="sm">
         {m.addLocation}
-      </Button>
+      </SubmitButton>
     </form>
   );
 }
@@ -977,9 +978,9 @@ export default async function KamenPage({
                 className={inputClass}
               />
             </label>
-            <Button type="submit" className="w-full sm:w-auto">
+            <SubmitButton className="w-full sm:w-auto">
               {m.saveCard}
-            </Button>
+            </SubmitButton>
           </form>
         </details>
       )}
@@ -1050,9 +1051,9 @@ export default async function KamenPage({
         {canGenAI && (
           <form action={generateInteriors} className="mt-3">
             <input type="hidden" name="stoneTypeId" value={st.id} />
-            <Button type="submit" variant="secondary" size="sm">
+            <SubmitButton variant="secondary" size="sm">
               {interiors.length > 0 ? m.regenerate : m.generate}
-            </Button>
+            </SubmitButton>
           </form>
         )}
       </Card>
@@ -1090,9 +1091,9 @@ export default async function KamenPage({
                   <form action={deleteInteriorPhoto} className="absolute right-1 top-1">
                     <input type="hidden" name="stoneTypeId" value={st.id} />
                     <input type="hidden" name="photoId" value={p.id} />
-                    <Button type="submit" size="sm" variant="danger" aria-label={m.deletePhoto}>
+                    <SubmitButton size="sm" variant="danger" aria-label={m.deletePhoto}>
                       ✕
-                    </Button>
+                    </SubmitButton>
                   </form>
                 )}
               </div>
@@ -1297,9 +1298,9 @@ export default async function KamenPage({
                           ))}
                         </select>
                       </label>
-                      <Button type="submit" variant="secondary" size="sm" className="col-span-2 sm:col-span-1">
+                      <SubmitButton variant="secondary" size="sm" className="col-span-2 sm:col-span-1">
                         {c.save}
-                      </Button>
+                      </SubmitButton>
                     </form>
                   ) : (
                     r.tr && (
@@ -1630,9 +1631,9 @@ export default async function KamenPage({
                   <option value="AREA_M2">{c.m2}</option>
                 </select>
               </label>
-              <Button type="submit" variant="secondary">
+              <SubmitButton variant="secondary">
                 {m.saveThreshold}
-              </Button>
+              </SubmitButton>
             </form>
           )}
         </Card>
@@ -1671,9 +1672,9 @@ export default async function KamenPage({
             <input type="hidden" name="stoneTypeId" value={st.id} />
             <input type="hidden" name="next" value={`/kamen/${st.id}`} />
             <input type="hidden" name="show" value={st.showInCatalog ? "0" : "1"} />
-            <Button type="submit" variant="secondary">
+            <SubmitButton variant="secondary">
               {st.showInCatalog ? m.catHide : m.catShow}
-            </Button>
+            </SubmitButton>
           </form>
         )}
       </Card>
@@ -1735,9 +1736,9 @@ export default async function KamenPage({
                   className={inputClass + " tnum"}
                 />
               </label>
-              <Button type="submit" variant="secondary">
+              <SubmitButton variant="secondary">
                 {m.saveHint}
-              </Button>
+              </SubmitButton>
             </form>
           )}
         </Card>
@@ -1904,9 +1905,9 @@ export default async function KamenPage({
                                 ≈{m2Fmt.format(Number(loc.areaHereM2))} {c.m2}
                               </span>
                             )}
-                            <Button type="submit" variant="secondary" size="sm">
+                            <SubmitButton variant="secondary" size="sm">
                               {c.save}
-                            </Button>
+                            </SubmitButton>
                           </form>
                         ) : (
                           <>
@@ -2209,10 +2210,10 @@ export default async function KamenPage({
                   <form action={requestPhoto} className="mt-1">
                     <input type="hidden" name="batchId" value={b.id} />
                     <input type="hidden" name="next" value={"/kamen/" + id} />
-                    <Button type="submit" variant="secondary" size="sm">
+                    <SubmitButton variant="secondary" size="sm">
                       <CameraIcon width={16} height={16} />
                       {m.requestPhoto}
-                    </Button>
+                    </SubmitButton>
                   </form>
                 ) : (
                   <ul className="mt-1 space-y-1">
@@ -2232,10 +2233,10 @@ export default async function KamenPage({
                           <span className="text-ink-2">
                             {formatLocation(loc.block, loc.landmark, locale)}
                           </span>
-                          <Button type="submit" variant="secondary" size="sm">
+                          <SubmitButton variant="secondary" size="sm">
                             <CameraIcon width={16} height={16} />
                             {m.requestPhoto}
-                          </Button>
+                          </SubmitButton>
                         </form>
                       </li>
                     ))}
@@ -2286,9 +2287,9 @@ export default async function KamenPage({
               rows={2}
               className={inlineInput + " w-full sm:max-w-sm"}
             />
-            <Button type="submit" variant="secondary" size="sm" className="w-full sm:w-auto">
+            <SubmitButton variant="secondary" size="sm" className="w-full sm:w-auto">
               {m.sendRequest}
-            </Button>
+            </SubmitButton>
           </form>
         </Card>
       )}

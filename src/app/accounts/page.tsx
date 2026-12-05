@@ -46,7 +46,7 @@ import {
 import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import Field, { inputClass } from "@/components/ui/Field";
-import Button from "@/components/ui/Button";
+import SubmitButton from "@/components/ui/SubmitButton";
 import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
 
@@ -214,9 +214,9 @@ export default async function AccountsPage({
                     <form action={unlinkTelegram}>
                       <input type="hidden" name="userId" value={u.id} />
                       <input type="hidden" name="next" value="/accounts" />
-                      <Button type="submit" variant="danger" size="sm">
+                      <SubmitButton variant="danger" size="sm">
                         {m.unlinkTg}
-                      </Button>
+                      </SubmitButton>
                     </form>
                   )}
                 </li>
@@ -269,9 +269,9 @@ export default async function AccountsPage({
               className={`${inputClass} sm:max-w-xs`}
               required
             />
-            <Button type="submit" variant="secondary" size="sm">
+            <SubmitButton variant="secondary" size="sm">
               {m.saveLogin}
-            </Button>
+            </SubmitButton>
           </form>
           <form action={resetPassword} className="flex flex-wrap items-end gap-2">
             <input type="hidden" name="userId" value={me.id} />
@@ -285,9 +285,9 @@ export default async function AccountsPage({
               aria-label={m.myNewPasswordAria}
               className={`${inputClass} sm:max-w-xs`}
             />
-            <Button type="submit" variant="secondary" size="sm">
+            <SubmitButton variant="secondary" size="sm">
               {m.changePassword}
-            </Button>
+            </SubmitButton>
           </form>
           {/* Мой Telegram ID — владелец может привязать/отвязать TG на свой
               аккаунт. Полезно, если TG был привязан для тестов и фотозапросы
@@ -305,9 +305,9 @@ export default async function AccountsPage({
               aria-label={m.myTgAria}
               className={`${inputClass} sm:max-w-xs`}
             />
-            <Button type="submit" variant="secondary" size="sm">
+            <SubmitButton variant="secondary" size="sm">
               {m.saveTgId}
-            </Button>
+            </SubmitButton>
           </form>
           {meRow?.telegramId ? (
             <div className="flex flex-wrap items-center gap-2">
@@ -317,9 +317,9 @@ export default async function AccountsPage({
               <form action={unlinkTelegram}>
                 <input type="hidden" name="userId" value={me.id} />
                 <input type="hidden" name="next" value="/accounts" />
-                <Button type="submit" variant="danger" size="sm">
+                <SubmitButton variant="danger" size="sm">
                   {m.unlinkMyTg}
-                </Button>
+                </SubmitButton>
               </form>
             </div>
           ) : null}
@@ -377,9 +377,9 @@ export default async function AccountsPage({
             hint={m.phoneHint}
             autoComplete="off"
           />
-          <Button type="submit" className="self-start">
+          <SubmitButton className="self-start">
             {m.createAccount}
-          </Button>
+          </SubmitButton>
         </form>
       </Card>
 
@@ -438,15 +438,15 @@ export default async function AccountsPage({
                         </option>
                       ))}
                     </select>
-                    <Button type="submit" size="sm">
+                    <SubmitButton size="sm">
                       {m.approve}
-                    </Button>
+                    </SubmitButton>
                   </form>
                   <form action={rejectTelegramRequest}>
                     <input type="hidden" name="requestId" value={r.id} />
-                    <Button type="submit" variant="danger" size="sm">
+                    <SubmitButton variant="danger" size="sm">
                       {m.reject}
-                    </Button>
+                    </SubmitButton>
                   </form>
                 </div>
               </li>
@@ -551,9 +551,9 @@ export default async function AccountsPage({
                       <form action={unlinkTelegram}>
                         <input type="hidden" name="userId" value={u.id} />
                         <input type="hidden" name="next" value="/accounts" />
-                        <Button type="submit" variant="danger" size="sm">
+                        <SubmitButton variant="danger" size="sm">
                           {m.unlinkTg}
-                        </Button>
+                        </SubmitButton>
                       </form>
                     )}
                     {/* Смена роли — выбор из складско-менеджерских ролей.
@@ -580,9 +580,9 @@ export default async function AccountsPage({
                             </option>
                           ))}
                         </select>
-                        <Button type="submit" variant="secondary" size="sm">
+                        <SubmitButton variant="secondary" size="sm">
                           {m.changeRole}
-                        </Button>
+                        </SubmitButton>
                       </form>
                     )}
 
@@ -602,9 +602,9 @@ export default async function AccountsPage({
                         aria-label={m.loginAria(u.name)}
                         className={`${inputClass} sm:max-w-xs`}
                       />
-                      <Button type="submit" variant="secondary" size="sm">
+                      <SubmitButton variant="secondary" size="sm">
                         {m.saveLogin}
-                      </Button>
+                      </SubmitButton>
                     </form>
 
                     {/* Сброс пароля сотрудника (если забыл). */}
@@ -623,9 +623,9 @@ export default async function AccountsPage({
                         aria-label={m.newPasswordAria(u.name)}
                         className={`${inputClass} sm:max-w-xs`}
                       />
-                      <Button type="submit" variant="secondary" size="sm">
+                      <SubmitButton variant="secondary" size="sm">
                         {m.setPassword}
-                      </Button>
+                      </SubmitButton>
                     </form>
 
                     {/* Телефон — по нему складчик привязывает Telegram (/start).
@@ -646,9 +646,9 @@ export default async function AccountsPage({
                           aria-label={m.phoneAria(u.name)}
                           className={`${inputClass} sm:max-w-xs`}
                         />
-                        <Button type="submit" variant="secondary" size="sm">
+                        <SubmitButton variant="secondary" size="sm">
                           {m.savePhone}
-                        </Button>
+                        </SubmitButton>
                       </form>
                     )}
 
@@ -674,9 +674,9 @@ export default async function AccountsPage({
                           aria-label={m.tgIdAria(u.name)}
                           className={`${inputClass} sm:max-w-xs`}
                         />
-                        <Button type="submit" variant="secondary" size="sm">
+                        <SubmitButton variant="secondary" size="sm">
                           {m.saveTgId}
-                        </Button>
+                        </SubmitButton>
                       </form>
                     )}
 
@@ -708,9 +708,9 @@ export default async function AccountsPage({
                           </span>
                         </label>
                         <input type="hidden" name="value" value="false" />
-                        <Button type="submit" variant="secondary" size="sm">
+                        <SubmitButton variant="secondary" size="sm">
                           {c.save}
-                        </Button>
+                        </SubmitButton>
                       </form>
                     )}
 
@@ -730,9 +730,9 @@ export default async function AccountsPage({
                         <form action={deleteAccount} className="mt-2">
                           <input type="hidden" name="userId" value={u.id} />
                           <input type="hidden" name="confirm" value="yes" />
-                          <Button type="submit" variant="danger" size="sm">
+                          <SubmitButton variant="danger" size="sm">
                             {m.deactivateConfirm(u.name)}
-                          </Button>
+                          </SubmitButton>
                         </form>
                       </details>
                     )}
@@ -746,9 +746,9 @@ export default async function AccountsPage({
                   <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">
                     <form action={reactivateAccount}>
                       <input type="hidden" name="userId" value={u.id} />
-                      <Button type="submit" variant="secondary" size="sm">
+                      <SubmitButton variant="secondary" size="sm">
                         {m.activate}
-                      </Button>
+                      </SubmitButton>
                     </form>
                   </div>
                 )}

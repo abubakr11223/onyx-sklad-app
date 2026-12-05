@@ -36,7 +36,7 @@ describe("§6.8 шаг 3–4: система проверяет наличие",
   });
   it("дробные плиты остатка не округляются вверх", () => {
     expect(volumeAvailability({ requestedSlabs: 3, requestedAreaM2: null }, { slabs: 2.9, areaM2: 9 })).toBe("short");
-    expect(freeStockText({ slabs: 2.9, areaM2: 9.25 })).toBe("2 плит · 9,3 м²");
+    expect(freeStockText({ slabs: 2.9, areaM2: 9.25 })).toBe("2 плиты · 9,3 м²");
   });
 });
 

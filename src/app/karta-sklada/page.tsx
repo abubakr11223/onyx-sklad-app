@@ -14,7 +14,8 @@ import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
 import Badge from "@/components/ui/Badge";
-import Button, { buttonClass } from "@/components/ui/Button";
+import { buttonClass } from "@/components/ui/Button";
+import SubmitButton from "@/components/ui/SubmitButton";
 import Alert from "@/components/ui/Alert";
 import { inputClass } from "@/components/ui/Field";
 import { FlagIcon } from "@/components/ui/Icons";
@@ -320,9 +321,9 @@ export default async function KartaSkladaPage({
               aria-label={m.blockAreaAria}
               className={`${inputClass} sm:max-w-[12rem]`}
             />
-            <Button type="submit" size="sm">
+            <SubmitButton size="sm">
               {m.addBlock}
-            </Button>
+            </SubmitButton>
           </form>
           {/* ТЗ №17 §3.1 — код блока только латиницей: подсказка совпадает
               с текстом ошибки, чтобы не вводить в заблуждение. */}
@@ -412,9 +413,9 @@ export default async function KartaSkladaPage({
                       aria-label={m.codeAria}
                       className={`${inputClass} max-w-[6rem]`}
                     />
-                    <Button type="submit" variant="secondary" size="sm">
+                    <SubmitButton variant="secondary" size="sm">
                       {m.rename}
-                    </Button>
+                    </SubmitButton>
                   </form>
                   {/* ТЗ №21 А13: поля формы неуправляемые (defaultValue) — после
                       сохранения React сбрасывает их к СТАРОМУ значению, и блок
@@ -451,9 +452,9 @@ export default async function KartaSkladaPage({
                       />
                       {m.fullCheckbox}
                     </label>
-                    <Button type="submit" variant="secondary" size="sm">
+                    <SubmitButton variant="secondary" size="sm">
                       {c.save}
-                    </Button>
+                    </SubmitButton>
                   </form>
                   <form action={deleteBlock} className="flex flex-col gap-1">
                     {idField}
@@ -542,9 +543,9 @@ export default async function KartaSkladaPage({
                       aria-label={m.numberAria}
                       className={`${inputClass} max-w-[8rem]`}
                     />
-                    <Button type="submit" variant="secondary" size="sm">
+                    <SubmitButton variant="secondary" size="sm">
                       {m.addLandmark}
-                    </Button>
+                    </SubmitButton>
                   </form>
                 )}
               </div>

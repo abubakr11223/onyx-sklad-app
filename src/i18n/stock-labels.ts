@@ -7,6 +7,7 @@
 // pluralRu здесь свой: list-summary сам читает этот словарь, импорт обратно
 // дал бы цикл модулей.
 
+import { countRu } from "@/lib/list-summary";
 import type { Locale } from "@/lib/i18n/locale";
 
 function plural(n: number, one: string, few: string, many: string): string {
@@ -38,7 +39,8 @@ const ru = {
   noLocation: "локация не указана",
   block: (b: string) => `Блок ${b}`,
   blockLandmark: (b: string, lm: string) => `Блок ${b} · ориентир ${lm}`,
-  patternShortSlabs: (n: number) => `В узоре столько нет: свободно ${n} плит`,
+  patternShortSlabs: (n: number) =>
+    `В узоре столько нет: свободно ${countRu(n, "плита", "плиты", "плит")}`,
   patternShortArea: (a: string) => `В узоре столько нет: свободно ≈${a} м²`,
   locBlockRequired: "Укажите блок",
   locSlabsInt: "Число плит — целое положительное число",

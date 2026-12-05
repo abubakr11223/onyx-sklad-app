@@ -23,7 +23,7 @@ import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import Badge, { type BadgeVariant } from "@/components/ui/Badge";
 import Alert from "@/components/ui/Alert";
-import Button from "@/components/ui/Button";
+import SubmitButton from "@/components/ui/SubmitButton";
 import EmptyState from "@/components/ui/EmptyState";
 import CollapsibleList from "@/components/ui/CollapsibleList";
 import { formatTashkentDateTime } from "@/lib/datetime";
@@ -31,6 +31,7 @@ import { formatLocation } from "@/lib/locations";
 import { getLocale } from "@/lib/i18n/server";
 import type { Locale } from "@/lib/i18n/locale";
 import fotozapros from "@/i18n/fotozapros";
+import PendingSubmit from "@/app/_components/PendingSubmit";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: fotozapros[await getLocale()].metaTitle };
@@ -378,9 +379,9 @@ export default async function FotozaprosPage({
                     <form action={unlinkTelegram}>
                       <input type="hidden" name="userId" value={u.id} />
                       <input type="hidden" name="next" value="/fotozapros" />
-                      <Button type="submit" variant="danger" size="sm">
+                      <SubmitButton variant="danger" size="sm">
                         {m.unlink}
-                      </Button>
+                      </SubmitButton>
                     </form>
                   )}
                 </li>
@@ -505,12 +506,9 @@ export default async function FotozaprosPage({
                   {canManageRequests && r.status === "PENDING" && (
                     <form action={closePhotoRequest} className="mt-3">
                       <input type="hidden" name="id" value={r.id} />
-                      <button
-                        type="submit"
-                        className="rounded-field border border-line bg-ink/[0.03] px-3 py-1.5 text-sm font-semibold text-ink transition-colors duration-150 hover:bg-ink/[0.06]"
-                      >
+                      <PendingSubmit className="rounded-field border border-line bg-ink/[0.03] px-3 py-1.5 text-sm font-semibold text-ink transition-colors duration-150 hover:bg-ink/[0.06] disabled:opacity-40">
                         {m.closeRequest}
-                      </button>
+                      </PendingSubmit>
                     </form>
                   )}
                 </Card>

@@ -30,6 +30,7 @@ import LocaleSwitch from "@/components/public/LocaleSwitch";
 import ShareButtons from "@/components/public/ShareButtons";
 import StoneTile from "@/components/public/StoneTile";
 import { buttonClass } from "@/components/ui/Button";
+import PendingSubmit from "@/app/_components/PendingSubmit";
 
 async function typeIdsByCodes(codes: string[]): Promise<string[]> {
   if (codes.length === 0) return [];
@@ -168,8 +169,7 @@ export default async function PublicCollectionPage({
                 <form action={toggleLikeAction}>
                   <input type="hidden" name="collection" value={data.code} />
                   <input type="hidden" name="item" value={it.id} />
-                  <button
-                    type="submit"
+                  <PendingSubmit
                     aria-pressed={it.liked}
                     title={it.liked ? t.likeUndo : t.like}
                     className={buttonClass(
@@ -179,7 +179,7 @@ export default async function PublicCollectionPage({
                     )}
                   >
                     {it.liked ? t.liked : t.like}
-                  </button>
+                  </PendingSubmit>
                 </form>
                 <details className="rounded-field border border-line bg-paper px-3 py-2">
                   <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold">

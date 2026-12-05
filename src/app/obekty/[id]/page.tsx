@@ -20,7 +20,7 @@ import obekty from "@/i18n/obekty";
 import NoAccess from "@/components/NoAccess";
 import Badge from "@/components/ui/Badge";
 import Kpi from "@/components/ui/Kpi";
-import Button from "@/components/ui/Button";
+import SubmitButton from "@/components/ui/SubmitButton";
 import Alert from "@/components/ui/Alert";
 import { completeSiteAction } from "../actions";
 
@@ -143,9 +143,9 @@ export default async function SiteCardPage({
       {card.status === "ACTIVE" && (
         <form action={completeSiteAction} className="mb-4">
           <input type="hidden" name="siteId" value={card.id} />
-          <Button type="submit" variant="secondary">
+          <SubmitButton variant="secondary">
             {o.markCompleted}
-          </Button>
+          </SubmitButton>
         </form>
       )}
 

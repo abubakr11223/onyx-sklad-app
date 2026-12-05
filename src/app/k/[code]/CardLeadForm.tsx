@@ -125,7 +125,7 @@ export default function CardLeadForm({
           className={`${inputClass} py-2`}
         />
       </Field>
-      <Button type="submit" disabled={pending} className="w-full sm:w-auto">
+      <Button type="submit" pending={pending} className="w-full sm:w-auto">
         {pending ? t.sending : t.submit}
       </Button>
     </form>

@@ -173,11 +173,15 @@ describe("ReserveForm — ввод переживает отказ сервер�
     expect(screen.getByDisplayValue("12,5")).toBeTruthy();
   });
 
-  it("без клиента из справочника бронь не отправить", () => {
+  it("без клиента из справочника бронь не отправить", async () => {
+    // U1-C: кнопка не серая молча — тап показывает, чего не хватает.
     renderForm();
     pickStoneAndTarget("SLAB:s-1");
-    const btn = screen.getByRole("button", { name: /забронировать/i }) as HTMLButtonElement;
-    expect(btn.disabled).toBe(true);
+    await submit();
+    expect(createReservation).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("Выберите клиента из справочника — анонимных броней не бывает"),
+    ).toBeTruthy();
   });
 
   it("во время отправки кнопка заблокирована — двойная бронь невозможна", async () => {

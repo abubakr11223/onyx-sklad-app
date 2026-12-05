@@ -5,7 +5,8 @@ import {
   currencyLabel,
   type SaleCurrency,
 } from "@/lib/validators/sale-payment";
-import type { Locale } from "@/lib/i18n/locale";
+import { numberLocale, type Locale } from "@/lib/i18n/locale";
+import salesLabels from "@/i18n/sales-labels";
 
 const SALE_CURRENCIES = new Set<string>(["UZS", "USD"]);
 
@@ -29,4 +30,15 @@ export function formatSaleListPrice(
     return `${amount} ${currencyLabel(currency as SaleCurrency, locale)}`;
   }
   return amount;
+}
+
+/**
+ * U1-C — площадь продажи для баннера успеха: «5,2 м²», а не «5.2 м²»
+ * (`${Number(x)}` даёт точку). До 3 знаков — как formatReturnQty.
+ */
+export function formatSaleArea(areaM2: number, locale: Locale = "ru"): string {
+  const fmt = new Intl.NumberFormat(numberLocale(locale), {
+    maximumFractionDigits: 3,
+  });
+  return `${fmt.format(areaM2)} ${salesLabels[locale].m2}`;
 }

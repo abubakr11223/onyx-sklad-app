@@ -11,7 +11,8 @@ import { formatDebtMoney, formatCurrencySummaryLine } from "@/lib/debts-ui";
 import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
-import Button, { buttonClass } from "@/components/ui/Button";
+import { buttonClass } from "@/components/ui/Button";
+import SubmitButton from "@/components/ui/SubmitButton";
 import Alert from "@/components/ui/Alert";
 import { inputClass } from "@/components/ui/Field";
 import { returnSampleAction, extendSampleAction } from "./actions";
@@ -268,9 +269,9 @@ export default async function ObraztsyPage({
                       <div className="mt-3 flex flex-col gap-3 border-t border-line pt-3">
                         <form action={returnSampleAction} className="inline">
                           <input type="hidden" name="sampleId" value={s.id} />
-                          <Button type="submit" size="sm" variant="secondary">
+                          <SubmitButton size="sm" variant="secondary">
                             {t.returnedBtn}
-                          </Button>
+                          </SubmitButton>
                         </form>
                         <form
                           action={extendSampleAction}
@@ -286,9 +287,9 @@ export default async function ObraztsyPage({
                               className={inputClass + " mt-0.5 min-h-10"}
                             />
                           </label>
-                          <Button type="submit" size="sm" variant="ghost">
+                          <SubmitButton size="sm" variant="ghost">
                             {t.extendBtn}
-                          </Button>
+                          </SubmitButton>
                         </form>
                         {/* W1-T2: клиентская форма — useActionState, ввод не
                             теряется при ошибке, цена парсится как в SaleForm. */}

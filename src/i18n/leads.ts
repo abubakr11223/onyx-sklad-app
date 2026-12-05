@@ -3,6 +3,7 @@
 // ошибок «Заявки на объём» (src/lib/partners.ts). Тексты уведомлений в
 // Telegram (formatPartnerLeadNotification) — не здесь. Правила — docs/i18n.md.
 
+import { countRu } from "@/lib/list-summary";
 import type { Locale } from "@/lib/i18n/locale";
 import type { LeadKind, LeadSource, LeadStatus } from "@prisma/client";
 
@@ -24,7 +25,7 @@ const ru = {
   } as Record<LeadSource, string>,
 
   // Объём и остаток (src/lib/partners.ts).
-  volSlabs: (n: number) => `${n} плит`,
+  volSlabs: (n: number) => countRu(n, "плита", "плиты", "плит"),
   volUnknown: "объём не указан",
 
   // Ошибки «Заявки на объём» (?leadErr=<код>).

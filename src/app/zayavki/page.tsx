@@ -39,6 +39,7 @@ import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
 import Button, { buttonClass } from "@/components/ui/Button";
+import SubmitButton from "@/components/ui/SubmitButton";
 import Alert from "@/components/ui/Alert";
 import { inputClass } from "@/components/ui/Field";
 
@@ -408,9 +409,9 @@ export default async function ZayavkiPage({
                         <form key={to} action={advanceLead}>
                           <input type="hidden" name="id" value={l.id} />
                           <input type="hidden" name="status" value={to} />
-                          <Button type="submit" variant="secondary" size="sm">
+                          <SubmitButton variant="secondary" size="sm">
                             {m.transition[to]}
-                          </Button>
+                          </SubmitButton>
                         </form>
                       ))}
                     </div>

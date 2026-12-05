@@ -18,7 +18,8 @@ import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
 import Alert from "@/components/ui/Alert";
-import Button, { buttonClass } from "@/components/ui/Button";
+import { buttonClass } from "@/components/ui/Button";
+import SubmitButton from "@/components/ui/SubmitButton";
 import { inputClass } from "@/components/ui/Field";
 import { getLocale } from "@/lib/i18n/server";
 import podborki from "@/i18n/podborki";
@@ -110,7 +111,7 @@ export default async function CollectionsPage({
               ))}
             </select>
           </label>
-          <Button type="submit">{t.create}</Button>
+          <SubmitButton>{t.create}</SubmitButton>
         </form>
       </Card>
 

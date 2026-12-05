@@ -23,6 +23,7 @@ import {
 import { formatReturnQty, returnSalePartial } from "@/lib/sale-returns";
 import { isPayMethod, formatMoneyCents } from "@/lib/payments";
 import { normalizeMoneyForSubmit } from "./money-input";
+import { formatSaleArea } from "./format-sale-price";
 import { validateSalePayment } from "@/lib/validators/sale-payment";
 import { validateSaleClientLink } from "@/lib/validators/sale-client";
 import { parseVolumeQtyFields } from "@/lib/validators/volume-qty";
@@ -96,7 +97,7 @@ async function saleSummary(saleId: string, locale: Locale): Promise<string> {
   if (sale.batch) {
     const qty = [
       sale.qtySlabs !== null && sl.slabsShort(sale.qtySlabs),
-      sale.qtyAreaM2 !== null && `${Number(sale.qtyAreaM2)} ${sl.m2}`,
+      sale.qtyAreaM2 !== null && formatSaleArea(Number(sale.qtyAreaM2), locale),
     ]
       .filter(Boolean)
       .join(" / ");
