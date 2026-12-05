@@ -153,7 +153,7 @@ export default async function CatalogPage({
         </p>
       </header>
 
-      {/* ТЗ №20 K — «Спросить ИИ» / «Найти по фото» → те же фильтры ниже. */}
+      {/* ТЗ №20 K — «Поиск по описанию» / «Найти по фото» → те же фильтры ниже. */}
       <AiSearchBox
         defaultQuery={aiQuery}
         labels={{
@@ -179,7 +179,7 @@ export default async function CatalogPage({
         <DisclosureChevron />
       </summary>
       <form method="get" action="/katalog" className="border-t border-line p-4">
-        {/* ТЗ №20 K — правка фильтров не теряет признаки ИИ-запроса. */}
+        {/* ТЗ №20 K — правка фильтров не теряет признаки из описания. */}
         {["ai", "tone", "pat", "vein", "tcolor"].map((k) =>
           one(k) ? <input key={k} type="hidden" name={k} value={one(k)} /> : null,
         )}
@@ -280,8 +280,8 @@ export default async function CatalogPage({
       {aiMode && (
         <div id="results" className="mt-4 scroll-mt-4 rounded-card border border-line bg-marble p-3">
           <p className="text-sm font-semibold text-ink">
-            {aiPhoto ? t.aiByPhoto : t.aiUnderstood}
-            {aiQuery && <span className="font-normal text-ink-2"> — «{aiQuery}»</span>}
+            {/* U2-C — как на /poisk: «Ищем: «…»» / «Ищем по фото». */}
+            {aiPhoto || !aiQuery ? t.aiByPhoto : `${t.aiSearching}: «${aiQuery}»`}
           </p>
           {(aiPhoto === "0" || aiPhoto === "bad" || aiPhoto === "big") && (
             <p className="mt-1 text-sm text-ink-2">{aiPhoto === "0" ? t.aiPhotoFail : t.aiPhotoBad}</p>
@@ -326,7 +326,9 @@ export default async function CatalogPage({
 
       {result.items.length === 0 ? (
         <div className="mt-4 rounded-card border border-line bg-marble p-6 text-center">
-          <p className="text-sm text-ink-2">{t.catalogEmpty}</p>
+          <p className="text-sm text-ink-2">
+            {viewer === "staff" ? t.catalogEmptyStaff : t.catalogEmpty}
+          </p>
         </div>
       ) : (
         <ul className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">

@@ -26,7 +26,7 @@ import type { ReservationAlternative } from "@/lib/reservations";
 import Button from "@/components/ui/Button";
 import Field, { inputClass } from "@/components/ui/Field";
 import Alert from "@/components/ui/Alert";
-import ClientPicker from "./ClientPicker";
+import ClientPicker from "@/app/prodazha/ClientPicker";
 import { useLocale } from "@/lib/i18n/client";
 import bronDict from "@/i18n/bron";
 import common from "@/i18n/common";
@@ -324,7 +324,7 @@ export default function ReserveForm({
               name="qtySlabs"
               inputMode="numeric"
               label={<>{t.slabsHowMany} <Req /></>}
-              placeholder="10"
+              placeholder={sl.eg("10")}
               value={values.qtySlabs}
               onChange={(ev) => setValue("qtySlabs")(ev.target.value)}
               error={e.qtySlabs}
@@ -334,7 +334,7 @@ export default function ReserveForm({
               name="qtyAreaM2"
               inputMode="decimal"
               label={sl.m2}
-              placeholder="12,5"
+              placeholder={sl.eg("12,5")}
               value={values.qtyAreaM2}
               onChange={(ev) => setValue("qtyAreaM2")(ev.target.value)}
               error={e.qtyAreaM2}
@@ -347,7 +347,12 @@ export default function ReserveForm({
         <p className="mb-1 text-xs font-medium text-ink-2">
           {c.client} <Req />
         </p>
-        <ClientPicker value={client} onChange={setClient} error={e.customerName} />
+        <ClientPicker
+          value={client}
+          onChange={setClient}
+          error={e.customerName}
+          inputId="bron-client-search"
+        />
       </div>
 
       <div className="grid grid-cols-2 gap-3">
@@ -363,15 +368,15 @@ export default function ReserveForm({
         />
       </div>
 
-      {/* CTA — в обычном потоке (НЕ sticky): форма «Новая бронь» встроена в
-          середину страницы (над ней Активные брони, под ней История), поэтому
-          липкая панель наезжала бы на Историю при скролле. Реальный submit
-          формы (без JS) сохраняется — устойчивость к слабой сети. */}
-      <div className="mt-2">
+      {/* U2-C — главное действие: большое, липкое внизу на касании (телефон —
+          над нижним меню, планшет — у края), с мышью — в потоке. Липкость
+          ограничена самой формой: на «Историю» под формой панель не наезжает. */}
+      <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 -mx-4 mt-2 border-t border-line bg-marble px-4 py-3 md:bottom-[env(safe-area-inset-bottom)] desk:static desk:mx-0 desk:border-0 desk:bg-transparent desk:p-0">
         <Button
           type="submit"
+          size="lg"
           pending={pending}
-          className="w-full md:w-auto"
+          className="w-full desk:w-auto"
         >
           {pending ? t.reserving : t.reserve}
         </Button>

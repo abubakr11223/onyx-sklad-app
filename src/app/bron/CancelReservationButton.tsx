@@ -55,7 +55,7 @@ export default function CancelReservationButton({
 
   return (
     <>
-      <Button variant="danger" size="sm" className="mt-3" onClick={() => setOpen(true)}>
+      <Button variant="danger" size="md" className="mt-3" onClick={() => setOpen(true)}>
         {t.cancelOpen}
       </Button>
 

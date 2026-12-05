@@ -71,7 +71,11 @@ const users = [
 ];
 vi.mock("@/lib/db", () => ({
   db: {
-    user: { findMany: async () => users },
+    user: {
+      findMany: async () => users,
+      findUnique: async ({ where }: { where: { id: string } }) =>
+        users.find((u) => u.id === where.id) ?? null,
+    },
     telegramAccessRequest: {
       findMany: async () => [
         { id: "r1", name: null, username: null, phone: null, telegramId: "1" },
@@ -164,6 +168,7 @@ import { capabilitiesFor } from "@/lib/permissions";
 import { LocaleProvider } from "@/lib/i18n/client";
 import { formatMoneyLineLoc, formatVolumeLine } from "@/lib/clients-directory";
 import AccountsPage from "@/app/accounts/page";
+import AccountCardPage from "@/app/accounts/[id]/page";
 import KlientyPage from "@/app/klienty/page";
 import ClientCardPage from "@/app/klienty/[id]/page";
 import ObektyPage from "@/app/obekty/page";
@@ -193,13 +198,42 @@ describe("/accounts на узбекском", () => {
   it("заголовки, формы, бейджи — узбекские; данные — как есть", async () => {
     const out = html(await AccountsPage({ searchParams: Promise.resolve({ error: "password" }) }));
     expect(out).toContain("Xodimlar");
-    expect(out).toContain("Mening akkauntim");
     expect(out).toContain("Yangi akkaunt");
     expect(out).toContain("Akkaunt yaratish");
     expect(out).toContain("Kirish uchun arizalar (Telegram)");
     expect(out).toContain("Parol kamida 8 belgidan iborat bo‘lsin.");
     expect(out).toContain("Omborchi");
     expect(out).toContain("Telegram bog‘lanmagan — foto so‘rovlar kelmaydi");
+    expect(CYR.test(out)).toBe(false);
+  });
+
+  it("карточка своего аккаунта — «Mening akkauntim» (U2-C: переехал из списка)", async () => {
+    const out = html(
+      await AccountCardPage({
+        params: Promise.resolve({ id: "owner-1" }),
+        searchParams: Promise.resolve({ ok: "email" }),
+      }),
+    );
+    expect(out).toContain("Mening akkauntim");
+    expect(out).toContain("Loginni saqlash");
+    expect(out).toContain('name="back" value="/accounts/owner-1"');
+    expect(CYR.test(out)).toBe(false);
+  });
+
+  it("карточка складчика — все действия на одном экране", async () => {
+    const out = html(
+      await AccountCardPage({
+        params: Promise.resolve({ id: "wh-1" }),
+        searchParams: Promise.resolve({}),
+      }),
+    );
+    expect(out).toContain("Bobur");
+    expect(out).toContain("Rolni almashtirish");
+    expect(out).toContain("Parol o‘rnatish");
+    expect(out).toContain("Telefonni saqlash");
+    expect(out).toContain("Telegram ID ni saqlash");
+    expect(out).toContain("Faolsizlantirish…");
+    expect(out).not.toContain("Mening akkauntim");
     expect(CYR.test(out)).toBe(false);
   });
 
@@ -219,7 +253,7 @@ describe("/klienty на узбекском", () => {
     expect(out).toContain("Kompaniya");
     expect(out).toContain("Xaridlar");
     expect(out).toContain("1 500 000 so‘m");
-    expect(out).toContain("Yana ko‘rsatish →");
+    expect(out).toContain("Yana ko‘rsatish");
     expect(CYR.test(out)).toBe(false);
   });
 

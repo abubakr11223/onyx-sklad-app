@@ -26,7 +26,9 @@ const ru = {
   emptyClosed: "Закрытых образцов нет.",
   emptyActive: "Активных образцов нет.",
   issueCta: "Выдать образец",
-  emptyHint: "Образец выдаётся в «Продаже»: «Выдать как образец».",
+  emptyHint: "Нажмите «Выдать образец», выберите камень и клиента.",
+  issueMetaTitle: "Выдать образец — Onyx",
+  issueBack: "Образцы",
 
   awaitsWarehouse: "ожидает выдачи со склада",
   overdue: "просрочен",
@@ -39,6 +41,7 @@ const ru = {
   returnedBtn: "Вернули",
   extendTo: "Продлить до",
   extendBtn: "Продлить срок",
+  extendSave: "Продлить",
 
   // ── Продажа образца (SellSampleForm) ──
   sellTitle: "Оформить продажу",
@@ -85,7 +88,9 @@ const uz: typeof ru = {
   emptyClosed: "Yopilgan namunalar yo‘q.",
   emptyActive: "Faol namunalar yo‘q.",
   issueCta: "Namuna berish",
-  emptyHint: "Namuna «Sotuv» bo‘limida beriladi: «Namuna sifatida berish».",
+  emptyHint: "«Namuna berish» ni bosing, toshni va mijozni tanlang.",
+  issueMetaTitle: "Namuna berish — Onyx",
+  issueBack: "Namunalar",
 
   awaitsWarehouse: "ombordan berilishini kutmoqda",
   overdue: "muddati o‘tgan",
@@ -98,6 +103,7 @@ const uz: typeof ru = {
   returnedBtn: "Qaytarildi",
   extendTo: "Yangi muddat",
   extendBtn: "Muddatni uzaytirish",
+  extendSave: "Uzaytirish",
 
   sellTitle: "Sotuvni rasmiylashtirish",
   saleNotDone: "Sotuv rasmiylashtirilmadi",

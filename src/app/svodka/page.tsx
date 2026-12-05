@@ -21,7 +21,6 @@ import Button from "@/components/ui/Button";
 import Field, { inputClass } from "@/components/ui/Field";
 import {
   RATING_PERIODS,
-  ratingPeriodLabel,
   loadClientRating,
   loadManagerSales,
   parseRatingCurrency,
@@ -32,11 +31,14 @@ import {
   type ManagerSalesRow,
   type PerCurrency,
   type RatingPeriod,
+  type RatingPeriodKey,
   type RatingSort,
 } from "@/lib/svodka-ratings";
 import type { MoneyCurrency } from "@/lib/clients";
 import type { Locale } from "@/lib/i18n/locale";
 import { getLocale } from "@/lib/i18n/server";
+import RatingControls from "./RatingControls";
+import { RATING_SORT_OPTIONS, ratingSortOption, ratingSortParams } from "./rating-sort";
 import svodka from "@/i18n/svodka";
 import common from "@/i18n/common";
 
@@ -286,54 +288,7 @@ function periodCaption(p: RatingPeriod, t: SvodkaT): string {
   return `${ruDate(p.fromISO)} — ${ruDate(p.toISO)}`;
 }
 
-/** Переключатель периода/сортировки — дорожка stone-100, выбранный сегмент
- *  marble с рамкой line (ТЗ №20 §7.2), а не ряд чёрных кнопок. */
-const SWITCH_TRACK = "flex w-fit max-w-full flex-wrap gap-1 rounded-field bg-stone-100 p-1";
-
 type HrefWith = (over: Record<string, string | null>) => string;
-
-function Chip({ href, active, children }: { href: string; active: boolean; children: ReactNode }) {
-  return (
-    <Link
-      href={href}
-      aria-current={active ? "page" : undefined}
-      className={[
-        "flex min-h-10 items-center rounded-[0.3125rem] border px-3 text-sm font-medium transition-colors duration-150 md:min-h-8",
-        active
-          ? "border-line bg-marble text-ink"
-          : "border-transparent text-ink-2 hover:text-ink",
-      ].join(" ")}
-    >
-      {children}
-    </Link>
-  );
-}
-
-function PeriodSwitch({
-  period,
-  hrefWith,
-  locale,
-}: {
-  period: RatingPeriod;
-  hrefWith: HrefWith;
-  locale: Locale;
-}) {
-  return (
-    <div className={SWITCH_TRACK} role="group" aria-label={svodka[locale].ariaPeriod}>
-      {RATING_PERIODS.map((p) => (
-        <Chip
-          key={p.key}
-          href={hrefWith({ p: p.key === "month" ? null : p.key, all: null })}
-          active={period.key === p.key}
-        >
-          {ratingPeriodLabel(p.key, locale)}
-        </Chip>
-      ))}
-    </div>
-  );
-}
-
-const SORT_KEYS: RatingSort[] = ["amount", "area", "count"];
 
 function RatingSection({
   rows,
@@ -366,27 +321,24 @@ function RatingSection({
         </Link>
       </h2>
       <Card className="mb-3 flex flex-col gap-3">
-        <PeriodSwitch period={period} hrefWith={hrefWith} locale={locale} />
-        <div className={SWITCH_TRACK} role="group" aria-label={t.ariaSort}>
-          {SORT_KEYS.map((k) => (
-            <Chip key={k} href={hrefWith({ sort: k === "amount" ? null : k })} active={sort === k}>
-              {t.sort[k]}
-            </Chip>
-          ))}
-        </div>
-        {sort === "amount" && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm text-ink-2">{t.sortByAmountIn}</span>
-            <div className={SWITCH_TRACK} role="group" aria-label={t.ariaCurrency}>
-            <Chip href={hrefWith({ cur: null })} active={currency === "UZS"}>
-              {t.som}
-            </Chip>
-            <Chip href={hrefWith({ cur: "USD" })} active={currency === "USD"}>
-              $
-            </Chip>
-            </div>
-          </div>
-        )}
+        {/* U2-C — период (сегмент) + сортировка (список) вместо 11 чипов. */}
+        <RatingControls
+          period={period.key}
+          sortValue={ratingSortOption(sort, currency)}
+          periodHrefs={
+            Object.fromEntries(
+              RATING_PERIODS.map((p) => [
+                p.key,
+                hrefWith({ p: p.key === "month" ? null : p.key, all: null }),
+              ]),
+            ) as Record<RatingPeriodKey, string>
+          }
+          sortHrefs={
+            Object.fromEntries(
+              RATING_SORT_OPTIONS.map((o) => [o, hrefWith(ratingSortParams(o))]),
+            ) as Record<(typeof RATING_SORT_OPTIONS)[number], string>
+          }
+        />
         <p className="text-xs text-ink-2">
           {t.period(periodCaption(period, t))}
           {scopeOwn ? t.ownOnly : ""}

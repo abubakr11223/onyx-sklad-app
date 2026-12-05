@@ -3,19 +3,18 @@
 // в sales-labels.ts.
 
 import type { Locale } from "@/lib/i18n/locale";
-import { countRu } from "@/lib/list-summary";
 
 const ru = {
   metaTitle: "Брони — Onyx",
   title: "Брони",
-  defaultDays: (n: number) =>
-    `По умолчанию бронь держится ${countRu(n, "день", "дня", "дней")}, затем снимается сама.`,
   okCreated: "Бронь оформлена.",
   okCancelled: "Бронь снята — камень снова «В наличии».",
   okExtended: "Бронь продлена.",
 
   // ── Активные ──
   activeTitle: "Активные брони",
+  filterExpiring: "Истекают",
+  noExpiring: "Сегодня и завтра брони не истекают.",
   staleLink: "Ссылка устарела — ",
   staleLinkCta: "откройте список с начала",
   noActive: "Активных броней нет.",
@@ -31,8 +30,6 @@ const ru = {
 
   // ── Новая бронь ──
   newTitle: "Новая бронь",
-  stonePlaceholder: "Травертин",
-  find: "Найти",
   catalogLimited: "Каталог ограничен",
   capWhatTypes: "видов камня",
   nestedTruncated: "Списки плит и партий тоже неполные — уточните название камня.",
@@ -91,15 +88,6 @@ const ru = {
   cancelYes: "Да, снять",
 
   // ── Выбор клиента ──
-  clientNoneCreate: "Никого не найдено — создайте клиента",
-  clientChange: "Сменить",
-  clientSearchPlaceholder: "Имя или телефон клиента",
-  clientSearching: "Поиск…",
-  clientPick: (name: string, phone: string) => `Выбрать ${name} · ${phone}`,
-  clientNew: "+ Новый клиент",
-  clientNameLabel: "Имя / название",
-  clientCreateAnyway: "Всё равно создать",
-  clientCreate: "Создать клиента",
 
   // ── Ошибки action ──
   errNoAccess: "Нет доступа: бронь доступна менеджеру",
@@ -116,12 +104,13 @@ const ru = {
 const uz: typeof ru = {
   metaTitle: "Bronlar — Onyx",
   title: "Bronlar",
-  defaultDays: (n: number) => `Odatda bron ${n} kun turadi, keyin o‘zi olib tashlanadi.`,
   okCreated: "Bron rasmiylashtirildi.",
   okCancelled: "Bron olib tashlandi — tosh yana «Mavjud».",
   okExtended: "Bron uzaytirildi.",
 
   activeTitle: "Faol bronlar",
+  filterExpiring: "Tugayotganlar",
+  noExpiring: "Bugun va ertaga tugaydigan bron yo‘q.",
   staleLink: "Havola eskirgan — ",
   staleLinkCta: "ro‘yxatni boshidan oching",
   noActive: "Faol bronlar yo‘q.",
@@ -136,8 +125,6 @@ const uz: typeof ru = {
     `Bu sahifada ${n} ta ko‘rsatildi (jami faol: ${total}).`,
 
   newTitle: "Yangi bron",
-  stonePlaceholder: "Travertin",
-  find: "Topish",
   catalogLimited: "Katalog cheklangan",
   capWhatTypes: "tosh turi",
   nestedTruncated: "Plita va partiyalar ro‘yxati ham to‘liq emas — tosh nomini aniqlashtiring.",
@@ -189,15 +176,6 @@ const uz: typeof ru = {
   cancelling: "Olib tashlanmoqda…",
   cancelYes: "Ha, olib tashlash",
 
-  clientNoneCreate: "Hech kim topilmadi — mijoz yarating",
-  clientChange: "Almashtirish",
-  clientSearchPlaceholder: "Mijoz ismi yoki telefoni",
-  clientSearching: "Qidirilmoqda…",
-  clientPick: (name: string, phone: string) => `Tanlash: ${name} · ${phone}`,
-  clientNew: "+ Yangi mijoz",
-  clientNameLabel: "Ism / nomi",
-  clientCreateAnyway: "Baribir yaratish",
-  clientCreate: "Mijoz yaratish",
 
   errNoAccess: "Ruxsat yo‘q: bron menejer uchun",
   errStone: "Tosh turini tanlang",

@@ -170,7 +170,7 @@ export default async function ClientCardPage({
                   lang={l}
                   aria-pressed={on}
                   className={[
-                    "min-h-11 rounded-badge px-3 text-sm font-medium transition-colors duration-150 md:min-h-8",
+                    "min-h-11 rounded-badge px-3 text-sm font-medium transition-colors duration-150 desk:min-h-8",
                     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold",
                     on
                       ? "bg-marble text-ink shadow-[inset_0_0_0_1px_var(--color-line)]"

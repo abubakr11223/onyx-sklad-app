@@ -52,8 +52,10 @@ import {
   type ExpiresIdCursor,
 } from "@/lib/catalog-bounds";
 import Link from "next/link";
+import Tabs from "@/components/ui/Tabs";
 import { buttonClass } from "@/components/ui/Button";
 import { inputClass } from "@/components/ui/Field";
+import { endOfTomorrowTashkent } from "@/lib/reservation-reminders";
 import { formatLocation } from "@/lib/locations";
 import { getLocale } from "@/lib/i18n/server";
 import type { Locale } from "@/lib/i18n/locale";
@@ -178,6 +180,14 @@ export default async function BronPage({
   const afterCursor: ExpiresIdCursor | "malformed" | null = afterRaw
     ? parsedAfter ?? "malformed"
     : null;
+  // U2-C — фильтр «Истекают» (?expiring=1): срок ещё не прошёл и наступит до
+  // конца завтра по Ташкенту — ровно как плитка «Брони истекают» на главной
+  // (home-tasks.expiringReservationsWhere).
+  const expiring = firstParam(params.expiring) === "1";
+  const nowForList = new Date();
+  const expiringWindow = {
+    expiresAt: { gt: nowForList, lte: endOfTomorrowTashkent(nowForList) },
+  };
   // Malformed after → empty list (not silent page 1 restart).
   const activeWhere =
     afterCursor === "malformed"
@@ -185,6 +195,7 @@ export default async function BronPage({
       : {
           status: "ACTIVE" as const,
           ...listScope,
+          ...(expiring ? expiringWindow : {}),
           ...(afterCursor ? afterExpiresIdKeyset(afterCursor) : {}),
         };
 
@@ -197,7 +208,7 @@ export default async function BronPage({
 
   // BATCH-B (perf): данные брони и каталог для формы — одним параллельным
   // Promise.all (мигрируем разрозненный await в общую группу, как в /kamen).
-  const [activeRaw, activeTotal, history, cfg, stoneTypesAll, stoneTypesTotal] =
+  const [activeRaw, activeTotal, expiringTotal, history, cfg, stoneTypesAll, stoneTypesTotal] =
     await Promise.all([
       activeWhere === null
         ? Promise.resolve([])
@@ -209,6 +220,9 @@ export default async function BronPage({
           }),
       db.reservation.count({
         where: { status: "ACTIVE", ...listScope },
+      }),
+      db.reservation.count({
+        where: { status: "ACTIVE", ...listScope, ...expiringWindow },
       }),
       db.reservation.findMany({
         where: {
@@ -447,13 +461,10 @@ export default async function BronPage({
 
   return (
     <main className="max-w-3xl p-4 pb-12 md:p-6 xl:max-w-[1200px] xl:p-8">
-      <header className="mb-6">
+      <header className="mb-4">
         <h1 className="text-display font-semibold text-ink">
           {t.title}
         </h1>
-        <p className="mt-1 text-sm text-ink-2">
-          {t.defaultDays(defaultDays)}
-        </p>
       </header>
 
       {ok && (
@@ -482,15 +493,27 @@ export default async function BronPage({
           планшете порядок прежний: активные → новая → история. */}
       <div className="xl:grid xl:grid-cols-[minmax(0,680px)_minmax(0,1fr)] xl:items-start xl:gap-x-6 xl:gap-y-8">
       {/* ── Faol bronlar (keyset page) ── */}
-      <section className="mt-6 xl:col-start-2 xl:row-start-1 xl:mt-0">
-        <h2 className="text-base font-semibold text-ink">{t.activeTitle}</h2>
+      <section className="xl:col-start-2 xl:row-start-1">
+        <h2 className="sr-only">{t.activeTitle}</h2>
+        <Tabs
+          label={t.activeTitle}
+          items={[
+            { href: "/bron", label: t.activeTitle, active: !expiring, count: activeTotal },
+            {
+              href: "/bron?expiring=1",
+              label: t.filterExpiring,
+              active: expiring,
+              count: expiringTotal,
+            },
+          ]}
+        />
         {afterCursor === "malformed" && (
           <Alert variant="warning" className="mt-3">
             {t.staleLink}<Link href="/bron" className="text-honey-ink underline">{t.staleLinkCta}</Link>.
           </Alert>
         )}
         {active.length === 0 && afterCursor !== "malformed" ? (
-          <p className="mt-3 text-ink-2">{t.noActive}</p>
+          <p className="mt-3 text-ink-2">{expiring ? t.noExpiring : t.noActive}</p>
         ) : active.length === 0 ? (
           <p className="mt-3 text-ink-2">{t.noRowsOnPage}</p>
         ) : (
@@ -528,7 +551,7 @@ export default async function BronPage({
                         className="mt-3 flex items-end gap-2 border-t border-line pt-3"
                       >
                         <input type="hidden" name="reservationId" value={r.id} />
-                        <label className="min-w-0 flex-1 text-xs text-ink-2 sm:flex-none">
+                        <label className="min-w-0 flex-1 text-xs font-medium text-ink-2 sm:flex-none">
                           {t.extendTo}
                           <input
                             type="date"
@@ -537,10 +560,10 @@ export default async function BronPage({
                             min={picker.min}
                             max={picker.max}
                             defaultValue={picker.defaultValue}
-                            className={inputClass + " mt-0.5 min-h-10"}
+                            className={inputClass + " mt-1"}
                           />
                         </label>
-                        <SubmitButton size="sm" variant="secondary">
+                        <SubmitButton size="md" variant="secondary">
                           {t.extendBtn}
                         </SubmitButton>
                       </form>
@@ -563,10 +586,10 @@ export default async function BronPage({
               {sl.capNotice(active.length, activeTotal, t.capWhatActive)}
             </p>
             <Link
-              href={`/bron?after=${encodeURIComponent(activeNextCursor)}`}
+              href={`/bron?${expiring ? "expiring=1&" : ""}after=${encodeURIComponent(activeNextCursor)}`}
               className={buttonClass("secondary", "md")}
             >
-              {c.showMore} →
+              {c.showMore}
             </Link>
           </div>
         )}
@@ -583,24 +606,6 @@ export default async function BronPage({
       {/* ── Yangi bron ── */}
       <section className="mt-8 rounded-card border border-line bg-marble p-4 xl:col-start-1 xl:row-span-2 xl:row-start-1 xl:mt-0 xl:p-5">
         <h2 className="mb-3 text-base font-semibold text-ink">{t.newTitle}</h2>
-        <form
-          method="get"
-          action="/bron"
-          className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-end"
-        >
-          <label className="min-w-0 flex-1 text-sm text-ink-2">
-            {c.stoneType}
-            <input
-              name="catalogQ"
-              defaultValue={catalogQ}
-              placeholder={t.stonePlaceholder}
-              className={inputClass + " mt-1"}
-            />
-          </label>
-          <button type="submit" className={buttonClass("secondary", "md")}>
-            {t.find}
-          </button>
-        </form>
         {catalogTruncated && (
           <Alert variant="warning" title={t.catalogLimited} className="mb-3">
             <p>

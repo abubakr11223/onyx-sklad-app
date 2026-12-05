@@ -7,12 +7,19 @@ import type { Locale } from "@/lib/i18n/locale";
 const ru = {
   metaTitle: "Сотрудники — Onyx",
   title: "Сотрудники",
-  // «Партнёров ведите в разделе «Партнёры». Состояние Telegram-бота — «Бот».»
-  introPartnersBefore: "Партнёров ведите в разделе ",
-  introPartnersLink: "«Партнёры»",
-  introBotBefore: ". Состояние Telegram-бота — ",
-  introBotLink: "«Бот»",
-  introEnd: ".",
+  // U2-C — список (имя, роль, статус) → карточка /accounts/[id] с действиями.
+  linkPartners: "Партнёры",
+  linkBot: "Бот",
+  backToList: "Сотрудники",
+  tgPanelSummary: (linked: number, total: number) =>
+    `Фотозапросы в Telegram получают ${linked} из ${total} складчиков.`,
+  fixWho: "Исправить:",
+  sectionAccess: "Вход",
+  sectionContacts: "Связь",
+  sectionRights: "Права",
+  newPasswordLabel: "Новый пароль",
+  tgIdLabel: "Telegram ID",
+  tgIdHint: "Пусто — отвязать.",
 
   // Коды ?error= (server actions редиректят сюда).
   errors: {
@@ -52,13 +59,9 @@ const ru = {
 
   // Фотозапросы в Telegram — кто их получает.
   tgPanelTitle: "Фотозапросы в Telegram",
-  tgPanelHint: "Приходят всем активным складчикам с привязанным Telegram, кроме демо.",
   tgPanelNobody:
     "Фотозапросы никому не приходят: ни у одного складчика нет Telegram. Складчик привязывается сам — /start в боте и номер телефона.",
   demoTag: "· демо",
-  inactiveTag: "· неактивен",
-  yourPersonalTg: "= ваш личный Telegram",
-  checkNotYours: "(проверьте, не ваш ли ID)",
   tgNotLinked: "Telegram не привязан",
   unlinkTg: "Отвязать Telegram",
   ownerChatBefore: "У складчика указан ",
@@ -69,13 +72,8 @@ const ru = {
 
   // Мой аккаунт.
   myAccount: "Мой аккаунт",
-  myLoginAria: "Мой логин (email)",
   saveLogin: "Сохранить логин",
-  newPasswordPlaceholder: (min: number) => `Новый пароль, от ${min} символов`,
-  myNewPasswordAria: "Мой новый пароль",
   changePassword: "Сменить пароль",
-  myTgPlaceholder: "Telegram ID (пусто — отвязать)",
-  myTgAria: "Мой Telegram ID",
   saveTgId: "Сохранить Telegram ID",
   myTgLinked: (id: string) => `Привязан: ${id}. Фотозапросы сюда не приходят.`,
   unlinkMyTg: "Отвязать мой Telegram",
@@ -92,7 +90,6 @@ const ru = {
 
   // Заявки на доступ через Telegram.
   tgRequestsTitle: "Заявки на доступ (Telegram)",
-  tgRequestsHint: "Выберите роль и одобрите — человек получит доступ и уведомление в боте.",
   tgRequestsWarn: "Свою заявку не одобряйте с ролью складчика: фотозапросы пойдут вам.",
   noName: "без имени",
   phoneNotShared: "телефон не передан",
@@ -111,14 +108,8 @@ const ru = {
   active: "активен",
   deactivated: "деактивирован",
   changeRole: "Сменить роль",
-  loginAria: (name: string) => `Логин (email) для ${name}`,
   setPassword: "Задать пароль",
-  newPasswordAria: (name: string) => `Новый пароль для ${name}`,
-  phoneAria: (name: string) => `Телефон для ${name}`,
   savePhone: "Сохранить телефон",
-  tgIdPlaceholder: "123456789 (пусто — отвязать)",
-  tgIdAria: (name: string) => `Telegram ID для ${name}`,
-  purchaseAria: (name: string) => `Видеть закупочную цену — ${name}`,
   purchaseLabel: "Видит закупочную цену и маржу",
   purchaseNowYes: "(сейчас: да)",
   purchaseNowNo: "(сейчас: нет)",
@@ -181,11 +172,18 @@ const ru = {
 const uz: typeof ru = {
   metaTitle: "Xodimlar — Onyx",
   title: "Xodimlar",
-  introPartnersBefore: "Hamkorlar ",
-  introPartnersLink: "«Hamkorlar»",
-  introBotBefore: " bo‘limida yuritiladi. Telegram-bot holati — ",
-  introBotLink: "«Bot»",
-  introEnd: ".",
+  linkPartners: "Hamkorlar",
+  linkBot: "Bot",
+  backToList: "Xodimlar",
+  tgPanelSummary: (linked: number, total: number) =>
+    `Telegramda foto so‘rovlarni ${total} omborchidan ${linked} tasi oladi.`,
+  fixWho: "Tuzatish:",
+  sectionAccess: "Kirish",
+  sectionContacts: "Aloqa",
+  sectionRights: "Huquqlar",
+  newPasswordLabel: "Yangi parol",
+  tgIdLabel: "Telegram ID",
+  tgIdHint: "Bo‘sh — uzish.",
 
   errors: {
     denied: "Ruxsat yetarli emas.",
@@ -222,13 +220,9 @@ const uz: typeof ru = {
   okFallback: "Tayyor.",
 
   tgPanelTitle: "Telegram’da foto so‘rovlar",
-  tgPanelHint: "Telegram bog‘langan barcha faol omborchilarga keladi, demodan tashqari.",
   tgPanelNobody:
     "Foto so‘rovlar hech kimga kelmayapti: birorta omborchida Telegram yo‘q. Omborchi o‘zi bog‘lanadi — botda /start va telefon raqami.",
   demoTag: "· demo",
-  inactiveTag: "· nofaol",
-  yourPersonalTg: "= sizning shaxsiy Telegramingiz",
-  checkNotYours: "(ID sizniki emasligini tekshiring)",
   tgNotLinked: "Telegram bog‘lanmagan",
   unlinkTg: "Telegramni uzish",
   ownerChatBefore: "Omborchida ",
@@ -238,13 +232,8 @@ const uz: typeof ru = {
     "Demo omborchida Telegram ID qolgan. Demoga yuborish o‘chirilgan, lekin ID ni uzgan ma’qul.",
 
   myAccount: "Mening akkauntim",
-  myLoginAria: "Mening loginim (email)",
   saveLogin: "Loginni saqlash",
-  newPasswordPlaceholder: (min: number) => `Yangi parol, kamida ${min} belgi`,
-  myNewPasswordAria: "Mening yangi parolim",
   changePassword: "Parolni almashtirish",
-  myTgPlaceholder: "Telegram ID (bo‘sh — uzish)",
-  myTgAria: "Mening Telegram ID",
   saveTgId: "Telegram ID ni saqlash",
   myTgLinked: (id: string) => `Bog‘langan: ${id}. Foto so‘rovlar bu yerga kelmaydi.`,
   unlinkMyTg: "Telegramimni uzish",
@@ -259,7 +248,6 @@ const uz: typeof ru = {
   createAccount: "Akkaunt yaratish",
 
   tgRequestsTitle: "Kirish uchun arizalar (Telegram)",
-  tgRequestsHint: "Rolni tanlang va ma’qullang — odam kirish huquqi va botda xabar oladi.",
   tgRequestsWarn: "O‘z arizangizni omborchi roli bilan ma’qullamang: foto so‘rovlar sizga keladi.",
   noName: "ismsiz",
   phoneNotShared: "telefon yuborilmagan",
@@ -277,14 +265,8 @@ const uz: typeof ru = {
   active: "faol",
   deactivated: "faolsizlantirilgan",
   changeRole: "Rolni almashtirish",
-  loginAria: (name: string) => `${name} uchun login (email)`,
   setPassword: "Parol o‘rnatish",
-  newPasswordAria: (name: string) => `${name} uchun yangi parol`,
-  phoneAria: (name: string) => `${name} uchun telefon`,
   savePhone: "Telefonni saqlash",
-  tgIdPlaceholder: "123456789 (bo‘sh — uzish)",
-  tgIdAria: (name: string) => `${name} uchun Telegram ID`,
-  purchaseAria: (name: string) => `Xarid narxini ko‘rish — ${name}`,
   purchaseLabel: "Xarid narxi va marjani ko‘radi",
   purchaseNowYes: "(hozir: ha)",
   purchaseNowNo: "(hozir: yo‘q)",
