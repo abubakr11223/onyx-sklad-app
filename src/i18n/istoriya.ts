@@ -49,6 +49,7 @@ const ru = {
     TRAITS_EDIT: "Признаки камня",
     BACKUP: "Резервная копия",
     EXPORT: "Выгрузка базы",
+    IMPORT: "Импорт из Excel",
   },
 
   // AuditLog.entityType → подпись сущности.
@@ -72,6 +73,7 @@ const ru = {
     User: "Сотрудник",
     Lead: "Заявка",
     Collection: "Подборка",
+    Import: "Импорт",
   },
 
   // Поля правок «было → стало».
@@ -141,6 +143,15 @@ const ru = {
   pendingWarehouse: (qty: string) => `ждёт склада ${qty}`,
   backInStock: "камень снова в наличии",
   pieces: (n: number) => `${n} кус.`,
+  // Импорт из Excel: что загружали и итог.
+  importKind: {
+    stones: "Камни",
+    stock: "Остатки",
+    clients: "Клиенты",
+  } as Record<string, string>,
+  importAdded: (n: number) => `добавлено ${n}`,
+  importSkipped: (exists: number, errors: number) =>
+    `пропущено ${exists + errors} (уже есть ${exists}, ошибок ${errors})`,
 };
 
 const uz: typeof ru = {
@@ -184,6 +195,7 @@ const uz: typeof ru = {
     TRAITS_EDIT: "Tosh belgilari",
     BACKUP: "Zaxira nusxa",
     EXPORT: "Bazani eksport qilish",
+    IMPORT: "Excel’dan import",
   },
 
   entity: {
@@ -206,6 +218,7 @@ const uz: typeof ru = {
     User: "Xodim",
     Lead: "Ariza",
     Collection: "To‘plam",
+    Import: "Import",
   },
 
   field: {
@@ -273,6 +286,14 @@ const uz: typeof ru = {
   pendingWarehouse: (qty: string) => `omborni kutmoqda ${qty}`,
   backInStock: "tosh yana mavjud",
   pieces: (n: number) => `${n} bo‘lak`,
+  importKind: {
+    stones: "Toshlar",
+    stock: "Qoldiqlar",
+    clients: "Mijozlar",
+  } as Record<string, string>,
+  importAdded: (n: number) => `qo‘shildi ${n}`,
+  importSkipped: (exists: number, errors: number) =>
+    `o‘tkazildi ${exists + errors} (allaqachon bor ${exists}, xato ${errors})`,
 };
 
 const istoriya: Record<Locale, typeof ru> = { ru, uz };

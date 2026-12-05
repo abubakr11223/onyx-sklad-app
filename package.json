@@ -36,6 +36,7 @@
     "@prisma/client": "^6.19.3",
     "@vercel/blob": "^2.6.1",
     "ai": "^7.0.37",
+    "exceljs": "^4.4.0",
     "framer-motion": "^12.42.2",
     "next": "^16.2.12",
     "node-cron": "^4.6.0",

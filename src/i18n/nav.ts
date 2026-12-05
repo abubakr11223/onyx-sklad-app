@@ -58,6 +58,11 @@ const ru = {
       short: "Сводка",
       description: "Рейтинг клиентов, продажи по менеджерам",
     },
+    import: {
+      label: "Импорт из Excel",
+      short: "Импорт",
+      description: "Загрузить камни, остатки и клиентов из таблицы",
+    },
   } satisfies Record<string, Item>,
   groups: {
     sklad: "Склад",
@@ -144,6 +149,11 @@ const uz: typeof ru = {
       label: "Hisobot",
       short: "Hisobot",
       description: "Mijozlar reytingi, menejerlar bo‘yicha sotuvlar",
+    },
+    import: {
+      label: "Excel’dan import",
+      short: "Import",
+      description: "Toshlar, qoldiqlar va mijozlarni jadvaldan yuklash",
     },
   },
   groups: {
