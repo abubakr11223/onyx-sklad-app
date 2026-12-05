@@ -437,3 +437,16 @@ describe("W10-A — партия с узорами после продажи (п
     });
   });
 });
+
+// Продажа «только м²» (13,44 м² без числа плит) снимает с мест floor(13,44 /
+// 4,48) = 3 плиты, но slabsSoldDirect не растёт → остаток плит = min(10,
+// floor(31,36 / 4,48)) = 7, а не 10.
+describe("однородная партия, продажа только в м²", () => {
+  it("правка поставщика после продажи 13,44 м² без плит → сохраняется (7 плит на месте)", async () => {
+    M.batchFindUnique.mockResolvedValue(uniformRow({ slabsSoldDirect: 0 }));
+    const res = await applyBatchEdit(
+      uniformInput({ expected: { ...uniformInput().expected, slabsSoldDirect: 0 } }),
+    );
+    expect(res.changes.map((c) => c.field)).toEqual(["supplierNote"]);
+  });
+});

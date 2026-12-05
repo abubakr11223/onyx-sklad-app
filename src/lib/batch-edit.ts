@@ -29,6 +29,7 @@ import {
   EMPTY_AGGREGATE,
   EMPTY_HOLD,
   freeRemainderFromAggregate,
+  physicalSlabsRemaining,
   getBatchRemainders,
   getBatchReservationHolds,
   type BatchRemainderAggregate,
@@ -43,6 +44,7 @@ import {
 } from "@/lib/validators/intake";
 import { normalizeBlockLetter } from "@/lib/block-letter";
 import { formatLocation } from "@/lib/locations";
+import { homogeneousUnitAreaM2 } from "@/lib/sales";
 
 // ───────────────────────── errors ─────────────────────────
 
@@ -971,7 +973,15 @@ export async function applyBatchEdit(
         }
       } else {
         const free = freeRemainderFromAggregate(proposed, agg);
-        remainSlabs = free.slabsFree === null ? null : Math.max(0, free.slabsFree);
+        remainSlabs = physicalSlabsRemaining(
+          free,
+          homogeneousUnitAreaM2({
+            lengthMm: input.lengthMm,
+            widthMm: input.widthMm,
+            slabsTotal: qty.slabsTotal,
+            areaTotalM2: qty.areaTotalM2 === null ? null : String(qty.areaTotalM2),
+          }),
+        );
         remainArea = free.areaFreeM2 === null ? null : Math.max(0, free.areaFreeM2);
       }
 

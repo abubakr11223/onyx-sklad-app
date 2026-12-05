@@ -9,6 +9,7 @@ import {
   EMPTY_AGGREGATE,
   EMPTY_HOLD,
   freeRemainderFromAggregate,
+  physicalSlabsRemaining,
   getBatchRemainders,
   getBatchReservationHolds,
 } from "@/lib/batch-remainders";
@@ -23,6 +24,7 @@ import NoAccess from "@/components/NoAccess";
 import BatchEditForm from "../../BatchEditForm";
 import { thicknessToNumber } from "@/lib/dimensions";
 import { loadPatternStock } from "@/lib/pattern-stock";
+import { homogeneousUnitAreaM2 } from "@/lib/sales";
 import { sortBlockOptions, sortLandmarks } from "@/lib/warehouse-grid";
 import { getLocale } from "@/lib/i18n/server";
 import priemka from "@/i18n/priemka";
@@ -147,10 +149,19 @@ export default async function PriemkaEditBatchPage({
   const minSlabs = minSlabsTotalFloor(totals, agg, hold);
   // W10-A — сколько уже ушло со склада (продано, бой, выделено): локации
   // держат «итог − ушло». Форма пересчитывает остаток при правке итога.
+  const physSlabs = physicalSlabsRemaining(
+    free,
+    homogeneousUnitAreaM2({
+      lengthMm: batch.lengthMm,
+      widthMm: batch.widthMm,
+      slabsTotal: batch.slabsTotal,
+      areaTotalM2: batch.areaTotalM2,
+    }),
+  );
   const goneSlabs =
-    totals.slabsTotal === null || free.slabsFree === null
+    totals.slabsTotal === null || physSlabs === null
       ? null
-      : totals.slabsTotal - free.slabsFree;
+      : totals.slabsTotal - physSlabs;
   const goneArea =
     totals.areaTotalM2 === null || free.areaFreeM2 === null
       ? null
