@@ -35,6 +35,8 @@ import NoAccess from "@/components/NoAccess";
 import EmptyState from "@/components/ui/EmptyState";
 import Badge from "@/components/ui/Badge";
 import { buttonClass } from "@/components/ui/Button";
+import CollapsibleList from "@/components/ui/CollapsibleList";
+import { countRu } from "@/lib/list-summary";
 
 export const dynamic = "force-dynamic";
 
@@ -280,15 +282,7 @@ export default async function IstoriyaPage() {
                   <span className="tnum text-ink-2">{formatTashkentDateTime(e.createdAt)}</span>
                 </div>
                 <p className="mt-2 font-medium text-ink">{d.summary}</p>
-                {d.changes.length > 0 && (
-                  <ul className="mt-1 space-y-0.5">
-                    {d.changes.map((c, i) => (
-                      <li key={i}>
-                        <ChangeLine text={c} />
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                <Changes changes={d.changes} className="mt-1" />
                 <p className="mt-1 text-ink-2">{actor}</p>
               </li>
             );
@@ -323,15 +317,7 @@ export default async function IstoriyaPage() {
                     </td>
                     <td className="min-w-[14rem] py-2 pr-3">
                       <span className="font-medium text-ink">{d.summary}</span>
-                      {d.changes.length > 0 && (
-                        <ul className="mt-0.5 space-y-0.5">
-                          {d.changes.map((c, i) => (
-                            <li key={i}>
-                              <ChangeLine text={c} />
-                            </li>
-                          ))}
-                        </ul>
-                      )}
+                      <Changes changes={d.changes} className="mt-0.5" />
                     </td>
                   </tr>
                 );
@@ -342,6 +328,37 @@ export default async function IstoriyaPage() {
         </>
       )}
     </main>
+  );
+}
+
+/** До стольких правок строка журнала показывает их сразу; больше — свёрнуто. */
+const CHANGES_INLINE_MAX = 3;
+
+/**
+ * W1-B — правки записи. Короткий список — как есть; длинный (правка партии с
+ * узорами даёт по строке на поле каждого узора) — строка «8 изменений» и
+ * полный список по шеврону, чтобы одна запись не растягивала журнал.
+ */
+function Changes({ changes, className }: { changes: string[]; className: string }) {
+  if (changes.length === 0) return null;
+  const list = (
+    <ul className="space-y-0.5">
+      {changes.map((c, i) => (
+        <li key={i}>
+          <ChangeLine text={c} />
+        </li>
+      ))}
+    </ul>
+  );
+  if (changes.length <= CHANGES_INLINE_MAX) return <div className={className}>{list}</div>;
+  return (
+    <CollapsibleList
+      className={className}
+      count={changes.length}
+      summary={countRu(changes.length, "изменение", "изменения", "изменений")}
+    >
+      {list}
+    </CollapsibleList>
   );
 }
 

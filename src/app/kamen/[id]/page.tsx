@@ -60,6 +60,13 @@ import Button, { buttonClass } from "@/components/ui/Button";
 import { inputClass } from "@/components/ui/Field";
 import { CameraIcon, DisclosureChevron, summaryClass } from "@/components/ui/Icons";
 import SharePhotoButton from "@/components/SharePhotoButton";
+import CollapsibleList from "@/components/ui/CollapsibleList";
+import {
+  countRu,
+  formatQtyParts,
+  locationsSummaryLine,
+  patternSummaryLine,
+} from "@/lib/list-summary";
 import PhotoLightbox, { type LightboxPhoto } from "./PhotoLightbox";
 import TextureUploader from "./TextureUploader";
 import { saveTraitsAction } from "../traits-actions";
@@ -1351,7 +1358,27 @@ export default async function KamenPage({
             <h3 className="text-sm font-semibold text-ink-2">
               Отдельные плиты
             </h3>
-            <ul className="mt-1 space-y-0.5 text-sm text-ink-2">
+            {/* W1-B — список плит (с фото и правкой места) — по клику. */}
+            {(() => {
+              const all = batches.flatMap(({ availableSlabs }) => availableSlabs);
+              const areas = all.filter((x) => x.areaM2 !== null);
+              return (
+            <CollapsibleList
+              className="mt-1 text-sm"
+              count={all.length}
+              summary={[
+                countRu(all.length, "плита", "плиты", "плит"),
+                areas.length > 0
+                  ? formatQtyParts(
+                      null,
+                      areas.reduce((acc, x) => acc + Number(x.areaM2), 0),
+                    )
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            >
+            <ul className="space-y-0.5 text-sm text-ink-2">
               {batches.flatMap(({ availableSlabs }) =>
                 availableSlabs.map((s) => (
                   <li key={s.id}>
@@ -1441,6 +1468,9 @@ export default async function KamenPage({
                 )),
               )}
             </ul>
+            </CollapsibleList>
+              );
+            })()}
           </div>
         )}
 
@@ -1448,7 +1478,26 @@ export default async function KamenPage({
         {availablePieces.length > 0 && (
           <div className="mt-3">
             <h3 className="text-sm font-semibold text-ink-2">Бой и остатки</h3>
-            <ul className="mt-1 space-y-0.5 text-sm text-ink-2">
+            {/* W1-B — список кусков (с чертежами) — по клику. */}
+            <CollapsibleList
+              className="mt-1 text-sm"
+              count={availablePieces.length}
+              summary={[
+                `${availablePieces.length} шт.`,
+                availablePieces.some((p) => p.areaM2 !== null)
+                  ? formatQtyParts(
+                      null,
+                      availablePieces.reduce(
+                        (acc, p) => acc + (p.areaM2 === null ? 0 : Number(p.areaM2)),
+                        0,
+                      ),
+                    )
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            >
+            <ul className="space-y-0.5 text-sm text-ink-2">
               {availablePieces.map((p) => (
                 <li key={p.id}>
                   <span className="font-semibold text-ink">
@@ -1487,6 +1536,7 @@ export default async function KamenPage({
                 </li>
               ))}
             </ul>
+            </CollapsibleList>
           </div>
         )}
         </>
@@ -1801,7 +1851,20 @@ export default async function KamenPage({
                   // ТЗ №19 E3 — партия без места: складчик не найдёт её по карте.
                   <p className="mt-1 text-sm font-medium text-warning">локация не указана</p>
                 ) : (
-                  <ul className="mt-1 space-y-2 text-ink-2">
+                  // W1-B — несколько мест партии: строка-сводка, список (и
+                  // правка/перенос для склада) — по клику на шеврон.
+                  <CollapsibleList
+                    className="mt-1"
+                    count={b.locations.length}
+                    summary={locationsSummaryLine(
+                      b.locations.map((l) => ({
+                        block: l.block,
+                        slabs: l.slabsHere,
+                        areaM2: toNum(l.areaHereM2),
+                      })),
+                    )}
+                  >
+                  <ul className="space-y-2 text-ink-2">
                     {b.locations.map((loc) => (
                       <li key={loc.id}>
                         {/* R2/SK-1: склад (canManageWarehouse) правит локацию
@@ -1873,6 +1936,7 @@ export default async function KamenPage({
                       </li>
                     ))}
                   </ul>
+                  </CollapsibleList>
                 )}
                 {/* SK-1b (1): добавить новую локацию к партии — только склад. */}
                 {caps.canManageWarehouse && (
@@ -1927,6 +1991,37 @@ export default async function KamenPage({
                   const sumFree = pats.reduce((acc, p) => acc + p.slabsFree, 0);
                   const unassigned =
                     batchFree.slabsFree === null ? 0 : batchFree.slabsFree - sumFree;
+                  // ТЗ №19 §D — «свободно» узора: продажи, выделенные плиты, бой,
+                  // брони и образцы узора. Аудит №7 #20 clamp остаётся страховкой
+                  // для legacy-расхождения. Один расчёт — и для строки-сводки
+                  // (W1-B), и для карточки узора.
+                  const clampedById = new Map(
+                    b.patterns.map((pat) => {
+                      const ps = patternStock.get(pat.id);
+                      return [
+                        pat.id,
+                        clampPatternRemainder(
+                          {
+                            slabsCount: pat.slabsCount,
+                            slabsSold: ps ? pat.slabsCount - ps.availableSlabs : pat.slabsSold,
+                            areaM2: Number(pat.areaM2),
+                            areaSoldM2: ps
+                              ? Number(pat.areaM2) - ps.availableAreaM2
+                              : Number(pat.areaSoldM2),
+                          },
+                          batchFree,
+                        ),
+                      ] as const;
+                    }),
+                  );
+                  const patternsSummary = patternSummaryLine(
+                    b.patterns.map((pat) => ({
+                      thicknessCm: thicknessToNumber(pat.thicknessMm),
+                      slabs: clampedById.get(pat.id)?.slabsRemaining ?? null,
+                      areaM2: clampedById.get(pat.id)?.areaRemainingM2 ?? null,
+                    })),
+                    { qtyPrefix: "свободно" },
+                  );
                   return (
                   <div className="mt-3 border-t border-line pt-3">
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -1950,6 +2045,9 @@ export default async function KamenPage({
                         — движения до учёта по узорам; сверьте в правке партии.
                       </p>
                     )}
+                    {/* W1-B — узоры свёрнуты в строку-сводку; сетка с фото — по
+                        клику на шеврон. Один узор — сразу виден, без шеврона. */}
+                    <CollapsibleList summary={patternsSummary} count={b.patterns.length}>
                     <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                       {b.patterns.map((pat) => (
                         <li
@@ -2036,21 +2134,9 @@ export default async function KamenPage({
                             })()}
                           </div>
                           {(() => {
-                            // ТЗ №19 §D — «свободно» узора: продажи, выделенные
-                            // плиты, бой, брони и образцы узора. Аудит №7 #20 clamp
-                            // остаётся страховкой для legacy-расхождения.
+                            // «Свободно» узора — посчитано выше (clampedById).
                             const ps = patternStock.get(pat.id);
-                            const clamped = clampPatternRemainder(
-                              {
-                                slabsCount: pat.slabsCount,
-                                slabsSold: ps ? pat.slabsCount - ps.availableSlabs : pat.slabsSold,
-                                areaM2: Number(pat.areaM2),
-                                areaSoldM2: ps
-                                  ? Number(pat.areaM2) - ps.availableAreaM2
-                                  : Number(pat.areaSoldM2),
-                              },
-                              batchFree,
-                            );
+                            const clamped = clampedById.get(pat.id)!;
                             return (
                               <>
                                 <p className="tnum text-xs text-ink-2">
@@ -2078,6 +2164,7 @@ export default async function KamenPage({
                         </li>
                       ))}
                     </ul>
+                    </CollapsibleList>
                   </div>
                   );
                 })()}
