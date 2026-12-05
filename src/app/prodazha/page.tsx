@@ -606,7 +606,7 @@ export default async function ProdazhaPage({
           now,
         });
         const freeParts = [
-          shown.freeSlabs !== null && `~${shown.freeSlabs} плит`,
+          shown.freeSlabs !== null && `~${shown.freeSlabs} пл.`,
           shown.freeAreaM2 !== null &&
             `≈${m2Fmt.format(shown.freeAreaM2)} м²`,
         ]
@@ -713,9 +713,6 @@ export default async function ProdazhaPage({
         <h1 className="text-display font-semibold text-ink">
           Продажа и списание
         </h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Камень списывается из наличия в момент продажи — не «потом отмечу».
-        </p>
       </header>
 
       {ok && what && (
@@ -753,11 +750,11 @@ export default async function ProdazhaPage({
         className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-end"
       >
         <label className="min-w-0 flex-1 text-sm text-ink-2">
-          Фильтр каталога (вид камня)
+          Вид камня
           <input
             name="catalogQ"
             defaultValue={catalogQ}
-            placeholder="например Травертин"
+            placeholder="Травертин"
             className={inputClass + " mt-1"}
           />
         </label>
@@ -777,8 +774,7 @@ export default async function ProdazhaPage({
           </p>
           {nestedTruncated && (
             <p className="mt-1 text-sm">
-              У части видов список плит/кусков/партий тоже обрезан по пределу —
-              сузьте фильтр по названию, чтобы увидеть нужный камень.
+              Списки плит и партий тоже неполные — уточните название камня.
             </p>
           )}
         </Alert>
@@ -794,12 +790,9 @@ export default async function ProdazhaPage({
       {/* W8-B — архив продаж: фильтр + keyset (TZ §5.4 «история: что, когда, кому»). */}
       <section id="sales" className="mt-8 scroll-mt-4">
         <h2 className="text-base font-semibold text-ink">История продаж</h2>
-        <p className="mt-1 text-sm text-ink-2">
-          {caps.canSeeHistory
-            ? "Все продажи склада (вы — владелец)."
-            : "Только ваши продажи."}{" "}
-          Фильтр по дате и клиенту.
-        </p>
+        {!caps.canSeeHistory && (
+          <p className="mt-1 text-sm text-ink-2">Только ваши продажи.</p>
+        )}
 
         <form
           method="get"
@@ -833,7 +826,6 @@ export default async function ProdazhaPage({
               type="search"
               name="q"
               defaultValue={first(sp.q) ?? ""}
-              placeholder="имя содержит…"
               autoComplete="off"
               className={inputClass + " mt-1"}
             />
@@ -876,12 +868,12 @@ export default async function ProdazhaPage({
                 title = `${s.batch.stoneType.name} — объём из партии`;
                 qty =
                   [
-                    s.qtySlabs !== null && `${s.qtySlabs} плит`,
+                    s.qtySlabs !== null && `${s.qtySlabs} пл.`,
                     s.qtyAreaM2 !== null &&
                       `${m2Fmt.format(Number(s.qtyAreaM2))} м²`,
                   ]
                     .filter(Boolean)
-                    .join(" / ") || null;
+                    .join(" · ") || null;
               }
               const returned = s.returnedAt !== null;
               const unitStatus = s.slab?.status ?? s.piece?.status ?? null;
@@ -995,7 +987,7 @@ export default async function ProdazhaPage({
                   )}
                   {returned && s.returnedAt && (
                     <div className="mt-1 text-carnelian/80">
-                      Возврат оформлен:{" "}
+                      Возврат оформлен{" "}
                       {formatTashkentDateTime(s.returnedAt)}
                     </div>
                   )}

@@ -44,7 +44,7 @@ export async function returnSampleAction(formData: FormData): Promise<void> {
   const caps = await getCapabilities();
   if (!caps.canSell) redirect("/obraztsy?err=" + encodeURIComponent("Нет доступа"));
   const managerId = await currentActorId();
-  if (!managerId) redirect("/obraztsy?err=" + encodeURIComponent("Нет менеджера"));
+  if (!managerId) redirect("/obraztsy?err=" + encodeURIComponent("Нет менеджера — войдите снова"));
   const sampleId = String(formData.get("sampleId") ?? "").trim();
   const res = await returnSample({ sampleId, managerId });
   if (!res.ok) redirect("/obraztsy?err=" + encodeURIComponent(res.error.message));
@@ -58,7 +58,7 @@ export async function extendSampleAction(formData: FormData): Promise<void> {
   const caps = await getCapabilities();
   if (!caps.canSell) redirect("/obraztsy?err=" + encodeURIComponent("Нет доступа"));
   const managerId = await currentActorId();
-  if (!managerId) redirect("/obraztsy?err=" + encodeURIComponent("Нет менеджера"));
+  if (!managerId) redirect("/obraztsy?err=" + encodeURIComponent("Нет менеджера — войдите снова"));
   const sampleId = String(formData.get("sampleId") ?? "").trim();
   const raw = String(formData.get("returnDueDate") ?? "").trim();
   const returnDueDate = new Date(`${raw}T23:59:59.999+05:00`);
@@ -237,7 +237,7 @@ export async function issueSampleAction(
   if (targetType === "BATCH_VOLUME") {
     if (mode === "WHOLE_BATCH") {
       fieldErrors.form =
-        "Образец «на всю партию» не оформляется — укажите объём (плиты или м²) через «Объём из партии»";
+        "Образец на всю партию не выдаётся — укажите объём в плитах или м²";
     } else if (
       (qtySlabs == null || qtySlabs <= 0) &&
       (qtyAreaM2 == null || qtyAreaM2 <= 0)

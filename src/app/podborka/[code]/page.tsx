@@ -124,7 +124,7 @@ export default async function PublicCollectionPage({
         <p className="mt-1 text-sm text-ink-2">{t.collectionHint}</p>
         {isStaff && (
           <p className="mt-1 text-sm text-ink-2">
-            Вы видите подборку глазами клиента. Отметки «Нравится» — в «Подборках».
+            Так подборку видит клиент. Отметки «Нравится» — в «Подборках».
           </p>
         )}
         <div className="mt-3 flex flex-wrap items-center gap-2">

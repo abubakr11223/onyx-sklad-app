@@ -78,12 +78,20 @@ export default function SellSampleForm({ sampleId }: { sampleId: string }) {
       />
       <p className="text-sm font-semibold text-ink">Оформить продажу</p>
       {banner && (
-        <Alert variant="danger" title="Ошибка">
+        <Alert variant="danger" title="Продажа не оформлена">
           {banner}
         </Alert>
       )}
       <div className="grid gap-3 sm:grid-cols-3">
-        <Field id={`price-${sampleId}`} label="Цена *" error={e.price}>
+        <Field
+          id={`price-${sampleId}`}
+          label={
+            <>
+              Цена <span className="text-carnelian">*</span>
+            </>
+          }
+          error={e.price}
+        >
           <input
             ref={priceInputRef}
             id={`price-${sampleId}`}

@@ -14,6 +14,7 @@ import { formatTashkentDateTime } from "@/lib/datetime";
 import { listShowroom, MAX_SHOWROOM_PAGE } from "@/lib/showroom";
 import { computeFreeRemainder } from "@/lib/inventory";
 import { formatGabarit } from "@/lib/dimensions";
+import { formatLocation } from "@/lib/locations";
 import { qrPrintHref } from "@/lib/qr";
 import { parseShowroomSellParam, pickShowroomSellItem } from "@/lib/showroom-sell-link";
 import NoAccess from "@/components/NoAccess";
@@ -203,7 +204,7 @@ export default async function ShourumPage({
           stoneName: b.stoneType.name,
           slabsFree: free.slabsFree,
           label: `${b.stoneType.name}${gabarit !== "—" ? ` · ${gabarit}` : ""} · свободно ${
-            free.slabsFree === null ? "—" : `${free.slabsFree} плит`
+            free.slabsFree === null ? "—" : `${free.slabsFree} пл.`
           }`,
         },
       ];
@@ -232,10 +233,6 @@ export default async function ShourumPage({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <h1 className="text-display font-semibold text-ink">Шоу-рум</h1>
-            <p className="mt-1 text-sm text-ink-2">
-              Камень на витрине — не обычное наличие. Статус меняется при отправке;
-              склад подтверждает физический перенос в «Отгрузках».
-            </p>
           </div>
           {/* ТЗ №20 J (§11.3) — 3D-режим для планшета в зале (без входа). */}
           <Link href="/showroom-3d" target="_blank" className={buttonClass("secondary", "sm")}>
@@ -246,12 +243,12 @@ export default async function ShourumPage({
 
       {ok === "sent" && (
         <Alert variant="success" title="Готово" className="mb-3">
-          Камень в статусе «шоу-рум». Задача на перенос — в «Отгрузки».
+          Камень отправлен в шоу-рум. Задача на перенос — в «Отгрузках».
         </Alert>
       )}
       {ok === "returned" && (
         <Alert variant="success" title="Готово" className="mb-3">
-          Камень возвращён на склад (AVAILABLE).
+          Камень возвращён на склад.
         </Alert>
       )}
       {ok === "sold" && (
@@ -261,7 +258,7 @@ export default async function ShourumPage({
       )}
       {ok === "sampled" && (
         <Alert variant="success" title="Готово" className="mb-3">
-          Выдан как образец — см. «Образцы».
+          Камень выдан как образец.
         </Alert>
       )}
       {sellPick.state === "missing" && (
@@ -359,8 +356,7 @@ export default async function ShourumPage({
                   </option>
                   {availSlabs.map((s) => (
                     <option key={s.id} value={`SLAB:${s.id}`}>
-                      [Плита] {s.stoneType.name} — {s.label} (Бл. {s.block}/
-                      {s.landmark})
+                      {s.stoneType.name} — {s.label} · {formatLocation(s.block, s.landmark)}
                     </option>
                   ))}
                 </select>
@@ -400,8 +396,8 @@ export default async function ShourumPage({
                   </option>
                   {availPieces.map((p) => (
                     <option key={p.id} value={`PIECE:${p.id}`}>
-                      [{p.kind === "BROKEN" ? "бой" : "ост."}]{" "}
-                      {p.stoneType.name} (Бл. {p.block}/{p.landmark})
+                      {p.stoneType.name} — {p.kind === "BROKEN" ? "бой" : "остаток"} ·{" "}
+                      {formatLocation(p.block, p.landmark)}
                     </option>
                   ))}
                 </select>
@@ -430,7 +426,7 @@ export default async function ShourumPage({
           {/* Explicit per-unit send forms — reliable without client JS. */}
           <div className="mt-4 border-t border-line pt-3">
             <p className="mb-2 text-xs font-medium text-ink-2">
-              Быстрая отправка (плиты, до 20)
+              Быстрая отправка плит
             </p>
             <ul className="flex flex-col gap-2">
               {availSlabs.slice(0, 20).map((s) => (
@@ -481,13 +477,13 @@ export default async function ShourumPage({
             target="_blank"
             className={buttonClass("secondary", "sm")}
           >
-            Печать QR · все
+            Печать всех QR
           </Link>
         )}
       </div>
 
       {items.length === 0 ? (
-        <EmptyState title="Пусто — отправьте камень на витрину." />
+        <EmptyState title="В шоу-руме пока ничего нет." />
       ) : (
         <ul className="flex flex-col gap-3">
           {items.map((it) => (
@@ -623,15 +619,6 @@ export default async function ShourumPage({
         </ul>
       )}
 
-      <p className="mt-6 text-sm text-ink-2">
-        <Link href="/otgruzki" className="text-honey-ink hover:underline">
-          Отгрузки
-        </Link>
-        {" · "}
-        <Link href="/poisk" className="text-honey-ink hover:underline">
-          Поиск
-        </Link>
-      </p>
     </main>
   );
 }

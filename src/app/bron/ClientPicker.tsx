@@ -175,7 +175,7 @@ export default function ClientPicker({
         <div className="grid gap-2 rounded-field border border-line p-3">
           <Field
             id="bron-new-client-name"
-            label="Имя / компания"
+            label="Имя / название"
             value={newName}
             onChange={(ev) => {
               setNewName(ev.target.value);

@@ -321,7 +321,7 @@ export default function SaleForm({
       <p className="text-ink-2">
         {[
           leadPrefill.stoneName,
-          [leadPrefill.qtySlabs && `${leadPrefill.qtySlabs} плит`, leadPrefill.qtyAreaM2 && `${leadPrefill.qtyAreaM2} м²`]
+          [leadPrefill.qtySlabs && `${leadPrefill.qtySlabs} пл.`, leadPrefill.qtyAreaM2 && `${leadPrefill.qtyAreaM2} м²`]
             .filter(Boolean)
             .join(" · ") || null,
           leadPrefill.due ? `срок ${leadPrefill.due}` : null,
@@ -331,7 +331,7 @@ export default function SaleForm({
       </p>
       {leadPrefill.siteText && (
         <p className="text-ink-2">
-          Объект из заявки: «{leadPrefill.siteText}» — выберите его у клиента в «Объект» или создайте новый.
+          Объект из заявки: «{leadPrefill.siteText}» — выберите или создайте его ниже.
         </p>
       )}
     </div>
@@ -622,7 +622,7 @@ export default function SaleForm({
           <Card>
             <h2 className="mb-3 text-base font-semibold text-ink">Итого</h2>
             {summaryRows.length === 0 ? (
-              <p className="text-sm text-ink-2">Выберите камень — здесь появится сводка.</p>
+              <p className="text-sm text-ink-2">Камень не выбран.</p>
             ) : (
               <dl className="flex flex-col gap-3">
                 {summaryRows.map((r) => (
@@ -796,7 +796,7 @@ export default function SaleForm({
         {stone.batches.length > 0 && (
           <>
             <h3 className="mb-2 text-base font-semibold text-ink-2">
-              Объём из партии (B2B, без выделения плит)
+              Объём из партии
             </h3>
             <ul className="flex flex-col gap-2">
               {stone.batches.map((b) => (
@@ -951,7 +951,6 @@ export default function SaleForm({
               value={qtyAreaM2}
               onChange={(ev) => setQtyAreaM2(ev.target.value)}
               error={e.qtyAreaM2}
-              hint="Одно число, без пробелов (дробь: 12,5)"
             />
             <div className="col-span-2">
               <FieldError msg={e.qty} />
@@ -1010,8 +1009,7 @@ export default function SaleForm({
               ))}
             </div>
             <p className="mt-1 text-xs text-ink-2">
-              Без галочки бронь остаётся в силе, и её объём не участвует в этой
-              продаже.
+              Без галочки бронь остаётся в силе.
             </p>
           </div>
         )}
@@ -1174,8 +1172,7 @@ export default function SaleForm({
                 {nameHint && nameHint.length > 0 && (
                   <Alert variant="warning" title="Есть клиент с таким именем" className="mt-1">
                     <p className="text-sm">
-                      Проверьте телефон: если это он — выберите. Если другой человек —
-                      «Всё равно создать».
+                      Если это другой человек — нажмите «Всё равно создать».
                     </p>
                     <ul className="mt-2 flex flex-col gap-2">
                       {nameHint.map((c) => (
@@ -1409,7 +1406,6 @@ export default function SaleForm({
                 </>
               }
               error={e.price}
-              hint="Пробелы — только для чтения; отправляется число без них"
             >
               <input
                 ref={priceInputRef}
@@ -1546,7 +1542,7 @@ export default function SaleForm({
               Оплачено: {formatMoneyGrouped(String(paidTotal))} {CURRENCY_LABEL[currency]} ·{" "}
               {overpaid
                 ? "оплачено больше цены — исправьте суммы"
-                : `Остаток в долг: ${formatMoneyGrouped(String(Math.max(0, debtLeft)))}`}
+                : `в долг: ${formatMoneyGrouped(String(Math.max(0, debtLeft)))}`}
             </p>
             <FieldError msg={e.payments ?? e.paymentMethod} />
           </div>
@@ -1560,7 +1556,7 @@ export default function SaleForm({
                 value={debtDueDate}
                 onChange={(ev) => setDebtDueDate(ev.target.value)}
                 error={e.debtDueDate}
-                hint="Необязательно, но желательно"
+                hint="Необязательно"
               />
               <Field
                 id="f-debtComment"
@@ -1670,7 +1666,7 @@ export default function SaleForm({
             </ul>
           )}
           <p className="mt-2 text-sm">
-            Нажмите «Изменить данные», исправьте поля и подтвердите снова.
+            Исправьте данные и подтвердите снова.
           </p>
         </Alert>
       )}
@@ -1680,8 +1676,7 @@ export default function SaleForm({
         <Alert variant="danger" title="Продажа не прошла" className="mb-4">
           <p className="text-base font-semibold">{state.conflict}</p>
           <p className="mt-2 text-sm">
-            Данные формы сохранены. Исправьте объём или наличие («Изменить
-            данные») и подтвердите снова. При сомнении обновите страницу.
+            Исправьте данные и подтвердите снова.
           </p>
         </Alert>
       )}
@@ -1695,8 +1690,7 @@ export default function SaleForm({
             ))}
           </ul>
           <p className="mt-2 text-sm">
-            Нажмите «Изменить данные», исправьте поля — введённые значения не
-            сбрасываются.
+            Исправьте данные и подтвердите снова.
           </p>
         </Alert>
       )}
@@ -1802,7 +1796,7 @@ export default function SaleForm({
         )}
         {isCredit && debtComment.trim() && (
           <div className="flex justify-between gap-3 py-1">
-            <dt className="text-ink-2">Коммент. к долгу</dt>
+            <dt className="text-ink-2">Комментарий к долгу</dt>
             <dd className="text-right text-sm text-ink">{debtComment}</dd>
           </div>
         )}
@@ -1903,8 +1897,8 @@ export default function SaleForm({
       </form>
       <p className="mt-2 text-sm text-ink-2">
         {issueAsSample
-          ? "После подтверждения образец появится в разделе «Образцы» (активные)."
-          : "Камень списывается из наличия сразу в момент продажи. Способ оплаты на списание не влияет."}
+          ? "Образец появится в разделе «Образцы»."
+          : "Камень спишется из наличия сразу после подтверждения."}
       </p>
     </Card>,
   );

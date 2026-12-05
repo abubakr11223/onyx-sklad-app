@@ -231,7 +231,7 @@ describe("salePreselectAlert", () => {
     const a = salePreselectAlert({
       ok: false,
       reason: "sold",
-      message: "Эта плита уже продана — выбрать другую.",
+      message: "Эта плита уже продана — выберите другую.",
     });
     expect(a?.variant).toBe("danger");
     expect(a?.body).toMatch(/продана/);

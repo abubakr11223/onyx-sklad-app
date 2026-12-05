@@ -143,7 +143,7 @@ export default async function ClientPaymentPage({
                       {debts.map((d) => (
                         <li key={d.debtId} className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-sm text-ink">
-                            продажа {formatTashkentDate(d.soldAt)} · остаток{" "}
+                            Продажа {formatTashkentDate(d.soldAt)} · остаток{" "}
                             {formatMoneyCents(d.remainingCents, currency)}
                           </span>
                           <input

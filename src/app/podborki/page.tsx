@@ -58,12 +58,11 @@ export default async function CollectionsPage({
           {caps.canSeeAllCollections ? "Подборки" : "Мои подборки"}
         </h1>
         <p className="mt-1 text-sm text-ink-2">
-          Подборка — ссылка для клиента с камнями: он ставит «Нравится» и оставляет заявку.
           Камни добавляются кнопкой «В подборку» в{" "}
           <Link href="/katalog" className="font-semibold text-gold-deep underline">
             каталоге
-          </Link>{" "}
-          и на карточке камня.
+          </Link>
+          .
         </p>
       </header>
 
@@ -110,7 +109,7 @@ export default async function CollectionsPage({
         className="mb-3"
         items={[
           { href: "/podborki", label: "Открытые", active: onlyOpen },
-          { href: "/podborki?status=all", label: "Все, включая закрытые", active: !onlyOpen },
+          { href: "/podborki?status=all", label: "Все", active: !onlyOpen },
         ]}
       />
 

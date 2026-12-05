@@ -37,9 +37,7 @@ export default function SendSourceSwitch({
         hint={
           source === "batch"
             ? "Плита выделяется из партии и сразу уходит на витрину."
-            : source === "slab"
-              ? "Уже выделенная плита."
-              : "Кусок боя или остаток."
+            : undefined
         }
       />
       <div hidden={source !== "batch"}>{batchForm}</div>

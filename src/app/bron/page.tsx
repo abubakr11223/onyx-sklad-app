@@ -54,6 +54,7 @@ import Link from "next/link";
 import { buttonClass } from "@/components/ui/Button";
 import { inputClass } from "@/components/ui/Field";
 import { formatLocation } from "@/lib/locations";
+import { countRu } from "@/lib/list-summary";
 import {
   formatLocationsShort,
   formatSourceLine,
@@ -116,7 +117,7 @@ function stoneLabel(r: ReservationRow): string {
     return `${r.piece.stoneType.name} — ${PIECE_KIND_RU[r.piece.kind] ?? r.piece.kind}`;
   if (r.batch) {
     const qty: string[] = [];
-    if (r.qtySlabs !== null) qty.push(`${r.qtySlabs} плит`);
+    if (r.qtySlabs !== null) qty.push(`${r.qtySlabs} пл.`);
     const area = toNum(r.qtyAreaM2);
     if (area !== null) qty.push(`${m2Fmt.format(area)} м²`);
     // ТЗ №19 B2 — бронь из узора: узор виден в списке.
@@ -396,7 +397,7 @@ export default async function BronPage({
             now,
           });
           const freeParts: string[] = [];
-          if (freeSlabs !== null) freeParts.push(`~${freeSlabs} плит`);
+          if (freeSlabs !== null) freeParts.push(`~${freeSlabs} пл.`);
           if (freeAreaM2 !== null)
             freeParts.push(`≈${m2Fmt.format(freeAreaM2)} м²`);
           return [
@@ -443,8 +444,7 @@ export default async function BronPage({
           Брони
         </h1>
         <p className="mt-1 text-sm text-ink-2">
-          Срок брони по умолчанию — {defaultDays} дн.; по истечении камень
-          автоматически возвращается «В наличии».
+          По умолчанию бронь держится {countRu(defaultDays, "день", "дня", "дней")}, затем снимается сама.
         </p>
       </header>
 
@@ -473,8 +473,7 @@ export default async function BronPage({
         <h2 className="text-base font-semibold text-ink">Активные брони</h2>
         {afterCursor === "malformed" && (
           <Alert variant="warning" className="mt-3">
-            Ссылка на страницу броней устарела или повреждена. Показан пустой
-            список — откройте «Активные брони» с начала.
+            Ссылка устарела — <Link href="/bron" className="text-honey-ink underline">откройте список с начала</Link>.
           </Alert>
         )}
         {active.length === 0 && afterCursor !== "malformed" ? (
@@ -532,7 +531,7 @@ export default async function BronPage({
               href={`/bron?after=${encodeURIComponent(activeNextCursor)}`}
               className={buttonClass("secondary", "md")}
             >
-              Ещё брони
+              Показать ещё →
             </Link>
           </div>
         )}
@@ -556,11 +555,11 @@ export default async function BronPage({
           className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-end"
         >
           <label className="min-w-0 flex-1 text-sm text-ink-2">
-            Фильтр каталога (вид)
+            Вид камня
             <input
               name="catalogQ"
               defaultValue={catalogQ}
-              placeholder="например Травертин"
+              placeholder="Травертин"
               className={inputClass + " mt-1"}
             />
           </label>
@@ -579,8 +578,7 @@ export default async function BronPage({
             </p>
             {nestedTruncated && (
               <p className="mt-1 text-sm">
-                У части видов плиты/куски/партии обрезаны по пределу — сузьте
-                фильтр по названию.
+                Списки плит и партий тоже неполные — уточните название камня.
               </p>
             )}
           </Alert>
@@ -592,7 +590,7 @@ export default async function BronPage({
       <section className="mt-8 xl:col-start-2 xl:row-start-2 xl:mt-0">
         <h2 className="text-base font-semibold text-ink">История (последние 20)</h2>
         {history.length === 0 ? (
-          <p className="mt-3 text-ink-2">Пока пусто.</p>
+          <p className="mt-3 text-ink-2">Завершённых броней пока нет.</p>
         ) : (
           <ul className="mt-3 space-y-2">
             {history.map((r) => (

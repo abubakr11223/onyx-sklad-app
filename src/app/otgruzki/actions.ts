@@ -24,7 +24,7 @@ export async function confirmShipmentAction(formData: FormData): Promise<void> {
   }
   const actorId = await currentActorId();
   if (!actorId) {
-    redirect("/otgruzki?err=" + encodeURIComponent("Нет пользователя"));
+    redirect("/otgruzki?err=" + encodeURIComponent("Нет пользователя — войдите снова"));
   }
   const str = strOf(formData);
   const shipmentId = str("shipmentId");
@@ -121,7 +121,7 @@ export async function toggleShipmentUrgentAction(
   }
   const actorId = await currentActorId();
   if (!actorId) {
-    redirect("/otgruzki?err=" + encodeURIComponent("Нет пользователя"));
+    redirect("/otgruzki?err=" + encodeURIComponent("Нет пользователя — войдите снова"));
   }
 
   const shipmentId = String(formData.get("shipmentId") ?? "").trim();
@@ -212,7 +212,7 @@ export async function acceptSaleReturnAction(formData: FormData): Promise<void> 
   }
   const actorId = await currentActorId();
   if (!actorId) {
-    redirect("/otgruzki?err=" + encodeURIComponent("Нет пользователя"));
+    redirect("/otgruzki?err=" + encodeURIComponent("Нет пользователя — войдите снова"));
   }
   const saleReturnId = String(formData.get("saleReturnId") ?? "").trim();
   if (!saleReturnId) {

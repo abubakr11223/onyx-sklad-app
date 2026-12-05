@@ -86,7 +86,7 @@ async function saleSummary(saleId: string): Promise<string> {
   }
   if (sale.batch) {
     const qty = [
-      sale.qtySlabs !== null && `${sale.qtySlabs} плит`,
+      sale.qtySlabs !== null && `${sale.qtySlabs} пл.`,
       sale.qtyAreaM2 !== null && `${Number(sale.qtyAreaM2)} м²`,
     ]
       .filter(Boolean)
@@ -192,7 +192,7 @@ export async function submitSale(
   const managerId = await currentActorId();
   if (!managerId) {
     return fieldFail({
-      form: "В системе нет активного менеджера (seed) — обратитесь к администратору",
+      form: "В системе нет активного менеджера — обратитесь к администратору",
     });
   }
 

@@ -30,7 +30,7 @@ describe("шаг 2 — «свободно» не показывает отриц
     expect(shown.freeSlabs).toBe(0);
     expect(shown.freeAreaM2).toBe(0);
     // Строка, которую собирает page.tsx из этих чисел.
-    expect(`~${shown.freeSlabs} плит`).toBe("~0 плит");
+    expect(`~${shown.freeSlabs} пл.`).toBe("~0 пл.");
   });
 
   it("обычный случай не меняется: 10−3 плит / 50−12 м²", () => {
@@ -196,8 +196,8 @@ describe("/prodazha page.tsx — показ отделён от охраны", (
   );
 
   it("строка «свободно» собирается из клампнутых значений", () => {
-    expect(src).toContain("`~${shown.freeSlabs} плит`");
-    expect(src).not.toContain("`~${netSlabs} плит`");
+    expect(src).toContain("`~${shown.freeSlabs} пл.`");
+    expect(src).not.toContain("`~${netSlabs} пл.`");
   });
 
   it("hasFree (охрана выбора) по-прежнему считает по сырым net*", () => {
