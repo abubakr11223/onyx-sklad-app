@@ -272,9 +272,10 @@ describe("kontakt → foydalanuvchini bog'lash", () => {
       where: { id: "u1" },
       data: { telegramId: "999" },
     });
-    // muvaffaqiyat javobi (ism bilan)
-    expect(sendMessage).toHaveBeenCalledTimes(1);
+    // muvaffaqiyat javobi (ism bilan) + keyin tilni tanlash tugmalari
+    expect(sendMessage).toHaveBeenCalledTimes(2);
     expect(sendMessage.mock.calls[0][1]).toContain("Ali");
+    expect(sendMessage.mock.calls[1][1]).toBe("Tilni tanlang / Выберите язык");
   });
 
   it("W11-B: saqlangan +998… vs Telegram 9-raqam milliy → bog'lanadi (jim non-match yo'q)", async () => {
@@ -1120,8 +1121,10 @@ describe("бой камня — ссылка на «Разбить» вмест�
     );
 
     expect(sendMessage).toHaveBeenCalledTimes(1);
+    // Чат не привязан → оба языка: русский, пустая строка, узбекский.
     expect(sendMessage.mock.calls[0][1]).toBe(
-      "Бой камня записывается в панели, раздел «Разбить».",
+      "Бой камня записывается в панели, раздел «Разбить».\n\n" +
+        "Siniq tosh panelda, «Bo‘lish» bo‘limida yoziladi.",
     );
   });
 
@@ -1856,7 +1859,7 @@ describe("/naiti — ИИ-поиск в боте", () => {
     userFindFirst.mockResolvedValue({ id: "u1", role: "MANAGER" });
     const aiSearch = vi.fn(async () => "Нашёл по запросу:\n1. Оникс — в наличии");
     await handleUpdate(textUpdate("/naiti светлый оникс 3 на 1,6"), makeDeps({ aiSearch }));
-    expect(aiSearch).toHaveBeenCalledWith({ text: "светлый оникс 3 на 1,6" });
+    expect(aiSearch).toHaveBeenCalledWith({ text: "светлый оникс 3 на 1,6" }, "ru");
     expect(sendMessage.mock.calls.at(-1)?.[1]).toContain("Нашёл по запросу");
   });
 
@@ -1871,7 +1874,7 @@ describe("/naiti — ИИ-поиск в боте", () => {
       { file_id: "big", file_unique_id: "b", width: 1280, height: 853 },
     ] as never;
     await handleUpdate(upd, makeDeps({ aiSearch }));
-    expect(aiSearch).toHaveBeenCalledWith({ photoFileId: "big" });
+    expect(aiSearch).toHaveBeenCalledWith({ photoFileId: "big" }, "ru");
   });
 
   it("не сотрудник — отказ, поиск не вызывается; пустая команда — подсказка", async () => {

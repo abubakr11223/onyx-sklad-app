@@ -16,7 +16,8 @@
 
 import type { Prisma } from "@prisma/client";
 import type { SendMessageOptions, SendResult } from "@/lib/telegram";
-import { formatLocation } from "@/lib/locations";
+import { userLocale, type Locale } from "@/lib/i18n/locale";
+import { tgLocation, tgMessages } from "@/lib/telegram-i18n";
 
 // ───────────────────────── Xato ─────────────────────────
 
@@ -104,6 +105,8 @@ export interface PhotoRequestWorker {
   telegramId: string | null;
   name?: string | null;
   phone?: string | null;
+  /** Язык сотрудника (User.locale) — задание приходит на нём. */
+  locale?: Locale | null;
 }
 
 /** W9-A / W11-A — one Telegram recipient of a photo task (for UI audit). */
@@ -268,6 +271,7 @@ export interface PhotoRequestDeps {
           telegramId: true;
           name: true;
           phone: true;
+          locale: true;
         };
       }): Promise<PhotoRequestWorker[]>;
     };
@@ -319,20 +323,37 @@ export function buildTaskText(
   stoneTypeName: string,
   location: { block: string; landmark: string } | null,
   comment: string | null,
+  /** Язык складчика-получателя (User.locale). */
+  locale: Locale = "ru",
 ): string {
+  const m = tgMessages(locale);
   const where = location
-    ? `${formatLocation(location.block, location.landmark)}.`
-    : "Локация не указана.";
-  const lines = [
-    `📷 Задача: сфотографируйте камень ${stoneTypeName}. ${where}`,
-  ];
+    ? `${tgLocation(location.block, location.landmark, locale)}.`
+    : m.photoTaskNoLocation;
+  const lines = [m.photoTask(stoneTypeName, where)];
   const c = comment?.trim();
-  if (c) lines.push(`Комментарий: ${c}`);
+  if (c) lines.push(m.comment(c));
   // §5.3 — skladchi qaysi toshni suratga olganini adashtirmasligi uchun: aynan
   // SHU xabarga reply qilib yuborishni so'raymiz (bir nechta ochiq vazifa bo'lsa
   // ham foto to'g'ri fotozaprosga bog'lanadi).
-  lines.push("Отправьте фото ответом (reply) на это сообщение.");
+  lines.push(m.photoTaskReplyHint);
   return lines.join("\n");
+}
+
+/** Текст задания для конкретного складчика — на его языке. */
+function taskTextFor(
+  worker: PhotoRequestWorker,
+  stoneTypeName: string | null | undefined,
+  location: { block: string; landmark: string } | null,
+  comment: string | null,
+): string {
+  const locale = userLocale(worker);
+  return buildTaskText(
+    stoneTypeName ?? tgMessages(locale).stoneFallback,
+    location,
+    comment,
+    locale,
+  );
 }
 
 // ───────────────────── Yetkazilishni yozish (SENT/FAILED + audit) ─────────────────────
@@ -460,7 +481,7 @@ export async function createAndDispatchPhotoRequest(
       isActive: true,
       telegramId: { not: null },
     },
-    select: { id: true, telegramId: true, name: true, phone: true },
+    select: { id: true, telegramId: true, name: true, phone: true, locale: true },
   });
   const { eligible, skippedDemo } = partitionDispatchWorkers(workers);
 
@@ -503,10 +524,10 @@ export async function createAndDispatchPhotoRequest(
 
   // (4) vazifa matni. Lokatsiya berilmagan bo'lsa — partiyaning yagona bloki
   // (bittadan ortiq bo'lsa — «локация не указана»).
-  const stoneName = batch.stoneType?.name ?? "камень";
+  // Текст — на языке каждого складчика (User.locale), см. taskTextFor.
+  const stoneName = batch.stoneType?.name ?? null;
   const locForText =
     chosen ?? (batch.locations.length === 1 ? batch.locations[0] : null);
-  const text = buildTaskText(stoneName, locForText, comment);
 
   // (5) har bir haqiqiy skladchiga yuboramiz — natija SENT/FAILED bo'lib yoziladi.
   // Ketma-ket (Promise.allSettled emas): DB yozuvlari tartibli, so'rov soni oz.
@@ -524,6 +545,7 @@ export async function createAndDispatchPhotoRequest(
   }
   for (const w of eligible) {
     const chatId = w.telegramId as string;
+    const text = taskTextFor(w, stoneName, locForText, comment);
     const ok = await dispatchAndRecord(deps, request.id, chatId, text);
     if (ok) dispatchedTo += 1;
     recipients.push({
@@ -588,7 +610,7 @@ export async function redispatchPendingPhotoRequests(
       isActive: true,
       telegramId: { not: null },
     },
-    select: { id: true, telegramId: true, name: true, phone: true },
+    select: { id: true, telegramId: true, name: true, phone: true, locale: true },
   });
   // W11-A: never re-nag demo seed chats (same wrong-chat risk as create).
   const { eligible } = partitionDispatchWorkers(workers);
@@ -603,11 +625,10 @@ export async function redispatchPendingPhotoRequests(
     // uni qayta nag QILMAYMIZ (aks holda javob berilgan so'rov cheksiz uriladi).
     if (req.photos.length > 0) continue;
 
-    const stoneName = req.batch.stoneType?.name ?? "камень";
+    const stoneName = req.batch.stoneType?.name ?? null;
     const locForText =
       req.batchLocation ??
       (req.batch.locations.length === 1 ? req.batch.locations[0] : null);
-    const text = buildTaskText(stoneName, locForText, req.comment);
 
     for (const w of eligible) {
       const chatId = w.telegramId as string;
@@ -617,6 +638,7 @@ export async function redispatchPendingPhotoRequests(
       if (existing && existing.attempts >= MAX_DISPATCH_ATTEMPTS) continue;
 
       retried += 1;
+      const text = taskTextFor(w, stoneName, locForText, req.comment);
       const ok = await dispatchAndRecord(deps, req.id, chatId, text);
       if (ok) delivered += 1;
     }

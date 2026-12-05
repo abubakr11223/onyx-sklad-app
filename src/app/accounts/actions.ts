@@ -21,6 +21,7 @@ import { db } from "@/lib/db";
 import { getRealSessionUser, requireOwner as requireOwnerBase } from "@/lib/session";
 import { hashUserPassword } from "@/lib/password";
 import { sendMessage } from "@/lib/telegram";
+import { LANG_PICKER_TEXT, languageKeyboard, tgText } from "@/lib/telegram-i18n";
 import { roleLabel } from "@/lib/role-labels";
 import type { Role } from "@/lib/permissions";
 import {
@@ -621,12 +622,14 @@ export async function approveTelegramRequest(formData: FormData): Promise<void> 
     throw e;
   }
 
-  // Уведомляем пользователя (best-effort): доступ открыт.
+  // Уведомляем пользователя (best-effort): доступ открыт. Язык он ещё не
+  // выбирал — текст на обоих языках, следом кнопки выбора языка бота.
   try {
     await sendMessage(
       req.telegramId,
-      `Доступ открыт. Ваша роль: ${roleLabel(role as Role)}. Задачи и фотозапросы будут приходить сюда.`,
+      tgText(null, (m, l) => m.accessApproved(roleLabel(role as Role, l))),
     );
+    await sendMessage(req.telegramId, LANG_PICKER_TEXT, { reply_markup: languageKeyboard() });
   } catch (err) {
     console.error("[accounts] tg approve notify xatosi:", err);
   }
@@ -662,10 +665,7 @@ export async function rejectTelegramRequest(formData: FormData): Promise<void> {
   });
 
   try {
-    await sendMessage(
-      req.telegramId,
-      "Заявка на доступ отклонена. Если это ошибка, обратитесь к менеджеру.",
-    );
+    await sendMessage(req.telegramId, tgText(null, (m) => m.accessRejected));
   } catch (err) {
     console.error("[accounts] tg reject notify xatosi:", err);
   }

@@ -16,8 +16,13 @@ import { leadClaimKeyboard } from "./public-lead";
 import { parsePositiveDecimal, parsePositiveInt } from "./validators/intake";
 import { netDecStr } from "./sale-net";
 
-import { PARTNER_TYPE_RU } from "./partner-labels";
 export { PARTNER_TYPES, PARTNER_TYPE_RU, isPartnerType } from "./partner-labels";
+
+// Telegram-уведомления — на языке получателя (src/i18n/telegram.ts).
+import type { Locale } from "./i18n/locale";
+import { userLocale } from "./i18n/locale";
+import { partnerTypeLabel } from "./partner-labels";
+import { tgMessages } from "./telegram-i18n";
 
 export const PARTNER_SITE_MAX = 200;
 export const PARTNER_NOTE_MAX = 1000;
@@ -247,32 +252,46 @@ export interface PartnerLeadFacts {
   free?: FreeStock | null;
 }
 
-function who(f: Pick<PartnerLeadFacts, "partnerName" | "partnerType">): string {
-  return f.partnerType ? `${f.partnerName} (${PARTNER_TYPE_RU[f.partnerType].toLowerCase()})` : f.partnerName;
+function who(f: Pick<PartnerLeadFacts, "partnerName" | "partnerType">, locale: Locale): string {
+  return f.partnerType
+    ? `${f.partnerName} (${partnerTypeLabel(f.partnerType, locale).toLowerCase()})`
+    : f.partnerName;
 }
 
-/** Текст уведомления менеджеру о заявке или интересе партнёра. */
-export function formatPartnerLeadNotification(f: PartnerLeadFacts): string {
-  const stone = [f.stoneName ?? "камень не указан", f.stoneCode].filter(Boolean).join(" ");
-  const phone = f.partnerPhone ? `\nТелефон: ${f.partnerPhone}` : "";
-  if (f.kind === "VIEW") return `Интерес партнёра: ${who(f)} смотрит ${stone}${phone}`;
-  if (f.kind === "TEXTURE_DOWNLOAD") {
-    return `Интерес партнёра: ${who(f)} скачал текстуру ${stone} — закладывает в 3D-проект${phone}`;
-  }
+/**
+ * Текст уведомления менеджеру о заявке или интересе партнёра — на языке
+ * получателя (по умолчанию русский, как было).
+ */
+export function formatPartnerLeadNotification(
+  f: PartnerLeadFacts,
+  locale: Locale = "ru",
+): string {
+  const m = tgMessages(locale);
+  const volume = (slabs: number | null, areaM2: number | null): string => {
+    const parts: string[] = [];
+    if (slabs != null) parts.push(m.volumeSlabs(slabs));
+    if (areaM2 != null) parts.push(m.volumeArea(m2Fmt.format(areaM2)));
+    return parts.length > 0 ? parts.join(" · ") : m.volumeNone;
+  };
+  const stone = [f.stoneName ?? m.partnerNoStone, f.stoneCode].filter(Boolean).join(" ");
+  const phone = f.partnerPhone ? `\n${m.phone(f.partnerPhone)}` : "";
+  if (f.kind === "VIEW") return `${m.partnerViewing(who(f, locale), stone)}${phone}`;
+  if (f.kind === "TEXTURE_DOWNLOAD") return `${m.partnerTexture(who(f, locale), stone)}${phone}`;
   const lines = [
-    `Заявка партнёра: ${stone}, ${volumeText(f.requestedSlabs, f.requestedAreaM2)}`,
-    `Партнёр: ${who(f)}`,
+    m.partnerRequest(stone, volume(f.requestedSlabs, f.requestedAreaM2)),
+    m.partnerWho(who(f, locale)),
   ];
-  if (f.partnerPhone) lines.push(`Телефон: ${f.partnerPhone}`);
+  if (f.partnerPhone) lines.push(m.phone(f.partnerPhone));
   if (f.free) {
     const short = volumeAvailability(f, f.free) === "short";
-    lines.push(`Свободно сейчас: ${freeStockText(f.free)}${short ? " — меньше запроса" : ""}`);
+    const free = volume(Math.max(0, Math.floor(f.free.slabs)), Math.max(0, f.free.areaM2));
+    lines.push(`${m.partnerFree(free)}${short ? m.partnerFreeShort : ""}`);
   }
-  if (f.siteText) lines.push(`Объект: ${f.siteText}`);
+  if (f.siteText) lines.push(m.partnerSite(f.siteText));
   const due = formatDueDate(f.dueDate);
-  if (due) lines.push(`Срок: ${due}`);
-  if (f.contact) lines.push(`Контакт: ${f.contact}`);
-  if (f.note) lines.push(`Комментарий: ${f.note}`);
+  if (due) lines.push(m.partnerDue(due));
+  if (f.contact) lines.push(m.partnerContact(f.contact));
+  if (f.note) lines.push(m.comment(f.note));
   return lines.join("\n");
 }
 
@@ -286,23 +305,31 @@ export async function partnerLeadRecipients(
   db: RecipientDb,
   partnerId: string,
 ): Promise<string[]> {
+  return (await partnerLeadRecipientChats(db, partnerId)).map((r) => r.telegramId);
+}
+
+/** То же, что partnerLeadRecipients, плюс язык каждого получателя (User.locale). */
+export async function partnerLeadRecipientChats(
+  db: RecipientDb,
+  partnerId: string,
+): Promise<{ telegramId: string; locale: Locale }[]> {
   const partner = await db.user.findUnique({
     where: { id: partnerId },
     select: {
       partnerManager: {
-        select: { telegramId: true, isActive: true, role: true },
+        select: { telegramId: true, isActive: true, role: true, locale: true },
       },
     },
   });
   const m = partner?.partnerManager;
   if (m && m.isActive && m.telegramId && (m.role === "MANAGER" || m.role === "OWNER")) {
-    return [m.telegramId];
+    return [{ telegramId: m.telegramId, locale: userLocale(m) }];
   }
   const all = await db.user.findMany({
     where: { isActive: true, role: { in: ["OWNER", "MANAGER"] }, telegramId: { not: null } },
-    select: { telegramId: true },
+    select: { telegramId: true, locale: true },
   });
-  return all.map((u) => u.telegramId!);
+  return all.map((u) => ({ telegramId: u.telegramId!, locale: userLocale(u) }));
 }
 
 export type SendFn = (chatId: string, text: string, opts?: SendMessageOptions) => Promise<SendResult>;
@@ -339,7 +366,7 @@ export async function notifyPartnerLeadSafe(
       },
     });
     if (!lead || !lead.createdById || lead.createdBy?.role !== "PARTNER") return 0;
-    const text = formatPartnerLeadNotification({
+    const facts: PartnerLeadFacts = {
       partnerPhone: lead.createdBy.phone ?? null,
       free: lead.kind === "REQUEST" ? (extra.free ?? null) : null,
       kind: lead.kind,
@@ -353,10 +380,20 @@ export async function notifyPartnerLeadSafe(
       dueDate: lead.dueDate,
       note: lead.note,
       contact: lead.contact,
-    });
-    const to = await partnerLeadRecipients(db, lead.createdById);
-    const opts = lead.kind === "REQUEST" ? { reply_markup: leadClaimKeyboard(lead.id) } : undefined;
-    const results = await Promise.allSettled(to.map((chat) => send(chat, text, opts)));
+    };
+    // Каждому получателю — на его языке (текст и кнопка «Менеджер связался»).
+    const to = await partnerLeadRecipientChats(db, lead.createdById);
+    const results = await Promise.allSettled(
+      to.map((r) =>
+        send(
+          r.telegramId,
+          formatPartnerLeadNotification(facts, r.locale),
+          lead.kind === "REQUEST"
+            ? { reply_markup: leadClaimKeyboard(lead.id, r.locale) }
+            : undefined,
+        ),
+      ),
+    );
     return results.filter((r) => r.status === "fulfilled" && r.value.ok).length;
   } catch (e) {
     console.warn("[partners] уведомление не отправлено:", e);
