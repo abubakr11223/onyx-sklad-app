@@ -15,6 +15,7 @@ import { listShowroom, MAX_SHOWROOM_PAGE } from "@/lib/showroom";
 import { computeFreeRemainder } from "@/lib/inventory";
 import { formatGabarit } from "@/lib/dimensions";
 import { qrPrintHref } from "@/lib/qr";
+import { parseShowroomSellParam, pickShowroomSellItem } from "@/lib/showroom-sell-link";
 import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
@@ -77,6 +78,12 @@ export default async function ShourumPage({
   const codeOf = (it: { targetType: string; unitId: string }) =>
     unitCode.get(`${it.targetType}:${it.unitId}`) ?? null;
   const allShowroomCodes = items.map(codeOf).filter((c): c is string => c !== null);
+
+  // W1-C — продажа по QR: карточка /k/<код> камня на витрине ведёт сюда с
+  // ?sell=SLAB:<id> — диалог продажи этого камня открывается сразу. Открываем,
+  // только если камень реально на витрине и роль продаёт (deny by default).
+  const sellPick = pickShowroomSellItem(items, parseShowroomSellParam(sp.sell), caps.canSell);
+  const sellOpenId = sellPick.state === "open" ? sellPick.item.placementId : null;
 
   // Bounded picker: AVAILABLE units for «Отправить в шоу-рум».
   // ТЗ №16 §4 — плюс партии: основной источник, поимённых плит на складе почти
@@ -255,6 +262,13 @@ export default async function ShourumPage({
       {ok === "sampled" && (
         <Alert variant="success" title="Готово" className="mb-3">
           Выдан как образец — см. «Образцы».
+        </Alert>
+      )}
+      {sellPick.state === "missing" && (
+        <Alert variant="warning" title="Продажа не открыта" className="mb-3">
+          {caps.canSell
+            ? "Этого камня уже нет на витрине — проверьте список ниже."
+            : "Продажа доступна менеджеру или владельцу."}
         </Alert>
       )}
       {err && (
@@ -459,14 +473,15 @@ export default async function ShourumPage({
             </span>
           )}
         </h2>
-        {/* ТЗ №20 G (§8.3) — пакетная печать этикеток для витрины. */}
+        {/* ТЗ №20 G (§8.3) — пакетная печать этикеток для витрины. W1-C:
+            лист A4 по 12 шт.; на странице печати — табличка и 60×40. */}
         {caps.canPrintQr && allShowroomCodes.length > 0 && (
           <Link
             href={qrPrintHref(allShowroomCodes, "a4")}
             target="_blank"
             className={buttonClass("secondary", "sm")}
           >
-            QR для всех на витрине
+            Печать QR · все
           </Link>
         )}
       </div>
@@ -515,11 +530,11 @@ export default async function ShourumPage({
                   </div>
                   {caps.canPrintQr && codeOf(it) && (
                     <Link
-                      href={qrPrintHref([codeOf(it)!])}
+                      href={qrPrintHref([codeOf(it)!], "stand")}
                       target="_blank"
                       className={buttonClass("secondary", "sm")}
                     >
-                      QR
+                      QR-табличка
                     </Link>
                   )}
                 </div>
@@ -549,6 +564,9 @@ export default async function ShourumPage({
                           unitId={it.unitId}
                           stoneLabel={it.stoneLabel}
                           photoId={it.photoId ?? null}
+                          code={codeOf(it)}
+                          standNote={it.standNote}
+                          defaultOpen={it.placementId === sellOpenId}
                         />
                       </div>
 

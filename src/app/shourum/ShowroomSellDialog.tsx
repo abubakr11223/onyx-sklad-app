@@ -65,14 +65,31 @@ export default function ShowroomSellDialog({
   unitId,
   stoneLabel,
   photoId = null,
+  code = null,
+  standNote = null,
+  defaultOpen = false,
 }: {
   targetType: "SLAB" | "PIECE";
   unitId: string;
   stoneLabel: string;
   /** ТЗ №20 §7.5 — миниатюра камня в шапке диалога (если есть фото). */
   photoId?: string | null;
+  /** W1-C — код ONX-… с этикетки: менеджер сверяет, что продаёт тот камень. */
+  code?: string | null;
+  /** W1-C — стенд на витрине (ShowroomPlacement.standNote). */
+  standNote?: string | null;
+  /** W1-C — открыт сразу: пришли по QR («Продать» → /shourum?sell=…). */
+  defaultOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
+  const close = () => {
+    setOpen(false);
+    // Пришли по ссылке ?sell= — убираем её, чтобы обновление страницы не
+    // открывало диалог снова.
+    if (defaultOpen && window.location.search.includes("sell=")) {
+      window.history.replaceState(null, "", "/shourum");
+    }
+  };
   const [state, formAction, pending] = useActionState(
     sellFromShowroomAction,
     initialState,
@@ -237,18 +254,26 @@ export default function ShowroomSellDialog({
 
       <Modal
         open={open}
-        onClose={() => setOpen(false)}
+        onClose={close}
         title={`Продажа: ${stoneLabel}`}
         labelledById={`showroom-sell-${unitId}`}
         size="lg"
       >
-        {photoId && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={"/api/photo/" + photoId}
-            alt={stoneLabel}
-            className="mb-3 h-[72px] w-[72px] rounded-field object-cover"
-          />
+        {(photoId || code || standNote) && (
+          <div className="mb-3 flex items-center gap-3">
+            {photoId && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={"/api/photo/" + photoId}
+                alt={stoneLabel}
+                className="h-[72px] w-[72px] shrink-0 rounded-field object-cover"
+              />
+            )}
+            <div className="min-w-0 text-sm">
+              {code && <p className="font-mono text-ink">{code}</p>}
+              {standNote && <p className="text-ink-2">Стенд: {standNote}</p>}
+            </div>
+          </div>
         )}
         <form action={formAction} className="flex flex-col gap-3">
           <input type="hidden" name="targetType" value={targetType} />
@@ -614,7 +639,7 @@ export default function ShowroomSellDialog({
             <Button
               type="button"
               variant="secondary"
-              onClick={() => setOpen(false)}
+              onClick={close}
             >
               Отмена
             </Button>

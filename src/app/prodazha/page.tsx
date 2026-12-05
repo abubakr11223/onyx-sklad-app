@@ -6,6 +6,8 @@ import { loadLeadSalePrefill } from "@/lib/partners";
 import { formatPriceHint } from "@/lib/price-hint";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { showroomSellHref } from "@/lib/showroom-sell-link";
 import { db } from "@/lib/db";
 import {
   EMPTY_AGGREGATE,
@@ -496,6 +498,11 @@ export default async function ProdazhaPage({
       requestedId: preId,
       unit: row,
     });
+    // W1-C — камень на витрине продаётся из шоу-рума (тот же диалог, что по
+    // QR): старые ссылки ?slab=/?piece= на него ведут прямо в этот диалог.
+    if (!resolved.ok && resolved.reason === "showroom") {
+      redirect(showroomSellHref(preKind, preId));
+    }
     preselectBanner = salePreselectAlert(resolved);
     if (resolved.ok) {
       initialPick = {

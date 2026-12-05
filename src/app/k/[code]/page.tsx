@@ -262,9 +262,10 @@ function StaffBlock({ view }: { view: StaffCardView }) {
         </div>
       </Card>
 
-      {(a.sellHref || a.reserveHref || a.showroomHref || a.collectionHref) && (
+      {/* W1-C — камень на витрине: «Продать» уже стоит наверху карточки. */}
+      {((a.sellHref && !a.sellFromShowroom) || a.reserveHref || a.showroomHref || a.collectionHref) && (
         <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-          {a.sellHref && (
+          {a.sellHref && !a.sellFromShowroom && (
             <Link href={a.sellHref} className={buttonClass("primary", "md", "w-full sm:w-auto")}>
               Продать
             </Link>
@@ -395,11 +396,29 @@ export default async function StoneByCodePage({
         )}
       </header>
 
+      {/* W1-C — продажа по QR в шоу-руме: менеджер отсканировал камень на
+          витрине — главная кнопка сразу под названием. Ведёт в существующий
+          диалог «Продать из шоу-рума» (/shourum?sell=…). Клиент, партнёр и
+          роли без canSell этой кнопки не видят (sellHref = null). */}
+      {view.viewer === "staff" && view.actions.sellFromShowroom && view.actions.sellHref && (
+        <Link
+          href={view.actions.sellHref}
+          className={buttonClass("primary", "md", "mt-4 w-full sm:w-auto")}
+        >
+          Продать
+        </Link>
+      )}
+
       {/* ТЗ №20 J (§11.3) — «Показать в интерьере» (есть текстура для 3D). */}
       {view.has3d && (
         <Link
           href={`/k/${view.code}/3d`}
-          className={buttonClass("primary", "md", "mt-4 w-full sm:w-auto")}
+          className={buttonClass(
+            // Одна главная кнопка на экран: при «Продать» (W1-C) 3D — вторичная.
+            view.viewer === "staff" && view.actions.sellFromShowroom ? "secondary" : "primary",
+            "md",
+            "mt-4 w-full sm:w-auto",
+          )}
         >
           {t.show3d}
         </Link>
