@@ -1,4 +1,4 @@
-// S1-E — «Поиск камня» (TZ §5.2, §6.5). Server component: GET-forma, klient JS yo'q.
+// S1-E — «Поиск камня» (TZ §5.2, §6.5). Server component; formalar — server action (pending holati bilan).
 // BATCH-B (perf): butun ombor xotiraga tortilmaydi —
 //   • partiya erkin qoldig'i SQL agregatlaridan hisoblanadi (batch-remainders.ts);
 //   • gabarit-qidiruv AVAILABLE boy indeksi bo'yicha SQL'da filtrlanadi (JS emas);
@@ -60,7 +60,8 @@ import { formatLowStockShort, loadLowStock } from "@/lib/min-stock";
 import Card from "@/components/ui/Card";
 import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
-import Button, { buttonClass } from "@/components/ui/Button";
+import { buttonClass } from "@/components/ui/Button";
+import SubmitButton from "@/components/ui/SubmitButton";
 import { inputClass } from "@/components/ui/Field";
 import { SearchIcon } from "@/components/ui/Icons";
 import { formatThickness, thicknessToNumber } from "@/lib/dimensions";
@@ -76,6 +77,11 @@ import type { Locale } from "@/lib/i18n/locale";
 import { getLocale } from "@/lib/i18n/server";
 import poisk from "@/i18n/poisk";
 import common from "@/i18n/common";
+import { isDescribeMode } from "@/lib/poisk-describe";
+import { poiskPhotoSearch, poiskSearch, poiskTextSearch } from "./actions";
+import DescribeResults from "./DescribeResults";
+import NeedsCheckList from "./NeedsCheckList";
+import PhotoThumb from "./PhotoThumb";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: poisk[await getLocale()].metaTitle };
@@ -196,6 +202,77 @@ export function formatThicknessCm(
   return formatThickness(thicknessToNumber(v));
 }
 
+/** Обычный поиск: название / порода / цвет / код + размер. */
+function SearchForm({
+  m,
+  q,
+  lenDim,
+  widDim,
+}: {
+  m: (typeof poisk)[Locale];
+  q: string;
+  lenDim: DimInput;
+  widDim: DimInput;
+}) {
+  return (
+    <Card>
+      <form action={poiskSearch} className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="q" className="text-sm font-semibold text-ink">
+            {m.qLabel}
+          </label>
+          <input
+            id="q"
+            name="q"
+            type="search"
+            inputMode="search"
+            defaultValue={q}
+            placeholder={m.qPlaceholder}
+            className={inputClass}
+          />
+        </div>
+
+        <fieldset>
+          <legend className="text-sm font-semibold text-ink">
+            {m.sizeLegend}
+          </legend>
+          <div className="mt-1.5 flex items-center gap-2">
+            <input
+              name="l"
+              type="text"
+              inputMode="numeric"
+              // Yaroqli bo'lsa — qidiruvda ISHLATILGAN son (maydon o'zini
+              // tuzatadi), yaroqsiz bo'lsa — kiritilgani (tuzatib bo'lsin).
+              defaultValue={lenDim.mm ?? lenDim.raw}
+              placeholder={m.dimLength}
+              aria-label={m.dimLength}
+              className={inputClass}
+            />
+            <span className="text-ink-2">×</span>
+            <input
+              name="w"
+              type="text"
+              inputMode="numeric"
+              defaultValue={widDim.mm ?? widDim.raw}
+              placeholder={m.dimWidth}
+              aria-label={m.dimWidth}
+              className={inputClass}
+            />
+          </div>
+          <p className="mt-1.5 text-xs text-ink-2">
+            {m.marginHint(CUTTING_MARGIN_MM)}
+          </p>
+        </fieldset>
+
+        <SubmitButton className="w-full sm:w-auto sm:self-start">
+          <SearchIcon className="h-5 w-5" />
+          {m.find}
+        </SubmitButton>
+      </form>
+    </Card>
+  );
+}
+
 export default async function PoiskPage({
   searchParams,
 }: {
@@ -218,6 +295,36 @@ export default async function PoiskPage({
   const hasDims = lenMm !== null && widMm !== null;
   const after = firstParam(params.after);
   const shownPieces = parseShownPieces(params.pn);
+
+  // U1-B — два особых ответа на этой же странице (обычный поиск не считаем):
+  //  • ?ai=… / ?aiPhoto=… — «Поиск по описанию» / «Найти по фото»;
+  //  • ?check=1 — всё, что помечено «требует проверки» (плитка главной).
+  const describeMode = isDescribeMode(params);
+  const checkMode = !describeMode && firstParam(params.check) === "1" && canSeeExact;
+  if (describeMode || checkMode) {
+    return (
+      <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
+        <header className="mb-6">
+          <h1 className="text-display font-semibold text-ink">{m.title}</h1>
+        </header>
+        {/* Ответ — сразу под полем запроса (на телефоне без прокрутки);
+            обычная форма — по «Сбросить» / «Весь поиск». */}
+        {describeMode ? (
+          <>
+            <AiSearchBox
+              labels={m.ai}
+              defaultQuery={firstParam(params.ai)}
+              textAction={poiskTextSearch}
+              photoAction={poiskPhotoSearch}
+            />
+            <DescribeResults sp={params} locale={locale} />
+          </>
+        ) : (
+          <NeedsCheckList locale={locale} />
+        )}
+      </main>
+    );
+  }
 
   // Kiritilgan, lekin ishlatib bo'lmagan o'lcham JIMGINA yutilmasin: ilgari
   // faqat `l` (yoki «abc», «0») kiritilsa butun boy/qoldiq bloki hech qanday
@@ -639,63 +746,10 @@ export default async function PoiskPage({
         </h1>
       </header>
 
-      {/* ТЗ №20 K (§12.4) — ИИ-поиск: фраза или фото → фильтры каталога
-          (сотруднику — с остатками; результат открывается в «Каталоге»). */}
-      <AiSearchBox labels={m.ai} />
+      {/* «Поиск по описанию» / «Найти по фото» — ответ здесь же (?ai= / ?aiPhoto=). */}
+      <AiSearchBox labels={m.ai} textAction={poiskTextSearch} photoAction={poiskPhotoSearch} />
 
-      <Card>
-        <form method="get" className="flex flex-col gap-4">
-          <div className="flex flex-col gap-1.5">
-            <label htmlFor="q" className="text-sm font-semibold text-ink">
-              {m.qLabel}
-            </label>
-            <input
-              id="q"
-              name="q"
-              type="search"
-              inputMode="search"
-              defaultValue={q}
-              placeholder={m.qPlaceholder}
-              className={inputClass}
-            />
-          </div>
-
-          <fieldset>
-            <legend className="text-sm font-semibold text-ink">
-              {m.sizeLegend}
-            </legend>
-            <div className="mt-1.5 flex items-center gap-2">
-              <input
-                name="l"
-                type="text"
-                inputMode="numeric"
-                // Yaroqli bo'lsa — qidiruvda ISHLATILGAN son (maydon o'zini
-                // tuzatadi), yaroqsiz bo'lsa — kiritilgani (tuzatib bo'lsin).
-                defaultValue={lenDim.mm ?? lenDim.raw}
-                placeholder={m.dimLength}
-                className={inputClass}
-              />
-              <span className="text-ink-2">×</span>
-              <input
-                name="w"
-                type="text"
-                inputMode="numeric"
-                defaultValue={widDim.mm ?? widDim.raw}
-                placeholder={m.dimWidth}
-                className={inputClass}
-              />
-            </div>
-            <p className="mt-1.5 text-xs text-ink-2">
-              {m.marginHint(CUTTING_MARGIN_MM)}
-            </p>
-          </fieldset>
-
-          <Button type="submit" className="w-full sm:w-auto sm:self-start">
-            <SearchIcon className="h-5 w-5" />
-            {m.find}
-          </Button>
-        </form>
-      </Card>
+      <SearchForm m={m} q={q} lenDim={lenDim} widDim={widDim} />
 
       {/* ТЗ №20 G — находка по коду ONX-…. */}
       {codeHit && (
@@ -1049,14 +1103,14 @@ export default async function PoiskPage({
                 id="qr-format"
                 name="format"
                 defaultValue="a4"
-                className="min-h-11 rounded-field border border-line bg-paper px-2 text-sm text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
+                className="min-h-11 rounded-field border border-line bg-paper px-2 text-base text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
               >
                 <option value="a4">{m.fmtA4}</option>
                 <option value="label">{m.fmtLabel}</option>
               </select>
-              <Button type="submit" variant="secondary" size="sm">
+              <SubmitButton variant="secondary" size="sm">
                 {m.printChecked}
-              </Button>
+              </SubmitButton>
             </form>
           )}
         </div>
@@ -1177,22 +1231,11 @@ export default async function PoiskPage({
                     href={"/kamen/" + t.st.id}
                     className="group flex min-w-0 flex-1 items-start gap-3.5 rounded-card border border-line bg-marble p-4 transition-colors duration-150 hover:border-honey focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:ring-offset-travertine sm:gap-4"
                   >
-                    {coverPhotoById.has(t.st.id) ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={"/api/photo/" + coverPhotoById.get(t.st.id)}
-                        alt=""
-                        loading="lazy"
-                        className="h-14 w-14 shrink-0 rounded-field border border-line bg-stone-100 object-cover sm:h-16 sm:w-16"
-                      />
-                    ) : (
-                      <span
-                        aria-hidden="true"
-                        className="flex h-14 w-14 shrink-0 items-center justify-center rounded-field bg-stone-100 px-1 text-center font-mono text-[11px] font-medium leading-tight text-ink-2 sm:h-16 sm:w-16"
-                      >
-                        {t.st.code ?? monogram}
-                      </span>
-                    )}
+                    {/* Фото не загрузилось (404) — та же плашка, что без фото. */}
+                    <PhotoThumb
+                      photoId={coverPhotoById.get(t.st.id) ?? null}
+                      fallbackText={t.st.code ?? monogram}
+                    />
 
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-baseline gap-x-2">

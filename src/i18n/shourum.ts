@@ -6,7 +6,7 @@ import type { Locale } from "@/lib/i18n/locale";
 const ru = {
   metaTitle: "Шоу-рум — Onyx",
   title: "Шоу-рум",
-  mode3d: "3D-режим для планшета",
+  mode3d: "Объёмный просмотр",
   done: "Готово",
   failed: "Не удалось",
 
@@ -178,7 +178,7 @@ const ru = {
 const uz: typeof ru = {
   metaTitle: "Shourum — Onyx",
   title: "Shourum",
-  mode3d: "Planshet uchun 3D rejim",
+  mode3d: "Hajmli ko‘rinish",
   done: "Tayyor",
   failed: "Bajarilmadi",
 

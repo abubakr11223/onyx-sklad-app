@@ -12,6 +12,8 @@ import {
   PhotoRequestError,
   createAndDispatchPhotoRequest,
 } from "@/lib/photo-requests";
+import { AI_PHOTO_MAX_BYTES, aiPhotoSearch, aiTextSearch } from "@/lib/ai-search";
+import { poiskDescribeHref, poiskSearchHref } from "@/lib/poisk-describe";
 
 /**
  * Куда вернуться после запроса фото. По умолчанию /poisk (поведение как было).
@@ -68,4 +70,48 @@ export async function requestPhoto(formData: FormData): Promise<void> {
 
   // So'rov yaratildi va saqlandi; yetkazilish alohida bayroq bilan.
   redirect(`${next}?photo=${noDelivery ? "nodelivery" : "ok"}`);
+}
+
+// ── U1-B — «Поиск по описанию» и «Найти по фото» на /poisk ──────────────────
+// Раньше результат открывался в «Каталоге» (/katalog) — сотрудник терял свою
+// страницу поиска. Теперь тот же разбор запроса (ai-search.ts: фраза/фото →
+// фильтры), но ответ — /poisk с этими фильтрами; список рисует сама /poisk.
+// Только сотрудник (как и сама /poisk): партнёр ищет в каталоге.
+
+async function staffOnly(): Promise<void> {
+  const caps = await getCapabilities();
+  if (caps.requestsRouteToManager || !caps.canSeeExactRemainder) redirect("/katalog");
+}
+
+export async function poiskTextSearch(formData: FormData): Promise<void> {
+  await staffOnly();
+  const text = String(formData.get("ai") ?? "").trim();
+  if (!text) redirect("/poisk");
+  const res = await aiTextSearch(db, { text, viewer: "staff", channel: "STAFF" });
+  redirect(poiskDescribeHref(res.params));
+}
+
+export async function poiskPhotoSearch(formData: FormData): Promise<void> {
+  await staffOnly();
+  const file = formData.get("photo");
+  if (!(file instanceof File) || file.size === 0 || !file.type.startsWith("image/")) {
+    redirect("/poisk?aiPhoto=bad#results");
+  }
+  if (file.size > AI_PHOTO_MAX_BYTES) redirect("/poisk?aiPhoto=big#results");
+  const res = await aiPhotoSearch(db, {
+    bytes: Buffer.from(await file.arrayBuffer()),
+    viewer: "staff",
+    channel: "STAFF",
+  });
+  redirect(poiskDescribeHref(res.params));
+}
+
+/**
+ * Обычный поиск (название / размер). Раньше — GET-форма без признака
+ * отправки: на медленной сети кнопка «Найти» выглядела мёртвой, люди жали
+ * второй раз. Через action кнопка (SubmitButton) показывает спиннер, пока
+ * открывается ответ. Адрес результата тот же: /poisk?q=…&l=…&w=…
+ */
+export async function poiskSearch(formData: FormData): Promise<void> {
+  redirect(poiskSearchHref(formData));
 }
