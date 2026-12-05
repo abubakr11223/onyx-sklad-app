@@ -114,9 +114,9 @@ async function interiorActor(): Promise<string | null> {
 export type InteriorUploadResult = { ok: true; saved: number } | { ok: false; saved: number; error: string };
 
 const INTERIOR_ERR = {
-  denied: "Недостаточно прав (загружают владелец и менеджер).",
+  denied: "Фото загружают только владелец и менеджер.",
   nofile: "Выберите фото.",
-  badfile: "Файл не похож на фото или слишком большой.",
+  badfile: "Выберите фото JPG или PNG меньшего размера.",
   limit: `Не больше ${INTERIOR_MAX} фото «В интерьере» на камень.`,
   failed: "Не удалось сохранить фото — попробуйте ещё раз.",
 } as const;

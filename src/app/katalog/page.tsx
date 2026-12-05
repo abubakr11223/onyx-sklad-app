@@ -120,9 +120,11 @@ export default async function CatalogPage({
     <main lang={htmlLangOf(locale)} className="mx-auto max-w-5xl px-4 pb-12 pt-4 sm:p-8">
       <header className="mb-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs font-medium text-ink-2">
-            {viewer === "staff" ? "Onyx · каталог" : t.brand}
-          </p>
+          {viewer === "staff" ? (
+            <span />
+          ) : (
+            <p className="text-xs font-medium text-ink-2">{t.brand}</p>
+          )}
           {viewer !== "staff" && <LocaleSwitch locale={locale} back={back} t={t} />}
           {viewer === "staff" && caps.canManageCollections && (
             <Link href="/podborki" className="text-sm font-semibold text-gold-deep underline">
@@ -135,7 +137,7 @@ export default async function CatalogPage({
         </h1>
         <p className="mt-1 text-sm text-ink-2">
           {viewer === "staff"
-            ? "Так каталог видят клиенты — плюс виды без фото и скрытые (с пометкой). Ссылка для клиента: /katalog."
+            ? "Так его видят клиенты; виды без фото и скрытые отмечены."
             : t.catalogSubtitle}
         </p>
       </header>
@@ -240,7 +242,7 @@ export default async function CatalogPage({
             </div>
             <p className="text-sm font-normal text-ink-2">
               {viewer === "staff"
-                ? `Как в «Поиске»: запас на рез ${CUTTING_MARGIN_CM} см, поворот заготовки учитывается.`
+                ? `С запасом на рез ${CUTTING_MARGIN_CM} см, с учётом поворота.`
                 : t.sizeHint}
             </p>
           </fieldset>

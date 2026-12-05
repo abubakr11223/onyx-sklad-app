@@ -26,12 +26,12 @@ export async function closePhotoRequest(formData: FormData): Promise<void> {
   // fotolaydi, ammo zaprosni menejer yopadi. To'g'ridan-to'g'ri POST bloklanadi.
   if (!(await getCapabilities()).canRequestPhoto) {
     redirect(
-      `/fotozapros?closeErr=${encodeURIComponent("Нет доступа: закрытие запроса доступно менеджеру")}`,
+      `/fotozapros?closeErr=${encodeURIComponent("Нет доступа: закрывать запросы может менеджер или владелец")}`,
     );
   }
 
   if (!id) {
-    redirect(`/fotozapros?closeErr=${encodeURIComponent("Не указан запрос")}`);
+    redirect(`/fotozapros?closeErr=${encodeURIComponent("Запрос не найден — обновите страницу")}`);
   }
 
   // Faqat PENDING → DONE (idempotent: allaqachon DONE/CANCELLED bo'lsa updateMany
@@ -53,7 +53,7 @@ export async function bulkClosePhotoRequests(
 ): Promise<void> {
   if (!(await getCapabilities()).canRequestPhoto) {
     redirect(
-      `/fotozapros?closeErr=${encodeURIComponent("Нет доступа: закрытие запроса доступно менеджеру")}`,
+      `/fotozapros?closeErr=${encodeURIComponent("Нет доступа: закрывать запросы может менеджер или владелец")}`,
     );
   }
 

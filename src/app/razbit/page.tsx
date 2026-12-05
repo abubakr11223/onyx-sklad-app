@@ -40,6 +40,7 @@ import {
   patternsOfBatch,
 } from "@/lib/pattern-stock";
 import { sortBlockOptions, sortLandmarks } from "@/lib/warehouse-grid";
+import { countRu } from "@/lib/list-summary";
 
 export const metadata: Metadata = {
   title: "Разбить камень — Onyx",
@@ -190,7 +191,8 @@ export default async function RazbitPage({
       stoneName: b.stoneType.name,
       arrived: formatTashkentDate(b.arrivedAt),
       qty: `свободно ${[
-        free.slabsFree !== null && `${Math.max(0, free.slabsFree)} плит`,
+        free.slabsFree !== null &&
+          countRu(Math.max(0, free.slabsFree), "плита", "плиты", "плит"),
         free.areaFreeM2 !== null && `${m2Fmt.format(Math.max(0, free.areaFreeM2))} м²`,
       ]
         .filter(Boolean)
@@ -264,7 +266,7 @@ export default async function RazbitPage({
           )}
           {reserveCancelled && (
             <p className="mt-1 font-medium text-amber">
-              Бронь на плиту снята — менеджер увидит в журнале.
+              Бронь на плиту снята.
             </p>
           )}
           {photoWarn && (
@@ -287,7 +289,7 @@ export default async function RazbitPage({
             name="q"
             label="Вид камня"
             defaultValue={q}
-            placeholder="например Травертин"
+            placeholder="Травертин"
           />
         </div>
         <Button type="submit" variant="secondary">

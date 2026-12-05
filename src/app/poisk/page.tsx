@@ -227,17 +227,17 @@ export default async function PoiskPage({
   ] as const) {
     if (d.raw && d.mm === null) {
       dimNotes.push(
-        `${label}: «${d.raw}» — так размер не задают. Нужно целое число сантиметров, больше нуля.`,
+        `${label} «${d.raw}»: укажите целое число сантиметров.`,
       );
     } else if (d.coerced) {
       dimNotes.push(
-        `${label}: «${d.raw}» принято как ${d.mm} см (дробная часть и лишние символы не учитываются).`,
+        `${label} «${d.raw}» принята как ${d.mm} см.`,
       );
     }
   }
   if (!hasDims && (lenMm !== null || widMm !== null)) {
     dimNotes.push(
-      "Нужны обе стороны: подбор боя и остатков включается, только когда заданы и длина, и ширина.",
+      "Для подбора по размеру укажите и длину, и ширину.",
     );
   }
   // TG-B1: fotozapros natijasi — redirect'dan qaytgan ?photo=ok/?photoErr
@@ -648,12 +648,12 @@ export default async function PoiskPage({
       <AiSearchBox
         labels={{
           title: "Спросить ИИ",
-          placeholder: "Например: светлый оникс на столешницу 3 на 1,6",
+          placeholder: "светлый оникс на столешницу 3 на 1,6",
           submit: "Найти",
           thinking: "Ищем…",
           photo: "Найти по фото",
-          photoHint: "Фото интерьера, скриншот или фото образца — до 10 МБ. Результат — в «Каталоге».",
-          photoBad: "Нужна картинка (JPG, PNG) до 10 МБ.",
+          photoHint: "Фото интерьера или образца, до 10 МБ",
+          photoBad: "Выберите фото JPG или PNG до 10 МБ.",
         }}
       />
 
@@ -669,14 +669,14 @@ export default async function PoiskPage({
               type="search"
               inputMode="search"
               defaultValue={q}
-              placeholder="травертин, мрамор, бежевый, ONX-7K3QD…"
+              placeholder="травертин или ONX-7K3QD"
               className={inputClass}
             />
           </div>
 
           <fieldset>
             <legend className="text-sm font-semibold text-ink">
-              Нужный размер (см)
+              Размер, см
             </legend>
             <div className="mt-1.5 flex items-center gap-2">
               <input
@@ -700,8 +700,7 @@ export default async function PoiskPage({
               />
             </div>
             <p className="mt-1.5 text-xs text-ink-2">
-              Подбор с запасом на рез {CUTTING_MARGIN_MM} см; поворот заготовки
-              учитывается.
+              С запасом на рез {CUTTING_MARGIN_MM} см, с учётом поворота.
             </p>
           </fieldset>
 
@@ -780,14 +779,10 @@ export default async function PoiskPage({
           className="mt-6 scroll-mt-4 rounded-card border border-honey bg-honey-soft p-4"
         >
           <h2 className="text-base font-semibold text-ink">
-            В шоу-руме{" "}
-            <span className="text-sm font-normal text-ink-2">
-              (не обычное наличие)
-            </span>
+            В шоу-руме
           </h2>
           <p className="text-sm text-ink-2">
-            Подходит по размеру, но выставлен на витрине — продажа/образец через
-            раздел «Шоу-рум».
+            Подходит по размеру — продаётся через «Шоу-рум».
           </p>
           <ul className="mt-3 space-y-2">
             {showroomSlabsMatched.map((s) => (
@@ -854,10 +849,10 @@ export default async function PoiskPage({
           className="mt-6 scroll-mt-4 rounded-card border border-line bg-marble p-4 shadow-[inset_3px_0_0_var(--color-amber)]"
         >
           <h2 className="text-base font-semibold text-ink">
-            Бой и остатки — предложить первыми
+            Бой и остатки под размер
           </h2>
           <p className="text-sm text-ink-2">
-            Под размер {lenMm}×{widMm} см (с запасом на рез)
+            {lenMm}×{widMm} см с запасом на рез
             {/* Aniq «N из M» — qoldiq inventar soni; PARTNER ga yopiq. */}
             {canSeeExact && fittingPieces.length > 0 && (
               <>
@@ -869,7 +864,7 @@ export default async function PoiskPage({
           </p>
           {fittingPieces.length === 0 ? (
             <p className="mt-3 text-sm text-ink-2">
-              Подходящих остатков и боя нет — ниже целые плиты и партии.
+              Подходящих боя и остатков нет.
             </p>
           ) : (
             <ul className="mt-3 space-y-2">
@@ -927,8 +922,7 @@ export default async function PoiskPage({
 
           {canSeeExact && piecesCapped && (
             <p className="mt-3 text-sm font-medium text-warning">
-              Показаны первые {MAX_POISK_PIECES} подходящих — это предел выдачи,
-              часть остатков в список не попала. Уточните размер или материал.
+              Показаны первые {MAX_POISK_PIECES} — уточните размер или материал.
             </p>
           )}
         </section>
@@ -939,14 +933,14 @@ export default async function PoiskPage({
         <section className="mt-6 rounded-card border border-line bg-marble p-4">
           <h2 className="text-base font-semibold text-ink">Целые плиты под размер</h2>
           <p className="text-sm text-ink-2">
-            Именованные плиты {lenMm}×{widMm} см (с запасом на рез)
+            Отдельные плиты {lenMm}×{widMm} см с запасом на рез
             {canSeeExact && fittingSlabs.length > 0 && (
               <> · показано {fittingSlabs.length}{slabsCapped ? "+" : ""}</>
             )}
           </p>
           {fittingSlabs.length === 0 ? (
             <p className="mt-3 text-sm text-ink-2">
-              Именованных плит под размер нет — ниже партии с форматом плиты, если есть.
+              Отдельных плит под размер нет.
             </p>
           ) : (
             <ul className="mt-3 space-y-2">
@@ -994,9 +988,9 @@ export default async function PoiskPage({
           Строка на УЗОР (не на партию): «… · 280×160×2 см · 3 плиты · Блок A1». */}
       {hasDims && batchHits.length > 0 && (
         <section className="mt-6 rounded-card border border-line bg-marble p-4">
-          <h2 className="text-base font-semibold text-ink">Партии — формат плиты под размер</h2>
+          <h2 className="text-base font-semibold text-ink">Партии под размер</h2>
           <p className="text-sm text-ink-2">
-            Узоры и партии, где длина×ширина плиты подходит под запрос (см)
+            Партии и узоры с подходящим форматом плиты
             {canSeeExact && (
               <> · показано {batchHits.length}{batchesCapped ? "+" : ""}</>
             )}
@@ -1095,15 +1089,13 @@ export default async function PoiskPage({
               className="mt-3"
             >
               <p className="text-sm">
-                Просмотрено подряд {typesPage.scannedRows} видов — все они не в
-                наличии. Это не весь склад: нажмите «Показать ещё», чтобы идти
-                дальше, или уточните название, породу или цвет.
+                Первые {typesPage.scannedRows} видов не в наличии — нажмите «Показать ещё» или уточните запрос.
               </p>
             </Alert>
           ) : (
             <p className="mt-3 text-ink-2">
               {hasDims
-                ? "Подходящих целых плит и партий под этот размер нет (см. бой/остатки выше, если есть)."
+                ? "Целых плит и партий под этот размер нет."
                 : "Ничего не найдено."}
             </p>
           )
@@ -1135,7 +1127,7 @@ export default async function PoiskPage({
                 ? t.hasAvailability
                   ? totalParts.length > 0
                     ? totalParts.join(" · ")
-                    : "данных по объёму нет"
+                    : "объём не указан"
                   : "Нет в наличии"
                 : t.hasAvailability
                   ? "В наличии"
@@ -1301,9 +1293,7 @@ export default async function PoiskPage({
             takrorlanmaydi — u yerda yuqoridagi Alert allaqachon aytadi. */}
         {typesIncomplete && visibleTypesForDims.length > 0 && (
           <p className="mt-3 text-sm font-medium text-warning">
-            Просмотрено {typesPage.scannedRows} видов — это предел одного шага
-            поиска, показаны не все подходящие. Продолжите по «Показать ещё» или
-            уточните название, породу или цвет.
+            Показаны не все подходящие — нажмите «Показать ещё» или уточните запрос.
           </p>
         )}
 

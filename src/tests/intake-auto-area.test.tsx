@@ -63,7 +63,7 @@ describe("IntakeForm — ТЗ №22 авто-площадь", () => {
     const { container, getByText } = renderForm();
     await flush();
     const area = container.querySelector<HTMLInputElement>("#areaTotalM2")!;
-    expect(area.placeholder).toBe("посчитается автоматически");
+    expect(area.placeholder).toBe("авто");
     type(container.querySelector("#slabsTotal")!, "40");
     expect(area.value).toBe("");
     getByText("Укажите количество и размер — площадь посчитается сама");

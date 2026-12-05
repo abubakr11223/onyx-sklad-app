@@ -251,18 +251,17 @@ export default async function IstoriyaPage() {
           История
         </h1>
         <p className="mt-1 text-sm text-ink-2">
-          Кто что делал: приёмка, продажи, брони, разбитие и перемещения.
           Последние {HISTORY_LIMIT} действий, новые сверху.
         </p>
         <p className="mt-3">
           <Link href="/prodazha#sales" className={buttonClass("secondary", "sm")}>
-            Архив продаж (фильтр по дате и клиенту) →
+            Архив продаж →
           </Link>
         </p>
       </header>
 
       {entries.length === 0 ? (
-        <EmptyState title="Пока пусто — действия появятся здесь по мере работы со складом." />
+        <EmptyState title="Действий пока нет" />
       ) : (
         // ТЗ №20 §8: плотная таблица (строка ~36px, 13px) — дата, кто,
         // действие, объект, было → стало (моно, «было» зачёркнуто ink-3).

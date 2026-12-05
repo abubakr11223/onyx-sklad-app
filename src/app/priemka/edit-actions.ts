@@ -40,7 +40,7 @@ export async function submitBatchEdit(
 ): Promise<BatchEditFormState> {
   const caps = await getCapabilities();
   if (!caps.canManageWarehouse) {
-    return { errors: { form: "Нет доступа: править партию может склад или владелец" } };
+    return { errors: { form: "Править партию может только склад или владелец" } };
   }
 
   const actorId = await currentActorId();
@@ -82,18 +82,18 @@ export async function submitBatchEdit(
   if (!Number.isSafeInteger(expSoldSlabs) || Number.isNaN(expSoldAreaVal)) {
     return {
       errors: {
-        form: "Устаревшая форма — откройте партию заново",
+        form: "Форма устарела — откройте партию заново",
       },
     };
   }
 
   const slabsTotal = parseQuantityField(str("slabsTotal"), "int");
   if (slabsTotal === undefined) {
-    errors.slabsTotal = "Плиты — целое число или пусто";
+    errors.slabsTotal = "Укажите число плит целым числом или оставьте поле пустым";
   }
   let areaTotalM2 = parseQuantityField(str("areaTotalM2"), "decimal");
   if (areaTotalM2 === undefined) {
-    errors.areaTotalM2 = "Площадь — число или пусто";
+    errors.areaTotalM2 = "Укажите площадь числом или оставьте поле пустым";
   }
   // ТЗ №22 — "0" = «Авто» (площадь = плит × размер, пересчитываем здесь),
   // "1" = «Вручную». Нет поля (старая форма) — признак не трогаем.
@@ -102,9 +102,9 @@ export async function submitBatchEdit(
     rawAreaManual === "0" ? false : rawAreaManual === "1" ? true : undefined;
 
   const lengthMm = parseOptionalCm(str("lengthMm"));
-  if (lengthMm === undefined) errors.lengthMm = "Длина, см — целое > 0 или пусто";
+  if (lengthMm === undefined) errors.lengthMm = "Укажите длину в см целым числом или оставьте поле пустым";
   const widthMm = parseOptionalCm(str("widthMm"));
-  if (widthMm === undefined) errors.widthMm = "Ширина, см — целое > 0 или пусто";
+  if (widthMm === undefined) errors.widthMm = "Укажите ширину в см целым числом или оставьте поле пустым";
   // ТЗ №12 + решение владельца 2026-08-10: толщина ДРОБНАЯ (18 мм = 1,8 см).
   // ТЗ №19 A3 — толщина обязательна при сохранении: однородная партия — на
   // уровне партии; партия с узорами — в каждом узоре (ниже), партия может
@@ -112,7 +112,7 @@ export async function submitBatchEdit(
   const hasPatterns = all("patId").some((id) => id.trim() !== "");
   const thicknessMm = parseThicknessCm(str("thicknessMm"));
   if (thicknessMm === undefined) {
-    errors.thicknessMm = "Толщина, см — число > 0, например 2 или 1,8";
+    errors.thicknessMm = "Укажите толщину в см, например 2 или 1,8";
   } else if (thicknessMm === null && !hasPatterns) {
     errors.thicknessMm = THICKNESS_REQUIRED_MSG;
   }
@@ -141,11 +141,11 @@ export async function submitBatchEdit(
     (expArea == null || Math.abs(areaTotalM2 - expArea) > 1e-9)
   ) {
     areaTotalM2 = roundArea2(areaTotalM2);
-    if (areaTotalM2 <= 0) errors.areaTotalM2 = "Площадь — не меньше 0,01 м²";
+    if (areaTotalM2 <= 0) errors.areaTotalM2 = "Площадь должна быть не меньше 0,01 м²";
   }
 
   const arrivedAt = parseDateOnly(str("arrivedAt"));
-  if (!arrivedAt) errors.arrivedAt = "Дата прихода — ГГГГ-ММ-ДД";
+  if (!arrivedAt) errors.arrivedAt = "Укажите дату прихода";
 
   const supplierNote = str("supplierNote").trim() || null;
 
@@ -202,15 +202,15 @@ export async function submitBatchEdit(
     // Толщина узор-подгруппы — дробная (ТЗ №12); ТЗ №22 B4 — необязательна.
     const th = parseThicknessCm(pTh[i] ?? "");
     if (th === undefined) {
-      errors[`pat-${i}-th`] = "Толщина узора, см — число > 0, например 2 или 1,8";
+      errors[`pat-${i}-th`] = "Укажите толщину узора в см, например 2 или 1,8";
     }
     const len = parseOptionalCm(pLen[i] ?? "");
-    if (len === undefined) errors[`pat-${i}-len`] = "Длина узора — см или пусто";
+    if (len === undefined) errors[`pat-${i}-len`] = "Укажите длину узора в см или оставьте поле пустым";
     const wid = parseOptionalCm(pWid[i] ?? "");
-    if (wid === undefined) errors[`pat-${i}-wid`] = "Ширина узора — см или пусто";
+    if (wid === undefined) errors[`pat-${i}-wid`] = "Укажите ширину узора в см или оставьте поле пустым";
     const sc = parsePositiveInt(pSlabs[i] ?? "");
     if (sc === null || sc === undefined) {
-      errors[`pat-${i}-slabs`] = "Плиты узора — целое > 0";
+      errors[`pat-${i}-slabs`] = "Укажите число плит узора целым числом больше нуля";
     }
     // ТЗ №22 B2 — м² узора: «Авто» ("0") или пусто → плит × длина × ширина.
     let patManual: boolean | undefined =
@@ -229,7 +229,7 @@ export async function submitBatchEdit(
       }
     }
     if (ar === null || ar === undefined) {
-      errors[`pat-${i}-area`] = "Площадь узора — число > 0";
+      errors[`pat-${i}-area`] = "Укажите площадь узора числом больше нуля";
     }
     if (
       description &&
@@ -263,9 +263,9 @@ export async function submitBatchEdit(
     } else if (hasFile && file instanceof File) {
       if (file.size > MAX_PATTERN_PHOTO_BYTES) {
         errors[`pat-${i}-photo`] =
-          "Фото узора слишком большое (макс. 15 МБ)";
+          "Фото узора больше 15 МБ — выберите снимок меньше";
       } else if (!file.type.startsWith("image/")) {
-        errors[`pat-${i}-photo`] = "Фото узора — только изображение";
+        errors[`pat-${i}-photo`] = "Выберите для узора файл изображения";
       } else {
         // Blob put BEFORE domain TX (network). DB Photo.create is inside applyBatchEdit.
         try {
@@ -283,7 +283,7 @@ export async function submitBatchEdit(
           });
         } catch {
           errors[`pat-${i}-photo`] =
-            "Не удалось загрузить фото узора — повторите";
+            "Не удалось загрузить фото узора — попробуйте ещё раз";
         }
       }
     }

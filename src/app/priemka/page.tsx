@@ -11,6 +11,7 @@ import Badge from "@/components/ui/Badge";
 import IntakeForm from "./IntakeForm";
 import BatchList, { type BatchListItem } from "./BatchList";
 import { thicknessToNumber } from "@/lib/dimensions";
+import { countRu } from "@/lib/list-summary";
 import { sortBlockOptions, sortLandmarks } from "@/lib/warehouse-grid";
 
 export const dynamic = "force-dynamic";
@@ -107,7 +108,11 @@ export default async function PriemkaPage({
   const stone = first(sp.stone);
   const slabs = first(sp.slabs);
   const area = first(sp.area);
-  const qty = [slabs && `${slabs} плит`, area && `${area} м²`]
+  const slabsN = slabs !== undefined ? Number.parseInt(slabs, 10) : NaN;
+  const qty = [
+    Number.isFinite(slabsN) && countRu(slabsN, "плита", "плиты", "плит"),
+    area && `${area} м²`,
+  ]
     .filter(Boolean)
     .join(" / ");
   const changeN = first(sp.n);
@@ -142,9 +147,6 @@ export default async function PriemkaPage({
         <h1 className="text-display font-semibold text-ink">
           Приёмка партии
         </h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Партия целиком — без поимённого учёта плит.
-        </p>
       </header>
 
       {ok && stone && (
@@ -160,9 +162,7 @@ export default async function PriemkaPage({
 
       {edited && (
         <Alert variant="success" title="Партия обновлена" className="mb-6">
-          Изменения сохранены
-          {changeN ? ` (полей: ${changeN})` : ""}. Запись в журнале
-          (корректировка).
+          {changeN ? `Изменено полей: ${changeN}` : null}
         </Alert>
       )}
 
