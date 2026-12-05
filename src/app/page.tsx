@@ -4,6 +4,7 @@
 // один Promise.all, роль-фильтр по Capabilities. Отложенный C-риск снят: строки
 // не грузим, только счётчики.
 
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { getCapabilities, getCurrentUser } from "@/lib/session";
@@ -19,8 +20,16 @@ import {
   loadLowStock,
   type LowStockItem,
 } from "@/lib/min-stock";
+import { getLocale } from "@/lib/i18n/server";
+import home from "@/i18n/home";
 
 export const dynamic = "force-dynamic";
+
+// Заголовок вкладки на языке интерфейса — образец для остальных страниц
+// (docs/i18n.md): `export const metadata` → `generateMetadata` + getLocale().
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: home[await getLocale()].metaTitle };
+}
 
 /** Роль-фильтрованные KPI. null = плитка скрыта для этой роли (или сбой count). */
 type Stats = {
@@ -106,10 +115,15 @@ type Tile = {
 };
 
 export default async function Home() {
-  const [caps, user] = await Promise.all([getCapabilities(), getCurrentUser()]);
+  const [caps, user, locale] = await Promise.all([
+    getCapabilities(),
+    getCurrentUser(),
+    getLocale(),
+  ]);
   // ТЗ №20 L (§13.2) — главная партнёра — каталог (без складских разделов).
   if (user?.role === "PARTNER") redirect("/katalog");
-  const sections = visibleNavItems(caps);
+  const m = home[locale];
+  const sections = visibleNavItems(caps, locale);
   // ТЗ №20 C — блок «Заканчивается»: владелец и зав. складом (canSetMinStock).
   // Сбой расчёта не роняет главную — блок просто не показывается.
   const [stats, lowStock] = await Promise.all([
@@ -124,12 +138,12 @@ export default async function Home() {
 
   const tiles: Tile[] = [];
   if (stats.batches != null)
-    tiles.push({ key: "batches", value: stats.batches, label: "Партии", href: "/poisk" });
+    tiles.push({ key: "batches", value: stats.batches, label: m.tileBatches, href: "/poisk" });
   if (stats.needsCheck != null)
     tiles.push({
       key: "needsCheck",
       value: stats.needsCheck,
-      label: "Требует проверки",
+      label: m.tileNeedsCheck,
       href: "/poisk",
       warning: true,
     });
@@ -137,14 +151,14 @@ export default async function Home() {
     tiles.push({
       key: "photos",
       value: stats.photosPending,
-      label: "Фото в очереди",
+      label: m.tilePhotos,
       href: "/fotozapros",
     });
   if (stats.reservations != null)
     tiles.push({
       key: "reservations",
       value: stats.reservations,
-      label: "Активные брони",
+      label: m.tileReservations,
       href: "/bron",
     });
 
@@ -175,7 +189,7 @@ export default async function Home() {
   return (
     <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
       <header className="mb-8">
-        <h1 className="text-display font-semibold text-ink">Главная</h1>
+        <h1 className="text-display font-semibold text-ink">{m.title}</h1>
       </header>
 
       {tiles.length > 0 && (
@@ -196,7 +210,7 @@ export default async function Home() {
                 <div className="flex items-start justify-between gap-2">
                   <span className="block text-xs font-medium text-ink-2">{t.label}</span>
                   {t.warning && t.value > 0 ? (
-                    <Badge variant="warning">проверить</Badge>
+                    <Badge variant="warning">{m.checkBadge}</Badge>
                   ) : null}
                 </div>
                 <span
@@ -216,19 +230,17 @@ export default async function Home() {
       {lowStock.length > 0 && (
         <Card className="mb-8">
           <div className="flex items-baseline justify-between gap-2">
-            <h2 className="text-base font-semibold text-ink">Заканчивается</h2>
-            <Badge variant="warning">пора заказывать</Badge>
+            <h2 className="text-base font-semibold text-ink">{m.lowStockTitle}</h2>
+            <Badge variant="warning">{m.lowStockBadge}</Badge>
           </div>
-          <p className="mt-1 text-sm text-ink-2">
-            Свободный остаток ниже порога (без броней, шоу-рума и образцов).
-          </p>
+          <p className="mt-1 text-sm text-ink-2">{m.lowStockHint}</p>
           <div className="onyx-table-wrap mt-3">
           <table className="onyx-table">
             <thead>
               <tr>
-                <th className="py-2 pl-3 pr-2 font-medium">Вид</th>
-                <th className="py-2 pr-2 text-right font-medium">Остаток</th>
-                <th className="py-2 pr-3 text-right font-medium">Порог</th>
+                <th className="py-2 pl-3 pr-2 font-medium">{m.colType}</th>
+                <th className="py-2 pr-2 text-right font-medium">{m.colRemainder}</th>
+                <th className="py-2 pr-3 text-right font-medium">{m.colThreshold}</th>
               </tr>
             </thead>
             <tbody>
@@ -243,11 +255,11 @@ export default async function Home() {
                     </Link>
                   </td>
                   <td className="tnum py-2 pr-2 text-right font-semibold text-warning">
-                    {formatStockQty(item.free, item.threshold.unit)}
+                    {formatStockQty(item.free, item.threshold.unit, locale)}
                   </td>
                   <td className="tnum py-2 pr-3 text-right text-ink-2">
-                    {formatThreshold(item.threshold)}
-                    {item.threshold.unit === "SLABS" ? " пл." : ""}
+                    {formatThreshold(item.threshold, locale)}
+                    {item.threshold.unit === "SLABS" ? ` ${m.slabsUnit}` : ""}
                   </td>
                 </tr>
               ))}

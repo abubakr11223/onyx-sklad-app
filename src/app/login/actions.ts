@@ -14,6 +14,7 @@ import {
 import { db } from "@/lib/db";
 import { verifyUserPassword } from "@/lib/password";
 import { normalizeEmail } from "@/lib/accounts";
+import { LOCALE_COOKIE, LOCALE_COOKIE_OPTIONS, userLocale } from "@/lib/i18n/locale";
 import {
   clearLoginFailures,
   isLoginBlocked,
@@ -147,7 +148,7 @@ export async function loginWithPassword(formData: FormData): Promise<void> {
 
   const user = await db.user.findFirst({
     where: { email, isActive: true },
-    select: { id: true, passwordHash: true, tokenVersion: true },
+    select: { id: true, passwordHash: true, tokenVersion: true, locale: true },
   });
   // Foydalanuvchi yo'q → DUMMY xesh ustida bitta verify yuritamiz (timing-oracle
   // himoyasi), so'ng generic xato. Bu «parol noto'g'ri» yo'li bilan vaqtni tenglashtiradi.
@@ -183,6 +184,8 @@ export async function loginWithPassword(formData: FormData): Promise<void> {
 
   const store = await cookies();
   store.set(SESSION_COOKIE, token, SESSION_COOKIE_OPTS);
+  // Язык из профиля: новое устройство сразу открывается на языке сотрудника.
+  store.set(LOCALE_COOKIE, userLocale(user), LOCALE_COOKIE_OPTIONS);
   redirect(next);
 }
 

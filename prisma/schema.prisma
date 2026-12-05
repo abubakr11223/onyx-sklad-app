@@ -278,6 +278,12 @@ enum PartnerType {
   CONTRACTOR // подрядчик
 }
 
+/// Язык интерфейса (docs/i18n.md). uz — узбекский, латиница.
+enum Locale {
+  ru
+  uz
+}
+
 /// TZ §6.8.5 — explicit request vs passive interest (looked, no order).
 enum LeadKind {
   REQUEST // «Запросить объём» form submit
@@ -649,6 +655,9 @@ model User {
   /// (его уведомляют заявки и интересы партнёра; null — все менеджеры).
   partnerType         PartnerType?
   partnerManagerId    String?
+  /// Язык интерфейса сотрудника: переключатель RU | UZ сохраняет выбор сюда,
+  /// при входе с нового устройства cookie onyx_lang ставится из этого поля.
+  locale              Locale   @default(ru)
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 

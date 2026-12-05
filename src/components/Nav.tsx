@@ -18,7 +18,10 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { logoutSession } from "@/app/login/actions";
 import { groupedNavItems, type NavItem } from "@/components/nav-items";
+import LanguageSwitch from "@/components/LanguageSwitch";
 import { roleLabel } from "@/lib/role-labels";
+import { useLocale } from "@/lib/i18n/client";
+import navDict from "@/i18n/nav";
 import type { Capabilities, Role } from "@/lib/permissions";
 
 const NAV_KEY = "onyx-nav";
@@ -45,7 +48,9 @@ export default function Nav({
   user?: { name: string; role: Role } | null;
 }) {
   const pathname = usePathname();
-  const groups = groupedNavItems(caps);
+  const locale = useLocale();
+  const t = navDict[locale];
+  const groups = groupedNavItems(caps, locale);
   const navRef = useRef<HTMLElement>(null);
 
   // ТЗ №21 А5: меню выше окна — прокручиваем его так, чтобы активный пункт
@@ -99,7 +104,7 @@ export default function Nav({
       {/* Логотип + роль */}
       <Link
         href="/"
-        title="Onyx — главная"
+        title={t.homeTitle}
         className="block px-5 pb-5 pt-6 nav-collapsed:px-0 nav-collapsed:text-center"
       >
         <span className="block text-2xl font-semibold leading-6 tracking-[0.08em] text-white">
@@ -108,13 +113,13 @@ export default function Nav({
         </span>
         {user && (
           <span className="mt-1 block text-xs text-side-text nav-collapsed:hidden">
-            {roleLabel(user.role)}
+            {roleLabel(user.role, locale)}
           </span>
         )}
       </Link>
 
       {/* Навигация по группам */}
-      <nav ref={navRef} aria-label="Основная навигация" className="flex-1 overflow-y-auto pb-2">
+      <nav ref={navRef} aria-label={t.mainNav} className="flex-1 overflow-y-auto pb-2">
         {groups.map((g, i) => (
           <div key={g.title} className={i === 0 ? "" : "mt-4"}>
             <p className="px-5 pb-1 text-[11px] font-medium uppercase tracking-[0.06em] text-side-muted nav-collapsed:sr-only">
@@ -125,7 +130,7 @@ export default function Nav({
         ))}
       </nav>
 
-      {/* Подвал: имя пользователя, «Выйти», свернуть меню. */}
+      {/* Подвал: имя пользователя, «Выйти», язык RU | UZ, свернуть меню. */}
       <div className="border-t border-onyx-800 px-3 py-3">
         {user ? (
           <div className="flex items-center gap-2 nav-collapsed:flex-col">
@@ -138,13 +143,13 @@ export default function Nav({
             <form action={logoutSession}>
               <button
                 type="submit"
-                title="Выйти"
+                title={t.logout}
                 className="flex h-9 items-center gap-2 rounded-field px-2 text-sm text-side-text transition-colors duration-150 hover:bg-onyx-900 hover:text-white"
               >
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                   <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
                 </svg>
-                <span className="nav-collapsed:sr-only">Выйти</span>
+                <span className="nav-collapsed:sr-only">{t.logout}</span>
               </button>
             </form>
           </div>
@@ -153,20 +158,22 @@ export default function Nav({
             href="/login"
             className="flex h-9 items-center justify-center rounded-field text-sm text-side-text transition-colors duration-150 hover:bg-onyx-900 hover:text-white"
           >
-            Войти
+            {t.login}
           </Link>
         )}
+        <LanguageSwitch tone="dark" className="mt-2 nav-collapsed:hidden" />
+        <LanguageSwitch tone="dark" vertical className="mt-2 hidden nav-collapsed:block" />
         <button
           type="button"
           onClick={toggleCollapsed}
-          title="Свернуть / развернуть меню"
-          aria-label="Свернуть или развернуть меню"
+          title={t.collapseTitle}
+          aria-label={t.collapseToggle}
           className="mt-1 flex h-9 w-full items-center gap-2 rounded-field px-2 text-sm text-side-muted transition-colors duration-150 hover:bg-onyx-900 hover:text-white nav-collapsed:justify-center"
         >
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="nav-collapsed:rotate-180">
             <path d="m11 17-5-5 5-5M18 17l-5-5 5-5" />
           </svg>
-          <span className="nav-collapsed:sr-only">Свернуть меню</span>
+          <span className="nav-collapsed:sr-only">{t.collapse}</span>
         </button>
       </div>
     </aside>
