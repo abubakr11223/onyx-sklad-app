@@ -87,12 +87,12 @@ function areaText(n: number | null): string {
   return n != null && n > 0 ? formatArea2(n) : "—";
 }
 
-/** «отгружено 2 шт, 3,50 м²» — только у частично выданной строки. */
+/** «отгружено 2 пл., 3,50 м²» — только у частично выданной строки. */
 function partialNote(l: ShipmentDocLine, locale: Locale): string | null {
   if (l.fullyShipped) return null;
   const d = waybill[locale].doc;
   const parts: string[] = [];
-  if (l.shippedSlabs > 0) parts.push(d.pcs(l.shippedSlabs));
+  if (l.shippedSlabs > 0) parts.push(d.slabs(l.shippedSlabs));
   if (l.shippedAreaM2 > 0) parts.push(d.area(formatArea2(l.shippedAreaM2)));
   return parts.length > 0 ? d.shippedPartly(parts.join(", ")) : null;
 }

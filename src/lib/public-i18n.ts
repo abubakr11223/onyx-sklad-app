@@ -240,7 +240,7 @@ const UZ: PublicDict = {
   kindBatch: "Partiya",
   kindPiece: "Singan / qoldiq",
   freeNow: "Bo‘sh",
-  slabsShort: "dona",
+  slabsShort: "plita",
   m2: "m²",
   leaveRequest: "Ariza qoldirish",
   leaveRequestHint: "Menejer qo‘ng‘iroq qilib, tosh, mavjudligi va narxi haqida aytib beradi.",

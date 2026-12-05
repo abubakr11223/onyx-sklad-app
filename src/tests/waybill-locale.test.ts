@@ -253,7 +253,7 @@ describe("buildWaybillView — весь документ на языке док�
     expect(v.lines[2].gabarit).toContain("qalinlik ko‘rsatilmagan");
     expect(v.lines[0].partial).toBeNull();
     expect(v.lines[2].partial).toBe("jo‘natildi: 1,25 m²");
-    expect(v.lines[3].partial).toBe("jo‘natildi: 1 dona, 0,50 m²");
+    expect(v.lines[3].partial).toBe("jo‘natildi: 1 plita, 0,50 m²");
 
     const own = ownStrings(v);
     expect(own.filter((s) => CYR.test(s))).toEqual([]);
@@ -274,7 +274,7 @@ describe("buildWaybillView — весь документ на языке док�
     expect(v.columns).toMatchObject({ name: "Наименование", qty: "Шт", area: "м²", note: "Примечание" });
     expect(v.total.label).toBe("Итого");
     expect(v.lines.map((l) => l.what)).toEqual(["S-1", "бой", "узор «Golden»", "объём из партии"]);
-    expect(v.lines[3].partial).toBe("отгружено 1 шт, 0,50 м²");
+    expect(v.lines[3].partial).toBe("отгружено 1 пл., 0,50 м²");
     expect(v.meta.find((m) => m.label === "Получение")?.value).toBe("Доставка на объект");
     expect(v.signatures.map((s) => s.who)).toEqual(["Отпустил", "Получил"]);
   });

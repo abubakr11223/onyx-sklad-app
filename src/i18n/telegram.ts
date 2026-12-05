@@ -177,6 +177,7 @@ const ru = {
   // ── Задача на отгрузку складчику ──
   shipmentKind: { SAMPLE: "ОБРАЗЕЦ", SHOWROOM: "ШОУ-РУМ", SALE: "Продажа" },
   shipmentOneUnit: "1 ед.",
+  shipmentOneSlab: "1 плита",
   shipmentSlabs: (n: number) => `${n} пл.`,
   shipmentArea: (m2: number) => `${m2} м²`,
   shipmentVolume: "объём",
@@ -425,7 +426,8 @@ const uz: typeof ru = {
   photoTaskReplyHint: "Fotoni shu xabarga javob (reply) qilib yuboring.",
 
   shipmentKind: { SAMPLE: "NAMUNA", SHOWROOM: "SHOURUM", SALE: "Sotuv" },
-  shipmentOneUnit: "1 dona",
+  shipmentOneUnit: "1 ta",
+  shipmentOneSlab: "1 plita",
   shipmentSlabs: (n: number) => `${n} plita`,
   shipmentArea: (m2: number) => `${m2} m²`,
   shipmentVolume: "hajm",
