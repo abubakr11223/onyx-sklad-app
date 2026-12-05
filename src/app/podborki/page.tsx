@@ -13,17 +13,22 @@ import { clientListScope } from "@/lib/clients";
 import { collectionPath, listCollections, COLLECTION_TITLE_MAX } from "@/lib/collections";
 import { formatTashkentDate } from "@/lib/datetime";
 import { createCollectionAction } from "./actions";
-import { COLLECTION_ERROR_RU, COLLECTION_OK_RU } from "./messages";
+import { collectionErrorText, collectionOkText } from "./messages";
 import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
 import Alert from "@/components/ui/Alert";
 import Button, { buttonClass } from "@/components/ui/Button";
 import { inputClass } from "@/components/ui/Field";
+import { getLocale } from "@/lib/i18n/server";
+import podborki from "@/i18n/podborki";
+import common from "@/i18n/common";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = { title: "Подборки — Onyx" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: podborki[await getLocale()].metaList };
+}
 
 export default async function CollectionsPage({
   searchParams,
@@ -38,9 +43,13 @@ export default async function CollectionsPage({
       </main>
     );
   }
+  const locale = await getLocale();
+  const t = podborki[locale];
+  const c = common[locale];
   const sp = await searchParams;
   const actorId = await currentActorId();
   const onlyOpen = sp.status !== "all";
+  const okText = sp.ok ? collectionOkText(sp.ok, locale) : null;
   const [rows, clients] = await Promise.all([
     listCollections(db, { caps, actorId, onlyOpen }),
     db.client.findMany({
@@ -55,80 +64,81 @@ export default async function CollectionsPage({
     <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
       <header className="mb-4">
         <h1 className="text-display font-semibold text-ink">
-          {caps.canSeeAllCollections ? "Подборки" : "Мои подборки"}
+          {caps.canSeeAllCollections ? t.titleAll : t.titleMine}
         </h1>
         <p className="mt-1 text-sm text-ink-2">
-          Камни добавляются кнопкой «В подборку» в{" "}
+          {t.hintBefore}{" "}
           <Link href="/katalog" className="font-semibold text-gold-deep underline">
-            каталоге
+            {t.hintLink}
           </Link>
-          .
+          {t.hintAfter}
         </p>
       </header>
 
-      {sp.ok && COLLECTION_OK_RU[sp.ok] && (
+      {okText && (
         <Alert variant="success" className="mb-4">
-          {COLLECTION_OK_RU[sp.ok]}
+          {okText}
         </Alert>
       )}
       {sp.err && (
         <Alert variant="danger" className="mb-4">
-          {COLLECTION_ERROR_RU[sp.err] ?? "Не удалось выполнить действие."}
+          {collectionErrorText(sp.err, locale) ?? t.errFallback}
         </Alert>
       )}
 
       <Card className="mb-4">
-        <h2 className="text-base font-semibold text-ink">Новая подборка</h2>
+        <h2 className="text-base font-semibold text-ink">{t.newTitle}</h2>
         <form action={createCollectionAction} className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
           <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-            Название <span className="sr-only">(обязательно)</span>
+            {t.name} <span className="sr-only">{t.required}</span>
             <input
               name="title"
               required
               maxLength={COLLECTION_TITLE_MAX}
-              placeholder="Кухня для Азиза"
+              placeholder={t.namePh}
               className={inputClass}
             />
           </label>
           <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-            Клиент (необязательно)
+            {t.clientOptional}
             <select name="clientId" defaultValue="" className={inputClass}>
-              <option value="">— без клиента —</option>
-              {clients.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} · {c.phone}
+              <option value="">{t.noClient}</option>
+              {clients.map((cl) => (
+                <option key={cl.id} value={cl.id}>
+                  {cl.name} · {cl.phone}
                 </option>
               ))}
             </select>
           </label>
-          <Button type="submit">Создать подборку</Button>
+          <Button type="submit">{t.create}</Button>
         </form>
       </Card>
 
       <Tabs
         className="mb-3"
+        label={c.tabs}
         items={[
-          { href: "/podborki", label: "Открытые", active: onlyOpen },
-          { href: "/podborki?status=all", label: "Все", active: !onlyOpen },
+          { href: "/podborki", label: t.tabOpen, active: onlyOpen },
+          { href: "/podborki?status=all", label: c.all, active: !onlyOpen },
         ]}
       />
 
       {rows.length === 0 ? (
-        <EmptyState title="Подборок пока нет.">
-          Создайте первую выше или нажмите «В подборку» в каталоге.
+        <EmptyState title={t.emptyTitle}>
+          {t.emptyBody}
         </EmptyState>
       ) : (
         <div className="onyx-table-wrap">
           <table className="onyx-table">
             <thead>
               <tr>
-                <th className="py-2 pl-3 font-medium">Подборка</th>
-                <th className="py-2 pl-3 font-medium">Клиент</th>
-                {caps.canSeeAllCollections && <th className="py-2 pl-3 font-medium">Менеджер</th>}
-                <th className="py-2 pl-3 text-right font-medium">Камней</th>
-                <th className="py-2 pl-3 text-right font-medium">Нравится</th>
-                <th className="py-2 pl-3 font-medium">Создана</th>
-                <th className="py-2 px-3 font-medium">Ссылка</th>
+                <th className="py-2 pl-3 font-medium">{t.colCollection}</th>
+                <th className="py-2 pl-3 font-medium">{c.client}</th>
+                {caps.canSeeAllCollections && <th className="py-2 pl-3 font-medium">{c.manager}</th>}
+                <th className="py-2 pl-3 text-right font-medium">{t.colStones}</th>
+                <th className="py-2 pl-3 text-right font-medium">{t.colLikes}</th>
+                <th className="py-2 pl-3 font-medium">{t.colCreated}</th>
+                <th className="py-2 px-3 font-medium">{t.colLink}</th>
               </tr>
             </thead>
             <tbody>
@@ -140,7 +150,7 @@ export default async function CollectionsPage({
                     </Link>
                     {r.closedAt && (
                       <Badge className="ml-2" variant="neutral">
-                        закрыта
+                        {t.closedBadge}
                       </Badge>
                     )}
                   </td>
@@ -159,7 +169,7 @@ export default async function CollectionsPage({
                   <td className="tnum py-2 pl-3 text-ink-2">{formatTashkentDate(r.createdAt)}</td>
                   <td className="py-2 px-3">
                     <Link href={collectionPath(r.code)} className={buttonClass("ghost", "sm")}>
-                      Открыть
+                      {t.open}
                     </Link>
                   </td>
                 </tr>

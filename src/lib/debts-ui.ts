@@ -3,6 +3,8 @@
 
 import type { CurrencyMoney, DebtListItem } from "@/lib/debts";
 import { isDebtOverdue } from "@/lib/debts";
+import type { Locale } from "@/lib/i18n/locale";
+import dolzhniki from "@/i18n/dolzhniki";
 
 export const DEBT_PAGE_SIZE = 30;
 
@@ -36,15 +38,25 @@ const USD_FMT = new Intl.NumberFormat("ru-RU", {
   minimumFractionDigits: 0,
 });
 
-/** Format a money amount for UI. Amount is a decimal string (never float math). */
+/** Знак минуса (U+2212) — перед всей суммой, и перед «$» тоже: «−$1 384». */
+export const MONEY_MINUS = "−";
+
+/**
+ * Format a money amount for UI. Amount is a decimal string (never float math).
+ * Отрицательная сумма («Собрано» за вычетом возвратов) — минус ПЕРЕД знаком
+ * валюты: «−$1 384», «−1 384 сум» (раньше выходило «$-1 384»).
+ */
 export function formatDebtMoney(
   amount: string,
   currency: "UZS" | "USD",
+  locale: Locale = "ru",
 ): string {
   const n = Number(amount);
   if (!Number.isFinite(n)) return amount;
-  if (currency === "USD") return `$${USD_FMT.format(n)}`;
-  return `${UZS_FMT.format(n)} сум`;
+  const sign = n < 0 ? MONEY_MINUS : "";
+  const abs = Math.abs(n);
+  if (currency === "USD") return `${sign}$${USD_FMT.format(abs)}`;
+  return `${sign}${UZS_FMT.format(abs)} ${dolzhniki[locale].money.som}`;
 }
 
 /**
@@ -53,11 +65,12 @@ export function formatDebtMoney(
  */
 export function formatCurrencySummaryLine(
   rows: ReadonlyArray<CurrencyMoney>,
+  locale: Locale = "ru",
 ): string | null {
   const parts: string[] = [];
   for (const r of rows) {
     if (r.count <= 0) continue;
-    parts.push(formatDebtMoney(r.amount, r.currency));
+    parts.push(formatDebtMoney(r.amount, r.currency, locale));
   }
   return parts.length > 0 ? parts.join("  ·  ") : null;
 }
@@ -74,21 +87,29 @@ export function isOverdueAtBoundary(
 }
 
 /** What was bought — from DebtListItem.sale (no re-entry). */
-export function formatDebtPurchase(sale: DebtListItem["sale"]): string {
+export function formatDebtPurchase(
+  sale: DebtListItem["sale"],
+  locale: Locale = "ru",
+): string {
+  const p = dolzhniki[locale].purchase;
   const type = sale.targetType;
   const qty: string[] = [];
   if (sale.qtySlabs != null && sale.qtySlabs > 0) {
-    qty.push(`${sale.qtySlabs} плит`);
+    qty.push(p.slabs(sale.qtySlabs));
   }
   if (sale.qtyAreaM2 != null && sale.qtyAreaM2 !== "0") {
-    qty.push(`${sale.qtyAreaM2} м²`);
+    qty.push(p.area(sale.qtyAreaM2));
   }
   const vol = qty.length > 0 ? qty.join(" / ") : null;
-  if (type === "SLAB") return vol ? `Плита · ${vol}` : "Плита";
-  if (type === "PIECE") return vol ? `Бой/остаток · ${vol}` : "Бой/остаток";
-  if (type === "BATCH_VOLUME") return vol ? `Объём партии · ${vol}` : "Объём партии";
-  if (type === "WHOLE_BATCH") return vol ? `Партия целиком · ${vol}` : "Партия целиком";
-  if (type === "PATTERN_VOLUME") return vol ? `Узор · ${vol}` : "Узор";
+  if (
+    type === "SLAB" ||
+    type === "PIECE" ||
+    type === "BATCH_VOLUME" ||
+    type === "WHOLE_BATCH" ||
+    type === "PATTERN_VOLUME"
+  ) {
+    return vol ? `${p[type]} · ${vol}` : p[type];
+  }
   return vol ?? type;
 }
 
@@ -192,13 +213,10 @@ export type RevenueByMethodRow = {
  */
 export function formatRevenueByMethod(
   rows: readonly RevenueByMethodRow[],
-): Array<{ methodRu: string; line: string }> {
-  const METHOD_RU: Record<PaymentMethodKey, string> = {
-    CASH: "Наличные",
-    CARD: "Карта",
-    TRANSFER: "Перечисление",
-    CREDIT: "В долг",
-  };
+  locale: Locale = "ru",
+): Array<{ methodRu: string; label: string; line: string }> {
+  const METHOD_RU: Record<PaymentMethodKey, string> = dolzhniki.ru.payMethod;
+  const METHOD: Record<PaymentMethodKey, string> = dolzhniki[locale].payMethod;
   const byMethod = new Map<PaymentMethodKey, RevenueByMethodRow[]>();
   for (const r of rows) {
     if (r.count <= 0) continue;
@@ -206,14 +224,15 @@ export function formatRevenueByMethod(
     list.push(r);
     byMethod.set(r.method, list);
   }
-  const out: Array<{ methodRu: string; line: string }> = [];
+  const out: Array<{ methodRu: string; label: string; line: string }> = [];
   for (const m of ["CASH", "CARD", "TRANSFER", "CREDIT"] as PaymentMethodKey[]) {
     const list = byMethod.get(m);
     if (!list || list.length === 0) continue;
     const line = list
-      .map((r) => formatDebtMoney(r.amount, r.currency))
+      .map((r) => formatDebtMoney(r.amount, r.currency, locale))
       .join("  ·  ");
-    out.push({ methodRu: METHOD_RU[m], line });
+    // methodRu — русская подпись (ключ строки), label — на языке интерфейса.
+    out.push({ methodRu: METHOD_RU[m], label: METHOD[m], line });
   }
   return out;
 }

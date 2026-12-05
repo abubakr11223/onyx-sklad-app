@@ -15,6 +15,8 @@ import {
   formatTashkentDateTime,
   todayTashkentISO,
 } from "@/lib/datetime";
+import type { Locale } from "@/lib/i18n/locale";
+import otgruzki from "@/i18n/otgruzki";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -131,16 +133,20 @@ export function deriveShipmentStatus(
 }
 
 export function shipmentStatusLabelRu(s: DerivedShipmentStatus): string {
-  switch (s) {
-    case "OPEN":
-      return "К отгрузке";
-    case "PARTIAL":
-      return "Отгружено частично";
-    case "DONE":
-      return "Отгружено";
-    case "CANCELLED":
-      return "Отменено";
-  }
+  return shipmentStatusLabel(s, "ru");
+}
+
+/** Подпись статуса задачи на языке интерфейса (src/i18n/otgruzki.ts). */
+export function shipmentStatusLabel(
+  s: DerivedShipmentStatus,
+  locale: Locale = "ru",
+): string {
+  return otgruzki[locale].status[s];
+}
+
+/** Габарит «120×60×2 см» → «… sm» на узбекском (единица — из dimensions). */
+function gabaritLoc(g: string, locale: Locale): string {
+  return locale === "uz" ? g.replace(/ см$/, " sm") : g;
 }
 
 /**
@@ -839,7 +845,11 @@ type ShipmentListRow = Prisma.ShipmentGetPayload<{
   select: typeof shipmentListSelect;
 }>;
 
-function mapShipmentListRow(r: ShipmentListRow): ShipmentListItem {
+function mapShipmentListRow(
+  r: ShipmentListRow,
+  locale: Locale = "ru",
+): ShipmentListItem {
+  const t = otgruzki[locale];
   const lines = r.lines.map((l) => ({
     targetType: l.targetType,
     qtyOrderedSlabs: l.qtyOrderedSlabs,
@@ -862,7 +872,7 @@ function mapShipmentListRow(r: ShipmentListRow): ShipmentListItem {
   if (sale?.slab) {
     stoneLabel = `${sale.slab.stoneType.name} — ${sale.slab.label}`;
   } else if (sale?.piece) {
-    const k = sale.piece.kind === "BROKEN" ? "бой" : "остаток";
+    const k = sale.piece.kind === "BROKEN" ? t.unitBroken : t.unitRemainder;
     stoneLabel = `${sale.piece.stoneType.name} — ${k}`;
   } else if (sale?.batch) {
     // ТЗ №19 C1 — «Травертин Классик · ТЕСТ светлый 2см», а не «— объём».
@@ -872,18 +882,18 @@ function mapShipmentListRow(r: ShipmentListRow): ShipmentListItem {
     stoneLabel =
       pats.length === 1
         ? `${sale.batch.stoneType.name} · ${pats[0]}`
-        : `${sale.batch.stoneType.name} — объём`;
+        : `${sale.batch.stoneType.name} — ${t.unitVolume}`;
   } else if (sample?.slab) {
     stoneLabel = `${sample.slab.stoneType.name} — ${sample.slab.label}`;
   } else if (sample?.piece) {
-    const k = sample.piece.kind === "BROKEN" ? "бой" : "остаток";
+    const k = sample.piece.kind === "BROKEN" ? t.unitBroken : t.unitRemainder;
     stoneLabel = `${sample.piece.stoneType.name} — ${k}`;
   } else if (sample?.batch) {
-    stoneLabel = `${sample.batch.stoneType.name} — объём (образец)`;
+    stoneLabel = `${sample.batch.stoneType.name} — ${t.unitVolumeSample}`;
   } else if (line0?.slab) {
     stoneLabel = `${line0.slab.stoneType.name} — ${line0.slab.label}`;
   } else if (line0?.piece) {
-    const k = line0.piece.kind === "BROKEN" ? "бой" : "остаток";
+    const k = line0.piece.kind === "BROKEN" ? t.unitBroken : t.unitRemainder;
     stoneLabel = `${line0.piece.stoneType.name} — ${k}`;
   }
   // ТЗ №15 §3.1 «размеры (см)». Берём с СТРОКИ отгрузки — это ровно та
@@ -902,12 +912,12 @@ function mapShipmentListRow(r: ShipmentListRow): ShipmentListItem {
           thicknessToNumber(line0.piece.thicknessMm),
         )
       : line0
-        ? volumeLineGabarit(line0)
+        ? volumeLineGabarit(line0, locale)
         : null;
   return {
     id: r.id,
     status,
-    statusLabel: shipmentStatusLabelRu(status),
+    statusLabel: shipmentStatusLabel(status, locale),
     kind: r.kind,
     isSample: r.kind === "SAMPLE",
     isShowroom: r.kind === "SHOWROOM",
@@ -917,7 +927,7 @@ function mapShipmentListRow(r: ShipmentListRow): ShipmentListItem {
     managerName: r.manager.name,
     clientName:
       r.kind === "SHOWROOM"
-        ? "Шоу-рум"
+        ? t.kindShowroom
         : (r.client?.name ??
           sample?.client?.name ??
           sale?.customerName ??
@@ -930,7 +940,7 @@ function mapShipmentListRow(r: ShipmentListRow): ShipmentListItem {
     stoneLabel,
     // formatGabarit отдаёт «—», когда длина/ширина не заданы: в списке это
     // шум, поэтому приводим к null и не рисуем строку вовсе.
-    gabarit: gabarit && gabarit !== "—" ? gabarit : null,
+    gabarit: gabarit && gabarit !== "—" ? gabaritLoc(gabarit, locale) : null,
     note: r.note ?? null,
     isUrgent: r.isUrgent === true,
     plannedAt: r.plannedAt ?? null,
@@ -955,7 +965,7 @@ function mapShipmentListRow(r: ShipmentListRow): ShipmentListItem {
     lineId: line0?.id ?? "",
     targetType: line0?.targetType ?? "SLAB",
     lines: r.lines.map((l, i) => {
-      const g = volumeLineGabarit(l);
+      const g = volumeLineGabarit(l, locale);
       return {
         id: l.id,
         patternLabel:
@@ -980,15 +990,19 @@ type GabaritSrc = {
 } | null;
 
 /** ТЗ №19 C1 — формат объёмной строки: узора, иначе однородной партии. */
-function volumeLineGabarit(l: { batchPattern: GabaritSrc; batch: GabaritSrc }): string | null {
+function volumeLineGabarit(
+  l: { batchPattern: GabaritSrc; batch: GabaritSrc },
+  locale: Locale = "ru",
+): string | null {
   const src = l.batchPattern?.lengthMm != null ? l.batchPattern : l.batch;
   if (!src || src.lengthMm == null || src.widthMm == null) return null;
   const thick =
     thicknessToNumber(l.batchPattern?.thicknessMm ?? null) ??
     thicknessToNumber(l.batch?.thicknessMm ?? null);
-  const g = formatGabarit(src.lengthMm, src.widthMm, thick);
+  const g = gabaritLoc(formatGabarit(src.lengthMm, src.widthMm, thick), locale);
   // ТЗ №22 B4 — узор приняли без толщины.
-  return thick == null && l.batchPattern ? `${g} · ${THICKNESS_UNKNOWN_LABEL}` : g;
+  const unknown = locale === "ru" ? THICKNESS_UNKNOWN_LABEL : otgruzki[locale].thicknessUnknown;
+  return thick == null && l.batchPattern ? `${g} · ${unknown}` : g;
 }
 
 /**
@@ -1033,11 +1047,14 @@ export function isPlanOverdue(
 }
 
 /** «Заберут: 05.11, 10:00 · самовывоз» (null — даты нет). */
-export function formatShipmentPlan(s: {
-  plannedAt: Date | null;
-  plannedHasTime: boolean;
-  deliveryMode: "PICKUP" | "DELIVERY" | null;
-}): string | null {
+export function formatShipmentPlan(
+  s: {
+    plannedAt: Date | null;
+    plannedHasTime: boolean;
+    deliveryMode: "PICKUP" | "DELIVERY" | null;
+  },
+  locale: Locale = "ru",
+): string | null {
   if (!s.plannedAt && !s.deliveryMode) return null;
   const parts: string[] = [];
   if (s.plannedAt) {
@@ -1047,7 +1064,10 @@ export function formatShipmentPlan(s: {
         : formatTashkentDate(s.plannedAt),
     );
   }
-  if (s.deliveryMode) parts.push(s.deliveryMode === "PICKUP" ? "самовывоз" : "доставка на объект");
+  if (s.deliveryMode) {
+    const t = otgruzki[locale];
+    parts.push(s.deliveryMode === "PICKUP" ? t.modePickup : t.modeDelivery);
+  }
   return parts.join(" · ");
 }
 
@@ -1062,6 +1082,8 @@ export async function listShipments(
     take?: number;
     /** ТЗ №15 §3.2 — поиск/фильтр архива и очереди. */
     filters?: ShipmentFilters;
+    /** Язык подписей (статус, «бой/остаток», способ отгрузки). */
+    locale?: Locale;
   },
 ): Promise<ShipmentListItem[]> {
   const take = Math.min(MAX_SHIPMENTS_PAGE, args.take ?? MAX_SHIPMENTS_PAGE);
@@ -1079,7 +1101,7 @@ export async function listShipments(
     select: shipmentListSelect,
   });
 
-  return rows.map(mapShipmentListRow);
+  return rows.map((r) => mapShipmentListRow(r, args.locale));
 }
 
 // ───────────── W3-T5: keyset-страницы для /otgruzki (очередь + архив) ─────────────
@@ -1183,6 +1205,8 @@ export async function listShipmentsPage(
     filters?: ShipmentFilters;
     cursor?: string | null;
     pageSize?: number;
+    /** Язык подписей (статус, «бой/остаток», способ отгрузки). */
+    locale?: Locale;
   },
 ): Promise<{ items: ShipmentListItem[]; nextCursor: string | null }> {
   const pageSize = Math.min(
@@ -1218,7 +1242,7 @@ export async function listShipmentsPage(
       take: MAX_SHIPMENTS_PAGE,
       select: shipmentListSelect,
     });
-    return { items: rows.map(mapShipmentListRow), nextCursor: null };
+    return { items: rows.map((r) => mapShipmentListRow(r, args.locale)), nextCursor: null };
   }
 
   const rows = await database.shipment.findMany({
@@ -1239,7 +1263,7 @@ export async function listShipmentsPage(
         })
       : null;
 
-  return { items: page.map(mapShipmentListRow), nextCursor };
+  return { items: page.map((r) => mapShipmentListRow(r, args.locale)), nextCursor };
 }
 
 // ───────────────────── ТЗ №15 §8.3 — накладная отгрузки ─────────────────────
