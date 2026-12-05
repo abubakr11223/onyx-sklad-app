@@ -289,6 +289,11 @@ export interface PieceInput {
   areaM2: number | null;
   block: string;
   landmark: string;
+  /**
+   * Чертёж куска (SVG data-URI): контур по фото + измеренные стороны. Только
+   * данные куска — на расчёт остатка (§3) не влияет. Нет → null.
+   */
+  drawingUrl?: string | null;
 }
 
 /** Сырая строка формы (одна строка «кусок» на странице /razbit). */
@@ -525,7 +530,8 @@ async function createSlabPieces(
         boundingWidthMm: p.boundingWidthMm,
         thicknessMm: p.thicknessMm,
         areaM2: p.areaM2 === null ? null : String(p.areaM2),
-        // drawingUrl остаётся пустым — фото/AI-чертёж придут позже (TZ §5.5).
+        // Чертёж по фото из «Разбить» (TZ §5.5); без фото — null.
+        drawingUrl: p.drawingUrl ?? null,
         block: p.block,
         landmark: p.landmark,
         createdById: byUserId,
@@ -1135,7 +1141,7 @@ export async function registerDirectPiecesMany(
           boundingWidthMm: p.boundingWidthMm,
           thicknessMm: p.thicknessMm ?? attr.defaultThicknessMm,
           areaM2: pp.areaM2 === null ? null : String(pp.areaM2),
-          drawingUrl: params.drawingUrl ?? null,
+          drawingUrl: p.drawingUrl ?? params.drawingUrl ?? null,
           block: p.block,
           landmark: p.landmark,
           createdById: params.byUserId,

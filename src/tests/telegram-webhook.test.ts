@@ -12,7 +12,6 @@ import {
   MAX_IMAGE_DOCUMENT_BYTES,
   type WebhookDeps,
 } from "@/lib/telegram-webhook";
-import { decodeShapeDraft } from "@/lib/singan";
 
 // ── Mock deps ──
 const findMany = vi.fn();
@@ -32,9 +31,6 @@ const pdFindFirst = vi.fn();
 // SK-4b: magic-link imzolovchisi mock'i.
 const tarUpsert = vi.fn(); // onboarding — заявка на доступ (upsert)
 const signMagicLinkToken = vi.fn();
-// §5.5b (singan tosh) mock'lari.
-const downloadPhotoBase64 = vi.fn();
-const analyzeShape = vi.fn();
 
 // W9-D — default claim always "claimed" so existing tests keep processing.
 const claimTelegramUpdate = vi.fn(
@@ -77,9 +73,6 @@ function makeDeps(overrides?: Partial<WebhookDeps>): WebhookDeps {
     sendMessage: (...a: unknown[]) => callMock(sendMessage, ...a),
     signMagicLinkToken: (...a: unknown[]) => callMock(signMagicLinkToken, ...a),
     appBaseUrl: "https://onyx.test",
-    downloadPhotoBase64: (...a: unknown[]) =>
-      callMock(downloadPhotoBase64, ...a),
-    analyzeShape: (...a: unknown[]) => callMock(analyzeShape, ...a),
     separateSlabWithPhoto: (...a: unknown[]) =>
       callMock(separateSlabWithPhotoMock, ...a),
     claimTelegramUpdate: (id: number) => claimTelegramUpdate(id),
@@ -115,23 +108,11 @@ beforeEach(() => {
   pdFindFirst.mockResolvedValue(null);
   signMagicLinkToken.mockReset();
   signMagicLinkToken.mockResolvedValue("SIGNED_TOKEN");
-  downloadPhotoBase64.mockReset();
-  analyzeShape.mockReset();
-  downloadPhotoBase64.mockResolvedValue({ base64: "QUJD", mediaType: "image/jpeg" });
-  analyzeShape.mockResolvedValue({ sideCount: 4, vertices: QUAD });
   claimTelegramUpdate.mockReset();
   claimTelegramUpdate.mockResolvedValue("claimed");
   releaseTelegramUpdate.mockReset();
   releaseTelegramUpdate.mockResolvedValue(true);
 });
-
-// §5.5b — mock AI qaytaradigan standart polygon.
-const QUAD = [
-  { x: 0, y: 0 },
-  { x: 1, y: 0 },
-  { x: 1, y: 1 },
-  { x: 0, y: 1 },
-];
 
 // ── Update yasovchilar ──
 function startUpdate(chatId = 555): TgUpdate {
@@ -1094,9 +1075,11 @@ describe("получение фото (TG-B2)", () => {
   });
 });
 
-// ── §5.5b — singan tosh (rasm + «singan» izohi → AI-shakl → havola) ──
-describe("singan tosh oqimi (§5.5b)", () => {
-  it("rasm + «singan» izohi → yuklab olish, AI, /singan?d= havolasi; ESKI foto-oqim CHAQIRILMAYDI", async () => {
+// ── Бой камня: фото/контур/замеры только в панели («Разбить») ──
+// Бот больше не обводит контур: на подпись «бой»/«singan» и /singan — одна
+// строка со ссылкой на /razbit. Фотозапрос при этом не трогается.
+describe("бой камня — ссылка на «Разбить» вместо ИИ в боте", () => {
+  it("фото + «singan» → одна строка со ссылкой /razbit; фотозапрос НЕ трогается", async () => {
     userFindFirst.mockResolvedValue({ id: "w1", role: "WAREHOUSE" });
 
     await handleUpdate(
@@ -1108,124 +1091,53 @@ describe("singan tosh oqimi (§5.5b)", () => {
       makeDeps(),
     );
 
-    // Eng KATTA (oxirgi) file_id yuklab olinadi, AI chaqiriladi.
-    expect(downloadPhotoBase64).toHaveBeenCalledTimes(1);
-    expect(downloadPhotoBase64).toHaveBeenCalledWith("large_id");
-    expect(analyzeShape).toHaveBeenCalledTimes(1);
-    expect(analyzeShape).toHaveBeenCalledWith("QUJD", "image/jpeg");
-
-    // Havola yuborildi va draft ROUND-TRIP dekodlanadi (vertices + file_id).
     expect(sendMessage).toHaveBeenCalledTimes(1);
     const text = sendMessage.mock.calls[0][1] as string;
-    expect(text).toContain("https://onyx.test/singan?d=");
-    expect(text).toContain("4 стороны");
-    const encoded = text.split("/singan?d=")[1].trim();
-    expect(decodeShapeDraft(encoded)).toEqual({
-      vertices: QUAD,
-      fileId: "large_id",
-    });
+    expect(text).toBe("Бой камня записывается в панели: https://onyx.test/razbit");
 
-    // PhotoRequest oqimi umuman ishlamadi (marshrutlash to'g'ri).
+    // Маршрутизация прежняя: фото с такой подписью не уходит в фотозапрос.
     expect(prFindFirst).not.toHaveBeenCalled();
     expect(prFindMany).not.toHaveBeenCalled();
     expect(photoCreate).not.toHaveBeenCalled();
+    expect(separateSlabWithPhotoMock).not.toHaveBeenCalled();
   });
 
-  it("«Бой» (kirill, katta harf) izohi ham singan oqimiga tushadi", async () => {
-    userFindFirst.mockResolvedValue({ id: "w1", role: "WAREHOUSE" });
-
+  it("«Бой» (кириллица, заглавная) — та же ссылка", async () => {
     await handleUpdate(
       photoUpdate({ chatId: 999, caption: "Бой камня" }),
       makeDeps(),
     );
 
-    expect(analyzeShape).toHaveBeenCalledTimes(1);
-    expect(sendMessage.mock.calls[0][1]).toContain("/singan?d=");
-  });
-
-  it("AI null (ishlamadi) → halol xabar (/razbit), havola YO'Q", async () => {
-    userFindFirst.mockResolvedValue({ id: "w1", role: "WAREHOUSE" });
-    analyzeShape.mockResolvedValue(null);
-
-    await handleUpdate(photoUpdate({ chatId: 999, caption: "singan" }), makeDeps());
-
     expect(sendMessage).toHaveBeenCalledTimes(1);
-    expect(sendMessage.mock.calls[0][1]).toContain("/razbit");
-    expect(sendMessage.mock.calls[0][1]).not.toContain("?d=");
+    expect(sendMessage.mock.calls[0][1]).toContain("https://onyx.test/razbit");
+    expect(separateSlabWithPhotoMock).not.toHaveBeenCalled();
   });
 
-  it("rasm yuklab olinmadi (null) → xabar, AI CHAQIRILMAYDI", async () => {
-    userFindFirst.mockResolvedValue({ id: "w1", role: "WAREHOUSE" });
-    downloadPhotoBase64.mockResolvedValue(null);
-
-    await handleUpdate(photoUpdate({ chatId: 999, caption: "singan" }), makeDeps());
-
-    expect(analyzeShape).not.toHaveBeenCalled();
-    expect(sendMessage).toHaveBeenCalledTimes(1);
-    expect(sendMessage.mock.calls[0][1]).toContain("Не удалось загрузить");
-  });
-
-  it("ro'yxatda yo'q yuboruvchi → «ro'yxatda yo'q», yuklab olish YO'Q", async () => {
-    userFindFirst.mockResolvedValue(null);
-
-    await handleUpdate(photoUpdate({ chatId: 999, caption: "singan" }), makeDeps());
-
-    expect(downloadPhotoBase64).not.toHaveBeenCalled();
-    expect(analyzeShape).not.toHaveBeenCalled();
-    expect(sendMessage.mock.calls[0][1]).toContain("нет в списке");
-  });
-
-  it("D3 — MANAGER (sklad emas) → «faqat sklad», yuklab olish/AI YO'Q", async () => {
-    userFindFirst.mockResolvedValue({ id: "m1", role: "MANAGER" });
-
-    await handleUpdate(photoUpdate({ chatId: 999, caption: "singan" }), makeDeps());
-
-    expect(downloadPhotoBase64).not.toHaveBeenCalled();
-    expect(analyzeShape).not.toHaveBeenCalled();
-    expect(sendMessage).toHaveBeenCalledTimes(1);
-    expect(sendMessage.mock.calls[0][1]).toContain("складчик");
-    expect(sendMessage.mock.calls[0][1]).not.toContain("?d=");
-  });
-
-  it("D3 — noma'lum rol (deny-by-default) → «faqat sklad», AI YO'Q", async () => {
-    userFindFirst.mockResolvedValue({ id: "x1", role: "GARBAGE" });
-
-    await handleUpdate(photoUpdate({ chatId: 999, caption: "бой" }), makeDeps());
-
-    expect(downloadPhotoBase64).not.toHaveBeenCalled();
-    expect(analyzeShape).not.toHaveBeenCalled();
-    expect(sendMessage.mock.calls[0][1]).toContain("складчик");
-  });
-
-  it("appBaseUrl bo'sh → buzuq havola O'RNIGA aniq xabar, AI ham chaqirilmaydi", async () => {
-    userFindFirst.mockResolvedValue({ id: "w1", role: "WAREHOUSE" });
-
+  it("appBaseUrl пуст → строка без битой ссылки (раздел «Разбить»)", async () => {
     await handleUpdate(
       photoUpdate({ chatId: 999, caption: "singan" }),
       makeDeps({ appBaseUrl: "" }),
     );
 
-    expect(analyzeShape).not.toHaveBeenCalled();
     expect(sendMessage).toHaveBeenCalledTimes(1);
-    expect(sendMessage.mock.calls[0][1]).not.toContain("?d=");
-    expect(sendMessage.mock.calls[0][1]).toContain("не удалось подготовить ссылку");
+    expect(sendMessage.mock.calls[0][1]).toBe(
+      "Бой камня записывается в панели, раздел «Разбить».",
+    );
   });
 
-  it("izohsiz rasm → ESKI PhotoRequest oqimi o'zgarishsiz (AI tegmaydi)", async () => {
+  it("фото без подписи → фотозапрос как раньше (без изменений)", async () => {
     userFindFirst.mockResolvedValue({ id: "w1", role: "WAREHOUSE" });
     prFindMany.mockResolvedValue([PENDING_REQUEST]);
     userFindUnique.mockResolvedValue({ telegramId: "12345" });
 
     await handleUpdate(photoUpdate({ chatId: 999 }), makeDeps());
 
-    expect(downloadPhotoBase64).not.toHaveBeenCalled();
-    expect(analyzeShape).not.toHaveBeenCalled();
     expect(separateSlabWithPhotoMock).toHaveBeenCalledTimes(1);
     expect(photoCreate).not.toHaveBeenCalled();
     expect(sendMessage.mock.calls[0][1]).toContain("сохранено");
   });
 
-  it("boshqa izohli rasm («chiroyli tosh») ham eski oqimda qoladi", async () => {
+  it("фото с другой подписью («chiroyli tosh») → тоже фотозапрос", async () => {
     userFindFirst.mockResolvedValue({ id: "w1", role: "WAREHOUSE" });
     prFindMany.mockResolvedValue([PENDING_REQUEST]);
     userFindUnique.mockResolvedValue({ telegramId: "12345" });
@@ -1235,29 +1147,25 @@ describe("singan tosh oqimi (§5.5b)", () => {
       makeDeps(),
     );
 
-    expect(analyzeShape).not.toHaveBeenCalled();
     expect(separateSlabWithPhotoMock).toHaveBeenCalledTimes(1);
     expect(photoCreate).not.toHaveBeenCalled();
   });
 
-  it("/singan matn buyrug'i (rasmsiz) → yo'riqnoma xabari", async () => {
+  it("/singan и /singan@BotName → ссылка на /razbit; /singanfoo — не команда", async () => {
     await handleUpdate(loginUpdate(999, "/singan"), makeDeps());
-
     expect(sendMessage).toHaveBeenCalledTimes(1);
-    expect(sendMessage.mock.calls[0][1]).toContain("бой");
-    expect(downloadPhotoBase64).not.toHaveBeenCalled();
-  });
+    expect(sendMessage.mock.calls[0][1]).toContain("https://onyx.test/razbit");
 
-  it("/singan@BotName ham yo'riqnoma beradi; /singanfoo — buyruq emas (yo'riqnoma)", async () => {
+    sendMessage.mockClear();
     await handleUpdate(loginUpdate(999, "/singan@OnyxSkladBot"), makeDeps());
-    expect(sendMessage).toHaveBeenCalledTimes(1);
-    expect(sendMessage.mock.calls[0][1]).toContain("бой");
+    expect(sendMessage.mock.calls[0][1]).toContain("https://onyx.test/razbit");
 
     sendMessage.mockClear();
     await handleUpdate(loginUpdate(999, "/singanfoo"), makeDeps());
-    // /singan deb qabul qilinmaydi; jim emas — umumiy yo'riqnoma.
+    // Не команда /singan; не молчим — общая подсказка (без /singan в ней).
     expect(sendMessage).toHaveBeenCalledTimes(1);
-    expect(sendMessage.mock.calls[0][1]).toMatch(/Onyx bot|фото|\/start/i);
+    expect(sendMessage.mock.calls[0][1]).toMatch(/Onyx bot/);
+    expect(sendMessage.mock.calls[0][1]).not.toContain("/singan");
   });
 });
 

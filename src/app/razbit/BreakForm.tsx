@@ -1,11 +1,15 @@
 "use client";
 
-// Форма «Разбить камень» (TZ §5.6, §6.4) — складчик с телефона:
-// крупные поля, минимум текста, шаг подтверждения перед записью.
-// C-batch: разметка переведена на бренд-дизайн-систему (Button/Field/Card/Alert).
-// Поведение, имена полей, порядок строк и контракт валидации НЕ менялись.
+// Форма «Разбить камень» (TZ §5.5, §5.6, §6.4) — складчик с телефона.
+// Один поток: партия или плита → куски (фото → контур → стороны, или просто
+// размеры) → причина → подтверждение. «Бой по фото» из Telegram влился сюда.
+//
+// CRIT-02 (ТЗ №4): все поля CONTROLLED — при ошибке сервера введённое и
+// снятые фото НЕ слетают. Двойная отправка: кнопка блокируется на время
+// записи, а сервер держит квитанцию mutationId (break-receipt.ts).
 
 import {
+  startTransition,
   useActionState,
   useRef,
   useState,
@@ -17,7 +21,9 @@ import {
   breakLeftoverItems,
   breakRenderedKeys,
 } from "./break-form-errors";
+import PiecePhoto, { EMPTY_PHOTO, type PiecePhotoValue } from "./PiecePhoto";
 import { BREAK_CAUSES } from "@/lib/breaking";
+import { serializeOutline } from "@/lib/piece-outline";
 import SegmentedControl from "@/components/ui/SegmentedControl";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
@@ -73,7 +79,8 @@ const initialState: BreakFormState = { errors: {} };
 
 /** Значения одной строки-куска (CRIT-02: controlled, чтобы не слетали при ошибке). */
 interface PieceVals {
-  kind: string;
+  kind: "BROKEN" | "OFFCUT";
+  /** Стороны вручную («118, 64, 95») — только для непрямоугольного без фото. */
   sides: string;
   len: string;
   width: string;
@@ -81,8 +88,9 @@ interface PieceVals {
   area: string;
   block: string;
   landmark: string;
-  /** false → show «Стороны» (непрямоугольный). */
+  /** false → кусок непрямоугольный: площадь вводится, стороны — вручную. */
   isRect: boolean;
+  photo: PiecePhotoValue;
 }
 const emptyPiece = (): PieceVals => ({
   kind: "BROKEN",
@@ -94,17 +102,45 @@ const emptyPiece = (): PieceVals => ({
   block: "",
   landmark: "",
   isRect: true,
+  photo: EMPTY_PHOTO,
 });
 
-/** Звёздочка «обязательное поле». */
-function Req() {
-  return <span className="text-carnelian">*</span>;
+/** Площадь прямоугольника из длины×ширины (см → м²), иначе null. */
+function rectArea(len: string, width: string): string | null {
+  const L = Number(len.replace(",", "."));
+  const W = Number(width.replace(",", "."));
+  if (Number.isFinite(L) && L > 0 && Number.isFinite(W) && W > 0) {
+    return areaM2FromCm(L, W).toFixed(3).replace(".", ",");
+  }
+  return null;
 }
 
-/** Кросс-полевая ошибка (не привязана к одному input — напр. pieces). */
-function CrossError({ msg }: { msg?: string }) {
-  if (!msg) return null;
-  return <p className="text-sm font-medium text-carnelian">{msg}</p>;
+/** Что уходит на сервер в pSides: стороны контура, ручные стороны или пусто. */
+function sidesForSubmit(row: PieceVals): string {
+  if (row.photo.outline) return row.photo.sides.map((s) => s.trim()).join(", ");
+  return row.isRect ? "" : row.sides;
+}
+
+/**
+ * Один логический бой = один mutationId. Минтуется на монтирование формы и
+ * не меняется от неудачной проверки: повтор после исправления — тот же бой.
+ * Новый id — только после успеха (страница перемонтирует форму по ?r=).
+ */
+function newMutationId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+/** Звёздочка «обязательное поле» для текстовых полей (без HTML required:
+ *  проверку делает сервер, ошибки рисуются на полях). */
+function Req() {
+  return <span className="text-carnelian">*</span>;
 }
 
 function groupBy<T>(items: T[], key: (item: T) => string): Map<string, T[]> {
@@ -123,26 +159,23 @@ export default function BreakForm({
   batches,
   blocks = [],
   before,
-  aside,
 }: {
   slabs: SlabOption[];
   batches: BatchOption[];
   blocks?: BlockOption[];
-  /** Содержимое над формой в левой колонке (фильтр, баннеры) — вне <form>. */
+  /** Содержимое над формой (баннер успеха, фильтр) — вне <form>. */
   before?: ReactNode;
-  /** Правая колонка на широком экране (≥1280px) — над сводкой. */
-  aside?: ReactNode;
 }) {
   const [state, formAction, pending] = useActionState(submitBreak, initialState);
-  const [mode, setMode] = useState<"slab" | "direct">("slab");
+  // Обычный случай на складе — бой из партии; выделенная плита — реже.
+  const [mode, setMode] = useState<"slab" | "direct">("direct");
   const [soldPart, setSoldPart] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [rowIds, setRowIds] = useState<number[]>([0]);
   const nextRowId = useRef(1);
+  const [mutationId] = useState(newMutationId);
   const e = state.errors;
 
-  // CRIT-02 (ТЗ №4): все поля CONTROLLED (значения в state) — при ошибке
-  // валидации данные НЕ слетают (как в IntakeForm, паттерн ТЗ №2 BUG-01).
   const [batchId, setBatchId] = useState("");
   const [batchPatternId, setBatchPatternId] = useState("");
   const [slabId, setSlabId] = useState("");
@@ -150,6 +183,10 @@ export default function BreakForm({
   const [rows, setRows] = useState<Record<number, PieceVals>>({
     0: emptyPiece(),
   });
+
+  const updateRow = (id: number, patch: (prev: PieceVals) => PieceVals) =>
+    setRows((m) => ({ ...m, [id]: patch(m[id] ?? emptyPiece()) }));
+
   // ТЗ №19 B3 — выбор узора/партии подставляет толщину во все куски
   // (поле остаётся редактируемым: кусок может быть другой толщины).
   const fillThickness = (t: number | null) => {
@@ -162,51 +199,45 @@ export default function BreakForm({
     );
   };
   const setPiece =
-    (id: number, key: keyof PieceVals) =>
-    (ev: ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
-      setRows((m) => {
-        const prev = { ...(m[id] ?? emptyPiece()), [key]: ev.target.value };
+    (id: number, key: "sides" | "len" | "width" | "thickness" | "area") =>
+    (ev: ChangeEvent<HTMLInputElement>) =>
+      updateRow(id, (prev) => {
+        const next = { ...prev, [key]: ev.target.value };
         // ТЗ №13 §5.5: прямоугольник → площадь из L×W (см → м²), read-only.
-        if (prev.isRect && (key === "len" || key === "width")) {
-          const L = Number(prev.len.replace(",", "."));
-          const W = Number(prev.width.replace(",", "."));
-          if (Number.isFinite(L) && L > 0 && Number.isFinite(W) && W > 0) {
-            prev.area = areaM2FromCm(L, W).toFixed(3).replace(".", ",");
-          }
+        if (next.isRect && (key === "len" || key === "width")) {
+          next.area = rectArea(next.len, next.width) ?? next.area;
         }
-        return { ...m, [id]: prev };
+        return next;
       });
-  /** ТЗ №17 §6 — селекты локации отдают значение, а не событие. */
-  const setPieceValue = (id: number, key: keyof PieceVals) => (value: string) =>
-    setRows((m) => ({ ...m, [id]: { ...(m[id] ?? emptyPiece()), [key]: value } }));
-
-  /** Смена блока обнуляет ориентир: тот же номер в другом блоке — другое место. */
-  const setPieceBlock = (id: number) => (value: string) =>
-    setRows((m) => ({
-      ...m,
-      [id]: { ...(m[id] ?? emptyPiece()), block: value, landmark: "" },
-    }));
 
   const setPieceRect = (id: number, isRect: boolean) =>
-    setRows((m) => {
-      const prev = { ...(m[id] ?? emptyPiece()), isRect };
-      if (isRect) {
-        prev.sides = "";
-        const L = Number(prev.len.replace(",", "."));
-        const W = Number(prev.width.replace(",", "."));
-        if (Number.isFinite(L) && L > 0 && Number.isFinite(W) && W > 0) {
-          prev.area = areaM2FromCm(L, W).toFixed(3).replace(".", ",");
-        }
-      }
-      return { ...m, [id]: prev };
+    updateRow(id, (prev) => ({
+      ...prev,
+      isRect,
+      sides: isRect ? "" : prev.sides,
+      area: isRect ? (rectArea(prev.len, prev.width) ?? prev.area) : prev.area,
+    }));
+
+  // Контур от ИИ = кусок непрямоугольный: площадь вводят сами (или пусто).
+  const setPiecePhoto = (id: number) => (photo: PiecePhotoValue) =>
+    updateRow(id, (prev) => {
+      const hadOutline = Boolean(prev.photo.outline);
+      const hasOutline = Boolean(photo.outline);
+      if (hasOutline === hadOutline) return { ...prev, photo };
+      return hasOutline
+        ? { ...prev, photo, isRect: false, sides: "" }
+        : {
+            ...prev,
+            photo,
+            isRect: true,
+            area: rectArea(prev.len, prev.width) ?? prev.area,
+          };
     });
+
   const selectedSlab = slabs.find((s) => s.id === slabId) ?? null;
 
-  // CRIT-01 (ТЗ №4): при ошибке валидации ВЫХОДИМ из шага подтверждения, чтобы
-  // ошибки полей стали видны (иначе submit «молча не проходит» — ошибки висят на
-  // скрытых сверху полях, а форма застряла на «Подтвердить»).
-  // Pattern: React "adjusting state when props/state change" — render paytida
-  // oldingi state bilan solishtirib setState (effect emas, cascading emas).
+  // CRIT-01 (ТЗ №4): при ошибке ВЫХОДИМ из шага подтверждения, чтобы ошибки
+  // полей стали видны. «Adjusting state when props change» — в рендере, не в effect.
   const [prevActionState, setPrevActionState] = useState(state);
   if (state !== prevActionState) {
     setPrevActionState(state);
@@ -236,7 +267,6 @@ export default function BreakForm({
       pieceRowCount: rowIds.length,
     }),
   );
-  // form is always in banner when ensureFormError set it (or domain form).
   const topMessages = [
     ...new Set([...(e.form ? [e.form] : []), ...leftovers]),
   ];
@@ -262,7 +292,18 @@ export default function BreakForm({
     <div className="xl:grid xl:grid-cols-[minmax(0,760px)_320px] xl:items-start xl:gap-6">
     <div className="min-w-0">
     {before}
-    <form action={formAction} className="flex flex-col gap-6">
+    <form
+      // Не `action={formAction}`: после action React 19 сбрасывает форму, и
+      // controlled <select> (партия, блок, причина) визуально слетали в
+      // «— выберите —» при ошибке проверки, а повтор уходил с пустыми полями.
+      // Ручной вызов в transition формы не сбрасывает (правило «не терять ввод»).
+      onSubmit={(ev) => {
+        ev.preventDefault();
+        const fd = new FormData(ev.currentTarget);
+        startTransition(() => formAction(fd));
+      }}
+      className="flex flex-col gap-6"
+    >
       {topMessages.length > 0 && (
         <Alert variant="danger" title="Проверьте данные">
           {topMessages.length === 1 ? (
@@ -277,41 +318,32 @@ export default function BreakForm({
         </Alert>
       )}
       <input type="hidden" name="mode" value={mode} />
+      <input type="hidden" name="mutationId" value={mutationId} />
 
       {/* ТЗ №7 §2 / #14 — общий компонент datalist сетки склада. */}
       <WarehouseGridDatalists blocks={blocks} />
 
       {/* ── Что разбиваем ── */}
       <Card>
-        <h2 className="mb-3 text-base font-semibold text-ink">Что разбиваем</h2>
         <SegmentedControl
           className="mb-4"
           label="Что разбиваем"
           value={mode}
           onChange={setMode}
           options={[
+            { value: "direct", label: "Из партии" },
             { value: "slab", label: "Плита" },
-            { value: "direct", label: "Бой в партии" },
           ]}
-          hint={
-            mode === "slab"
-              ? "Плита — разбить конкретную выделенную плиту (была выбрана под клиента)."
-              : "Бой в партии — разбить/списать плиту из общего количества партии (обычный случай на складе)."
-          }
         />
 
         {mode === "slab" ? (
           slabs.length === 0 ? (
-            <Alert variant="info" title="Поимённо выделенных плит нет">
-              Плита появляется здесь, когда её выделили из партии — по
-              фотозапросу клиента или при отправке в шоу-рум.{" "}
-              <strong>Чтобы разбить камень из общего склада, используйте «Бой
-              в партии»</strong> — там же есть отметка «списать целую плиту».
-              Выделять плиту ради того, чтобы сразу её разбить, не нужно.
-            </Alert>
+            <p className="text-sm text-ink-2">
+              Выделенных плит нет — выберите «Из партии».
+            </p>
           ) : (
             <>
-          <Field id="slabId" label={<>Плита <Req /></>} error={e.slabId}>
+          <Field id="slabId" label="Плита" required error={e.slabId}>
             <select
               id="slabId"
               name="slabId"
@@ -329,7 +361,7 @@ export default function BreakForm({
                   {group.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.label} — {formatLocation(s.block, s.landmark)}
-                      {s.reserved ? " · есть бронь — менеджер будет уведомлён" : ""}
+                      {s.reserved ? " · бронь" : ""}
                     </option>
                   ))}
                 </optgroup>
@@ -382,7 +414,7 @@ export default function BreakForm({
           )
         ) : (
           <div className="flex flex-col gap-4">
-            <Field id="batchId" label={<>Партия <Req /></>} error={e.batchId}>
+            <Field id="batchId" label="Партия" required error={e.batchId}>
               <select
                 id="batchId"
                 name="batchId"
@@ -414,7 +446,7 @@ export default function BreakForm({
             </Field>
             {/* ТЗ №19 B3 — смешанная партия: бой списывается из узора. */}
             {(selectedBatch?.patterns?.length ?? 0) > 0 && (
-              <Field id="batchPatternId" label={<>Узор <Req /></>} error={e.batchPatternId}>
+              <Field id="batchPatternId" label="Узор" required error={e.batchPatternId}>
                 <select
                   id="batchPatternId"
                   name="batchPatternId"
@@ -437,172 +469,174 @@ export default function BreakForm({
                 </select>
               </Field>
             )}
-            {/* fixes0809 BUG-A: §3 always −1 free slab per direct piece — no
-                optional checkbox (was a lie). Honest copy only. */}
-            <p className="rounded-field border border-line bg-stone-100 px-3 py-2 text-sm text-ink-2">
-              Каждый кусок списывает <strong>1 плиту</strong> из свободного
-              остатка партии. Чтобы разбить уже выделенную плиту —
-              режим «Плита».
-            </p>
+            {/* fixes0809 BUG-A: §3 — каждый прямой кусок всегда −1 свободная плита. */}
+            <p className="text-xs text-ink-2">Каждый кусок спишет 1 плиту из партии.</p>
           </div>
         )}
       </Card>
 
       {/* ── Куски ── */}
-      <Card>
-        <h2 className="mb-1 text-base font-semibold text-ink">Куски</h2>
-        <p className="mb-3 text-sm text-ink-2">
-          Обязательны длина и ширина — по ним камень находят в поиске по размеру.
-          Длина × ширина — габарит для поиска; стороны — только если кусок
-          непрямоугольный (для чертежа).
-        </p>
-        <div className="mb-3">
-          <CrossError msg={e.pieces} />
-        </div>
-        <div className="flex flex-col gap-4">
-          {rowIds.map((id, idx) => {
-            const row = rows[id] ?? emptyPiece();
-            const isRect = row.isRect !== false;
-            return (
-            <div key={id} className="rounded-card border border-line bg-marble p-3">
-              <div className="mb-2 flex items-center justify-between">
-                <span className="text-base font-semibold text-ink">Кусок {idx + 1}</span>
-                {rowIds.length > 1 && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => removeRow(id)}
-                    className="text-carnelian hover:bg-carnelian-bg"
-                  >
-                    Убрать
-                  </Button>
-                )}
-              </div>
-              <div className="flex flex-col gap-3">
-                <Field id={`pKind-${idx}`} label={<>Тип <Req /></>} error={e[`p-${idx}-kind`]}>
-                  <select
-                    id={`pKind-${idx}`}
-                    name="pKind"
-                    className={inputClass}
-                    value={row.kind}
-                    onChange={setPiece(id, "kind")}
-                    aria-invalid={e[`p-${idx}-kind`] ? true : undefined}
-                    aria-describedby={e[`p-${idx}-kind`] ? `pKind-${idx}-error` : undefined}
-                  >
-                    <option value="BROKEN">Бой</option>
-                    <option value="OFFCUT">Остаток</option>
-                  </select>
-                </Field>
-                <p className="text-xs text-ink-2">
-                  {row.kind === "OFFCUT"
-                    ? "Остаток — годный обрезок после распила."
-                    : "Бой — повреждённая/битая плита."}
-                </p>
-                <div className="grid grid-cols-2 gap-3">
-                  <Field
-                    id={`pBoundLen-${idx}`}
-                    name="pBoundLen"
-                    inputMode="numeric"
-                    label={<>Длина <Req /></>} suffix="см"
-                    placeholder="118"
-                    value={row.len}
-                    onChange={setPiece(id, "len")}
-                    error={e[`p-${idx}-boundingLengthMm`]}
-                  />
-                  <Field
-                    id={`pBoundWidth-${idx}`}
-                    name="pBoundWidth"
-                    inputMode="numeric"
-                    label={<>Ширина <Req /></>} suffix="см"
-                    placeholder="64"
-                    value={row.width}
-                    onChange={setPiece(id, "width")}
-                    error={e[`p-${idx}-boundingWidthMm`]}
-                  />
-                  <Field
-                    id={`pThickness-${idx}`}
-                    name="pThickness"
-                    inputMode="decimal"
-                    label="Толщина" suffix="см"
-                    placeholder="2 или 1,8"
-                    value={row.thickness}
-                    onChange={setPiece(id, "thickness")}
-                    error={e[`p-${idx}-thicknessMm`]}
-                  />
-                  <Field
-                    id={`pArea-${idx}`}
-                    name="pArea"
-                    inputMode="decimal"
-                    label={isRect ? "Площадь (авто)" : "Площадь"} suffix="м²"
-                    placeholder="0,6"
-                    value={row.area}
-                    onChange={setPiece(id, "area")}
-                    error={e[`p-${idx}-areaM2`]}
-                    readOnly={isRect}
-                  />
-                  {/* ТЗ №17 §6 — локация куска выбирается из карты склада:
-                      свободный ввод здесь плодил бы те же блоки-опечатки. */}
-                  <WarehouseLocationSelect
-                    blocks={blocks}
-                    index={idx}
-                    blockName="pBlock"
-                    landmarkName="pLandmark"
-                    block={row.block}
-                    landmark={row.landmark}
-                    onBlockChange={setPieceBlock(id)}
-                    onLandmarkChange={setPieceValue(id, "landmark")}
-                    blockError={e[`p-${idx}-block`]}
-                    landmarkError={e[`p-${idx}-landmark`]}
-                  />
-                </div>
-                <label className="flex min-h-11 items-center gap-3 text-sm text-ink">
-                  <input
-                    type="checkbox"
-                    checked={!isRect}
-                    onChange={(ev) => setPieceRect(id, !ev.target.checked)}
-                    className="h-5 w-5 accent-ink"
-                  />
-                  Кусок непрямоугольный (стороны для чертежа)
-                </label>
-                {!isRect && (
-                  <Field
-                    id={`pSides-${idx}`}
-                    name="pSides"
-                    inputMode="numeric"
-                    label="Стороны" suffix="см"
-                    placeholder="118, 64, 95"
-                    value={row.sides}
-                    onChange={setPiece(id, "sides")}
-                    error={e[`p-${idx}-sidesMm`]}
-                    hint="Минимум 3 числа через запятую. Для поиска всё равно нужны длина × ширина."
-                  />
-                )}
-                {isRect && <input type="hidden" name="pSides" value="" />}
-              </div>
+      {e.pieces && (
+        <p className="text-sm font-medium text-carnelian">{e.pieces}</p>
+      )}
+      {rowIds.map((id, idx) => {
+        const row = rows[id] ?? emptyPiece();
+        const hasOutline = Boolean(row.photo.outline);
+        return (
+          <Card key={id}>
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-base font-semibold text-ink">Кусок {idx + 1}</h2>
+              {rowIds.length > 1 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => removeRow(id)}
+                  className="text-carnelian hover:bg-carnelian-bg"
+                >
+                  Убрать
+                </Button>
+              )}
             </div>
-            );
-          })}
-        </div>
-        <Button
-          variant="secondary"
-          onClick={addRow}
-          className="mt-3 w-full border-dashed"
-        >
-          + Добавить кусок
-        </Button>
-      </Card>
 
-      {/* TZ §5.6 — причина (короткий список; AuditLog + экран успеха). */}
+            {/* Параллельные массивы: каждая строка шлёт все поля, даже пустые. */}
+            <input type="hidden" name="pKind" value={row.kind} />
+            <input type="hidden" name="pSides" value={sidesForSubmit(row)} />
+            <input type="hidden" name="pPhoto" value={row.photo.photoKey} />
+            <input
+              type="hidden"
+              name="pOutline"
+              value={row.photo.outline ? serializeOutline(row.photo.outline) : ""}
+            />
+
+            <div className="flex flex-col gap-4">
+              <PiecePhoto
+                index={idx}
+                value={row.photo}
+                onChange={setPiecePhoto(id)}
+                error={e[`p-${idx}-photo`]}
+                sidesError={hasOutline ? e[`p-${idx}-sidesMm`] : undefined}
+              />
+
+              <SegmentedControl
+                label={`Тип куска ${idx + 1}`}
+                value={row.kind}
+                onChange={(kind) => updateRow(id, (prev) => ({ ...prev, kind }))}
+                options={[
+                  { value: "BROKEN", label: "Бой" },
+                  { value: "OFFCUT", label: "Остаток" },
+                ]}
+              />
+              {e[`p-${idx}-kind`] && (
+                <p className="text-xs font-medium text-carnelian">{e[`p-${idx}-kind`]}</p>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <Field
+                  id={`pBoundLen-${idx}`}
+                  name="pBoundLen"
+                  inputMode="numeric"
+                  label={<>Длина <Req /></>}
+                  suffix="см"
+                  placeholder="118"
+                  value={row.len}
+                  onChange={setPiece(id, "len")}
+                  error={e[`p-${idx}-boundingLengthMm`]}
+                />
+                <Field
+                  id={`pBoundWidth-${idx}`}
+                  name="pBoundWidth"
+                  inputMode="numeric"
+                  label={<>Ширина <Req /></>}
+                  suffix="см"
+                  placeholder="64"
+                  value={row.width}
+                  onChange={setPiece(id, "width")}
+                  error={e[`p-${idx}-boundingWidthMm`]}
+                />
+                <Field
+                  id={`pThickness-${idx}`}
+                  name="pThickness"
+                  inputMode="decimal"
+                  label="Толщина"
+                  suffix="см"
+                  placeholder="2 или 1,8"
+                  value={row.thickness}
+                  onChange={setPiece(id, "thickness")}
+                  error={e[`p-${idx}-thicknessMm`]}
+                />
+                <Field
+                  id={`pArea-${idx}`}
+                  name="pArea"
+                  inputMode="decimal"
+                  label={row.isRect ? "Площадь (авто)" : "Площадь"}
+                  suffix="м²"
+                  placeholder="0,6"
+                  value={row.area}
+                  onChange={setPiece(id, "area")}
+                  error={e[`p-${idx}-areaM2`]}
+                  readOnly={row.isRect}
+                />
+                {/* ТЗ №17 §6 — локация куска только из карты склада. */}
+                <WarehouseLocationSelect
+                  blocks={blocks}
+                  index={idx}
+                  blockName="pBlock"
+                  landmarkName="pLandmark"
+                  block={row.block}
+                  landmark={row.landmark}
+                  onBlockChange={(value) =>
+                    // Смена блока обнуляет ориентир: тот же номер — другое место.
+                    updateRow(id, (prev) => ({ ...prev, block: value, landmark: "" }))
+                  }
+                  onLandmarkChange={(value) =>
+                    updateRow(id, (prev) => ({ ...prev, landmark: value }))
+                  }
+                  blockError={e[`p-${idx}-block`]}
+                  landmarkError={e[`p-${idx}-landmark`]}
+                />
+              </div>
+
+              {/* Без фото: непрямоугольный кусок — стороны вручную (тихая опция). */}
+              {!hasOutline && (
+                <>
+                  <label className="flex min-h-11 items-center gap-3 text-sm text-ink">
+                    <input
+                      type="checkbox"
+                      checked={!row.isRect}
+                      onChange={(ev) => setPieceRect(id, !ev.target.checked)}
+                      className="h-5 w-5 accent-ink"
+                    />
+                    Непрямоугольный
+                  </label>
+                  {!row.isRect && (
+                    <Field
+                      id={`pSides-${idx}`}
+                      inputMode="numeric"
+                      label="Стороны"
+                      suffix="см"
+                      placeholder="118, 64, 95"
+                      value={row.sides}
+                      onChange={setPiece(id, "sides")}
+                      error={e[`p-${idx}-sidesMm`]}
+                    />
+                  )}
+                </>
+              )}
+            </div>
+          </Card>
+        );
+      })}
+      <Button
+        variant="secondary"
+        onClick={addRow}
+        className="w-full border-dashed"
+      >
+        + Ещё кусок
+      </Button>
+
+      {/* TZ §5.6 — причина (AuditLog + экран успеха). */}
       <Card>
-        <h2 className="mb-1 text-base font-semibold text-ink">Причина</h2>
-        <p className="mb-3 text-sm text-ink-2">
-          Зачем разбили или распилили — для журнала. Один выбор.
-        </p>
-        <Field
-          id="breakCause"
-          label={<>Причина <Req /></>}
-          error={e.breakCause}
-        >
+        <Field id="breakCause" label="Причина" required error={e.breakCause}>
           <select
             id="breakCause"
             name="breakCause"
@@ -628,7 +662,7 @@ export default function BreakForm({
             <Field
               id="breakCauseNote"
               name="breakCauseNote"
-              label="Пояснение (необязательно)"
+              label="Пояснение"
               placeholder="кратко, до 80 символов"
             />
           </div>
@@ -647,13 +681,10 @@ export default function BreakForm({
               onChange={(ev) => setSoldPart(ev.target.checked)}
               className="h-6 w-6 accent-ink"
             />
-            Часть ушла клиенту / в изделие (распил)
+            Часть ушла клиенту (распил)
           </label>
           {soldPart && (
             <div className="mt-3 flex flex-col gap-4">
-              <p className="text-sm text-ink-2">
-                Факт попадёт в журнал. Продажу оформляет менеджер в разделе продаж.
-              </p>
               <Field
                 id="soldCustomerName"
                 name="soldCustomerName"
@@ -674,19 +705,17 @@ export default function BreakForm({
         </Card>
       )}
 
-      {/* Липкая нижняя панель — большой палец достаёт CTA на мобиле; на
-          десктопе (md:) возвращается в обычный поток. Реальный submit формы
-          (без JS) сохраняется — устойчивость к слабой сети. */}
+      {/* Липкая нижняя панель — CTA под большим пальцем на телефоне. */}
       <div
         className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 -mx-4 border-t border-line bg-marble px-4 py-3 md:static md:mx-0 md:border-0 md:bg-transparent md:p-0"
       >
         {confirming ? (
           <div className="flex flex-col gap-3">
-            <Alert variant="warning" title="Проверьте данные выше.">
+            <p className="text-sm font-medium text-ink">
               {mode === "slab"
-                ? "Плита будет переведена в «Бой / остаток» — вернуть её обратно нельзя."
-                : "Бой будет записан в партию и спишется из её остатка."}
-            </Alert>
+                ? "Плита уйдёт в бой — вернуть нельзя. Записать?"
+                : "Бой спишется из партии. Записать?"}
+            </p>
             <div className="flex gap-2">
               <Button
                 variant="secondary"
@@ -698,9 +727,9 @@ export default function BreakForm({
               <Button
                 type="submit"
                 pending={pending}
-                className="flex-1 md:flex-none"
+                className="min-h-14 flex-1 text-base md:min-h-9 md:flex-none md:text-sm"
               >
-                {pending ? "Запись…" : "Подтвердить"}
+                {pending ? "Запись…" : "Записать"}
               </Button>
             </div>
           </div>
@@ -708,7 +737,7 @@ export default function BreakForm({
           <Button
             type="button"
             onClick={() => setConfirming(true)}
-            className="w-full md:w-auto"
+            className="min-h-14 w-full text-base md:min-h-9 md:w-auto md:text-sm"
           >
             Продолжить
           </Button>
@@ -717,14 +746,13 @@ export default function BreakForm({
     </form>
     </div>
     <aside className="sticky top-6 hidden flex-col gap-4 xl:flex">
-      {aside}
       <Card>
         <h2 className="text-base font-semibold text-ink">Сводка</h2>
         <dl className="mt-3 flex flex-col gap-3 text-sm">
           <div>
             <dt className="text-xs font-medium text-ink-2">Что разбиваем</dt>
             <dd className="mt-0.5 text-ink">
-              {mode === "slab" ? "Плита" : "Бой в партии"}
+              {mode === "slab" ? "Плита" : "Из партии"}
               {summaryWhat ? (
                 <span className="block font-mono text-sm">{summaryWhat}</span>
               ) : (

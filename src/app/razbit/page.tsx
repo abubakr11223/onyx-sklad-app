@@ -1,17 +1,15 @@
-// «Разбить камень» (TZ §5.6, §6.4) — server component: загружает плиты
+// «Разбить камень» (TZ §5.5, §5.6, §6.4) — server component: загружает плиты
 // (AVAILABLE/RESERVED — переходы 3 и 6, data-model.md §2) и партии для
 // прямого боя, показывает уведомление о результате.
 //
-// W10-A: §6.4 narrates one journey (mark broken → photo → AI outline → measure).
-// Product keeps AI+photo in Telegram (product decision 2026-07-15); this page
-// is the manual/split door. We connect both doors in copy + links — no AI move
-// into web, no changes to breaking.ts arithmetic.
+// Одно место для боя: фото куска, контур от ИИ и замеры — прямо здесь
+// (BreakForm → PiecePhoto). Бывший «Бой по фото» (/singan, вход из Telegram)
+// влит сюда; /singan перенаправляет на эту страницу.
 //
 // Bounds (audit round2): slabs/batches capped with take+1; visible «N of M»
 // notice — never silent truncate. Optional ?q= narrows by stone type name.
 
 import type { Metadata } from "next";
-import Link from "next/link";
 import { db } from "@/lib/db";
 import { getCapabilities } from "@/lib/session";
 import { formatTashkentDate } from "@/lib/datetime";
@@ -26,7 +24,6 @@ import {
 } from "@/lib/catalog-bounds";
 import NoAccess from "@/components/NoAccess";
 import Alert from "@/components/ui/Alert";
-import Card from "@/components/ui/Card";
 import Field from "@/components/ui/Field";
 import Button from "@/components/ui/Button";
 import BreakForm, { type BatchOption, type SlabOption } from "./BreakForm";
@@ -43,7 +40,6 @@ import {
   patternsOfBatch,
 } from "@/lib/pattern-stock";
 import { sortBlockOptions, sortLandmarks } from "@/lib/warehouse-grid";
-import { DisclosureChevron, summaryClass } from "@/components/ui/Icons";
 
 export const metadata: Metadata = {
   title: "Разбить камень — Onyx",
@@ -59,9 +55,9 @@ function first(v: string | string[] | undefined): string | undefined {
 }
 
 const OK_TEXT: Record<string, string> = {
-  break: "Плита переведена в бой / остаток",
-  split: "Распил записан: плита разделена на части",
-  direct: "Бой записан в партию",
+  break: "Плита записана в бой",
+  split: "Распил записан",
+  direct: "Бой записан",
 };
 
 export default async function RazbitPage({
@@ -223,6 +219,8 @@ export default async function RazbitPage({
   const label = first(sp.label);
   const causeLabel = first(sp.cause);
   const reserveCancelled = first(sp.reserveCancelled) === "1";
+  const photoWarn = first(sp.photoWarn) === "1";
+  const formKey = first(sp.r) ?? "new";
 
   const showSlabNotice = isCapNoticeVisible(
     slabsCap.truncated,
@@ -235,84 +233,26 @@ export default async function RazbitPage({
     batchesCap.shown,
   );
 
-  // W10-A — two doors for §6.4 (photo+AI stays in Telegram; form below = manual).
-  // ТЗ №20 §8: на телефоне/планшете — сверху страницы; на широком экране
-  // (≥1280px) — в правой колонке над сводкой формы.
-  const twoWaysTitle = "Два пути";
-  const twoWaysList = (
-        <ol className="mt-3 list-decimal space-y-3 pl-5 text-sm text-ink">
-          <li>
-            <span className="font-semibold text-ink">
-              Бой с фото и чертежом ИИ
-            </span>
-            <p className="mt-1">
-              1) Откройте Telegram-бот Onyx. 2) Отправьте{" "}
-              <strong>фото</strong> битого камня и в подписи (caption) напишите{" "}
-              <strong>«бой»</strong> (или «singan»). 3) Бот пришлёт ссылку — на
-              странице «Бой по фото» введите размеры сторон по чертежу. ИИ только
-              обводит контур; рулеткой измеряете вы.
-            </p>
-            <p className="mt-2">
-              <Link
-                href="/singan"
-                className="font-semibold text-honey-ink underline"
-              >
-                Открыть «Бой по фото»
-              </Link>
-              <span className="text-ink-2">
-                {" "}
-                — без ссылки из бота форма размеров не откроется; страница
-                напомнит шаги.
-              </span>
-            </p>
-          </li>
-          <li>
-            <span className="font-semibold text-ink">
-              Вручную: плита → бой / распил / бой в партию
-            </span>
-            <p className="mt-1">
-              Форма ниже — без ИИ: выбрать плиту или партию, ввести габариты
-              кусков. Подходит, когда фото не нужно или бот недоступен.
-            </p>
-          </li>
-        </ol>
-  );
-  const twoWays = (
-      <Card className="border-honey">
-        <h2 className="text-base font-semibold text-ink">{twoWaysTitle}</h2>
-        {twoWaysList}
-      </Card>
-  );
-
   return (
     <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:max-w-[1104px] xl:p-8">
-      <header className="mb-6">
-        <h1 className="text-display font-semibold text-ink">
-          Разбить камень
-        </h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Бой или распил: система всегда отражает реальное состояние склада.
-        </p>
+      <header className="mb-4 md:mb-6">
+        <h1 className="text-display font-semibold text-ink">Разбить камень</h1>
       </header>
 
-      {/* Телефон/планшет: подсказка свёрнута — форма видна сразу (ТЗ №20 §9). */}
-      <details className="mb-6 rounded-card border border-honey bg-marble p-4 xl:hidden">
-        <summary className={`${summaryClass} min-h-6 text-base font-semibold text-ink`}>
-          {twoWaysTitle}
-          <DisclosureChevron />
-        </summary>
-        {twoWaysList}
-      </details>
-
       <BreakForm
+        // Новый бой — новая форма (и новый mutationId): ?r= меняется на каждый успех.
+        key={formKey}
         slabs={slabs}
         batches={batches}
         blocks={blocks}
-        aside={twoWays}
         before={
           <>
       {ok && okText && (
-        <Alert variant="success" title={okText} className="mb-6">
+        <Alert
+          variant={photoWarn ? "warning" : "success"}
+          title={okText}
+          className="mb-6"
+        >
           <p>
             {label && `${label} — `}
             {pieceCount && `кусков: ${pieceCount}`}
@@ -327,14 +267,11 @@ export default async function RazbitPage({
               Бронь на плиту снята — менеджер увидит в журнале.
             </p>
           )}
-          <p className="mt-2 text-sm text-ink-2">
-            Нужен чертёж по фото? Отправьте фото куска в бот с подписью «бой» —
-            откроется{" "}
-            <Link href="/singan" className="font-semibold text-honey-ink underline">
-              Бой по фото
-            </Link>
-            .
-          </p>
+          {photoWarn && (
+            <p className="mt-1 font-medium">
+              Фото не сохранилось — добавьте его в карточке камня.
+            </p>
+          )}
         </Alert>
       )}
 
@@ -348,7 +285,7 @@ export default async function RazbitPage({
           <Field
             id="q"
             name="q"
-            label="Фильтр по виду камня"
+            label="Вид камня"
             defaultValue={q}
             placeholder="например Травертин"
           />
