@@ -21,6 +21,7 @@ import { computeBatchVolumeHolds } from "@/lib/volume-holds";
 import { areaForSlabs, checkPatternAvailable, loadPatternStock } from "@/lib/pattern-stock";
 import type { Locale } from "@/lib/i18n/locale";
 import salesLabels from "@/i18n/sales-labels";
+import { formatTashkentDate, todayTashkentISO } from "@/lib/datetime";
 
 // ─────────────────────────── Konstantalar / xatolar ───────────────────────────
 
@@ -93,6 +94,59 @@ export function resolveReservationDays(
 /** expiresAt = now + days (ADR-003). */
 export function computeExpiresAt(now: Date, days: number): Date {
   return new Date(now.getTime() + days * DAY_MS);
+}
+
+// ───────────── Продление брони (даты — по Ташкенту, UTC+5 без DST) ─────────────
+
+const TASHKENT_OFFSET_MS = 5 * 60 * 60 * 1000;
+const YMD_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** «YYYY-MM-DD» — настоящая календарная дата (2026-02-31 → false). */
+export function isValidYmd(ymd: string): boolean {
+  if (!YMD_RE.test(ymd)) return false;
+  const t = Date.parse(`${ymd}T00:00:00Z`);
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === ymd;
+}
+
+/** YYYY-MM-DD + n календарных дней. */
+export function addDaysYmd(ymd: string, n: number): string {
+  return new Date(Date.parse(`${ymd}T00:00:00Z`) + n * DAY_MS)
+    .toISOString()
+    .slice(0, 10);
+}
+
+/**
+ * Самый поздний день брони: дата оформления + MAX_RESERVATION_DAYS (60) —
+ * тот же предел, что и у срока при оформлении (resolveReservationDays):
+ * продление не делает бронь «вечной».
+ */
+export function maxReservationExpiryYmd(createdAt: Date): string {
+  return todayTashkentISO(
+    new Date(createdAt.getTime() + MAX_RESERVATION_DAYS * DAY_MS),
+  );
+}
+
+/** Новый срок: выбранный день, то же время суток по Ташкенту, что у текущего срока. */
+export function expiresAtOnDay(current: Date, ymd: string): Date {
+  const timeOfDay = (current.getTime() + TASHKENT_OFFSET_MS) % DAY_MS;
+  return new Date(Date.parse(`${ymd}T00:00:00+05:00`) + timeOfDay);
+}
+
+/**
+ * Поле «Продлить до» на /bron: min — следующий день после текущего срока,
+ * max — предел 60 дней, по умолчанию — текущий срок + reservationDays
+ * (не дальше max). null — продлевать уже некуда.
+ */
+export function extendDatePicker(
+  r: { expiresAt: Date; createdAt: Date },
+  reservationDays: number,
+): { min: string; max: string; defaultValue: string } | null {
+  const current = todayTashkentISO(r.expiresAt);
+  const min = addDaysYmd(current, 1);
+  const max = maxReservationExpiryYmd(r.createdAt);
+  if (min > max) return null;
+  const want = addDaysYmd(current, reservationDays);
+  return { min, max, defaultValue: want > max ? max : want };
 }
 
 /** Partiya bo'yicha «hajm broni mumkinmi» qarori uchun oddiy kirish. */
@@ -625,6 +679,117 @@ export async function cancelReservation(
         },
       },
     });
+  });
+}
+
+/**
+ * Продление брони: тот же круг лиц, что у снятия (её менеджер или OWNER).
+ * Новый день `newDate` (YYYY-MM-DD) — позже текущего срока и не дальше
+ * 60 дней с оформления; время суток срока сохраняется. Истёкшую или
+ * закрытую бронь продлить нельзя. Запись — условный UPDATE (статус ACTIVE,
+ * срок прежний и ещё не наступил), поэтому гонка с sweep'ом или вторым
+ * продлением не пишет ничего. remindedExpiresAt сбрасывается — напоминание
+ * в Telegram придёт уже о новом сроке. AuditLog(RESERVE_EXTEND) в той же
+ * транзакции.
+ */
+export async function extendReservation(args: {
+  id: string;
+  byUserId: string;
+  newDate: string;
+  locale?: Locale;
+  now?: Date;
+}): Promise<{ expiresAt: Date }> {
+  const t = T(args.locale);
+  return db.$transaction(async (tx) => {
+    const reservation = await tx.reservation.findUnique({
+      where: { id: args.id },
+      select: {
+        id: true,
+        targetType: true,
+        slabId: true,
+        pieceId: true,
+        batchId: true,
+        managerId: true,
+        customerName: true,
+        status: true,
+        expiresAt: true,
+        createdAt: true,
+      },
+    });
+    if (!reservation) {
+      throw new ReservationError("NOT_FOUND", t.notFound);
+    }
+
+    const actor = await tx.user.findUnique({
+      where: { id: args.byUserId },
+      select: { id: true, role: true, isActive: true },
+    });
+    if (!actor || !actor.isActive) {
+      throw new ReservationError("FORBIDDEN", t.userNotFound);
+    }
+    if (!canManageReservation(actor, reservation)) {
+      throw new ReservationError("FORBIDDEN", t.extendForbidden);
+    }
+
+    const now = args.now ?? new Date();
+    if (reservation.status !== "ACTIVE" || reservation.expiresAt <= now) {
+      throw new ReservationError("NOT_ACTIVE", t.extendNotActive);
+    }
+
+    const ymd = args.newDate.trim();
+    if (!isValidYmd(ymd)) {
+      throw new ReservationError("VALIDATION", t.extendBadDate);
+    }
+    const expiresAt = expiresAtOnDay(reservation.expiresAt, ymd);
+    if (expiresAt <= reservation.expiresAt || expiresAt <= now) {
+      throw new ReservationError(
+        "VALIDATION",
+        t.extendNotLater(formatTashkentDate(reservation.expiresAt)),
+      );
+    }
+    const maxYmd = maxReservationExpiryYmd(reservation.createdAt);
+    if (ymd > maxYmd) {
+      throw new ReservationError(
+        "VALIDATION",
+        t.extendTooFar(maxYmd.split("-").reverse().join("."), MAX_RESERVATION_DAYS),
+      );
+    }
+
+    const updated = await tx.reservation.updateMany({
+      where: {
+        id: reservation.id,
+        status: "ACTIVE",
+        expiresAt: { equals: reservation.expiresAt, gt: now },
+      },
+      data: { expiresAt, remindedExpiresAt: null },
+    });
+    if (updated.count === 0) {
+      throw new ReservationError("NOT_ACTIVE", t.extendNotActive);
+    }
+
+    await tx.auditLog.create({
+      data: {
+        userId: actor.id,
+        action: "RESERVE_EXTEND",
+        entityType:
+          reservation.targetType === "SLAB"
+            ? "Slab"
+            : reservation.targetType === "PIECE"
+              ? "Piece"
+              : "Batch",
+        entityId:
+          reservation.slabId ?? reservation.pieceId ?? reservation.batchId ?? "",
+        payload: {
+          reservationId: reservation.id,
+          targetType: reservation.targetType,
+          customerName: reservation.customerName,
+          previousExpiresAt: reservation.expiresAt.toISOString(),
+          expiresAt: expiresAt.toISOString(),
+        },
+      },
+    });
+
+    return { expiresAt };
   });
 }
 

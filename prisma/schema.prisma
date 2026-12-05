@@ -102,6 +102,8 @@ enum AuditAction {
   RESERVE
   RESERVE_CANCEL
   RESERVE_EXPIRE
+  /// Менеджер/владелец продлил срок брони.
+  RESERVE_EXTEND
   SEPARATE_SLAB
   BREAK
   SPLIT
@@ -613,6 +615,9 @@ model Reservation {
   customerName    String // majburiy — «на всякий случай» brondan himoya
   customerContact String?
   expiresAt       DateTime // now + AppConfig.reservationDays (default 3 kun)
+  /// Срок, о котором менеджеру уже напомнили в Telegram (cron expire-reservations).
+  /// ≠ expiresAt (NULL или бронь продлили) → напомнить снова, уже о новом сроке.
+  remindedExpiresAt DateTime?
   status          ReservationStatus @default(ACTIVE)
   resolvedAt      DateTime?
   createdAt       DateTime          @default(now())

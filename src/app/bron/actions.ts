@@ -9,6 +9,7 @@ import { getCapabilities, currentActorId } from "@/lib/session";
 import {
   ReservationError,
   cancelReservation,
+  extendReservation,
   findReservationAlternatives,
   reserveBatchVolume,
   reserveUnit,
@@ -231,4 +232,40 @@ export async function cancelReservationAction(formData: FormData): Promise<void>
   // ТЗ №20 C — бронь снята, остаток вырос: снять пометку «мало», если выше порога.
   await checkMinStockSafe({ reservationIds: [id] });
   redirect("/bron?cancelled=1");
+}
+
+/**
+ * «Продлить» на /bron: новый день срока из date-picker. Права — как у снятия
+ * (canReserve на входе; в lib — только её менеджер или владелец).
+ */
+export async function extendReservationAction(formData: FormData): Promise<void> {
+  const locale = await getLocale();
+  const t = bronDict[locale];
+  if (!(await getCapabilities()).canReserve) {
+    redirect(`/bron?err=${encodeURIComponent(t.errNoAccess)}`);
+  }
+
+  const id = String(formData.get("reservationId") ?? "");
+  if (!id) redirect("/bron");
+
+  const managerId = await currentActorId();
+  if (!managerId) {
+    redirect(`/bron?err=${encodeURIComponent(t.errManager)}`);
+  }
+
+  let errMsg: string | null = null;
+  try {
+    await extendReservation({
+      id,
+      byUserId: managerId,
+      newDate: String(formData.get("newDate") ?? ""),
+      locale,
+    });
+  } catch (e) {
+    if (e instanceof ReservationError) errMsg = e.message;
+    else throw e;
+  }
+
+  if (errMsg) redirect(`/bron?err=${encodeURIComponent(errMsg)}`);
+  redirect("/bron?extended=1");
 }

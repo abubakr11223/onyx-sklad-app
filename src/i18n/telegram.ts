@@ -204,6 +204,12 @@ const ru = {
   debtTop: (n: number, currency: string) => `Топ-${n} (${currency}):`,
   debtNoDue: (n: number, totals: string) => `Без срока: ${n} — ${totals} (напоминаний по ним нет)`,
 
+  // ── Брони: истекают сегодня или завтра (менеджеру, cron expire-reservations) ──
+  resExpiringTitle: "Скоро истекают брони:",
+  resClient: (name: string) => `клиент ${name}`,
+  resUntil: (when: string) => `до ${when}`,
+  resFooter: "Продлить или снять:",
+
   // ── Заявки и интерес партнёра ──
   partnerNoStone: "камень не указан",
   partnerViewing: (who: string, stone: string) => `Интерес партнёра: ${who} смотрит ${stone}`,
@@ -452,6 +458,11 @@ const uz: typeof ru = {
   debtSum: (totals: string) => `Summa: ${totals}`,
   debtTop: (n: number, currency: string) => `Top-${n} (${currency}):`,
   debtNoDue: (n: number, totals: string) => `Muddatsiz: ${n} — ${totals} (ular bo‘yicha eslatma yo‘q)`,
+
+  resExpiringTitle: "Bronlar muddati tugayapti:",
+  resClient: (name: string) => `mijoz ${name}`,
+  resUntil: (when: string) => `${when} gacha`,
+  resFooter: "Uzaytirish yoki olib tashlash:",
 
   partnerNoStone: "tosh ko‘rsatilmagan",
   partnerViewing: (who: string, stone: string) => `Hamkor qiziqishi: ${who} ko‘rmoqda — ${stone}`,

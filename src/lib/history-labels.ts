@@ -10,6 +10,7 @@
 
 import type { Locale } from "@/lib/i18n/locale";
 import istoriya from "@/i18n/istoriya";
+import { formatTashkentDate } from "@/lib/datetime";
 
 /** AuditAction (schema §1.10) → русская подпись действия. Строки — src/i18n/istoriya.ts. */
 export const ACTION_RU: Record<string, string> = istoriya.ru.action;
@@ -699,6 +700,14 @@ function fallbackTarget(row: HistoryRow, p: Rec, lk: HistoryLookups, L: Locale):
     : entityLabelRu(row.entityType, L);
 }
 
+/** RESERVE_EXTEND: «до 12.12.2026» — новый срок брони из payload. */
+function extendedToOf(p: Rec, L: Locale): string | null {
+  const iso = str(p.expiresAt);
+  if (!iso) return null;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : istoriya[L].extendedTo(formatTashkentDate(d));
+}
+
 /**
  * Содержание записи журнала (ТЗ №19 E2). Pure: payload + справочники.
  * Не бросает на любом payload — худший случай прежний «Партия #a1b2c3d4».
@@ -740,6 +749,7 @@ export function describeHistoryEntry(
     case "RESERVE":
     case "RESERVE_CANCEL":
     case "RESERVE_EXPIRE":
+    case "RESERVE_EXTEND":
     case "RETURN":
     case "RETURN_ACCEPT": {
       const { stoneName, unitLabel } = resolveUnit(row, p, lk, L);
@@ -758,6 +768,7 @@ export function describeHistoryEntry(
             partial ? t.partial : null,
             formatHistoryQty(num(p.qtySlabs), num(p.qtyAreaM2), locale),
             row.action === "RESERVE" && days ? t.days(days) : null,
+            row.action === "RESERVE_EXTEND" ? extendedToOf(p, locale) : null,
             debtCut ? t.debtCut(moneyRu(debtCut), cur) : null,
             cash ? t.cashRefund(moneyRu(cash), cur) : null,
             row.action === "RETURN" && pend ? t.pendingWarehouse(pend) : null,

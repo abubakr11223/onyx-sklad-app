@@ -176,6 +176,12 @@ const ru = {
     userNotFound: "Пользователь не найден",
     cancelForbidden: "Снять бронь может только её менеджер или владелец",
     notActive: "Бронь уже не активна — обновите страницу",
+    extendForbidden: "Продлить бронь может только её менеджер или владелец",
+    extendNotActive: "Бронь уже истекла или снята — продлить нельзя",
+    extendBadDate: "Укажите дату продления",
+    extendNotLater: (current: string) => `Новый срок должен быть позже текущего (${current})`,
+    extendTooFar: (last: string, max: number) =>
+      `Бронь держится не больше ${max} дней с оформления — самое позднее ${last}`,
   },
 
   // ── samples.ts ──
@@ -412,6 +418,12 @@ const uz: typeof ru = {
     userNotFound: "Foydalanuvchi topilmadi",
     cancelForbidden: "Bronni faqat uning menejeri yoki egasi bekor qila oladi",
     notActive: "Bron endi faol emas — sahifani yangilang",
+    extendForbidden: "Bronni faqat uning menejeri yoki egasi uzaytira oladi",
+    extendNotActive: "Bron muddati tugagan yoki olib tashlangan — uzaytirib bo‘lmaydi",
+    extendBadDate: "Uzaytirish sanasini kiriting",
+    extendNotLater: (current: string) => `Yangi muddat joriy muddatdan (${current}) keyin bo‘lishi kerak`,
+    extendTooFar: (last: string, max: number) =>
+      `Bron rasmiylashtirilgandan boshlab ${max} kundan ortiq turmaydi — eng kechi ${last}`,
   },
 
   sample: {
