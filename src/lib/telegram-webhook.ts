@@ -14,7 +14,6 @@ import type {
   TgReplyKeyboardMarkup,
   TgUpdate,
 } from "@/lib/telegram";
-import { encodeShapeDraft } from "@/lib/singan";
 import { capabilitiesFor, type Role } from "@/lib/permissions";
 import type { SeparateSlabInput } from "@/lib/slab-separation";
 import { normalizeStoneCode, type StoneCodeCard } from "@/lib/stone-code";
@@ -294,17 +293,6 @@ export interface WebhookDeps {
   signMagicLinkToken(userId: string, expiresAtMs: number): Promise<string>;
   // appBaseUrl — magic-link URL'ining bazasi, masalan `https://onyx.example`.
   appBaseUrl: string;
-  // §5.5b — singan tosh oqimi. Handler hermetik qolsin deb rasmni yuklab olish
-  // va AI-shakl aniqlash ham INYEKSIYA qilinadi (route real, testlar mock).
-  // Rasm baytlari → base64 + media turi; xatoda null (fail-closed).
-  downloadPhotoBase64(
-    fileId: string,
-  ): Promise<{ base64: string; mediaType: "image/jpeg" | "image/png" } | null>;
-  // AI shakl-aniqlash (ai-shape.analyzeBrokenStoneShape); xatoda null.
-  analyzeShape(
-    imageBase64: string,
-    mediaType: "image/jpeg" | "image/png",
-  ): Promise<{ sideCount: number; vertices: { x: number; y: number }[] } | null>;
   // §4.1 L3 / §6.1 — выделение «Плиты №N» (+ Photo.SLAB, W10-B atomik).
   // Транзакция с batch-lock'ом и guard'ом остатка §3 + photo.create bir TX
   // (slab-separation.separateSlabWithPhoto). Handler DI-чистый; route inject.
@@ -387,9 +375,9 @@ const reclaimSuccessMessage = (name: string, previousName: string) =>
 // Foto oqimi (TG-B2) matnlari — skladchi/menejer ruscha ko'radi.
 const MSG_PHOTO_NOT_REGISTERED =
   "Вас нет в списке. Отправьте /start.";
-// D3 — foto qabul / singan oqimlari FAQAT sklad xodimlari uchun (TZ §3:
+// D3 — foto qabul (fotozapros) FAQAT sklad xodimlari uchun (TZ §3:
 // canManageWarehouse — OWNER/WAREHOUSE). MANAGER/PARTNER va noma'lum rol
-// bu funksiyalarni ishga tushira olmaydi (zapros egallamaydi, AI chaqirmaydi).
+// bu funksiyani ishga tushira olmaydi (zapros egallamaydi).
 const MSG_PHOTO_NOT_WAREHOUSE =
   "Эта функция доступна только складчикам.";
 const MSG_PHOTO_NO_REQUEST = "Пока нет активного фото-запроса.";
@@ -441,7 +429,7 @@ const MSG_EDITED_MEDIA_IGNORED =
   "Изменение сообщения не обрабатывается — отправьте новое фото отдельным сообщением.";
 const MSG_UNKNOWN_HELP =
   "Onyx bot: отправьте фото по заданию (лучше ответом/reply на сообщение бота). " +
-  "/start — привязка номера. /login — вход на сайт. /singan — битый камень. " +
+  "/start — привязка номера. /login — вход на сайт. " +
   "/katalog — каталог камней. /naiti — ИИ-поиск (текст или фото с подписью /naiti). " +
   "Код с этикетки (ONX-…) — карточка камня.";
 
@@ -509,27 +497,12 @@ const loginLinkMessage = (url: string) =>
 const MSG_LOGIN_UNAVAILABLE =
   "Сейчас войти не удалось. Попробуйте чуть позже или обратитесь к вашему менеджеру.";
 
-// §5.5b — singan tosh (AI-shakl) matnlari (o'zbekcha — skladchi ko'radi).
-const MSG_SINGAN_INSTRUCTION =
-  "Битый камень: отправьте фото и в подписи (caption) напишите «бой» — ИИ обведёт форму, затем размеры вы введёте на сайте.";
-const MSG_SINGAN_DOWNLOAD_FAILED =
-  "Не удалось загрузить фото. Попробуйте отправить ещё раз чуть позже.";
-const MSG_SINGAN_AI_FAILED =
-  "ИИ сейчас недоступен — введите вручную через страницу /razbit или попробуйте позже.";
-// APP_BASE_URL sozlanmagan — buzuq havola yubormaymiz (MSG_LOGIN_UNAVAILABLE uslubi).
-const MSG_SINGAN_UNAVAILABLE =
-  "Сейчас не удалось подготовить ссылку. Попробуйте позже или обратитесь к вашему менеджеру.";
-// Русское согласование числительного: 1 сторона · 2–4 стороны · 5+ сторон.
-const pluralSides = (n: number): string => {
-  const mod100 = n % 100;
-  const mod10 = n % 10;
-  if (mod100 >= 11 && mod100 <= 14) return "сторон";
-  if (mod10 === 1) return "сторона";
-  if (mod10 >= 2 && mod10 <= 4) return "стороны";
-  return "сторон";
-};
-const singanLinkMessage = (sides: number, url: string) =>
-  `Форма определена: ${sides} ${pluralSides(sides)}. Откройте ссылку, чтобы ввести размеры:\n${url}`;
+// Бой камня (фото, контур ИИ, замеры) — только в панели, раздел «Разбить».
+// Бот на «бой»/«singan» и /singan отвечает одной строкой со ссылкой.
+const brokenStoneMoved = (appBaseUrl: string) =>
+  appBaseUrl
+    ? `Бой камня записывается в панели: ${appBaseUrl.replace(/\/+$/, "")}/razbit`
+    : "Бой камня записывается в панели, раздел «Разбить».";
 
 // request_contact klaviaturasi — telefonni bir tugma bilan ulashish.
 const CONTACT_KEYBOARD: TgReplyKeyboardMarkup = {
@@ -586,8 +559,8 @@ function isStartCommand(text: string): boolean {
  * `/loginfoo` kabi yopishgan matnga tegmaydi.
  */
 /**
- * §5.5b — rasm izohi «singan tosh» oqimini so'rayaptimi? «singan» (lotin) yoki
- * «бой» (kirill) so'zi izohning istalgan joyida, katta-kichikligidan qat'i nazar.
+ * Подпись к фото про бой камня? «singan» (латиница) или «бой» (кириллица) в
+ * любом месте подписи, без учёта регистра. Такие фото не идут в фотозапрос.
  */
 function isBrokenStoneCaption(caption: string): boolean {
   return /singan|бой/i.test(caption);
@@ -712,12 +685,14 @@ export async function handleUpdate(
         await handleNaiti(chatId, { photoFileId: image.fileId }, deps);
         return;
       }
-      // 2a) §5.5b: rasm + «singan»/«бой» izohi → AI-shakl oqimi.
+      // 2a) Фото с подписью «бой»/«singan» — бой камня теперь в панели
+      //     («Разбить»): отвечаем ссылкой. В фотозапрос такое фото НЕ идёт —
+      //     как и раньше, когда эта подпись уводила в ИИ-обводку.
       if (
         typeof message.caption === "string" &&
         isBrokenStoneCaption(message.caption)
       ) {
-        await handleBrokenStone(message, deps, image.fileId);
+        await deps.sendMessage(chatId, brokenStoneMoved(deps.appBaseUrl));
         return;
       }
       // 2b) Fotozapros: PENDING claim + multi-pending 05ba2a3 + file_id storageKey.
@@ -732,9 +707,9 @@ export async function handleUpdate(
       return;
     }
 
-    // 2d) §5.5b: `/singan` matn buyrug'i (rasmsiz) → yo'riqnoma.
+    // 2d) `/singan` — бой камня теперь в панели: одна строка со ссылкой.
     if (typeof message.text === "string" && isSinganCommand(message.text)) {
-      await deps.sendMessage(chatId, MSG_SINGAN_INSTRUCTION);
+      await deps.sendMessage(chatId, brokenStoneMoved(deps.appBaseUrl));
       return;
     }
 
@@ -884,77 +859,6 @@ async function handleLogin(chatId: number, deps: WebhookDeps): Promise<void> {
   }
   const url = `${deps.appBaseUrl}/login/tg?token=${token}`;
   await deps.sendMessage(chatId, loginLinkMessage(url));
-}
-
-/**
- * §5.5b — singan tosh oqimi: rasm + «singan» izohi. Rasm yuklab olinadi, AI
- * shaklni polygon sifatida aniqlaydi, natija (vertices + file_id) stateless
- * draft qilib URL'ga kodlanadi va skladchiga /singan havolasi yuboriladi.
- * O'lchovlarni odam saytda kiritadi (TZ §5.5 — AI faqat SHAKL chizadi).
- *
- * Fail-closed: yuklab olish/AI xatosi → halol o'zbekcha xabar, /razbit qo'lda
- * yo'li ochiq qoladi. handleUpdate try/catch ichida — throw bo'lsa ham 200.
- */
-async function handleBrokenStone(
-  message: NonNullable<TgUpdate["message"]>,
-  deps: WebhookDeps,
-  /** photo[] eng katta yoki image document file_id (resolveIncomingImage). */
-  fileId: string,
-): Promise<void> {
-  const chatId = message.chat.id;
-
-  // (1) Yuboruvchi bog'langan va faol bo'lishi shart (foto oqimidagi guard).
-  const user = await deps.db.user.findFirst({
-    where: { telegramId: String(chatId), isActive: true },
-    select: { id: true, role: true },
-  });
-  if (!user) {
-    await deps.sendMessage(chatId, MSG_PHOTO_NOT_REGISTERED);
-    return;
-  }
-
-  // (1b) D3 — sklad huquqi shart. Singan (bay) yozib olish ombor ishi; sklad
-  // bo'lmagan rol (MANAGER/PARTNER/noma'lum) AI'ga tegmaydi, hech narsa
-  // yuklab olinmaydi. capabilitiesFor — yagona haqiqat manbai (TZ §3).
-  if (
-    !capabilitiesFor(user.role as Role, { canSeePurchasePrice: false })
-      .canManageWarehouse
-  ) {
-    await deps.sendMessage(chatId, MSG_PHOTO_NOT_WAREHOUSE);
-    return;
-  }
-
-  // (2) APP_BASE_URL sozlanmagan bo'lsa — AI'ga pul sarflamasdan darhol
-  // to'xtaymiz (buzuq havola yuborilmasin, MSG_LOGIN_UNAVAILABLE uslubi).
-  if (!deps.appBaseUrl) {
-    console.warn(
-      "[telegram-webhook] singan: appBaseUrl bo'sh — env sozlanmagan (APP_BASE_URL).",
-    );
-    await deps.sendMessage(chatId, MSG_SINGAN_UNAVAILABLE);
-    return;
-  }
-
-  // (3) file_id — photo[] yoki image document (resolveIncomingImage ajratgan).
-  const downloaded = await deps.downloadPhotoBase64(fileId);
-  if (!downloaded) {
-    await deps.sendMessage(chatId, MSG_SINGAN_DOWNLOAD_FAILED);
-    return;
-  }
-
-  // (4) AI shakl-aniqlash (fail-closed: null → halol xabar, qo'lda yo'l qoladi).
-  const shape = await deps.analyzeShape(downloaded.base64, downloaded.mediaType);
-  if (!shape) {
-    await deps.sendMessage(chatId, MSG_SINGAN_AI_FAILED);
-    return;
-  }
-
-  // (5) Stateless draft: polygon + file_id → base64url → /singan?d=… havolasi.
-  const draft = encodeShapeDraft({
-    vertices: shape.vertices,
-    fileId,
-  });
-  const url = `${deps.appBaseUrl}/singan?d=${draft}`;
-  await deps.sendMessage(chatId, singanLinkMessage(shape.sideCount, url));
 }
 
 /**

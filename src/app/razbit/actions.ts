@@ -1,10 +1,17 @@
 "use server";
 
-// «Разбить камень» — server actions (TZ §5.6, §6.4).
+// «Разбить камень» — server actions (TZ §5.5, §5.6, §6.4).
 // Тонкий слой: чтение формы + чистая валидация (src/lib/breaking.ts) +
-// вызов доменной логики. Вся запись — одной транзакцией внутри breaking.ts.
+// вызов доменной логики. Вся запись боя — одной транзакцией внутри breaking.ts.
+//
+// Сюда же влился «Бой по фото» (/singan): у каждого куска может быть фото и
+// контур (photo-actions.ts → outlinePiecePhoto). Контур с измеренными сторонами
+// становится чертежом куска (Piece.drawingUrl, внутри той же транзакции), фото —
+// записью Photo(PIECE) сразу после неё. Двойная отправка гасится квитанцией
+// mutationId (break-receipt.ts), как раньше в «Бое по фото».
 
 import { redirect } from "next/navigation";
+import { db } from "@/lib/db";
 import { getCapabilities, currentActorId } from "@/lib/session";
 import {
   BreakError,
@@ -13,6 +20,7 @@ import {
   parsePieceRow,
   registerDirectPiecesMany,
   splitSlab,
+  type BreakCause,
   type PieceInput,
   type RawPieceRow,
 } from "@/lib/breaking";
@@ -21,6 +29,13 @@ import { strOf, allOf } from "@/lib/form";
 import { findUnknownLocations } from "@/lib/warehouse-grid";
 import { ensureFormError } from "@/lib/form-errors";
 import { checkMinStockSafe } from "@/lib/min-stock-hook";
+import { parseMutationId } from "@/lib/intake-receipt";
+import {
+  isPiecePhotoKey,
+  outlineDrawingDataUri,
+  parseOutline,
+} from "@/lib/piece-outline";
+import { claimBreak, completeBreak, releaseBreak } from "./break-receipt";
 
 export type BreakFormErrors = Record<string, string>;
 
@@ -28,7 +43,13 @@ export interface BreakFormState {
   errors: BreakFormErrors;
 }
 
-function readPieceRows(formData: FormData): RawPieceRow[] {
+/** Строка формы: поля куска + фото и контур (скрытые поля, могут быть пусты). */
+interface FormPieceRow extends RawPieceRow {
+  photoKey: string;
+  outline: string;
+}
+
+function readPieceRows(formData: FormData): FormPieceRow[] {
   const all = allOf(formData);
   const kinds = all("pKind");
   const sides = all("pSides");
@@ -38,6 +59,8 @@ function readPieceRows(formData: FormData): RawPieceRow[] {
   const areas = all("pArea");
   const blocks = all("pBlock");
   const landmarks = all("pLandmark");
+  const photos = all("pPhoto");
+  const outlines = all("pOutline");
   return kinds.map((kind, i) => ({
     kind,
     sidesMm: sides[i] ?? "",
@@ -47,29 +70,110 @@ function readPieceRows(formData: FormData): RawPieceRow[] {
     areaM2: areas[i] ?? "",
     block: blocks[i] ?? "",
     landmark: landmarks[i] ?? "",
+    photoKey: (photos[i] ?? "").trim(),
+    outline: outlines[i] ?? "",
   }));
 }
 
-function parseRows(
-  rows: RawPieceRow[],
-  errors: BreakFormErrors,
-): PieceInput[] {
+interface ParsedRows {
+  pieces: PieceInput[];
+  /** Ключ фото для каждого куска (выровнено с pieces), "" — без фото. */
+  photoKeys: string[];
+}
+
+function parseRows(rows: FormPieceRow[], errors: BreakFormErrors): ParsedRows {
   const pieces: PieceInput[] = [];
+  const photoKeys: string[] = [];
   if (rows.length === 0) {
     errors.pieces = "Добавьте хотя бы один кусок (бой/остаток)";
-    return pieces;
+    return { pieces, photoKeys };
   }
   rows.forEach((row, i) => {
     const parsed = parsePieceRow(row);
-    if (parsed.ok) {
-      pieces.push(parsed.data);
+    const outline = parseOutline(row.outline);
+    const rowErrors: Record<string, string> = parsed.ok ? {} : { ...parsed.errors };
+
+    if (row.photoKey && !isPiecePhotoKey(row.photoKey)) {
+      rowErrors.photo = "Фото не найдено — сфотографируйте кусок заново";
+    }
+    if (outline === "invalid") {
+      rowErrors.photo = "Контур повреждён — сфотографируйте кусок заново";
+    }
+    // Есть контур → нужна длина КАЖДОЙ его стороны (номера — как на чертеже).
+    let drawingUrl: string | null = null;
+    if (Array.isArray(outline)) {
+      const sides = parsed.ok ? parsed.data.sidesMm : null;
+      if (
+        row.sidesMm.trim() === "" ||
+        rowErrors.sidesMm ||
+        !sides ||
+        sides.length !== outline.length
+      ) {
+        rowErrors.sidesMm = `Введите длину каждой стороны (${outline.length}), см`;
+      } else {
+        drawingUrl = outlineDrawingDataUri(outline, sides);
+      }
+    }
+
+    if (parsed.ok && Object.keys(rowErrors).length === 0) {
+      pieces.push(drawingUrl ? { ...parsed.data, drawingUrl } : parsed.data);
+      photoKeys.push(row.photoKey);
     } else {
-      for (const [field, msg] of Object.entries(parsed.errors)) {
+      for (const [field, msg] of Object.entries(rowErrors)) {
         errors[`p-${i}-${field}`] = msg;
       }
     }
   });
-  return pieces;
+  return { pieces, photoKeys };
+}
+
+/** Итог доменной записи — для фото, квитанции и экрана успеха. */
+interface BreakOutcome {
+  action: "break" | "split" | "direct";
+  label: string | null;
+  pieceIds: string[];
+  cancelledReservationId: string | null;
+  minStock: Parameters<typeof checkMinStockSafe>[0];
+}
+
+/**
+ * Фото кусков — записи Photo(PIECE) после транзакции боя (как было в «Бое по
+ * фото»): сбой фото не откатывает кусок. Возвращает false, если хоть одно фото
+ * не легло — тогда экран успеха честно скажет об этом (photoWarn).
+ */
+async function attachPiecePhotos(
+  pieceIds: string[],
+  photoKeys: string[],
+  byUserId: string,
+): Promise<boolean> {
+  const pairs = pieceIds
+    .map((pieceId, i) => ({ pieceId, storageKey: photoKeys[i] ?? "" }))
+    .filter((p) => p.storageKey !== "");
+  if (pairs.length === 0) return true;
+  try {
+    const owners = await db.piece.findMany({
+      where: { id: { in: pairs.map((p) => p.pieceId) } },
+      select: { id: true, stoneTypeId: true },
+    });
+    const stoneOf = new Map(owners.map((o) => [o.id, o.stoneTypeId]));
+    const takenAt = new Date();
+    for (const p of pairs) {
+      await db.photo.create({
+        data: {
+          storageKey: p.storageKey,
+          kind: "PIECE",
+          takenAt,
+          takenById: byUserId,
+          stoneTypeId: stoneOf.get(p.pieceId) ?? null,
+          pieceId: p.pieceId,
+        },
+      });
+    }
+    return true;
+  } catch (err) {
+    console.error("[razbit] фото куска не записалось (кусок сохранён):", err);
+    return false;
+  }
 }
 
 export async function submitBreak(
@@ -85,7 +189,7 @@ export async function submitBreak(
   const str = strOf(formData);
   const mode = str("mode");
   const errors: BreakFormErrors = {};
-  const pieces = parseRows(readPieceRows(formData), errors);
+  const { pieces, photoKeys } = parseRows(readPieceRows(formData), errors);
 
   // ТЗ №17 §6 — локация куска только из карты склада (свободный ввод убран).
   for (const u of await findUnknownLocations(pieces)) {
@@ -95,10 +199,17 @@ export async function submitBreak(
         : `В блоке «${u.block}» нет ориентира «${u.landmark}». Выберите из списка.`;
   }
 
-  // TZ §5.6 — cause required (same taxonomy as /singan).
+  // TZ §5.6 — cause required.
   const causeParsed = parseBreakCause(str("breakCause"), str("breakCauseNote"));
   if (!causeParsed.ok) {
     errors.breakCause = causeParsed.message;
+  }
+
+  // Один логический бой = один mutationId (клиентский UUID). Пусто/мусор →
+  // отказ: серверный id молча отключил бы защиту от дубля при повторе.
+  const mutationId = parseMutationId(formData.get("mutationId"));
+  if (!mutationId) {
+    errors.form = "Страница устарела — обновите её и повторите";
   }
 
   const byUserId = await currentActorId();
@@ -106,126 +217,149 @@ export async function submitBreak(
     return { errors: { form: "Складчик не найден в системе — обратитесь к администратору" } };
   }
 
-  try {
-    if (mode === "slab") {
-      const slabId = str("slabId");
-      if (!slabId) errors.slabId = "Выберите плиту";
+  let run: (cause: BreakCause) => Promise<BreakOutcome>;
+  if (mode === "slab") {
+    const slabId = str("slabId");
+    if (!slabId) errors.slabId = "Выберите плиту";
 
-      // «Часть ушла клиенту / в изделие» ⇒ это распил (TZ §6.4 случай Б).
-      const hasSoldPart = formData.get("soldPart") === "1";
-      let soldCustomerName = "";
-      let soldPrice: number | null = null;
-      if (hasSoldPart) {
-        soldCustomerName = str("soldCustomerName");
-        if (!soldCustomerName) {
-          errors.soldCustomerName = "Укажите, кому ушла часть (клиент/заказ)";
-        }
-        const parsedPrice = parsePositiveDecimal(str("soldPrice"));
-        if (parsedPrice === undefined) {
-          errors.soldPrice = "Цена — положительное число, например 250";
-        } else {
-          soldPrice = parsedPrice;
-        }
+    // «Часть ушла клиенту / в изделие» ⇒ это распил (TZ §6.4 случай Б).
+    const hasSoldPart = formData.get("soldPart") === "1";
+    let soldCustomerName = "";
+    let soldPrice: number | null = null;
+    if (hasSoldPart) {
+      soldCustomerName = str("soldCustomerName");
+      if (!soldCustomerName) {
+        errors.soldCustomerName = "Укажите, кому ушла часть (клиент/заказ)";
       }
-
-      if (Object.keys(errors).length > 0 || !causeParsed.ok) {
-        return { errors: ensureFormError(errors) };
-      }
-
-      if (hasSoldPart) {
-        const result = await splitSlab({
-          slabId,
-          soldPart: { customerName: soldCustomerName, price: soldPrice },
-          remainderPieces: pieces,
-          byUserId,
-          cause: causeParsed.cause,
-        });
-        // ТЗ №20 C — плита ушла в бой/распил: проверить порог вида.
-        await checkMinStockSafe({ slabIds: [slabId] });
-        redirect(
-          successUrl(
-            "split",
-            result.slabLabel,
-            result.pieceIds.length,
-            result.cancelledReservationId,
-            causeParsed.cause.labelRu,
-          ),
-        );
+      const parsedPrice = parsePositiveDecimal(str("soldPrice"));
+      if (parsedPrice === undefined) {
+        errors.soldPrice = "Цена — положительное число, например 250";
       } else {
-        const result = await breakSlab({
-          slabId,
-          pieces,
-          byUserId,
-          cause: causeParsed.cause,
-        });
-        // ТЗ №20 C — плита ушла в бой/распил: проверить порог вида.
-        await checkMinStockSafe({ slabIds: [slabId] });
-        redirect(
-          successUrl(
-            "break",
-            result.slabLabel,
-            result.pieceIds.length,
-            result.cancelledReservationId,
-            causeParsed.cause.labelRu,
-          ),
-        );
+        soldPrice = parsedPrice;
       }
     }
 
-    if (mode === "direct") {
-      const batchId = str("batchId");
-      if (!batchId) errors.batchId = "Выберите партию";
-      // ТЗ №19 B3 — узор (обязательность проверяет breaking.ts по партии).
-      const batchPatternId = str("batchPatternId") || null;
-      if (Object.keys(errors).length > 0 || !causeParsed.ok) {
-        return { errors: ensureFormError(errors) };
-      }
+    run = async (cause) => {
+      const result = hasSoldPart
+        ? await splitSlab({
+            slabId,
+            soldPart: { customerName: soldCustomerName, price: soldPrice },
+            remainderPieces: pieces,
+            byUserId,
+            cause,
+          })
+        : await breakSlab({ slabId, pieces, byUserId, cause });
+      return {
+        action: hasSoldPart ? "split" : "break",
+        label: result.slabLabel,
+        pieceIds: result.pieceIds,
+        cancelledReservationId: result.cancelledReservationId,
+        // ТЗ №20 C — плита ушла в бой/распил: проверить порог вида.
+        minStock: { slabIds: [slabId] },
+      };
+    };
+  } else if (mode === "direct") {
+    const batchId = str("batchId");
+    if (!batchId) errors.batchId = "Выберите партию";
+    // ТЗ №19 B3 — узор (обязательность проверяет breaking.ts по партии).
+    const batchPatternId = str("batchPatternId") || null;
 
+    run = async (cause) => {
       // A4: все строки — ОДНОЙ атомарной транзакцией (registerDirectPiecesMany).
-      // §3 / fixes0809 BUG-A: every direct piece always −1 free slab (no checkbox).
+      // §3 / fixes0809 BUG-A: every direct piece always −1 free slab.
       const result = await registerDirectPiecesMany({
         rows: pieces,
         batchId,
         batchPatternId,
         byUserId,
-        cause: causeParsed.cause,
+        cause,
       });
-      // ТЗ №20 C — бой из партии списывает плиту: проверить порог вида.
-      await checkMinStockSafe({ batchIds: [batchId] });
-      redirect(
-        successUrl(
-          "direct",
-          null,
-          result.pieceIds.length,
-          null,
-          causeParsed.cause.labelRu,
-        ),
-      );
-    }
-
+      return {
+        action: "direct",
+        label: null,
+        pieceIds: result.pieceIds,
+        cancelledReservationId: null,
+        // ТЗ №20 C — бой из партии списывает плиту: проверить порог вида.
+        minStock: { batchIds: [batchId] },
+      };
+    };
+  } else {
     return { errors: { form: "Неизвестный режим формы — обновите страницу" } };
+  }
+
+  if (Object.keys(errors).length > 0 || !causeParsed.ok || !mutationId) {
+    return { errors: ensureFormError(errors) };
+  }
+
+  // ── Идемпотентность: двойное касание не должно записать бой дважды ──
+  const claim = await claimBreak(db, { mutationId, userId: byUserId });
+  if (claim.status === "done") redirect(claim.result.successUrl);
+  if (claim.status === "in_flight") {
+    return {
+      errors: { form: "Этот бой уже записывается — подождите и обновите страницу" },
+    };
+  }
+
+  let outcome: BreakOutcome;
+  try {
+    outcome = await run(causeParsed.cause);
   } catch (e) {
+    // Заявку снимаем — иначе исправленный повтор с тем же mutationId
+    // навсегда считался бы дублем и бой не записался бы никогда.
+    await releaseBreak(db, mutationId);
     if (e instanceof BreakError) {
       return { errors: { form: e.message } };
     }
     throw e;
   }
+
+  const photosSaved = await attachPiecePhotos(outcome.pieceIds, photoKeys, byUserId);
+  const url = successUrl({
+    action: outcome.action,
+    label: outcome.label,
+    pieceCount: outcome.pieceIds.length,
+    cancelledReservationId: outcome.cancelledReservationId,
+    causeLabel: causeParsed.cause.labelRu,
+    photoWarn: !photosSaved,
+    mutationId,
+  });
+
+  // Квитанция закрывается ПОСЛЕ записи: повтор покажет тот же экран, а не
+  // запишет второй бой. Сбой отметки не откатывает бой — он уже записан.
+  try {
+    await completeBreak(db, {
+      mutationId,
+      entityId: outcome.pieceIds[0] ?? mutationId,
+      result: { successUrl: url },
+    });
+  } catch (err) {
+    console.error("[razbit] квитанцию не удалось закрыть (бой записан):", err);
+  }
+
+  await checkMinStockSafe(outcome.minStock);
+  redirect(url);
 }
 
-function successUrl(
-  action: string,
-  label: string | null,
-  pieceCount: number,
-  cancelledReservationId: string | null,
-  causeLabel: string,
-): string {
+function successUrl(args: {
+  action: string;
+  label: string | null;
+  pieceCount: number;
+  cancelledReservationId: string | null;
+  causeLabel: string;
+  photoWarn: boolean;
+  /** Ключ формы на странице: новый успех → свежая форма с новым mutationId. */
+  mutationId: string;
+}): string {
   const params = new URLSearchParams({
     ok: "1",
-    action,
-    pieces: String(pieceCount),
-    cause: causeLabel,
+    action: args.action,
+    pieces: String(args.pieceCount),
+    cause: args.causeLabel,
   });
-  if (label) params.set("label", label);
-  if (cancelledReservationId) params.set("reserveCancelled", "1");
+  if (args.label) params.set("label", args.label);
+  if (args.cancelledReservationId) params.set("reserveCancelled", "1");
+  // Никогда не «чистый ok», если фото не легло — зелёный баннер не врёт.
+  if (args.photoWarn) params.set("photoWarn", "1");
+  params.set("r", args.mutationId);
   return `/razbit?${params.toString()}`;
 }
