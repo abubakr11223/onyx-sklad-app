@@ -16,6 +16,7 @@ import {
   todayTashkentISO,
 } from "@/lib/datetime";
 import type { Locale } from "@/lib/i18n/locale";
+import { countRu } from "@/lib/list-summary";
 import otgruzki from "@/i18n/otgruzki";
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -1195,6 +1196,11 @@ export function shipmentsPageWhere(args: {
 /**
  * Страница списка отгрузок. `nextCursor !== null` ⟺ есть ещё строки
  * (инвариант /poisk): «Показать ещё» рисуется ровно тогда, когда курсор задан.
+ *
+ * L1 — `focusId` («Отгрузить» с карточки камня /k/…): эта отгрузка всегда в
+ * первой странице и первой строкой, даже если по порядку она дальше 50-й или
+ * фильтр её не пропускает. Область видимости и вкладка — те же (чужую
+ * отгрузку менеджер так не увидит). На следующих страницах (курсор) — нет.
  */
 export async function listShipmentsPage(
   database: Db,
@@ -1207,6 +1213,8 @@ export async function listShipmentsPage(
     pageSize?: number;
     /** Язык подписей (статус, «бой/остаток», способ отгрузки). */
     locale?: Locale;
+    /** Отгрузка, которую показать первой (только первая страница). */
+    focusId?: string | null;
   },
 ): Promise<{ items: ShipmentListItem[]; nextCursor: string | null }> {
   const pageSize = Math.min(
@@ -1242,7 +1250,11 @@ export async function listShipmentsPage(
       take: MAX_SHIPMENTS_PAGE,
       select: shipmentListSelect,
     });
-    return { items: rows.map((r) => mapShipmentListRow(r, args.locale)), nextCursor: null };
+    const focused = await loadFocusedShipment(database, args);
+    return {
+      items: withFocusFirst(rows, focused).map((r) => mapShipmentListRow(r, args.locale)),
+      nextCursor: null,
+    };
   }
 
   const rows = await database.shipment.findMany({
@@ -1263,7 +1275,60 @@ export async function listShipmentsPage(
         })
       : null;
 
-  return { items: page.map((r) => mapShipmentListRow(r, args.locale)), nextCursor };
+  const focused = cursor ? null : await loadFocusedShipment(database, args);
+  return {
+    items: withFocusFirst(page, focused).map((r) => mapShipmentListRow(r, args.locale)),
+    nextCursor,
+  };
+}
+
+/** Отгрузка из `focusId` — в той же области видимости и вкладке, без фильтров. */
+async function loadFocusedShipment(
+  database: Db,
+  args: {
+    canSeeAll: boolean;
+    actorId: string | null;
+    tab: "open" | "archive";
+    focusId?: string | null;
+  },
+): Promise<ShipmentListRow | null> {
+  const id = args.focusId?.trim();
+  if (!id) return null;
+  const rows = await database.shipment.findMany({
+    where: {
+      AND: [
+        shipmentsListWhere({ canSeeAll: args.canSeeAll, actorId: args.actorId, tab: args.tab }),
+        { id },
+      ],
+    },
+    take: 1,
+    select: shipmentListSelect,
+  });
+  return rows[0] ?? null;
+}
+
+/** focus первой строкой, без повтора ниже. */
+function withFocusFirst<T extends { id: string }>(rows: readonly T[], focused: T | null): T[] {
+  if (!focused) return [...rows];
+  return [focused, ...rows.filter((r) => r.id !== focused.id)];
+}
+
+/**
+ * Ссылка «Отгрузить» с карточки камня: список сужен по клиенту (у шоу-рума —
+ * по типу), `focus` гарантирует карточку в списке и подсветку, якорь #s-<id>
+ * прокручивает к ней.
+ */
+export function shipmentFocusHref(ship: {
+  id: string;
+  kind: string;
+  clientName: string | null;
+}): string {
+  const p = new URLSearchParams({ today: "0" });
+  const client = (ship.clientName ?? "").trim();
+  if (ship.kind === "SHOWROOM") p.set("kind", "SHOWROOM");
+  else if (client) p.set("client", client);
+  p.set("focus", ship.id);
+  return `/otgruzki?${p.toString()}#s-${ship.id}`;
 }
 
 // ───────────────────── ТЗ №15 §8.3 — накладная отгрузки ─────────────────────
@@ -1443,7 +1508,7 @@ export async function loadShipmentDocument(
 
   const qty = (slabs: number | null, area: number | null): string | null => {
     const parts: string[] = [];
-    if (slabs != null && slabs > 0) parts.push(`${slabs} плит`);
+    if (slabs != null && slabs > 0) parts.push(countRu(slabs, "плита", "плиты", "плит"));
     if (area != null && area > 0) parts.push(`${area} м²`);
     return parts.length > 0 ? parts.join(" · ") : null;
   };

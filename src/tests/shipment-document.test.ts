@@ -146,7 +146,7 @@ describe("Содержимое документа (ТЗ §8.3: что, скол�
     expect(l.stoneName).toBe("Травертин");
     expect(l.what).toBe("Плита №1");
     expect(l.gabarit).toBe("275×185×1,8 см");
-    expect(l.qtyOrdered).toBe("1 плит");
+    expect(l.qtyOrdered).toBe("1 плита");
     expect(l.qtyShipped).toBeNull(); // ещё не выдано
     expect(l.locationSnapshot).toBe("Блок Б, ор. 1–2");
   });
@@ -251,7 +251,7 @@ describe("Содержимое документа (ТЗ §8.3: что, скол�
     expect(l.stoneName).toBe("Оникс");
     expect(l.gabarit).toBeNull();
     expect(l.qtyOrdered).toBe("5 плит · 10.5 м²");
-    expect(l.qtyShipped).toBe("2 плит · 4 м²");
+    expect(l.qtyShipped).toBe("2 плиты · 4 м²");
     expect(doc?.statusLabel).toBe("Отгружено частично");
   });
 });

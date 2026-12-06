@@ -143,6 +143,8 @@ export default async function OtgruzkiPage({
   // W3-T5 — keyset-курсор (isUrgent+createdAt+id). Раньше архив обрывался на
   // «последних 100» без всякой ссылки дальше.
   const after = first(sp.after) || null;
+  // L1 — «Отгрузить» с карточки камня: эта отгрузка первой и подсвечена.
+  const focusId = first(sp.focus).trim() || null;
 
   const page = await listShipmentsPage(db, {
     canSeeAll,
@@ -152,6 +154,7 @@ export default async function OtgruzkiPage({
     cursor: after,
     pageSize: SHIPMENTS_PAGE_SIZE,
     locale,
+    focusId,
   });
   const items = page.items;
 
@@ -484,10 +487,19 @@ export default async function OtgruzkiPage({
               s.isSample || s.isShowroom || s.isUrgent || s.planOverdue || s.status !== "OPEN";
             return (
               // id — якорь для «Отгрузить» с карточки камня (/k/…).
-              <li key={s.id} id={`s-${s.id}`} className="scroll-mt-4">
+              <li
+                key={s.id}
+                id={`s-${s.id}`}
+                className="scroll-mt-4"
+                data-focus={s.id === focusId ? "" : undefined}
+              >
                 <Card
                   className={[
-                    s.planOverdue ? "border-carnelian-line" : "",
+                    s.id === focusId
+                      ? "border-honey"
+                      : s.planOverdue
+                        ? "border-carnelian-line"
+                        : "",
                     "[li:target_&]:border-honey",
                   ]
                     .filter(Boolean)

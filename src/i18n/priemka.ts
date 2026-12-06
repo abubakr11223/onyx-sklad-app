@@ -241,9 +241,9 @@ const ru = {
     areaHereWhole: "Укажите м² здесь для строки «весь приход»",
     areaHereByArea: "Укажите м² здесь — партия задана площадью",
     patOverPlaced: (desc: string, placed: number, total: number) =>
-      `Узор «${desc}»: разложено ${placed} плит, а в узоре только ${total}`,
+      `Узор «${desc}»: разложено ${placed} ${pluralRu(placed, "плита", "плиты", "плит")}, а в узоре только ${total}`,
     slabsNotPlaced: (placed: number, total: number) =>
-      `Разложено ${placed} из ${total} плит — разложите остальные по локациям`,
+      `Разложено ${placed} из ${total} ${ofSlabsRu(total)} — разложите остальные по локациям`,
     areaMismatch: (placed: string, total: string) =>
       `По локациям ${placed} м², а в партии ${total} м² — исправьте площадь по локациям`,
   },
@@ -253,7 +253,7 @@ const ru = {
     qtyRequired: "Укажите хотя бы плиты или площадь партии",
     slabsNonNeg: "Количество плит — целое неотрицательное",
     areaRange: "Площадь — положительное число в допустимых пределах",
-    slabsFloor: (n: number) => `Нельзя меньше ${n} плит: уже продано/забронировано/выделено/бой`,
+    slabsFloor: (n: number) => `Нельзя меньше ${n} ${ofSlabsRu(n)}: уже продано/забронировано/выделено/бой`,
     slabsNegative: "Остаток плит ушёл бы в минус — уменьшите меньше нельзя",
     areaFloor: "Площадь партии меньше уже проданного/забронированного/списанного — увеличьте м²",
     notFound: "Партия не найдена",
@@ -262,7 +262,7 @@ const ru = {
     patternNotInBatch: "Узор не принадлежит этой партии",
     ownerPatternQty: "Менять количество в узоре может только владелец",
     patSlabsFloor: (desc: string, n: number) =>
-      `Узор «${desc}»: нельзя меньше ${n} плит (уже продано)`,
+      `Узор «${desc}»: нельзя меньше ${n} ${ofSlabsRu(n)} (уже продано)`,
     patAreaFloor: (desc: string, area: string) =>
       `Узор «${desc}»: нельзя меньше ${area} м² (уже продано)`,
     patAreaHeld: (desc: string, area: string, used: string) =>
@@ -270,7 +270,7 @@ const ru = {
     locNotInBatch: "Локация не принадлежит этой партии — обновите страницу",
     locPatternNotInBatch: "Узор в строке локации не принадлежит этой партии",
     slabsSumMismatch: (sum: number, total: number) =>
-      `Разложено ${sum} из ${total} плит — суммы по локациям должны сойтись`,
+      `Разложено ${sum} из ${total} ${ofSlabsRu(total)} — суммы по локациям должны сойтись`,
     areaSumMismatch: (sum: string, total: string) =>
       `По локациям ${sum} м², а в партии ${total} м² — суммы должны сойтись`,
     // W10-A — после продажи/боя локации сверяются с остатком.

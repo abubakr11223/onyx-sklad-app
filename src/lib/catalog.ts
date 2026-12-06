@@ -13,10 +13,13 @@
 // интерьера — тот же набор видов фото CARD_PHOTO_KINDS, что у карточки /k).
 // Архивные виды не показываются никому.
 //
-// Остатки — только общими помощниками (loadStockLevels / loadStockLevelsByBatch
-// из min-stock.ts, loadPatternStock из pattern-stock.ts) и та же функция
-// «наличия словом», что у карточки (availabilityOf). Форматы плит — сводка
-// «Поиска» typeFormatSummary. «Нужный размер» — набор видов из
+// Остатки — только общими помощниками (loadStockLevels из min-stock.ts,
+// loadPatternStock из pattern-stock.ts, loadBatchAvailability из poisk-query.ts)
+// и та же функция «наличия словом», что у карточки (availabilityOf). Форматы
+// плит — сводка «Поиска» typeFormatSummary по тем же остаткам партий, что у
+// Поиска, плюс остаток вне узоров («не разнесено по узорам», L1) форматом
+// партии: размеры каталога = то, что Поиск считает в итоге вида.
+// «Нужный размер» — набор видов из
 // poisk-size-fit.ts (та же логика, что /poisk). Своих формул здесь нет.
 //
 // Модуль: чистые правила (видимость, сортировка, поля по ролям, похожие) +
@@ -26,10 +29,10 @@ import { hasWantedTraits, traitScore, type WantedTraits } from "./stone-traits";
 import { loadTraitsByType } from "./traits-store";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { formatDim, formatThickness, thicknessToNumber } from "./dimensions";
-import { loadStockLevels, loadStockLevelsByBatch, type StockLevel } from "./min-stock";
+import { loadStockLevels, type StockLevel } from "./min-stock";
 import { loadPatternStock } from "./pattern-stock";
 import { materialWhere } from "./poisk-search";
-import { typeFormatSummary, type TypeFormatEntry } from "./poisk-query";
+import { loadBatchAvailability, typeFormatSummary, type TypeFormatEntry } from "./poisk-query";
 import { loadPlateFitStoneTypeIds, parsePoiskDim } from "./poisk-size-fit";
 import { availabilityOf, type CardAvailability, type CardViewer } from "./public-card";
 
@@ -422,6 +425,13 @@ export async function loadCatalogFacts(
           lengthMm: true,
           widthMm: true,
           thicknessMm: true,
+          // Счётчики §3 — для loadBatchAvailability (как у Поиска).
+          slabsTotal: true,
+          areaTotalM2: true,
+          slabsAdjusted: true,
+          areaAdjustedM2: true,
+          slabsSoldDirect: true,
+          areaSoldDirectM2: true,
           patterns: {
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
             select: { id: true, lengthMm: true, widthMm: true, thicknessMm: true },
@@ -442,12 +452,12 @@ export async function loadCatalogFacts(
     if (!cur || rank < cur.rank) photoByType.set(typeId, { id: p.id, rank });
   }
 
-  // Форматы — сводка «Поиска» (свободно по узорам / однородным партиям).
+  // Форматы — сводка «Поиска»: свободно по узорам / партиям (те же §3 и
+  // брони, что buildTypeRows) + остаток вне узоров смешанной партии.
   const withPatterns = batches.filter((b) => b.patterns.length > 0).map((b) => b.id);
-  const homogeneous = batches.filter((b) => b.patterns.length === 0).map((b) => b.id);
-  const [patternStock, batchLevels] = await Promise.all([
+  const [patternStock, batchAvail] = await Promise.all([
     loadPatternStock(db, withPatterns, now),
-    loadStockLevelsByBatch(db, homogeneous, now),
+    loadBatchAvailability(db, batches, now),
   ]);
   const batchesByType = new Map<string, typeof batches>();
   for (const b of batches) {
@@ -470,13 +480,12 @@ export async function loadCatalogFacts(
     );
     let formats = typeFormatSummary(
       own,
-      own
-        .filter((b) => b.patterns.length === 0)
-        .map((b) => {
-          const lvl = batchLevels.get(b.id);
-          return { batchId: b.id, slabs: lvl ? lvl.slabs : null, areaM2: lvl ? lvl.areaM2 : null };
-        }),
+      own.flatMap((b) => {
+        const a = batchAvail.get(b.id);
+        return a ? [a] : [];
+      }),
       ownPatterns,
+      { includeUnassigned: true },
     );
     if (formats.length === 0) formats = allFormatsOf(own);
     const photo = photoByType.get(t.id) ?? null;

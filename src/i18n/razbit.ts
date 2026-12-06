@@ -23,9 +23,9 @@ const ru = {
   find: "Найти",
   capTitle: "Список ограничен",
   capSlabs: (shown: number, total: number) =>
-    `Показано ${shown} из ${total} плит — уточните поиск выше.`,
+    `Показано ${shown} из ${total} ${pluralRu(total, "плиты", "плит", "плит")} — уточните поиск выше.`,
   capBatches: (shown: number, total: number) =>
-    `Показано ${shown} из ${total} партий — уточните поиск выше.`,
+    `Показано ${shown} из ${total} ${pluralRu(total, "партии", "партий", "партий")} — уточните поиск выше.`,
   freeQty: (qty: string) => `свободно ${qty}`,
   slabs: (n: number) => `${n} ${pluralRu(n, "плита", "плиты", "плит")}`,
 
@@ -160,7 +160,7 @@ const ru = {
     patternRequired: "В партии несколько узоров — выберите, из какого узора бой",
     patternNotFound: "Узор не найден в этой партии",
     patternNoFree: (desc: string, n: number) =>
-      `В узоре «${desc}» свободно ${n} плит — бой списать не из чего`,
+      `В узоре «${desc}» свободно ${n} ${pluralRu(n, "плита", "плиты", "плит")} — бой списать не из чего`,
     batchNotFound: "Партия не найдена",
     areaOrGabarit: "Укажите площадь куска (м²) или габариты длины и ширины",
     batchNoFree: "В партии не осталось свободных плит — бой списать не из чего",

@@ -27,14 +27,12 @@
 // взяли плиту, возврат — увеличивает обратно (карта и карточка сходятся сами).
 
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { formatGabarit, thicknessToNumber } from "./dimensions";
+import { formatArea2, formatGabarit, thicknessToNumber } from "./dimensions";
 import type { Locale } from "@/lib/i18n/locale";
 import stockLabels from "@/i18n/stock-labels";
 import { formatLocation } from "./locations";
 
 const AREA_EPS = 0.001;
-
-const m2Fmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
 
 /** Prisma Decimal | null → number | null. */
 function toNum(d: { toString(): string } | number | null | undefined): number | null {
@@ -255,7 +253,8 @@ export function formatLocationsShort(
 
 /**
  * Единая строка источника (§B):
- *   «Травертин Классик · ТЕСТ светлый 2см · 280×160×2 см · свободно 3 пл. / 13,4 м² · Блок A1»
+ *   «Травертин Классик · ТЕСТ светлый 2см · 280×160×2 см · свободно 3 пл. / 13,44 м² · Блок A1»
+ * м² — formatArea2 (2 знака, запятая), как в /razbit.
  * Однородная партия — без описания узора (description = null).
  */
 export function formatSourceLine(args: {
@@ -282,7 +281,7 @@ export function formatSourceLine(args: {
   if (args.description && args.thicknessMm == null) parts.push(t.thicknessUnknown);
   const qty: string[] = [];
   if (args.slabsFree !== null) qty.push(t.slabsShort(Math.max(0, args.slabsFree)));
-  if (args.areaFreeM2 !== null) qty.push(`${m2Fmt.format(Math.max(0, args.areaFreeM2))} ${t.m2}`);
+  if (args.areaFreeM2 !== null) qty.push(`${formatArea2(Math.max(0, args.areaFreeM2))} ${t.m2}`);
   if (qty.length > 0) parts.push(`${t.free} ${qty.join(" / ")}`);
   if (args.locationText) parts.push(args.locationText);
   return parts.join(" · ");
@@ -610,7 +609,7 @@ export function checkPatternAvailable(
     return t.patternShortSlabs(Math.max(0, slabsAvail));
   }
   if (qtyAreaM2 !== null && qtyAreaM2 > areaAvail + AREA_EPS) {
-    return t.patternShortArea(m2Fmt.format(Math.max(0, areaAvail)));
+    return t.patternShortArea(formatArea2(Math.max(0, areaAvail)));
   }
   return null;
 }

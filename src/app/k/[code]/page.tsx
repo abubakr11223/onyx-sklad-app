@@ -39,6 +39,7 @@ import {
 } from "@/lib/public-i18n";
 import { recordScan } from "@/lib/stone-scans";
 import { recordPassiveView } from "@/lib/leads";
+import { shipmentFocusHref } from "@/lib/shipments";
 import { notifyPartnerLeadSafe, volumeRequestErrorText } from "@/lib/partners";
 import { getLocale } from "@/lib/i18n/server";
 import kamen from "@/i18n/kamen";
@@ -394,7 +395,8 @@ function partnerRequestTexts(t: PublicDict, locale: PublicLocale): PartnerReques
 /**
  * U2-B — открытая отгрузка, в которой есть этот камень (код плиты, куска,
  * узора, партии или вида). Ссылка ведёт к её карточке в «Отгрузках»: список
- * сужен по клиенту (у шоу-рума — по типу), якорь #s-<id> подсвечивает её.
+ * сужен по клиенту (у шоу-рума — по типу); L1 — focus=<id> держит её первой
+ * строкой и подсвечивает, якорь #s-<id> прокручивает к ней.
  */
 async function pendingShipmentFor(facts: CardFacts): Promise<string | null> {
   const ids = facts.ids;
@@ -443,12 +445,12 @@ async function pendingShipmentFor(facts: CardFacts): Promise<string | null> {
     },
   });
   if (!ship) return null;
-  const p = new URLSearchParams({ today: "0" });
-  const client =
-    ship.client?.name ?? ship.sample?.client?.name ?? ship.saleRecord?.customerName ?? "";
-  if (ship.kind === "SHOWROOM") p.set("kind", "SHOWROOM");
-  else if (client.trim()) p.set("client", client.trim());
-  return `/otgruzki?${p.toString()}#s-${ship.id}`;
+  return shipmentFocusHref({
+    id: ship.id,
+    kind: ship.kind,
+    clientName:
+      ship.client?.name ?? ship.sample?.client?.name ?? ship.saleRecord?.customerName ?? null,
+  });
 }
 
 export default async function StoneByCodePage({
