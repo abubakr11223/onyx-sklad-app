@@ -1,11 +1,17 @@
 "use client";
 
 // Форма продажи (TZ §5.4, §6.1 шаг 8, §6.2, §7.6) — телефонный флоу по шагам:
-// вид камня → цель (плита / кусок / объём партии / вся партия) → клиент и
-// цена → подтверждение. Конфликт («уже продан», чужая бронь, не хватает
-// остатка) показывается КРУПНО (TZ §7.1).
-// BATCH-C: разметка переведена на бренд-дизайн-систему (Button/Field/Card/
-// Alert/Badge). Поведение, имена полей и контракт валидации НЕ менялись.
+// вид камня → цель (плита / кусок / объём партии / вся партия) → продажа
+// (сколько, кому, цена, объект, отгрузка) → оплата и подтверждение.
+// Конфликт («уже продан», чужая бронь, не хватает остатка) показывается
+// КРУПНО (TZ §7.1).
+//
+// F2-B — вид iOS по прототипу p3 (Square-like): inset-списки на травертине,
+// строки-поля вместо веб-формы, липкая «Оплатить · сумма» внизу, экран
+// «Оплата» с крупной суммой и способами строками (наличные со «Сдачей»,
+// карта, перечисление, в долг, несколько способов), чек перед отправкой.
+// Поведение, имена полей и контракт валидации НЕ менялись: на сервер уходят
+// те же скрытые поля (mode, unitId/batchId/…, clientId, price, payments …).
 
 import type { LeadSalePrefill } from "@/lib/partners";
 import { partnerTypeLabel } from "@/lib/partner-labels";
@@ -13,10 +19,12 @@ import { PAY_METHODS, payMethodLabel, type PayMethod } from "@/lib/payment-rows"
 import {
   useActionState,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
   type ChangeEvent,
+  type FormEvent,
   type ReactNode,
 } from "react";
 import { submitSale, type SaleFormState, type SaleMode } from "./actions";
@@ -35,11 +43,12 @@ import {
 import ClientPicker from "./ClientPicker";
 import { matchingReservationId } from "./auto-consume";
 import Button from "@/components/ui/Button";
-import Card from "@/components/ui/Card";
-import Field, { inputClass } from "@/components/ui/Field";
 import Alert from "@/components/ui/Alert";
-import Badge from "@/components/ui/Badge";
-import { ChevronDownIcon } from "@/components/ui/Icons";
+import Badge, { chipClass } from "@/components/ui/Badge";
+import BottomActionBar from "@/components/ui/BottomActionBar";
+import SegmentedControl from "@/components/ui/SegmentedControl";
+import Stepper from "@/components/ui/Stepper";
+import { ListRow, ListSection } from "@/components/ui/List";
 import {
   currencyLabel,
   type PaymentMethod,
@@ -50,6 +59,7 @@ import { useLocale } from "@/lib/i18n/client";
 import prodazhaDict from "@/i18n/prodazha";
 import common from "@/i18n/common";
 import salesLabels from "@/i18n/sales-labels";
+import salesUi from "@/i18n/sales-ui";
 import { formatVolumeQtyDisplay } from "@/lib/validators/volume-qty";
 import {
   applyMoneyInputChange,
@@ -57,6 +67,27 @@ import {
   normalizeMoneyForSubmit,
 } from "./money-input";
 import { firstMissingSaleStep, type SaleStepMissing } from "./sale-step-missing";
+import {
+  BigAmount,
+  BlockRow,
+  FormRow,
+  RowSelect,
+  SearchIconSlot,
+  rowInputClass,
+  rowInputLeftClass,
+  rowSelectClass,
+  searchInputClass,
+} from "./_ui/rows";
+import { merge } from "@/components/ui/ios";
+import StoneThumb from "./_ui/StoneThumb";
+import {
+  BankIcon,
+  CardIcon,
+  CashIcon,
+  CheckIcon,
+  HandCoinsIcon,
+  SplitIcon,
+} from "./_ui/icons";
 
 export interface SlabOption {
   id: string;
@@ -70,6 +101,8 @@ export interface SlabOption {
   place: string;
   /** Имя менеджера активной брони (только для RESERVED). */
   reservedBy: string | null;
+  /** F2-B — фото плиты (последний снимок) для миниатюры; null — заглушка. */
+  photoId?: string | null;
 }
 
 export interface PieceOption {
@@ -147,6 +180,8 @@ export interface StoneTypeGroup {
   lowStock?: string | null;
   /** ТЗ №20 H — «Ориентир цены» («450 000 сум/м² · $35/м²»); только подсказка. */
   priceHint?: string | null;
+  /** F2-B — миниатюра вида (фото одной из плит); null — заглушка. */
+  photoId?: string | null;
 }
 
 interface Target {
@@ -160,6 +195,8 @@ interface Target {
   myReservations?: MyVolumeReservation[];
   /** ТЗ №19 — места источника (узора / однородной партии). */
   locations?: SourceLocationOption[];
+  /** F2-B — миниатюра в строке камня. */
+  photoId?: string | null;
 }
 
 /** ТЗ №20 A — строка «Оплата сейчас» (auto — сумма = цена, пока не правили). */
@@ -170,6 +207,9 @@ interface PayRowState {
   auto: boolean;
 }
 
+/** F2-B — выбор на экране «Оплата»: один способ на всю сумму, долг, или смесь. */
+type PayMode = PayMethod | "CREDIT" | "SPLIT";
+
 /** Способ большей суммы — сводное поле продажи (отчёты считают по платежам). */
 function summaryPayMethod(rows: { amount: number; method: PayMethod }[]): PayMethod {
   const by = new Map<PayMethod, number>();
@@ -179,35 +219,44 @@ function summaryPayMethod(rows: { amount: number; method: PayMethod }[]): PayMet
 
 const initialState: SaleFormState = { errors: {}, conflict: null };
 
-// Крупная кликабельная карточка выбора (плита / кусок / вид камня) — не обычная
-// Button: левое выравнивание, две строки. Стиль ввода/касания — бренд-токены.
-const cardBtnCls =
-  "w-full rounded-card border border-line bg-marble p-3 text-left " +
-  "transition-colors duration-150 hover:border-honey hover:bg-row-hover " +
-  "disabled:opacity-40 disabled:pointer-events-none";
-
-function FieldError({ msg }: { msg?: string }) {
-  if (!msg) return null;
-  return <p className="mt-1 text-sm font-medium text-carnelian">{msg}</p>;
-}
+const PAY_ICON: Record<PayMode, ReactNode> = {
+  CASH: <CashIcon />,
+  CARD: <CardIcon />,
+  TRANSFER: <BankIcon />,
+  CREDIT: <HandCoinsIcon />,
+  SPLIT: <SplitIcon />,
+};
 
 // «требует проверки» — предупреждение (ЯНТАРНЫЙ), а не ошибка (TZ §7.1, аудит).
 function NeedsCheckBadge() {
   const t = prodazhaDict[useLocale()].f;
+  return <Badge variant="warning">{t.needsCheck}</Badge>;
+}
+
+/** Ключ-значение чека: подпись слева, значение справа (переносится). */
+function InfoRow({ label, value, strong = false }: { label: ReactNode; value: ReactNode; strong?: boolean }) {
   return (
-    <Badge variant="warning" className="ml-2 align-middle">
-      {t.needsCheck}
-    </Badge>
+    <ListRow
+      title={<span className="text-ink-2">{label}</span>}
+      after={
+        <span className={"max-w-[62vw] whitespace-normal text-right md:max-w-[420px] " + (strong ? "font-semibold text-ink" : "text-ink")}>
+          {value}
+        </span>
+      }
+    />
   );
 }
 
-function BackButton({ onClick, label }: { onClick: () => void; label: string }) {
-  return (
-    <Button variant="ghost" size="md" onClick={onClick} className="mb-2 -ml-3 gap-1">
-      <ChevronDownIcon aria-hidden className="rotate-90" />
-      {label}
-    </Button>
-  );
+/** Округления «Получено» для чипов наличных (UZS — тысячи, USD — десятки). */
+function cashQuickAmounts(price: number, currency: SaleCurrency): number[] {
+  if (!(price > 0)) return [];
+  const steps = currency === "USD" ? [10, 50, 100] : [10_000, 50_000, 100_000];
+  const out = [price];
+  for (const s of steps) {
+    const v = Math.ceil(price / s) * s;
+    if (v > price && !out.includes(v)) out.push(v);
+  }
+  return out.slice(0, 4);
 }
 
 /** W7-B: deep-link bilan ochilganda boshlang'ich tanlov (server validatsiyadan). */
@@ -232,9 +281,10 @@ function initialStoneAndTarget(
       ? st.slabs.some((s) => s.id === initialPick.unitId && !s.needsCheck)
       : st.pieces.some((p) => p.id === initialPick.unitId && !p.needsCheck);
   if (!inList) return { stone: null, target: null };
+  const slab = initialPick.mode === "SLAB" ? st.slabs.find((s) => s.id === initialPick.unitId) : undefined;
   const areaText =
     initialPick.mode === "SLAB"
-      ? st.slabs.find((s) => s.id === initialPick.unitId)?.areaText
+      ? slab?.areaText
       : st.pieces.find((p) => p.id === initialPick.unitId)?.areaText;
   return {
     stone: st,
@@ -244,6 +294,7 @@ function initialStoneAndTarget(
       title: initialPick.title,
       subtitle: initialPick.subtitle,
       areaText: areaText ?? null,
+      photoId: slab?.photoId ?? st.photoId ?? null,
     },
   };
 }
@@ -280,12 +331,16 @@ export default function SaleForm({
   const t = prodazhaDict[locale].f;
   const cm = common[locale];
   const sl = salesLabels[locale];
+  const ui = salesUi[locale];
+  const formId = useId();
   const [state, formAction, pending] = useActionState(submitSale, initialState);
   const [stone, setStone] = useState<StoneTypeGroup | null>(boot.stone);
   const [target, setTarget] = useState<Target | null>(boot.target);
   const [confirming, setConfirming] = useState(false);
   // U1-C — что показали после тапа «Далее» без данных (поле + сообщение).
   const [stepMissing, setStepMissing] = useState<SaleStepMissing | null>(null);
+  // F2-B — то же для экрана «Оплата» (переплата, долг без телефона).
+  const [payMissing, setPayMissing] = useState<SaleStepMissing | null>(null);
   // ТЗ №19 B1 — из какого места брать (узор/партия лежит в нескольких).
   const [batchLocationId, setBatchLocationId] = useState("");
   // TZ №10+11 §6 — клиент из справочника (не свободный текст); поиск и
@@ -316,6 +371,11 @@ export default function SaleForm({
     { id: 0, amount: "", method: "CASH", auto: true },
   ]);
   const payRowSeq = useRef(1);
+  // F2-B — выбранная строка «Способ оплаты» (по умолчанию — наличные целиком,
+  // как прежняя единственная auto-строка CASH).
+  const [payMode, setPayMode] = useState<PayMode>("CASH");
+  // F2-B — «Получено» наличными: только подсказка сдачи, на сервер не уходит.
+  const [cashGot, setCashGot] = useState("");
   // U2-C — выдача образца — отдельный экран (/obraztsy/vydat), не галочка.
   const issueAsSample = kind === "sample";
   const [returnDueDateSample, setReturnDueDateSample] = useState("");
@@ -337,14 +397,17 @@ export default function SaleForm({
 
   // ТЗ №20 L — плашка «продажа по заявке партнёра» (шаги 2–4).
   const leadBanner = leadPrefill ? (
-    <div className="mb-3 rounded-card border border-honey bg-honey-soft px-3 py-2 text-sm text-ink">
-      <p className="font-semibold">
-        {t.leadTitle(leadPrefill.partnerName)}
-        {leadPrefill.partnerType
+    <Alert
+      variant="info"
+      className="mb-6"
+      title={
+        t.leadTitle(leadPrefill.partnerName) +
+        (leadPrefill.partnerType
           ? ` (${partnerTypeLabel(leadPrefill.partnerType, locale).toLowerCase()})`
-          : ""}
-      </p>
-      <p className="text-ink-2">
+          : "")
+      }
+    >
+      <p>
         {[
           leadPrefill.stoneName,
           [
@@ -358,12 +421,8 @@ export default function SaleForm({
           .filter(Boolean)
           .join(" · ")}
       </p>
-      {leadPrefill.siteText && (
-        <p className="text-ink-2">
-          {t.leadSite(leadPrefill.siteText)}
-        </p>
-      )}
-    </div>
+      {leadPrefill.siteText && <p>{t.leadSite(leadPrefill.siteText)}</p>}
+    </Alert>
   ) : null;
   // W1-T1: id СВОЕЙ брони, которую менеджер ЯВНО закрывает этой продажей.
   // U2-C: пока менеджер галочку не трогал, она отмечена сама, если бронь —
@@ -410,6 +469,9 @@ export default function SaleForm({
   ].filter((m): m is string => Boolean(m));
   // Dedupe while preserving order (form often mirrors first field error).
   const sampleErrorListUnique = [...new Set(sampleErrorList)];
+  const curLabel = currencyLabel(currency, locale);
+  const money = (n: number | string) => `${formatMoneyGrouped(String(n))} ${curLabel}`;
+  const priceText = priceDisplay.trim() ? `${formatMoneyGrouped(priceDisplay)} ${curLabel}` : "";
 
   // After a rejected submit, stay on confirmation (step 4) so the error is
   // where the user just pressed «Подтвердить». Controlled fields keep values.
@@ -506,6 +568,32 @@ export default function SaleForm({
     }
   };
 
+  // F2-B — выбор способа на экране «Оплата». Один способ = одна auto-строка
+  // (сумма следует за ценой, как раньше); «В долг» = оплачено 0; «Несколько» —
+  // ручные строки ТЗ №20 A (первая — на всю цену, дальше правит менеджер).
+  const choosePay = (m: PayMode) => {
+    setPayMissing(null);
+    setPayMode(m);
+    if (m === "CREDIT") {
+      setPayRows([{ id: payRowSeq.current++, amount: "", method: "CASH", auto: false }]);
+    } else if (m === "SPLIT") {
+      setPayRows((rows) =>
+        rows.length === 1 && (rows[0].auto || payMode === "CREDIT")
+          ? [
+              {
+                id: payRowSeq.current++,
+                amount: priceNum > 0 ? formatMoneyGrouped(String(priceNum)) : "",
+                method: rows[0].method,
+                auto: false,
+              },
+            ]
+          : rows,
+      );
+    } else {
+      setPayRows([{ id: payRowSeq.current++, amount: "", method: m, auto: true }]);
+    }
+  };
+
   // ── Колонка «Итого» (≥1280px) ──
   const summaryRows: { label: string; value: string; strong?: boolean }[] = [];
   if (stone) summaryRows.push({ label: cm.stone, value: stone.name, strong: true });
@@ -528,9 +616,7 @@ export default function SaleForm({
     } else {
       summaryRows.push({
         label: cm.sum,
-        value: priceDisplay.trim()
-          ? `${formatMoneyGrouped(priceDisplay)} ${currencyLabel(currency, locale)}`
-          : "—",
+        value: priceText || "—",
         strong: true,
       });
       const paidRows = payRowsResolved.filter((r) => r.amount > 0);
@@ -553,31 +639,22 @@ export default function SaleForm({
   }
   const withSummary = (node: ReactNode) =>
     isXl ? (
-      <div className="grid !max-w-none grid-cols-[minmax(0,760px)_320px] items-start gap-6">
+      <div className="grid !max-w-none grid-cols-[minmax(0,760px)_320px] items-start gap-8">
         <div className="min-w-0">{node}</div>
         <aside aria-label={cm.total} className="sticky top-6 self-start">
-          <Card>
-            <h2 className="mb-3 text-base font-semibold text-ink">{cm.total}</h2>
+          <ListSection title={cm.total}>
             {summaryRows.length === 0 ? (
-              <p className="text-sm text-ink-2">{t.noStone}</p>
+              <ListRow title={<span className="text-ink-2">{t.noStone}</span>} />
             ) : (
-              <dl className="flex flex-col gap-3">
-                {summaryRows.map((r) => (
-                  <div key={r.label}>
-                    <dt className="text-xs font-medium text-ink-2">{r.label}</dt>
-                    <dd
-                      className={
-                        "tnum mt-0.5 text-sm " +
-                        (r.strong ? "font-semibold text-ink" : "text-ink")
-                      }
-                    >
-                      {r.value}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
+              summaryRows.map((r) => (
+                <ListRow
+                  key={r.label}
+                  header={r.label}
+                  title={<span className={"tnum " + (r.strong ? "font-semibold" : "")}>{r.value}</span>}
+                />
+              ))
             )}
-          </Card>
+          </ListSection>
         </aside>
       </div>
     ) : (
@@ -599,18 +676,18 @@ export default function SaleForm({
       : stoneTypes;
     const showFilter = stoneTypes.length > 6 || catalogTruncated;
     return withSummary(
-      <Card>
-        <h2 className="mb-3 text-base font-semibold text-ink">{t.step1}</h2>
+      <>
         {showFilter && (
           <form
             method="get"
             action={searchAction}
             role="search"
-            className="mb-3"
+            className="relative mb-5"
             onSubmit={(ev) => {
               if (!catalogTruncated) ev.preventDefault();
             }}
           >
+            <SearchIconSlot />
             <input
               type="search"
               name="catalogQ"
@@ -620,18 +697,25 @@ export default function SaleForm({
               value={stoneFilter}
               onChange={(ev) => setStoneFilter(ev.target.value)}
               autoComplete="off"
-              className={inputClass}
+              className={searchInputClass}
             />
           </form>
         )}
-        {stoneTypes.length === 0 ? (
-          <p className="text-ink-2">{t.nothingToSell}</p>
-        ) : shownTypes.length === 0 ? (
-          <p className="text-ink-2">{t.noStoneMatch}</p>
+        {stoneTypes.length === 0 || shownTypes.length === 0 ? (
+          <ListSection title={ui.stoneTitle}>
+            <ListRow
+              title={
+                <span className="text-ink-2">
+                  {stoneTypes.length === 0 ? t.nothingToSell : t.noStoneMatch}
+                </span>
+              }
+            />
+          </ListSection>
         ) : (
-          <ul className="flex flex-col gap-2">
+          <ListSection title={ui.stoneTitle}>
             {shownTypes.map((st) => {
               const parts = [
+                st.rockType,
                 st.slabs.length > 0 && t.countSlabs(st.slabs.length),
                 st.pieces.length > 0 && t.countPieces(st.pieces.length),
                 st.batches.length > 0 && t.countBatches(st.batches.length),
@@ -639,243 +723,231 @@ export default function SaleForm({
                 .filter(Boolean)
                 .join(" · ");
               return (
-                <li key={st.id}>
-                  <button type="button" className={cardBtnCls} onClick={() => setStone(st)}>
-                    {/* Буква-монограмма вместо фото убрана (unslop / ТЗ №20 §2:
-                        без декоративных плашек) — фото у вида здесь нет. */}
-                    <span className="flex items-center gap-3">
-                      <span className="min-w-0">
-                        <span className="block text-base font-semibold text-ink">
-                          {st.name}{" "}
-                          <span className="font-normal text-ink-2">({st.rockType})</span>
-                          {st.lowStock && (
-                            <>
-                              {" "}
-                              <Badge
-                                variant="warning"
-                                title={t.lowTitle(st.lowStock)}
-                              >
-                                {t.low}
-                              </Badge>
-                            </>
-                          )}
-                        </span>
-                        <span className="block text-sm text-ink-2">{parts}</span>
-                      </span>
-                    </span>
-                  </button>
-                </li>
+                <ListRow
+                  key={st.id}
+                  onClick={() => setStone(st)}
+                  chevron
+                  media={<StoneThumb photoId={st.photoId} />}
+                  title={<span className="font-semibold">{st.name}</span>}
+                  subtitle={parts}
+                  after={
+                    st.lowStock ? (
+                      <Badge variant="warning" title={t.lowTitle(st.lowStock)}>
+                        {t.low}
+                      </Badge>
+                    ) : undefined
+                  }
+                />
               );
             })}
-          </ul>
+          </ListSection>
         )}
-      </Card>,
+      </>,
     );
   }
 
   // ── Шаг 2: цель продажи ──
   if (!target) {
+    const nothing =
+      stone.slabs.length === 0 && stone.pieces.length === 0 && stone.batches.length === 0;
     return withSummary(
-      <Card>
+      <>
         {leadBanner}
-        <BackButton onClick={() => setStone(null)} label={cm.stoneType} />
-        <h2 className="mb-3 text-base font-semibold text-ink">
-          {issueAsSample ? t.step2Sample(stone.name) : t.step2(stone.name)}
-          {stone.lowStock && (
-            <>
-              {" "}
-              <Badge variant="warning" className="align-middle">
-                {t.lowWith(stone.lowStock)}
-              </Badge>
-            </>
-          )}
-        </h2>
+        <ListSection>
+          <ListRow
+            onClick={() => setStone(null)}
+            chevron
+            header={cm.stoneType}
+            media={<StoneThumb photoId={stone.photoId} />}
+            title={<span className="font-semibold">{stone.name}</span>}
+            subtitle={stone.rockType}
+            after={
+              stone.lowStock ? <Badge variant="warning">{t.lowWith(stone.lowStock)}</Badge> : undefined
+            }
+          />
+        </ListSection>
+
+        <h2 className="sr-only">{issueAsSample ? ui.targetTitleSample : ui.targetTitle}</h2>
 
         {stone.slabs.length > 0 && (
-          <>
-            <h3 className="mb-2 text-base font-semibold text-ink-2">{t.slabsHeading}</h3>
-            <ul className="mb-4 flex flex-col gap-2">
-              {stone.slabs.map((s) => (
-                <li key={s.id}>
-                  <button
-                    type="button"
-                    className={cardBtnCls}
-                    disabled={s.needsCheck}
-                    onClick={() =>
-                      pickTarget({
-                        mode: "SLAB",
-                        id: s.id,
-                        title: `${stone.name} — ${s.label}`,
-                        subtitle: `${s.detail} · ${s.place}`,
-                        areaText: s.areaText ?? null,
-                      })
-                    }
-                  >
-                    <span className="block text-base font-semibold text-ink">
-                      {s.label}
-                      {s.status === "RESERVED" && s.reservedBy && (
-                        <Badge variant="warning" className="ml-2 align-middle">
-                          {t.reservedBy(s.reservedBy)}
-                        </Badge>
-                      )}
-                      {s.needsCheck && <NeedsCheckBadge />}
-                    </span>
-                    <span className="block text-sm text-ink-2">
-                      {s.detail} · {s.place}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </>
+          <ListSection title={t.slabsHeading}>
+            {stone.slabs.map((s) => {
+              const badge = (
+                <>
+                  {s.status === "RESERVED" && s.reservedBy && (
+                    <Badge variant="warning">{t.reservedBy(s.reservedBy)}</Badge>
+                  )}
+                  {s.needsCheck && <NeedsCheckBadge />}
+                </>
+              );
+              return (
+                <ListRow
+                  key={s.id}
+                  onClick={
+                    s.needsCheck
+                      ? undefined
+                      : () =>
+                          pickTarget({
+                            mode: "SLAB",
+                            id: s.id,
+                            title: `${stone.name} — ${s.label}`,
+                            subtitle: `${s.detail} · ${s.place}`,
+                            areaText: s.areaText ?? null,
+                            photoId: s.photoId ?? null,
+                          })
+                  }
+                  chevron={!s.needsCheck}
+                  media={<StoneThumb photoId={s.photoId} />}
+                  title={<span className={s.needsCheck ? "text-ink-3" : "font-medium"}>{s.label}</span>}
+                  subtitle={`${s.detail} · ${s.place}`}
+                  after={s.needsCheck || s.status === "RESERVED" ? badge : undefined}
+                />
+              );
+            })}
+          </ListSection>
         )}
 
         {stone.pieces.length > 0 && (
-          <>
-            <h3 className="mb-2 text-base font-semibold text-ink-2">{t.piecesHeading}</h3>
-            <ul className="mb-4 flex flex-col gap-2">
-              {stone.pieces.map((p) => (
-                <li key={p.id}>
-                  <button
-                    type="button"
-                    className={cardBtnCls}
-                    disabled={p.needsCheck}
-                    onClick={() =>
-                      pickTarget({
-                        mode: "PIECE",
-                        id: p.id,
-                        title: `${stone.name} — ${p.kindRu}`,
-                        subtitle: `${p.detail} · ${p.place}`,
-                        areaText: p.areaText ?? null,
-                      })
-                    }
-                  >
-                    <span className="block text-base font-semibold text-ink">
-                      {p.kindRu}
-                      {p.reservedFor && (
-                        <Badge variant="warning" className="ml-2 align-middle">
-                          {t.reservedFor(p.reservedFor)}
-                        </Badge>
-                      )}
+          <ListSection title={t.piecesHeading}>
+            {stone.pieces.map((p) => (
+              <ListRow
+                key={p.id}
+                onClick={
+                  p.needsCheck
+                    ? undefined
+                    : () =>
+                        pickTarget({
+                          mode: "PIECE",
+                          id: p.id,
+                          title: `${stone.name} — ${p.kindRu}`,
+                          subtitle: `${p.detail} · ${p.place}`,
+                          areaText: p.areaText ?? null,
+                        })
+                }
+                chevron={!p.needsCheck}
+                title={<span className={p.needsCheck ? "text-ink-3" : "font-medium"}>{p.kindRu}</span>}
+                subtitle={`${p.detail} · ${p.place}`}
+                after={
+                  p.reservedFor || p.needsCheck ? (
+                    <>
+                      {p.reservedFor && <Badge variant="warning">{t.reservedFor(p.reservedFor)}</Badge>}
                       {p.needsCheck && <NeedsCheckBadge />}
-                    </span>
-                    <span className="block text-sm text-ink-2">
-                      {p.detail} · {p.place}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </>
+                    </>
+                  ) : undefined
+                }
+              />
+            ))}
+          </ListSection>
         )}
 
-        {stone.batches.length > 0 && (
-          <>
-            <h3 className="mb-2 text-base font-semibold text-ink-2">
-              {t.batchesHeading}
-            </h3>
-            <ul className="flex flex-col gap-2">
-              {stone.batches.map((b) => (
-                <li
-                  key={b.id}
-                  className="rounded-card border border-line bg-marble p-3"
-                >
-                  <div className="text-base font-semibold text-ink">
+        {stone.batches.length > 0 &&
+          stone.batches.map((b) => {
+            const off = b.needsCheck || !b.hasFree;
+            return (
+              <ListSection
+                key={b.id}
+                title={
+                  <span className="flex flex-wrap items-center gap-2">
                     {b.title}
                     {b.needsCheck && <NeedsCheckBadge />}
-                  </div>
-                  <div className="text-sm text-ink-2">{b.freeText}</div>
-                  <div className="mt-2 flex gap-2">
-                    {/* ТЗ №19 B1 — у партии с узорами «объём из партии» нет:
-                        продажа не может обойти узор. */}
-                    {b.patterns.length === 0 && (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        disabled={b.needsCheck || !b.hasFree}
-                        className="flex-1"
-                        onClick={() =>
-                          pickTarget({
-                            mode: "BATCH_VOLUME",
-                            id: b.id,
-                            title: t.titleVolume(stone.name),
-                            subtitle: `${b.title} · ${b.freeText}`,
-                            myReservations: b.myReservations,
-                            locations: b.locations,
-                          })
-                        }
-                      >
+                  </span>
+                }
+                footer={b.freeText}
+              >
+                {/* ТЗ №19 B1 — у партии с узорами «объём из партии» нет:
+                    продажа не может обойти узор. */}
+                {b.patterns.length === 0 && (
+                  <ListRow
+                    tone={off ? "default" : "honey"}
+                    onClick={
+                      off
+                        ? undefined
+                        : () =>
+                            pickTarget({
+                              mode: "BATCH_VOLUME",
+                              id: b.id,
+                              title: t.titleVolume(stone.name),
+                              subtitle: `${b.title} · ${b.freeText}`,
+                              myReservations: b.myReservations,
+                              locations: b.locations,
+                              photoId: stone.photoId ?? null,
+                            })
+                    }
+                    chevron={!off}
+                    title={
+                      <span className={off ? "text-ink-3" : "font-medium"}>
                         {issueAsSample ? t.pickVolume : t.sellVolume}
-                      </Button>
-                    )}
-                    {/* Образец «всей партией» не выдаётся (сервер откажет). */}
-                    {!issueAsSample && (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        disabled={b.needsCheck || !b.hasFree}
-                        className="flex-1"
-                        onClick={() =>
-                          pickTarget({
-                            mode: "WHOLE_BATCH",
-                            id: b.id,
-                            title: t.titleWhole(stone.name),
-                            subtitle: `${b.title} · ${b.freeText}`,
-                            areaText: b.freeAreaText ?? null,
-                            myReservations: b.myReservations,
-                          })
-                        }
-                      >
-                        {t.buyWhole}
-                      </Button>
-                    )}
-                  </div>
+                      </span>
+                    }
+                    subtitle={ui.volumeSub}
+                  />
+                )}
+                {b.patterns.map((pat) => {
+                  const pOff = b.needsCheck || !pat.hasFree;
+                  return (
+                    <ListRow
+                      key={pat.id}
+                      header={issueAsSample ? t.patternHeading : t.sellPattern}
+                      onClick={
+                        pOff
+                          ? undefined
+                          : () =>
+                              pickTarget({
+                                mode: "PATTERN_VOLUME",
+                                id: pat.id,
+                                title: t.titlePattern(stone.name, pat.description),
+                                subtitle: `${b.title} · ${pat.remainText}`,
+                                myReservations: b.myReservations,
+                                locations: pat.locations,
+                                photoId: stone.photoId ?? null,
+                              })
+                      }
+                      chevron={!pOff}
+                      title={
+                        <span className={pOff ? "text-ink-3" : "font-medium"}>{pat.description}</span>
+                      }
+                      subtitle={<span className="tnum">{pat.remainText}</span>}
+                      after={
+                        pOff ? undefined : (
+                          <span className="text-[15px] text-honey-ink">{issueAsSample ? t.pick : t.sell}</span>
+                        )
+                      }
+                    />
+                  );
+                })}
+                {/* Образец «всей партией» не выдаётся (сервер откажет). */}
+                {!issueAsSample && (
+                  <ListRow
+                    tone={off ? "default" : "honey"}
+                    onClick={
+                      off
+                        ? undefined
+                        : () =>
+                            pickTarget({
+                              mode: "WHOLE_BATCH",
+                              id: b.id,
+                              title: t.titleWhole(stone.name),
+                              subtitle: `${b.title} · ${b.freeText}`,
+                              areaText: b.freeAreaText ?? null,
+                              myReservations: b.myReservations,
+                              photoId: stone.photoId ?? null,
+                            })
+                    }
+                    chevron={!off}
+                    title={<span className={off ? "text-ink-3" : "font-medium"}>{t.buyWhole}</span>}
+                    subtitle={ui.wholeBatchSub}
+                  />
+                )}
+              </ListSection>
+            );
+          })}
 
-                  {/* ТЗ №3 — продажа из узора (B2C: клиент выбрал конкретный узор). */}
-                  {b.patterns.length > 0 && (
-                    <div className="mt-2 border-t border-line pt-2">
-                      <p className="mb-1.5 text-xs font-semibold text-honey-ink">
-                        {issueAsSample ? t.patternHeading : t.sellPattern}
-                      </p>
-                      <ul className="flex flex-col gap-1.5">
-                        {b.patterns.map((pat) => (
-                          <li key={pat.id} className="flex items-center gap-2">
-                            <span className="min-w-0 flex-1 text-sm">
-                              <span className="font-medium text-ink">{pat.description}</span>
-                              <span className="tnum text-ink-2"> · {pat.remainText}</span>
-                            </span>
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              disabled={b.needsCheck || !pat.hasFree}
-                              onClick={() =>
-                                pickTarget({
-                                  mode: "PATTERN_VOLUME",
-                                  id: pat.id,
-                                  title: t.titlePattern(stone.name, pat.description),
-                                  subtitle: `${b.title} · ${pat.remainText}`,
-                                  myReservations: b.myReservations,
-                                  locations: pat.locations,
-                                })
-                              }
-                            >
-                              {issueAsSample ? t.pick : t.sell}
-                            </Button>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </>
+        {nothing && (
+          <ListSection>
+            <ListRow title={<span className="text-ink-2">{t.nothingForType}</span>} />
+          </ListSection>
         )}
-
-        {stone.slabs.length === 0 && stone.pieces.length === 0 && stone.batches.length === 0 && (
-          <p className="text-ink-2">{t.nothingForType}</p>
-        )}
-      </Card>,
+      </>,
     );
   }
 
@@ -897,30 +969,50 @@ export default function SaleForm({
     myReservations.find((r) => r.id === effectiveConsumeId) ?? null;
   // Use " · " not " / " so "12 плит · 55 м²" cannot be misread as one number.
   const qtyText = formatVolumeQtyDisplay(qtySlabs, qtyAreaM2, locale);
+  const stepInput = {
+    asSample: issueAsSample,
+    isVolume,
+    qtySlabs,
+    qtyAreaM2,
+    hasClient: Boolean(selectedClient),
+    clientPhone: selectedClient?.phone ?? "",
+    siteModeExisting: siteMode === "existing",
+    siteId: selectedSiteId,
+    price: priceSubmit || normalizeMoneyForSubmit(priceDisplay),
+    priceNum,
+    overpaid,
+    isCredit,
+    sampleDueDate: returnDueDateSample,
+  };
+  const siteName =
+    siteMode === "existing" && selectedSiteId
+      ? (sites.find((s) => s.id === selectedSiteId)?.name ?? "—")
+      : t.noSiteShort;
 
-  // ── Шаг 3: клиент + оплата (TZ9 §3) ──
+  // Строка камня (шаги 3–4): тап — вернуться к выбору цели.
+  const targetRow = (
+    <ListRow
+      onClick={() => {
+        setConfirming(false);
+        setTarget(null);
+      }}
+      chevron
+      media={<StoneThumb photoId={target.photoId} />}
+      title={<span className="font-semibold">{target.title}</span>}
+      subtitle={target.subtitle}
+    />
+  );
+
+  // ── Шаг 3: продажа — сколько, кому, цена, объект, отгрузка (TZ9 §3) ──
   // useEffect forces confirming=true after a failed submit so the user stays on
   // step 4 with the error. «Изменить данные» sets confirming=false freely.
   if (!confirming) {
     // U1-C — кнопка «Далее» всегда активна. Тап без данных: сообщение у
     // первого пустого поля (по порядку экрана) и фокус на нём — как в брони
     // и приёмке. Сообщение держится, пока это поле не заполнено.
+    // F2-B: оплата (переплата, долг) проверяется на экране «Оплата».
     const liveMissing = firstMissingSaleStep(
-      {
-        asSample: issueAsSample,
-        isVolume,
-        qtySlabs,
-        qtyAreaM2,
-        hasClient: Boolean(selectedClient),
-        clientPhone: selectedClient?.phone ?? "",
-        siteModeExisting: siteMode === "existing",
-        siteId: selectedSiteId,
-        price: priceSubmit || normalizeMoneyForSubmit(priceDisplay),
-        priceNum,
-        overpaid,
-        isCredit,
-        sampleDueDate: returnDueDateSample,
-      },
+      { ...stepInput, overpaid: false, isCredit: false },
       locale,
     );
     const shownMissing =
@@ -945,321 +1037,137 @@ export default function SaleForm({
         return;
       }
       setStepMissing(null);
+      setPayMissing(null);
       setConfirming(true);
+      window.scrollTo?.({ top: 0 });
     };
+    const qtyErr = missMsg("qtySlabs") ?? e.qtySlabs;
+    const slabsNum = Number(qtySlabs.trim()) || 0;
 
     return withSummary(
-      <Card>
+      <>
         {leadBanner}
-        <BackButton onClick={() => setTarget(null)} label={t.backTarget} />
-        <h2 className="mb-1 text-base font-semibold text-ink">
-          {issueAsSample ? t.step3Sample : t.step3}
-        </h2>
-        <p className="mb-3 text-sm text-ink-2">
-          {target.title} · {target.subtitle}
-        </p>
+        <h2 className="sr-only">{issueAsSample ? t.step3Sample : t.step3}</h2>
+
+        <ListSection title={cm.stone}>
+          {targetRow}
+          {/* ТЗ №19 B1 — «если локаций несколько — спросить, из какой». */}
+          {isVolume && (target.locations?.length ?? 0) > 1 && (
+            <FormRow label={t.whereFrom} htmlFor="f-batchLocation" hint={t.whereFromHint}>
+              <RowSelect>
+                <select
+                  id="f-batchLocation"
+                  className={rowSelectClass}
+                  value={batchLocationId}
+                  onChange={(ev) => setBatchLocationId(ev.target.value)}
+                >
+                  {target.locations!.map((l) => (
+                    <option key={l.id} value={l.id}>
+                      {l.label}
+                    </option>
+                  ))}
+                </select>
+              </RowSelect>
+            </FormRow>
+          )}
+        </ListSection>
 
         {isVolume && (
-          <div className="mb-3 grid grid-cols-2 gap-3">
-            <Field
-              id="f-qtySlabs"
-              inputMode="numeric"
-              label={t.slabsLabel}
-              placeholder={sl.eg("10")}
-              value={qtySlabs}
-              onChange={(ev) => setQtySlabs(ev.target.value)}
-              error={missMsg("qtySlabs") ?? e.qtySlabs}
-            />
-            <Field
-              id="f-qtyArea"
-              inputMode="decimal"
-              label={t.areaLabel} suffix={sl.m2}
-              placeholder={sl.eg("12,5")}
-              value={qtyAreaM2}
-              onChange={(ev) => setQtyAreaM2(ev.target.value)}
-              error={e.qtyAreaM2}
-            />
-            <div className="col-span-2">
-              <FieldError msg={e.qty} />
-            </div>
-          </div>
-        )}
-
-        {/* ТЗ №19 B1 — «если локаций несколько — спросить, из какой». */}
-        {isVolume && (target.locations?.length ?? 0) > 1 && (
-          <div className="mb-3">
-            <label htmlFor="f-batchLocation" className="mb-1 block text-xs font-medium text-ink-2">
-              {t.whereFrom}
-            </label>
-            <select
-              id="f-batchLocation"
-              className={inputClass}
-              value={batchLocationId}
-              onChange={(ev) => setBatchLocationId(ev.target.value)}
-            >
-              {target.locations!.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.label}
-                </option>
-              ))}
-            </select>
-            <p className="mt-1 text-xs text-ink-2">
-              {t.whereFromHint}
-            </p>
-          </div>
+          <ListSection title={cm.quantity} footer={e.qty ? undefined : ui.volumeHint}>
+            <FormRow label={ui.slabsRow} htmlFor="f-qtySlabs" error={qtyErr}>
+              <input
+                id="f-qtySlabs"
+                inputMode="numeric"
+                placeholder="0"
+                value={qtySlabs}
+                onChange={(ev) => setQtySlabs(ev.target.value)}
+                aria-invalid={qtyErr ? true : undefined}
+                className={`${rowInputClass} max-w-20`}
+              />
+              <Stepper
+                label={ui.slabsRow}
+                value={slabsNum}
+                min={0}
+                onChange={(v) => setQtySlabs(v > 0 ? String(v) : "")}
+                format={() => null}
+                className="[&>span:first-child]:hidden"
+              />
+            </FormRow>
+            <FormRow label={ui.areaRow} htmlFor="f-qtyArea" error={e.qtyAreaM2}>
+              <input
+                id="f-qtyArea"
+                inputMode="decimal"
+                placeholder={sl.eg("12,5")}
+                value={qtyAreaM2}
+                onChange={(ev) => setQtyAreaM2(ev.target.value)}
+                aria-invalid={e.qtyAreaM2 ? true : undefined}
+                className={rowInputClass}
+              />
+            </FormRow>
+            {e.qty && (
+              <li className="px-4 pb-3 text-[13px] font-medium text-carnelian">{e.qty}</li>
+            )}
+          </ListSection>
         )}
 
         {/* TZ №10+11 §6 — клиент из справочника + объект (опц.) */}
-        <div className="flex flex-col gap-3">
-          <div>
-            <p className="mb-1 text-xs font-medium text-ink-2">
-              {cm.client} <span className="text-carnelian">*</span>
-            </p>
-            <ClientPicker
-              value={selectedClient}
-              onChange={(c) => void onClientChange(c)}
-              inputId="f-client-search"
-              boxId="f-client-box"
-              error={
-                missMsg("clientId") ??
-                e.clientId ??
-                missMsg("clientPhone") ??
-                e.customerName ??
-                (issueAsSample ? sampleState.errors.clientId : undefined)
-              }
-            />
-          </div>
+        <ClientPicker
+          value={selectedClient}
+          onChange={(c) => void onClientChange(c)}
+          inputId="f-client-search"
+          boxId="f-client-box"
+          error={
+            missMsg("clientId") ??
+            e.clientId ??
+            missMsg("clientPhone") ??
+            e.customerName ??
+            (issueAsSample ? sampleState.errors.clientId : undefined)
+          }
+        />
 
-          {/* W1-T1: явное закрытие СВОЕЙ volume-брони этой продажей. Без галочки
-              бронь остаётся hold'ом и её объём в продажу не входит. U2-C: бронь
-              выбранного клиента отмечена сама. */}
-          {!issueAsSample && myReservations.length > 0 && (
-            <div className="rounded-card border border-honey bg-honey-soft p-3">
-              <p className="mb-1.5 text-sm font-semibold text-ink">
-                {t.myResTitle}
-              </p>
-              <div className="flex flex-col gap-1">
-                {myReservations.map((r) => (
-                  <label
-                    key={r.id}
-                    className="flex min-h-11 cursor-pointer items-center gap-2"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={effectiveConsumeId === r.id}
-                      onChange={(ev) => {
-                        setConsumeTouched(true);
-                        setConsumeReservationId(ev.target.checked ? r.id : "");
-                      }}
-                    />
-                    <span className="text-sm text-ink">
-                      {t.closeMyRes(r.label)}
-                    </span>
-                  </label>
-                ))}
-              </div>
-              <p className="mt-1 text-xs text-ink-2">
-                {t.noTickKeeps}
-              </p>
-            </div>
-          )}
-
-          {selectedClient && !issueAsSample && (
-            <div className="rounded-card border border-line bg-marble p-3">
-              <p className="mb-2 text-base font-semibold text-ink">
-                {t.siteTitle} <span className="font-normal normal-case tracking-normal text-ink-2">{t.optional}</span>
-              </p>
-              <div className="flex flex-col gap-2">
-                <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-field border border-line px-3">
+        {/* W1-T1: явное закрытие СВОЕЙ volume-брони этой продажей. Без галочки
+            бронь остаётся hold'ом и её объём в продажу не входит. U2-C: бронь
+            выбранного клиента отмечена сама. */}
+        {!issueAsSample && myReservations.length > 0 && (
+          <ListSection title={t.myResTitle} footer={t.noTickKeeps}>
+            {myReservations.map((r) => (
+              <li key={r.id} className="group/row">
+                <label className="flex min-h-11 cursor-pointer items-center gap-3 ps-4 active:bg-ink/[0.06]">
                   <input
-                    type="radio"
-                    name="siteModeUi"
-                    checked={siteMode === "none"}
-                    onChange={() => {
-                      setSiteMode("none");
-                      setSelectedSiteId("");
-                      setShowNewSite(false);
+                    type="checkbox"
+                    className="size-5 shrink-0 accent-honey"
+                    checked={effectiveConsumeId === r.id}
+                    onChange={(ev) => {
+                      setConsumeTouched(true);
+                      setConsumeReservationId(ev.target.checked ? r.id : "");
                     }}
                   />
-                  <span className="text-sm font-semibold">{t.noSite}</span>
+                  <span className="hairline-b min-w-0 flex-1 py-3 pe-4 text-[17px] text-ink group-last/row:hairline-transparent">
+                    {t.closeMyRes(r.label)}
+                  </span>
                 </label>
-                <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-field border border-line px-3">
-                  <input
-                    type="radio"
-                    name="siteModeUi"
-                    checked={siteMode === "existing"}
-                    onChange={() => {
-                      setSiteMode("existing");
-                      setShowNewSite(false);
-                    }}
-                  />
-                  <span className="text-sm font-semibold">{t.pickSite}</span>
-                </label>
-                {siteMode === "existing" && (
-                  <Field
-                    id="f-site"
-                    label={t.siteTitle}
-                    error={missMsg("siteId") ?? e.siteId}
-                  >
-                    <select
-                      id="f-site"
-                      className={inputClass}
-                      value={selectedSiteId}
-                      onChange={(ev) => setSelectedSiteId(ev.target.value)}
-                      aria-invalid={missMsg("siteId") ?? e.siteId ? true : undefined}
-                    >
-                      <option value="">{t.pickDash}</option>
-                      {sites.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name}
-                          {s.status === "COMPLETED" ? t.completed : ""}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                )}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    setShowNewSite((v) => !v);
-                    if (!showNewSite) setSiteMode("new");
-                  }}
-                >
-                  {showNewSite ? t.hide : t.newSite}
-                </Button>
-                {showNewSite && (
-                  <div className="flex flex-col gap-2 border-t border-line pt-2">
-                    <Field
-                      id="f-new-site-name"
-                      label={t.siteName}
-                      placeholder={t.siteNamePh}
-                      value={newSiteName}
-                      onChange={(ev) => setNewSiteName(ev.target.value)}
-                      error={e.newSiteName}
-                    />
-                    <div>
-                      <p className="mb-1 text-xs font-medium text-ink-2">{t.sumType}</p>
-                      <div className="grid grid-cols-3 gap-1">
-                        {(
-                          [
-                            ["RESIDENTIAL", siteTypeLabel("RESIDENTIAL", locale)],
-                            ["COMMERCIAL", siteTypeLabel("COMMERCIAL", locale)],
-                            ["OTHER", siteTypeLabel("OTHER", locale)],
-                          ] as const
-                        ).map(([tp, label]) => (
-                          <label
-                            key={tp}
-                            className={
-                              "flex min-h-11 cursor-pointer items-center justify-center rounded-field border px-1 text-center text-xs font-semibold " +
-                              (newSiteType === tp
-                                ? "border-honey bg-honey-soft"
-                                : "border-line bg-marble")
-                            }
-                          >
-                            <input
-                              type="radio"
-                              className="sr-only"
-                              checked={newSiteType === tp}
-                              onChange={() => setNewSiteType(tp)}
-                            />
-                            {label}
-                          </label>
-                        ))}
-                      </div>
-                    </div>
-                    <Field
-                      id="f-new-site-addr"
-                      label={t.address}
-                      placeholder={t.optionalPh}
-                      value={newSiteAddress}
-                      onChange={(ev) => setNewSiteAddress(ev.target.value)}
-                    />
-                    <Field
-                      id="f-new-site-contact"
-                      label={t.siteContact}
-                      placeholder={t.optionalPh}
-                      value={newSiteContact}
-                      onChange={(ev) => setNewSiteContact(ev.target.value)}
-                    />
-                    <FieldError msg={newSiteError ?? undefined} />
-                    <Button
-                      type="button"
-                      disabled={newSiteBusy || !newSiteName.trim()}
-                      onClick={() => void submitNewSite()}
-                    >
-                      {newSiteBusy ? t.savingShort : t.saveSite}
-                    </Button>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* ТЗ №20 B — плановая отгрузка: складчик готовит камень заранее.
-            Пусто = «как можно скорее», как раньше. */}
-        {!issueAsSample && (
-          <fieldset className="mt-4 rounded-card border border-line bg-marble p-3">
-            <legend className="px-1 text-base font-semibold text-ink">
-              {t.shipment}
-            </legend>
-            <div className="grid grid-cols-2 gap-2">
-              <Field
-                id="f-plannedDate"
-                type="date"
-                label={t.whenPickup}
-                value={plannedDate}
-                onChange={(ev) => setPlannedDate(ev.target.value)}
-                error={e.plannedDate}
-                hint={t.optionalHint}
-              />
-              <Field
-                id="f-plannedTime"
-                type="time"
-                label={t.time}
-                value={plannedTime}
-                onChange={(ev) => setPlannedTime(ev.target.value)}
-                disabled={!plannedDate}
-              />
-            </div>
-            <div className="mt-2 flex flex-wrap gap-4 text-sm">
-              {(
-                [
-                  ["PICKUP", t.pickup],
-                  ["DELIVERY", t.delivery],
-                ] as const
-              ).map(([v, label]) => (
-                <label key={v} className="flex min-h-11 cursor-pointer items-center gap-2">
-                  <input
-                    type="radio"
-                    name="deliveryModeUi"
-                    checked={deliveryMode === v}
-                    onChange={() => setDeliveryMode(v)}
-                  />
-                  {label}
-                </label>
-              ))}
-            </div>
-          </fieldset>
+              </li>
+            ))}
+          </ListSection>
         )}
 
-        {/* TZ9-A — блок «Оплата»: способ + цена + валюта; долг → срок/коммент. */}
         {!issueAsSample && (
-        <fieldset className="mt-4 rounded-card border border-line bg-marble p-3">
-          <legend className="px-1 text-base font-semibold text-ink">
-            {t.payment}
-          </legend>
-
-          <div className="mt-3 grid grid-cols-[1fr_auto] gap-2">
-            <Field
-              id="f-price"
-              label={
+          <ListSection
+            title={ui.priceTitle}
+            footer={
+              stone?.priceHint ? (
                 <>
-                  {t.salePrice} <span className="text-carnelian">*</span>
+                  {/* ТЗ №20 H — ориентир владельца. Поле цены НЕ заполняем:
+                      цену менеджер вводит сам, ориентир — только подсказка. */}
+                  {t.priceHint} <span className="tnum font-semibold text-ink">{stone.priceHint}</span>
                 </>
-              }
+              ) : undefined
+            }
+          >
+            <FormRow
+              label={t.salePrice}
+              htmlFor="f-price"
+              required
               error={missMsg("price") ?? e.price}
             >
               <input
@@ -1271,260 +1179,334 @@ export default function SaleForm({
                 value={priceDisplay}
                 onChange={onPriceChange}
                 aria-invalid={missMsg("price") ?? e.price ? true : undefined}
-                className={`${inputClass} tnum`}
+                className={`${rowInputClass} font-semibold`}
               />
-            </Field>
-            <div className="flex flex-col gap-1.5">
-              <span className="text-xs font-medium text-ink-2">
-                {t.currency} <span className="text-carnelian">*</span>
-              </span>
-              <div className="flex min-h-11 gap-1">
-                {(
-                  [
-                    ["UZS", currencyLabel("UZS", locale)],
-                    ["USD", currencyLabel("USD", locale)],
-                  ] as const
-                ).map(([value, label]) => {
-                  const selected = currency === value;
-                  return (
-                    <label
-                      key={value}
-                      className={
-                        "flex min-h-11 min-w-12 cursor-pointer items-center justify-center rounded-field border px-2 text-sm font-semibold transition-colors duration-150 " +
-                        (selected
-                          ? "border-honey bg-honey-soft text-ink"
-                          : "border-line bg-marble text-ink-2")
-                      }
-                    >
-                      <input
-                        type="radio"
-                        name="currencyUi"
-                        value={value}
-                        checked={selected}
-                        onChange={() => setCurrency(value)}
-                        className="sr-only"
-                      />
-                      {label}
-                    </label>
-                  );
-                })}
-              </div>
-              <FieldError msg={e.currency} />
-            </div>
-          </div>
-          {/* ТЗ №20 H — ориентир владельца. Поле цены НЕ заполняем: цену
-              менеджер вводит сам, ориентир — только подсказка. */}
-          {stone?.priceHint && (
-            <p className="mt-2 text-sm text-ink-2">
-              {t.priceHint} <span className="tnum font-semibold text-ink">{stone.priceHint}</span>
-            </p>
-          )}
+              <span className="shrink-0 text-[17px] text-ink-2">{curLabel}</span>
+            </FormRow>
+            <BlockRow className="py-2.5">
+              <SegmentedControl
+                label={t.currency}
+                options={(["UZS", "USD"] as const).map((v) => ({
+                  value: v,
+                  label: currencyLabel(v, locale),
+                }))}
+                value={currency}
+                onChange={setCurrency}
+              />
+              {e.currency && <p className="pt-1.5 text-[13px] font-medium text-carnelian">{e.currency}</p>}
+            </BlockRow>
+          </ListSection>
+        )}
 
-          {/* ТЗ №20 A — «Оплата сейчас»: несколько способов (50/50, 70/30),
-              меньше цены → остаток уходит в долг, 0 → вся продажа в долг. */}
-          <div className="mt-3 border-t border-line pt-3">
-            <p className="mb-2 text-xs font-semibold text-honey-ink">
-              {t.payNow}
-            </p>
-            <div className="flex flex-col gap-2">
-              {payRows.map((r, i) => (
-                <div key={r.id} className="grid grid-cols-[1fr_auto_auto] items-center gap-2">
+        {selectedClient && !issueAsSample && (
+          <ListSection title={<>{t.siteTitle} <span className="font-normal">{t.optional}</span></>}>
+            <FormRow label={t.siteTitle} htmlFor="f-site" error={missMsg("siteId") ?? e.siteId}>
+              <RowSelect>
+                <select
+                  id="f-site"
+                  className={rowSelectClass}
+                  value={siteMode === "existing" ? selectedSiteId : ""}
+                  aria-invalid={missMsg("siteId") ?? e.siteId ? true : undefined}
+                  onChange={(ev) => {
+                    const v = ev.target.value;
+                    setSelectedSiteId(v);
+                    setSiteMode(v ? "existing" : "none");
+                    setShowNewSite(false);
+                  }}
+                >
+                  <option value="">{t.noSiteShort}</option>
+                  {sites.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                      {s.status === "COMPLETED" ? t.completed : ""}
+                    </option>
+                  ))}
+                </select>
+              </RowSelect>
+            </FormRow>
+            <ListRow
+              tone="honey"
+              title={showNewSite ? t.hide : t.newSite}
+              onClick={() => {
+                setShowNewSite((v) => !v);
+                if (!showNewSite) setSiteMode("new");
+                else setSiteMode(selectedSiteId ? "existing" : "none");
+              }}
+            />
+            {showNewSite && (
+              <>
+                <FormRow label={t.siteName} htmlFor="f-new-site-name" stacked error={e.newSiteName}>
                   <input
-                    id={`f-pay-amount-${i}`}
-                    aria-label={t.payAmountAria(i + 1)}
-                    inputMode="decimal"
-                    className={`${inputClass} tnum`}
-                    value={r.auto ? (priceDisplay ? formatMoneyGrouped(priceDisplay) : "") : r.amount}
-                    onChange={(ev) =>
-                      setPayRows((rows) =>
-                        rows.map((x) =>
-                          x.id === r.id
-                            ? { ...x, auto: false, amount: formatMoneyGrouped(ev.target.value) }
-                            : x,
-                        ),
-                      )
-                    }
+                    id="f-new-site-name"
+                    className={rowInputLeftClass}
+                    placeholder={t.siteNamePh}
+                    value={newSiteName}
+                    onChange={(ev) => setNewSiteName(ev.target.value)}
                   />
-                  <select
-                    aria-label={t.payMethodAria(i + 1)}
-                    className={inputClass}
-                    value={r.method}
-                    onChange={(ev) =>
-                      setPayRows((rows) =>
-                        rows.map((x) =>
-                          x.id === r.id ? { ...x, method: ev.target.value as PayMethod } : x,
-                        ),
-                      )
-                    }
-                  >
-                    {PAY_METHODS.map((m) => (
-                      <option key={m} value={m}>
-                        {payMethodLabel(m, locale)}
-                      </option>
-                    ))}
-                  </select>
-                  <button
+                </FormRow>
+                <BlockRow className="py-2.5">
+                  <SegmentedControl
+                    label={t.sumType}
+                    options={(["RESIDENTIAL", "COMMERCIAL", "OTHER"] as const).map((tp) => ({
+                      value: tp,
+                      label: siteTypeLabel(tp, locale),
+                    }))}
+                    value={newSiteType}
+                    onChange={setNewSiteType}
+                    dense
+                  />
+                </BlockRow>
+                <FormRow label={t.address} htmlFor="f-new-site-addr" stacked>
+                  <input
+                    id="f-new-site-addr"
+                    className={rowInputLeftClass}
+                    placeholder={t.optionalPh}
+                    value={newSiteAddress}
+                    onChange={(ev) => setNewSiteAddress(ev.target.value)}
+                  />
+                </FormRow>
+                <FormRow label={t.siteContact} htmlFor="f-new-site-contact" stacked>
+                  <input
+                    id="f-new-site-contact"
+                    className={rowInputLeftClass}
+                    placeholder={t.optionalPh}
+                    value={newSiteContact}
+                    onChange={(ev) => setNewSiteContact(ev.target.value)}
+                  />
+                </FormRow>
+                <BlockRow className="py-2.5">
+                  {newSiteError && (
+                    <p className="pb-2 text-[13px] font-medium text-carnelian">{newSiteError}</p>
+                  )}
+                  <Button
                     type="button"
-                    aria-label={t.removeRow}
-                    className="min-h-11 min-w-11 rounded-field text-ink-2 hover:text-carnelian"
-                    onClick={() =>
-                      setPayRows((rows) =>
-                        rows.length === 1
-                          ? [{ ...rows[0], auto: false, amount: "" }]
-                          : rows.filter((x) => x.id !== r.id),
-                      )
-                    }
+                    variant="secondary"
+                    className="w-full"
+                    disabled={newSiteBusy || !newSiteName.trim()}
+                    onClick={() => void submitNewSite()}
                   >
-                    ×
-                  </button>
-                </div>
-              ))}
-            </div>
-            <button
-              type="button"
-              className="mt-1 inline-flex min-h-11 items-center text-sm font-semibold text-honey-ink hover:underline"
-              onClick={() =>
-                setPayRows((rows) => [
-                  // первая строка перестаёт «следовать за ценой» — дальше суммы ручные
-                  ...rows.map((x) => (x.auto ? { ...x, auto: false, amount: formatMoneyGrouped(String(priceNum)) } : x)),
-                  { id: payRowSeq.current++, amount: "", method: "CARD", auto: false },
-                ])
-              }
-            >
-              {t.addMethod}
-            </button>
-            <p className={`tnum mt-2 text-sm ${overpaid ? "text-carnelian" : "text-ink"}`}>
-              {t.paid} {formatMoneyGrouped(String(paidTotal))} {currencyLabel(currency, locale)} ·{" "}
-              {overpaid
-                ? t.overpaid
-                : t.inDebt(formatMoneyGrouped(String(Math.max(0, debtLeft))))}
-            </p>
-            <FieldError msg={missMsg("payments") ?? e.payments ?? e.paymentMethod} />
-          </div>
+                    {newSiteBusy ? t.savingShort : t.saveSite}
+                  </Button>
+                </BlockRow>
+              </>
+            )}
+          </ListSection>
+        )}
 
-          {isCredit && (
-            <div className="mt-3 flex flex-col gap-3 border-t border-line pt-3">
-              <Field
-                id="f-debtDue"
+        {/* ТЗ №20 B — плановая отгрузка: складчик готовит камень заранее.
+            Пусто = «как можно скорее», как раньше. */}
+        {!issueAsSample && (
+          <ListSection title={t.shipment} footer={t.optionalHint}>
+            <FormRow label={t.whenPickup} htmlFor="f-plannedDate" error={e.plannedDate}>
+              <input
+                id="f-plannedDate"
                 type="date"
-                label={t.debtDue}
-                value={debtDueDate}
-                onChange={(ev) => setDebtDueDate(ev.target.value)}
-                error={e.debtDueDate}
-                hint={t.optionalHint}
+                value={plannedDate}
+                onChange={(ev) => setPlannedDate(ev.target.value)}
+                className={rowInputClass}
               />
-              <Field
-                id="f-debtComment"
-                label={t.debtComment}
-                placeholder={t.debtCommentPh}
-                value={debtComment}
-                onChange={(ev) => setDebtComment(ev.target.value)}
-                error={e.debtComment}
+            </FormRow>
+            <FormRow label={t.time} htmlFor="f-plannedTime">
+              <input
+                id="f-plannedTime"
+                type="time"
+                value={plannedTime}
+                onChange={(ev) => setPlannedTime(ev.target.value)}
+                disabled={!plannedDate}
+                className={rowInputClass}
               />
-            </div>
-          )}
-        </fieldset>
+            </FormRow>
+            <BlockRow className="py-2.5">
+              <SegmentedControl
+                label={t.shipment}
+                options={[
+                  { value: "PICKUP" as const, label: t.pickup },
+                  { value: "DELIVERY" as const, label: t.delivery },
+                ]}
+                value={deliveryMode as "PICKUP" | "DELIVERY"}
+                onChange={(v) => setDeliveryMode(v)}
+              />
+            </BlockRow>
+          </ListSection>
         )}
 
         {/* U2-C — выдача образца (/obraztsy/vydat): срок возврата и залог. */}
         {issueAsSample && (
-          <fieldset className="mt-4 flex flex-col gap-3 rounded-card border border-line bg-marble p-3">
-            <legend className="px-1 text-base font-semibold text-ink">
-              {t.sample}
-            </legend>
-            <Field
-              id="f-sample-due"
-              type="date"
-              label={
-                <>
-                  {t.sampleDue} <span className="text-carnelian">*</span>
-                </>
-              }
-              value={returnDueDateSample}
-              onChange={(ev) => setReturnDueDateSample(ev.target.value)}
+          <ListSection title={t.sample} footer={t.sampleNote}>
+            <FormRow
+              label={t.sampleDue}
+              htmlFor="f-sample-due"
+              required
               error={missMsg("returnDueDate") ?? sampleState.errors.returnDueDate}
-            />
-            <div className="grid grid-cols-[1fr_auto] gap-2">
-              <Field
+            >
+              <input
+                id="f-sample-due"
+                type="date"
+                value={returnDueDateSample}
+                onChange={(ev) => setReturnDueDateSample(ev.target.value)}
+                aria-invalid={missMsg("returnDueDate") ?? sampleState.errors.returnDueDate ? true : undefined}
+                className={rowInputClass}
+              />
+            </FormRow>
+            <FormRow label={t.deposit} htmlFor="f-deposit" error={sampleState.errors.depositAmount}>
+              <input
                 id="f-deposit"
                 inputMode="decimal"
-                label={t.deposit}
+                placeholder="0"
                 value={depositAmount}
                 onChange={(ev) => setDepositAmount(ev.target.value)}
-                error={sampleState.errors.depositAmount}
+                className={rowInputClass}
               />
-              <div className="flex flex-col gap-1.5">
-                <span className="text-xs font-medium text-ink-2">{t.currency}</span>
-                <div className="flex min-h-11 gap-1">
-                  {(["UZS", "USD"] as const).map((value) => {
-                    const selected = currency === value;
-                    return (
-                      <label
-                        key={value}
-                        className={
-                          "flex min-h-11 min-w-12 cursor-pointer items-center justify-center rounded-field border px-2 text-sm font-semibold transition-colors duration-150 " +
-                          (selected
-                            ? "border-honey bg-honey-soft text-ink"
-                            : "border-line bg-marble text-ink-2")
-                        }
-                      >
-                        <input
-                          type="radio"
-                          name="depositCurrencyUi"
-                          value={value}
-                          checked={selected}
-                          onChange={() => setCurrency(value)}
-                          className="sr-only"
-                        />
-                        {currencyLabel(value, locale)}
-                      </label>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-            <Field
-              id="f-sample-comment"
-              label={cm.comment}
-              value={sampleComment}
-              onChange={(ev) => setSampleComment(ev.target.value)}
-            />
-            <p className="text-xs text-ink-2">{t.sampleNote}</p>
-          </fieldset>
+              <span className="shrink-0 text-[17px] text-ink-2">{curLabel}</span>
+            </FormRow>
+            <BlockRow className="py-2.5">
+              <SegmentedControl
+                label={t.currency}
+                options={(["UZS", "USD"] as const).map((v) => ({
+                  value: v,
+                  label: currencyLabel(v, locale),
+                }))}
+                value={currency}
+                onChange={setCurrency}
+              />
+            </BlockRow>
+            <FormRow label={cm.comment} htmlFor="f-sample-comment" stacked>
+              <input
+                id="f-sample-comment"
+                className={rowInputLeftClass}
+                value={sampleComment}
+                onChange={(ev) => setSampleComment(ev.target.value)}
+              />
+            </FormRow>
+          </ListSection>
         )}
 
-        <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 -mx-5 mt-4 border-t border-line bg-marble px-5 py-3 md:bottom-[env(safe-area-inset-bottom)] desk:static desk:mx-0 desk:border-0 desk:bg-transparent desk:p-0">
-        <Button
-          type="button"
-          size="lg"
-          onClick={goNext}
-          className="w-full desk:w-auto"
-        >
-          {issueAsSample ? t.nextSample : t.nextConfirm}
-        </Button>
-        </div>
-      </Card>,
+        <BottomActionBar>
+          <Button type="button" size="lg" onClick={goNext} className="w-full">
+            {issueAsSample
+              ? t.nextSample
+              : priceNum > 0
+                ? ui.payCta(priceText)
+                : ui.payCtaEmpty}
+          </Button>
+        </BottomActionBar>
+      </>,
     );
   }
 
-  // ── Шаг 4: подтверждение ──
+  // ── Шаг 4: оплата и подтверждение ──
   const fieldErrorItems = buildFieldErrorItems(e);
+  const quick = cashQuickAmounts(priceNum, currency);
+  const cashNum = Number(normalizeMoneyForSubmit(cashGot)) || 0;
+  const cashDiff = Math.round((cashNum - priceNum) * 100) / 100;
+  const paidRowsShown = payRowsResolved.filter((r) => r.amount > 0);
+
+  // F2-B — полная проверка перед отправкой (переплата, долг без телефона);
+  // сообщение — у способа оплаты, экшен не зовётся.
+  const onSubmitSale = (ev: FormEvent<HTMLFormElement>) => {
+    if (issueAsSample) return;
+    const miss = firstMissingSaleStep(stepInput, locale);
+    if (!miss) {
+      setPayMissing(null);
+      return;
+    }
+    ev.preventDefault();
+    if (miss.key === "payments" || miss.key === "clientPhone") {
+      setPayMissing(miss);
+      requestAnimationFrame(() => {
+        const el =
+          document.getElementById(miss.key === "payments" ? "f-pay-amount-0" : "f-pay-error") ??
+          document.getElementById("f-pay-error");
+        el?.scrollIntoView?.({ block: "center" });
+        (el as HTMLElement | null)?.focus?.({ preventScroll: true });
+      });
+      return;
+    }
+    // Поле прошлого шага (не должно случаться — шаг 3 уже проверил).
+    setStepMissing(miss);
+    setConfirming(false);
+  };
+
+  const receipt = (
+    <ListSection title={issueAsSample ? ui.sampleTitle : ui.receipt}>
+      {targetRow}
+      {/* U2-C — площадь отдельной строкой: плита/кусок — своя, объём —
+          введённые м², «целиком» — свободный остаток. */}
+      {(() => {
+        const area = isVolume
+          ? qtyAreaM2.trim()
+            ? `${qtyAreaM2.trim()} ${sl.m2}`
+            : null
+          : (target.areaText ?? null);
+        return area ? <InfoRow label={t.areaLabel} value={<span className="tnum">{area}</span>} strong /> : null;
+      })()}
+      {isVolume && qtyText && <InfoRow label={t.sumVolume} value={qtyText} strong />}
+      {isVolume && (target.locations?.length ?? 0) > 0 && (
+        <InfoRow
+          label={t.from}
+          value={
+            (target.locations!.find((l) => l.id === batchLocationId) ?? target.locations![0]).label
+          }
+        />
+      )}
+      {target.mode === "WHOLE_BATCH" && <InfoRow label={t.sumVolume} value={t.wholeRemainder} strong />}
+      {consumedReservation && !issueAsSample && (
+        <InfoRow label={t.closeRes} value={consumedReservation.label} strong />
+      )}
+      <InfoRow label={cm.client} value={selectedClient ? selectedClient.name : "—"} strong />
+      {selectedClient && (
+        <InfoRow label={cm.phone} value={<span className="tnum">{selectedClient.phone}</span>} />
+      )}
+      {!issueAsSample && <InfoRow label={t.siteTitle} value={siteName} />}
+      {!issueAsSample && (plannedDate || deliveryMode) && (
+        <InfoRow
+          label={t.pickupWhen}
+          value={[
+            plannedDate && `${plannedDate}${plannedTime ? `, ${plannedTime}` : ""}`,
+            deliveryMode === "PICKUP" && t.pickupLower,
+            deliveryMode === "DELIVERY" && t.deliveryLower,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        />
+      )}
+      {!issueAsSample && (
+        <InfoRow
+          label={t.sumPayment}
+          value={
+            (paidRowsShown.length === 0
+              ? t.allCredit
+              : paidRowsShown
+                  .map((r) => `${formatMoneyGrouped(String(r.amount))} ${payMethodLabel(r.method, locale)}`)
+                  .join(" + ")) + (isCredit ? t.creditPart(formatMoneyGrouped(String(debtLeft))) : "")
+          }
+        />
+      )}
+      {!issueAsSample && isCredit && debtDueDate.trim() && <InfoRow label={t.debtTerm} value={debtDueDate} />}
+      {!issueAsSample && isCredit && debtComment.trim() && <InfoRow label={t.debtComment} value={debtComment} />}
+      {!issueAsSample && (
+        <InfoRow label={cm.price} value={<span className="tnum">{priceText || `— ${curLabel}`}</span>} strong />
+      )}
+      {issueAsSample && (
+        <>
+          <InfoRow label={t.sumType} value={t.sample} strong />
+          <InfoRow label={t.returnDue} value={returnDueDateSample || "—"} />
+          {depositAmount.trim() && (
+            <InfoRow label={t.deposit} value={<span className="tnum">{`${depositAmount.trim()} ${curLabel}`}</span>} />
+          )}
+        </>
+      )}
+      <ListRow tone="honey" title={t.editData} onClick={() => setConfirming(false)} />
+    </ListSection>
+  );
 
   return withSummary(
-    <Card>
-      <BackButton
-        onClick={() => setConfirming(false)}
-        label={t.editData}
-      />
-      <h2 className="mb-3 text-base font-semibold text-ink">
-        {issueAsSample
-          ? t.step4Sample
-          : t.step4Sale}
-      </h2>
+    <>
+      <h2 className="sr-only">{issueAsSample ? t.step4Sample : t.step4Sale}</h2>
 
       {/* TZ14 BUG-01 + round2 leftover — sample failures never silent on step 4. */}
       {sampleErrorListUnique.length > 0 && (
-        <Alert variant="danger" title={t.sampleFailTitle} className="mb-4">
+        <Alert variant="danger" title={t.sampleFailTitle} className="mb-6">
           {sampleErrorListUnique.length === 1 ? (
             <p className="text-base font-semibold">{sampleErrorListUnique[0]}</p>
           ) : (
@@ -1534,176 +1516,250 @@ export default function SaleForm({
               ))}
             </ul>
           )}
-          <p className="mt-2 text-sm">
-            {t.fixAndRetry}
-          </p>
+          <p className="mt-2 text-sm">{t.fixAndRetry}</p>
         </Alert>
       )}
 
       {/* Domain conflict (INSUFFICIENT_REMAINDER, ALREADY_SOLD, …) — large, top. */}
       {!issueAsSample && state.conflict && (
-        <Alert variant="danger" title={t.saleFailTitle} className="mb-4">
+        <Alert variant="danger" title={t.saleFailTitle} className="mb-6">
           <p className="text-base font-semibold">{state.conflict}</p>
-          <p className="mt-2 text-sm">
-            {t.fixAndRetry}
-          </p>
+          <p className="mt-2 text-sm">{t.fixAndRetry}</p>
         </Alert>
       )}
 
       {/* Field / form validation — MUST include qty* (salebug: silent reject). */}
       {!issueAsSample && fieldErrorItems.length > 0 && (
-        <Alert variant="danger" title={t.saleNotDoneTitle} className="mb-4">
+        <Alert variant="danger" title={t.saleNotDoneTitle} className="mb-6">
           <ul className="list-disc space-y-1 pl-4 text-sm">
             {fieldErrorItems.map((msg) => (
               <li key={msg}>{msg}</li>
             ))}
           </ul>
-          <p className="mt-2 text-sm">
-            {t.fixAndRetry}
-          </p>
+          <p className="mt-2 text-sm">{t.fixAndRetry}</p>
         </Alert>
       )}
 
-      <dl className="rounded-card border border-line bg-marble p-4 text-base">
-        <div className="flex justify-between gap-3 py-1">
-          <dt className="text-ink-2">{t.sumWhat}</dt>
-          <dd className="text-right font-semibold text-ink">{target.title}</dd>
-        </div>
-        <div className="flex justify-between gap-3 py-1">
-          <dt className="text-ink-2">{t.details}</dt>
-          <dd className="text-right text-sm text-ink-2">{target.subtitle}</dd>
-        </div>
-        {/* U2-C — площадь отдельной строкой: плита/кусок — своя, объём —
-            введённые м², «целиком» — свободный остаток. */}
-        {(() => {
-          const area = isVolume
-            ? qtyAreaM2.trim()
-              ? `${qtyAreaM2.trim()} ${sl.m2}`
-              : null
-            : (target.areaText ?? null);
-          return area ? (
-            <div className="flex justify-between gap-3 py-1">
-              <dt className="text-ink-2">{t.areaLabel}</dt>
-              <dd className="tnum text-right font-semibold text-ink">{area}</dd>
-            </div>
-          ) : null;
-        })()}
-        {isVolume && qtyText && (
-          <div className="flex justify-between gap-3 py-1">
-            <dt className="text-ink-2">{t.sumVolume}</dt>
-            <dd className="text-right font-semibold text-ink">{qtyText}</dd>
-          </div>
-        )}
-        {isVolume && (target.locations?.length ?? 0) > 0 && (
-          <div className="flex justify-between gap-3 py-1">
-            <dt className="text-ink-2">{t.from}</dt>
-            <dd className="text-right text-sm text-ink">
-              {(target.locations!.find((l) => l.id === batchLocationId) ??
-                target.locations![0]).label}
-            </dd>
-          </div>
-        )}
-        {target.mode === "WHOLE_BATCH" && (
-          <div className="flex justify-between gap-3 py-1">
-            <dt className="text-ink-2">{t.sumVolume}</dt>
-            <dd className="text-right font-semibold text-ink">{t.wholeRemainder}</dd>
-          </div>
-        )}
-        {consumedReservation && !issueAsSample && (
-          <div className="flex justify-between gap-3 py-1">
-            <dt className="text-ink-2">{t.closeRes}</dt>
-            <dd className="text-right font-semibold text-ink">
-              {consumedReservation.label}
-            </dd>
-          </div>
-        )}
-        <div className="flex justify-between gap-3 py-1">
-          <dt className="text-ink-2">{cm.client}</dt>
-          <dd className="text-right font-semibold text-ink">
-            {selectedClient ? selectedClient.name : "—"}
-          </dd>
-        </div>
-        {selectedClient && (
-          <div className="flex justify-between gap-3 py-1">
-            <dt className="text-ink-2">{cm.phone}</dt>
-            <dd className="text-right text-ink">{selectedClient.phone}</dd>
-          </div>
-        )}
-        <div className="flex justify-between gap-3 py-1">
-          <dt className="text-ink-2">{t.siteTitle}</dt>
-          <dd className="text-right text-ink">
-            {siteMode === "existing" && selectedSiteId
-              ? (sites.find((s) => s.id === selectedSiteId)?.name ?? "—")
-              : t.noSiteShort}
-          </dd>
-        </div>
-        <div className="flex justify-between gap-3 py-1">
-          <dt className="text-ink-2">{t.sumPayment}</dt>
-          <dd className="text-right font-semibold text-ink">
-            {payRowsResolved.filter((r) => r.amount > 0).length === 0
-              ? t.allCredit
-              : payRowsResolved
-                  .filter((r) => r.amount > 0)
-                  .map(
-                    (r) =>
-                      `${formatMoneyGrouped(String(r.amount))} ${payMethodLabel(r.method, locale)}`,
-                  )
-                  .join(" + ")}
-            {isCredit && t.creditPart(formatMoneyGrouped(String(debtLeft)))}
-          </dd>
-        </div>
-        <div className="flex justify-between gap-3 py-1">
-          <dt className="text-ink-2">{cm.price}</dt>
-          <dd className="tnum text-right font-semibold text-ink">
-            {priceDisplay.trim()
-              ? formatMoneyGrouped(priceDisplay)
-              : "—"}{" "}
-            {currencyLabel(currency, locale)}
-          </dd>
-        </div>
-        {(plannedDate || deliveryMode) && (
-          <div className="flex justify-between gap-3 py-1">
-            <dt className="text-ink-2">{t.pickupWhen}</dt>
-            <dd className="text-right text-ink">
-              {[
-                plannedDate && `${plannedDate}${plannedTime ? `, ${plannedTime}` : ""}`,
-                deliveryMode === "PICKUP" && t.pickupLower,
-                deliveryMode === "DELIVERY" && t.deliveryLower,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </dd>
-          </div>
-        )}
-        {isCredit && debtDueDate.trim() && (
-          <div className="flex justify-between gap-3 py-1">
-            <dt className="text-ink-2">{t.debtTerm}</dt>
-            <dd className="text-right text-ink">{debtDueDate}</dd>
-          </div>
-        )}
-        {isCredit && debtComment.trim() && (
-          <div className="flex justify-between gap-3 py-1">
-            <dt className="text-ink-2">{t.debtComment}</dt>
-            <dd className="text-right text-sm text-ink">{debtComment}</dd>
-          </div>
-        )}
-        {issueAsSample && (
-          <>
-            <div className="flex justify-between gap-3 py-1">
-              <dt className="text-ink-2">{t.sumType}</dt>
-              <dd className="text-right font-semibold text-ink">{t.sample}</dd>
-            </div>
-            <div className="flex justify-between gap-3 py-1">
-              <dt className="text-ink-2">{t.returnDue}</dt>
-              <dd className="text-right text-ink">
-                {returnDueDateSample || "—"}
-              </dd>
-            </div>
-          </>
-        )}
-      </dl>
+      {!issueAsSample && (
+        <>
+          <BigAmount
+            label={ui.toPay}
+            amount={priceText || `0 ${curLabel}`}
+            sub={[selectedClient?.name, ui.positions].filter(Boolean).join(" · ")}
+          />
 
-      <form action={issueAsSample ? sampleAction : formAction}>
+          <ListSection
+            id="f-pay-section"
+            title={ui.methodTitle}
+            footer={
+              payMissing ? (
+                <span id="f-pay-error" tabIndex={-1} className="font-medium text-carnelian focus:outline-none">
+                  {payMissing.message}
+                </span>
+              ) : undefined
+            }
+          >
+            {(["CASH", "CARD", "TRANSFER", "CREDIT", "SPLIT"] as const).map((m) => {
+              const on = payMode === m;
+              return (
+                <ListRow
+                  key={m}
+                  onClick={() => choosePay(m)}
+                  media={<span className="text-honey-ink">{PAY_ICON[m]}</span>}
+                  title={
+                    <span className={on ? "font-semibold" : ""}>
+                      {m === "SPLIT"
+                        ? ui.splitTitle
+                        : m === "CREDIT"
+                          ? sl.payMethod.CREDIT
+                          : payMethodLabel(m, locale)}
+                    </span>
+                  }
+                  subtitle={ui.methodSub[m]}
+                  after={
+                    on ? (
+                      <span className="text-honey-ink">
+                        <CheckIcon />
+                        <span className="sr-only">{ui.selected}</span>
+                      </span>
+                    ) : undefined
+                  }
+                />
+              );
+            })}
+          </ListSection>
+
+          {payMode === "CASH" && priceNum > 0 && (
+            <ListSection title={payMethodLabel("CASH", locale)} footer={ui.cashNote}>
+              <FormRow label={ui.received} htmlFor="f-cash-got">
+                <input
+                  id="f-cash-got"
+                  inputMode="decimal"
+                  autoComplete="off"
+                  placeholder={ui.receivedPh}
+                  value={cashGot}
+                  onChange={(ev) => setCashGot(formatMoneyGrouped(ev.target.value))}
+                  className={`${rowInputClass} font-semibold`}
+                />
+                <span className="shrink-0 text-[17px] text-ink-2">{curLabel}</span>
+              </FormRow>
+              <BlockRow className="py-2.5">
+                <div className="-mx-1 flex gap-2 overflow-x-auto px-1 [scrollbar-width:none]">
+                  {quick.map((v, i) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => setCashGot(formatMoneyGrouped(String(v)))}
+                      className={chipClass(cashNum === v, "tnum min-h-11 shrink-0 desk:min-h-8")}
+                    >
+                      {i === 0 ? `${ui.exact} · ` : ""}
+                      {money(v)}
+                    </button>
+                  ))}
+                </div>
+              </BlockRow>
+              {cashNum > 0 && (
+                <ListRow
+                  title={
+                    <span
+                      aria-live="polite"
+                      className={"text-[20px] font-semibold " + (cashDiff >= 0 ? "text-malachite" : "text-carnelian")}
+                    >
+                      {cashDiff >= 0 ? ui.change(money(cashDiff)) : ui.short(money(-cashDiff))}
+                    </span>
+                  }
+                />
+              )}
+            </ListSection>
+          )}
+
+          {/* ТЗ №20 A — «Оплата сейчас»: несколько способов (50/50, 70/30),
+              меньше цены → остаток уходит в долг, 0 → вся продажа в долг. */}
+          {payMode === "SPLIT" && (
+            <ListSection
+              title={t.payNow}
+              footer={
+                <span className={`tnum ${overpaid ? "font-medium text-carnelian" : ""}`}>
+                  {t.paid} {money(paidTotal)} ·{" "}
+                  {overpaid ? t.overpaid : t.inDebt(formatMoneyGrouped(String(Math.max(0, debtLeft))))}
+                </span>
+              }
+            >
+              {payRows.map((r, i) => (
+                <BlockRow key={r.id} className="py-1.5">
+                  <div className="flex items-center gap-2">
+                    <input
+                      id={`f-pay-amount-${i}`}
+                      aria-label={t.payAmountAria(i + 1)}
+                      inputMode="decimal"
+                      placeholder="0"
+                      className={merge(rowInputLeftClass, "flex-1 font-semibold")}
+                      value={r.auto ? (priceDisplay ? formatMoneyGrouped(priceDisplay) : "") : r.amount}
+                      aria-invalid={overpaid ? true : undefined}
+                      onChange={(ev) =>
+                        setPayRows((rows) =>
+                          rows.map((x) =>
+                            x.id === r.id
+                              ? { ...x, auto: false, amount: formatMoneyGrouped(ev.target.value) }
+                              : x,
+                          ),
+                        )
+                      }
+                    />
+                    <RowSelect>
+                      <select
+                        aria-label={t.payMethodAria(i + 1)}
+                        className={`${rowSelectClass} w-auto`}
+                        value={r.method}
+                        onChange={(ev) =>
+                          setPayRows((rows) =>
+                            rows.map((x) =>
+                              x.id === r.id ? { ...x, method: ev.target.value as PayMethod } : x,
+                            ),
+                          )
+                        }
+                      >
+                        {PAY_METHODS.map((pm) => (
+                          <option key={pm} value={pm}>
+                            {payMethodLabel(pm, locale)}
+                          </option>
+                        ))}
+                      </select>
+                    </RowSelect>
+                    <button
+                      type="button"
+                      aria-label={t.removeRow}
+                      className="grid min-h-11 min-w-11 place-items-center rounded-full text-[22px] leading-none text-ink-3 active:bg-ink/[0.06]"
+                      onClick={() =>
+                        setPayRows((rows) =>
+                          rows.length === 1
+                            ? [{ ...rows[0], auto: false, amount: "" }]
+                            : rows.filter((x) => x.id !== r.id),
+                        )
+                      }
+                    >
+                      ×
+                    </button>
+                  </div>
+                </BlockRow>
+              ))}
+              <ListRow
+                tone="honey"
+                title={t.addMethod}
+                onClick={() =>
+                  setPayRows((rows) => [
+                    // первая строка перестаёт «следовать за ценой» — дальше суммы ручные
+                    ...rows.map((x) =>
+                      x.auto ? { ...x, auto: false, amount: formatMoneyGrouped(String(priceNum)) } : x,
+                    ),
+                    { id: payRowSeq.current++, amount: "", method: "CARD", auto: false },
+                  ])
+                }
+              />
+              {(e.payments ?? e.paymentMethod) && (
+                <li className="px-4 pb-3 text-[13px] font-medium text-carnelian">
+                  {e.payments ?? e.paymentMethod}
+                </li>
+              )}
+            </ListSection>
+          )}
+
+          {isCredit && (
+            <ListSection title={ui.debtTitle}>
+              <InfoRow
+                label={ui.debtRow}
+                value={<span className="tnum font-semibold text-carnelian">{money(debtLeft)}</span>}
+              />
+              <FormRow label={t.debtDue} htmlFor="f-debtDue" error={e.debtDueDate} hint={t.optionalHint}>
+                <input
+                  id="f-debtDue"
+                  type="date"
+                  value={debtDueDate}
+                  onChange={(ev) => setDebtDueDate(ev.target.value)}
+                  className={rowInputClass}
+                />
+              </FormRow>
+              <FormRow label={t.debtComment} htmlFor="f-debtComment" stacked error={e.debtComment}>
+                <input
+                  id="f-debtComment"
+                  className={rowInputLeftClass}
+                  placeholder={t.debtCommentPh}
+                  value={debtComment}
+                  onChange={(ev) => setDebtComment(ev.target.value)}
+                />
+              </FormRow>
+            </ListSection>
+          )}
+        </>
+      )}
+
+      {receipt}
+
+      <p className="-mt-3 mb-4 px-4 text-[13px] text-ink-2">
+        {issueAsSample ? t.sampleAfter : t.saleAfter}
+      </p>
+
+      <form id={formId} action={issueAsSample ? sampleAction : formAction} onSubmit={onSubmitSale}>
         <input type="hidden" name="mode" value={target.mode} />
         {leadPrefill && <input type="hidden" name="leadId" value={leadPrefill.leadId} />}
         {target.mode === "SLAB" || target.mode === "PIECE" ? (
@@ -1766,12 +1822,15 @@ export default function SaleForm({
         )}
         {isVolume && <input type="hidden" name="qtySlabs" value={qtySlabs} />}
         {isVolume && <input type="hidden" name="qtyAreaM2" value={qtyAreaM2} />}
-        <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 -mx-5 mt-4 border-t border-line bg-marble px-5 py-3 md:bottom-[env(safe-area-inset-bottom)] desk:static desk:mx-0 desk:border-0 desk:bg-transparent desk:p-0">
+      </form>
+
+      <BottomActionBar>
         <Button
           type="submit"
+          form={formId}
           size="lg"
           pending={issueAsSample ? samplePending : pending}
-          className="w-full desk:w-auto"
+          className="w-full"
         >
           {issueAsSample
             ? samplePending
@@ -1779,15 +1838,11 @@ export default function SaleForm({
               : t.confirmSample
             : pending
               ? t.processing
-              : t.confirmSale}
+              : priceText
+                ? ui.confirmAmount(priceText)
+                : t.confirmSale}
         </Button>
-        </div>
-      </form>
-      <p className="mt-2 text-sm text-ink-2">
-        {issueAsSample
-          ? t.sampleAfter
-          : t.saleAfter}
-      </p>
-    </Card>,
+      </BottomActionBar>
+    </>,
   );
 }

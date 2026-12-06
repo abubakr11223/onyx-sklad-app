@@ -1,15 +1,15 @@
 "use client";
 
-// /login — спокойный экран входа (U1-B, 2026-12): без 3D-сферы, свечения и
-// анимаций появления. Статичный логотип, «ONYX», форма. На телефоне
-// (390×844, с панелями Safari) email, пароль и «Войти» видны без прокрутки:
-// контент прижат к верху, логотип 104px, поля 48px с шрифтом 16px (iOS не
-// увеличивает страницу при фокусе).
+// /login — экран входа в стиле iOS (F2-D, 2026-12): травертин, статичный
+// логотип, «ONYX», два поля в одном белом сгруппированном блоке (как вход в
+// приложениях iOS), большая медовая кнопка «Войти». Без 3D, свечения и
+// анимаций появления. На телефоне (390×844) email, пароль и «Войти» видны без
+// прокрутки; поля 16px (iOS не увеличивает страницу при фокусе), 48px.
+// Тёмная тема — автоматически: только токены globals.css (они меняются под .dark).
 //
 // Server component (page.tsx) проверяет сессию и env, сюда приходят флаги.
-// loginWithPassword — "use server" action в обычной <form action>. Field/Button
-// из ui рассчитаны на светлый фон страницы, поэтому стили — свои, scoped
-// <style> ниже (только токены из globals.css).
+// loginWithPassword — "use server" action в обычной <form action>. Стили —
+// scoped <style> ниже.
 
 import { useFormStatus } from "react-dom";
 import { loginWithPassword } from "./actions";
@@ -61,7 +61,7 @@ export function LoginPageClient({
   return (
     <main className="login-root">
       <div className="login-top">
-        <LanguageSwitch tone="dark" className="w-28" />
+        <LanguageSwitch tone="light" className="w-28" />
       </div>
 
       <div className="login-column">
@@ -80,16 +80,17 @@ export function LoginPageClient({
           <h1 className="login-wordmark">ONYX</h1>
         </header>
 
-        <section className="login-card">
-          {errorText && (
-            <div className="login-alert" role="alert">
-              {errorText}
-            </div>
-          )}
+        {errorText && (
+          <div className="login-alert" role="alert">
+            {errorText}
+          </div>
+        )}
 
-          <form action={loginWithPassword} className="login-form">
-            <input type="hidden" name="next" value={next} />
+        <form action={loginWithPassword} className="login-form">
+          <input type="hidden" name="next" value={next} />
 
+          {/* Два поля — один белый блок iOS, разделитель-волосок. */}
+          <div className="login-group">
             <label className="login-field">
               <span className="login-label">{m.email}</span>
               <input
@@ -119,10 +120,10 @@ export function LoginPageClient({
                 className="login-input"
               />
             </label>
+          </div>
 
-            <SubmitLogin label={m.submit} pendingLabel={m.submitting} />
-          </form>
-        </section>
+          <SubmitLogin label={m.submit} pendingLabel={m.submitting} />
+        </form>
 
         {/* Складчики входят без пароля: бот присылает ссылку для входа. */}
         <section className="login-tg" aria-labelledby="login-tg-title">
@@ -145,10 +146,9 @@ export function LoginPageClient({
           display: flex;
           flex-direction: column;
           align-items: center;
-          padding: 12px 16px 24px;
-          background: var(--color-onyx-950);
-          color: #FFFFFF;
-          font-family: var(--font-plex-sans), system-ui, sans-serif;
+          padding: max(12px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+          background: var(--color-travertine);
+          color: var(--color-ink);
           /* Только горизонтальная обрезка: на низком экране страница должна
              прокручиваться, а не прятать кнопку. */
           overflow-x: hidden;
@@ -164,7 +164,7 @@ export function LoginPageClient({
           max-width: 400px;
           display: flex;
           flex-direction: column;
-          gap: 16px;
+          gap: 20px;
           margin-top: 4px;
         }
         /* Планшет и компьютер: колонка по центру экрана. */
@@ -178,7 +178,8 @@ export function LoginPageClient({
           display: flex;
           flex-direction: column;
           align-items: center;
-          gap: 8px;
+          gap: 10px;
+          margin-bottom: 4px;
         }
         .login-logo {
           width: 104px;
@@ -189,127 +190,125 @@ export function LoginPageClient({
         .login-wordmark {
           margin: 0;
           font-size: 28px;
-          line-height: 36px;
-          font-weight: 600;
-          letter-spacing: 0.12em;
-          color: #FFFFFF;
-        }
-
-        .login-card {
-          padding: 20px;
-          background: var(--color-marble);
+          line-height: 34px;
+          font-weight: 700;
+          letter-spacing: 0.14em;
           color: var(--color-ink);
-          border: 1px solid var(--color-line);
-          border-radius: 10px;
-        }
-        @media (min-width: 600px) {
-          .login-card { padding: 28px; }
         }
 
         .login-alert {
-          padding: 10px 12px;
-          margin-bottom: 16px;
-          border-radius: 6px;
+          padding: 12px 16px;
+          border-radius: 20px;
           background: var(--color-carnelian-bg);
-          border: 1px solid var(--color-carnelian-line);
           color: var(--color-carnelian);
-          font-size: 14px;
+          font-size: 15px;
           line-height: 20px;
         }
 
         .login-form { display: flex; flex-direction: column; gap: 16px; }
-        .login-field { display: flex; flex-direction: column; gap: 6px; }
+        .login-group {
+          background: var(--color-marble);
+          border-radius: 20px;
+          overflow: hidden;
+        }
+        .login-field {
+          position: relative;
+          display: flex;
+          flex-direction: column;
+          padding: 10px 16px 2px;
+        }
+        .login-field + .login-field::before {
+          content: "";
+          position: absolute;
+          top: 0;
+          left: 16px;
+          right: 0;
+          height: 1px;
+          background: var(--color-line);
+          transform: scaleY(0.5);
+          transform-origin: top;
+        }
+        .login-field:focus-within { background: color-mix(in srgb, var(--color-honey) 8%, transparent); }
         .login-label {
-          font-size: 14px;
-          line-height: 20px;
+          font-size: 13px;
+          line-height: 18px;
           font-weight: 500;
           color: var(--color-ink-2);
         }
         .login-input {
           width: 100%;
           min-height: 48px;
-          padding: 10px 12px;
+          padding: 0;
           font-size: 16px;
           line-height: 24px;
-          background: var(--color-marble);
-          border: 1px solid var(--color-line-strong);
-          border-radius: 6px;
+          background: transparent;
+          border: none;
           color: var(--color-ink);
           box-sizing: border-box;
           outline: none;
-          transition: border-color 0.15s ease-out;
         }
         .login-input::placeholder { color: var(--color-ink-3); }
-        .login-input:focus {
-          border-color: var(--color-honey);
-          box-shadow: 0 0 0 3px var(--color-honey-soft);
-        }
-        .login-input[aria-invalid="true"] { border-color: var(--color-carnelian); }
+        .login-input[aria-invalid="true"] { color: var(--color-carnelian); }
 
         .login-button-primary {
-          margin-top: 4px;
           min-height: 52px;
-          padding: 0 20px;
+          padding: 0 24px;
           border: none;
-          border-radius: 6px;
-          background: var(--color-ink);
-          color: #FFFFFF;
-          font-size: 16px;
-          font-weight: 500;
+          border-radius: 9999px;
+          background: var(--color-honey);
+          color: var(--color-on-gold);
+          font-size: 17px;
+          font-weight: 600;
           cursor: pointer;
           transition: background-color 0.15s ease-out;
         }
-        @media (hover: hover) and (pointer: fine) {
-          .login-button-primary:hover { background: var(--color-onyx-800); }
-        }
+        .login-button-primary:active { background: var(--color-honey-press); }
         .login-button-primary:focus-visible {
           outline: none;
-          box-shadow: 0 0 0 3px var(--color-honey-soft), 0 0 0 1px var(--color-honey);
+          box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-honey) 40%, transparent);
         }
-        .login-button-primary:disabled { background: var(--color-onyx-800); cursor: progress; }
+        .login-button-primary:disabled { opacity: 0.6; cursor: progress; }
 
         .login-tg {
           display: flex;
           flex-direction: column;
           gap: 4px;
-          padding: 0 4px;
+          padding: 4px 16px 0;
           text-align: center;
         }
         .login-tg-title {
           margin: 0;
-          font-size: 14px;
+          font-size: 15px;
           line-height: 20px;
-          font-weight: 500;
-          color: #FFFFFF;
+          font-weight: 600;
+          color: var(--color-ink);
         }
         .login-tg-how {
           margin: 0;
-          font-size: 14px;
+          font-size: 15px;
           line-height: 20px;
-          color: var(--color-side-text);
+          color: var(--color-ink-2);
         }
         .login-button-secondary {
-          margin-top: 8px;
+          margin-top: 10px;
           display: flex;
           align-items: center;
           justify-content: center;
           min-height: 48px;
           padding: 0 20px;
-          border: 1px solid var(--color-onyx-800);
-          border-radius: 6px;
-          background: var(--color-onyx-900);
-          color: #FFFFFF;
-          font-size: 16px;
+          border: 1.5px solid var(--color-honey);
+          border-radius: 9999px;
+          background: transparent;
+          color: var(--color-honey-ink);
+          font-size: 17px;
           font-weight: 500;
           text-decoration: none;
           transition: background-color 0.15s ease-out;
         }
-        @media (hover: hover) and (pointer: fine) {
-          .login-button-secondary:hover { background: var(--color-onyx-800); }
-        }
+        .login-button-secondary:active { background: color-mix(in srgb, var(--color-honey) 15%, transparent); }
         .login-button-secondary:focus-visible {
           outline: none;
-          box-shadow: 0 0 0 2px var(--color-honey);
+          box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-honey) 40%, transparent);
         }
       `}</style>
     </main>

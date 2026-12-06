@@ -1,19 +1,21 @@
 "use client";
 
-// ТЗ №18 §9.2 — подтверждение деструктивного действия на карте склада.
+// ТЗ №18 §9.2 — подтверждение деструктивного действия (удалить блок/ориентир
+// на карте склада, снять сотрудника и т.п.).
 //
-// Кнопки «Удалить блок» и «Убрать» (ориентир) стояли голыми: один промах мышью
-// — и разметка исчезала. Серверные запреты (нельзя удалить блок/ориентир с
-// камнем) остаются главной защитой ДАННЫХ; этот диалог закрывает другой риск —
-// случайный клик по пустому блоку, который зав. складом размечал полдня.
+// F1: вместо системного confirm() — диалог Konsta iOS (Alert): текст
+// называет, ЧТО удаляется; «Отмена» и красное действие. Подтвердили — форма
+// отправляется ЭТОЙ кнопкой (requestSubmit(button): name/value кнопки уходят,
+// как при обычном нажатии). Серверные запреты остаются главной защитой ДАННЫХ.
 //
-// Нативный confirm(), а не собственная модалка: склад работает с телефона на
-// слабой сети, системный диалог не зависит от загрузки стилей и не может
-// «залипнуть» полупрозрачным слоем поверх формы.
+// Пока форма уходит — спиннер и блокировка (как SubmitButton, U2-C).
 
-import { useFormStatus } from "react-dom";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createPortal, useFormStatus } from "react-dom";
+import { Button as KButton, Dialog } from "konsta/react";
 import Button, { type ButtonSize, type ButtonVariant } from "@/components/ui/Button";
-import type { ReactNode } from "react";
+import { useLocale } from "@/lib/i18n/client";
+import common from "@/i18n/common";
 
 export default function ConfirmSubmitButton({
   message,
@@ -33,23 +35,103 @@ export default function ConfirmSubmitButton({
   disabled?: boolean;
   title?: string;
 }) {
-  // U2-C — как SubmitButton: пока форма уходит — спиннер и блокировка
-  // (второй тап не отправит удаление ещё раз). Диалог подтверждения прежний.
   const { pending } = useFormStatus();
+  const t = common[useLocale()];
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const confirmedRef = useRef(false);
+  const [open, setOpen] = useState(false);
+  const msgId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  function confirm() {
+    setOpen(false);
+    const btn = btnRef.current;
+    const form = btn?.form;
+    if (!btn || !form) return;
+    confirmedRef.current = true;
+    // Отправить форму этой кнопкой (её name/value — как при обычном нажатии).
+    if (typeof form.requestSubmit === "function") form.requestSubmit(btn);
+    else btn.click();
+  }
+
   return (
-    <Button
-      type="submit"
-      pending={pending}
-      variant={variant}
-      size={size}
-      className={className}
-      disabled={disabled}
-      title={title}
-      onClick={(ev) => {
-        if (!window.confirm(message)) ev.preventDefault();
-      }}
-    >
-      {children}
-    </Button>
+    <>
+      <Button
+        ref={btnRef}
+        type="submit"
+        pending={pending}
+        variant={variant}
+        size={size}
+        className={className}
+        disabled={disabled}
+        title={title}
+        onClick={(ev) => {
+          // Второй проход (после «Подтвердить») — отправка как есть.
+          if (confirmedRef.current) {
+            confirmedRef.current = false;
+            return;
+          }
+          ev.preventDefault();
+          setOpen(true);
+        }}
+      >
+        {children}
+      </Button>
+      {open &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <Dialog
+            opened
+            onBackdropClick={() => setOpen(false)}
+            role="alertdialog"
+            aria-modal="true"
+            aria-describedby={msgId}
+            colors={{ bgIos: "bg-marble", titleIos: "text-ink", contentTextIos: "text-ink" }}
+            className="z-[70]"
+            content={
+              <p id={msgId} className="text-center text-[15px] leading-snug">
+                {message}
+              </p>
+            }
+            buttons={
+              <>
+                <KButton
+                  large
+                  rounded
+                  tonal
+                  autoFocus
+                  className="flex-1"
+                  onClick={() => setOpen(false)}
+                  colors={{ tonalTextIos: "text-ink", tonalBgIos: "bg-ink/[0.06] active:bg-ink/15" }}
+                >
+                  {t.cancel}
+                </KButton>
+                <KButton
+                  large
+                  rounded
+                  tonal
+                  className="flex-1"
+                  onClick={confirm}
+                  colors={{
+                    tonalTextIos: "text-carnelian",
+                    tonalBgIos: "bg-carnelian/12 active:bg-carnelian/20",
+                  }}
+                >
+                  {t.confirm}
+                </KButton>
+              </>
+            }
+          />,
+          document.body,
+        )}
+    </>
   );
 }

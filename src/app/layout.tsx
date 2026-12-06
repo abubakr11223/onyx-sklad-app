@@ -1,10 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import Script from "next/script";
-import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
+import { IBM_Plex_Mono, Inter } from "next/font/google";
 import "./globals.css";
-import Nav from "@/components/Nav";
-import BottomTabBar from "@/components/BottomTabBar";
+import KonstaRoot from "@/components/shell/KonstaRoot";
+import AppShell from "@/components/shell/AppShell";
 import Toaster from "@/components/ui/toast";
 import FlashToaster from "@/components/FlashToaster";
 import TelegramBackButton from "@/components/TelegramBackButton";
@@ -22,15 +22,16 @@ import { getLocale } from "@/lib/i18n/server";
 import { LocaleProvider } from "@/lib/i18n/client";
 import { htmlLang } from "@/lib/i18n/locale";
 import common from "@/i18n/common";
+import { THEME_SCRIPT } from "@/lib/theme";
 
-// Тема «Оникс» (ТЗ №20 §4): IBM Plex Sans — весь интерфейс, IBM Plex Mono —
-// коды блоков/партий и габариты. Оба с кириллицей; веса 400/500/600.
-// globals.css потребляет --font-plex-sans / --font-plex-mono.
-const plexSans = IBM_Plex_Sans({
+// F1 — системный шрифт iOS (globals.css --font-ios): на iPhone/Mac — SF Pro;
+// на Android и Windows — Inter (ближе всего к SF), с кириллицей. IBM Plex
+// Mono — коды блоков/партий и габариты (как раньше).
+const inter = Inter({
   subsets: ["latin", "cyrillic"],
-  variable: "--font-plex-sans",
+  variable: "--font-inter",
   display: "swap",
-  weight: ["400", "500", "600"],
+  weight: ["400", "500", "600", "700"],
 });
 const plexMono = IBM_Plex_Mono({
   subsets: ["latin", "cyrillic"],
@@ -39,23 +40,19 @@ const plexMono = IBM_Plex_Mono({
   weight: ["400", "500"],
 });
 
-// Свёрнутое боковое меню (ТЗ №20 §6.1) — выставить ДО первой отрисовки,
-// иначе меню «прыгает» из широкого в узкое. Только чтение localStorage.
-// Аудит U1: меню по умолчанию раскрыто с подписями везде, и на планшете
-// (768–1279px) тоже; свернуть — только выбором пользователя, который
-// запоминается отдельно для планшета и для десктопа (ТЗ №21 А9, Nav.tsx).
-const NAV_STATE_SCRIPT =
-  "try{var t=window.innerWidth<1280;if(localStorage.getItem(t?'onyx-nav-tablet':'onyx-nav')==='collapsed')document.documentElement.dataset.nav='collapsed'}catch(e){}";
-
 // Экран телефона: ширина устройства, без запрета масштабирования (масштаб
 // пальцами остаётся — доступность), viewportFit cover — работают
 // env(safe-area-inset-*) (нижняя панель над полоской iPhone). Цвет строки
-// состояния — onyx-950, как боковое меню и экран входа.
+// состояния браузера — фон страницы: травертин в светлой теме, onyx-950 в
+// тёмной (F1).
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#16130F",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#F4F1EC" },
+    { media: "(prefers-color-scheme: dark)", color: "#16130F" },
+  ],
 };
 
 // Заголовок и описание — на языке интерфейса (docs/i18n.md). Страницы со
@@ -122,33 +119,33 @@ export default async function RootLayout({
   return (
     <html
       lang={htmlLang(locale)}
-      className={`${plexSans.variable} ${plexMono.variable}`}
+      className={`${inter.variable} ${plexMono.variable}`}
       suppressHydrationWarning
     >
+      <head>
+        {/* Тема (Авто / Светлая / Тёмная) — ДО первой отрисовки: без мигания
+            светлым на тёмном телефоне (src/lib/theme.ts). */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       {/* data-onyx-uid — чей это HTML: service worker сохраняет страницу только
           с этой меткой и показывает офлайн только тому же пользователю
-          (public/sw.js). "" — никто не вошёл. */}
-      <body className="antialiased" data-onyx-uid={user?.id ?? ""}>
-        {/* Скрипт — вне клиентского LocaleProvider: React не рендерит <script>
-            внутри клиентских компонентов при навигации. */}
-        <script dangerouslySetInnerHTML={{ __html: NAV_STATE_SCRIPT }} />
+          (public/sw.js). "" — никто не вошёл. data-shell — iOS-оболочка с
+          верхней панелью (безопасная зона сверху — в ней, globals.css). */}
+      <body
+        className="antialiased"
+        data-onyx-uid={user?.id ?? ""}
+        data-shell={user ? "ios" : undefined}
+      >
         <LocaleProvider locale={locale}>
+          <KonstaRoot>
           {/* §7/§8 — офлайн-индикатор (над всем интерфейсом). */}
           <OfflineBanner />
-          {/* R6: навигация — только для вошедших. Без сессии (страница /login,
-              куда gate перенаправляет) — чистый экран без панели/таб-бара. */}
+          {/* R6: оболочка (центры, панели) — только для вошедших. Без сессии
+              (страница /login, публичные страницы) — чистый экран. */}
           {user ? (
-            <>
-              {/* Десктоп: фиксированная боковая панель слева (240px, свёрнутая — 64px). */}
-              <Nav caps={caps} user={{ name: user.name, role: user.role }} />
-              {/* Контент сдвинут вправо на ширину панели; на мобиле — во всю
-                  ширину, pb-20 чтобы не прятался за нижним таб-баром. */}
-              <div className="min-h-screen pb-20 md:pb-0 md:pl-60 md:nav-collapsed:pl-16">
-                {children}
-              </div>
-              {/* Мобиль: нижний таб-бар (панель скрыта). */}
-              <BottomTabBar caps={caps} user={{ name: user.name, role: user.role }} />
-            </>
+            <AppShell caps={caps} user={{ name: user.name, role: user.role }}>
+              {children}
+            </AppShell>
           ) : (
             <div className="min-h-screen">{children}</div>
           )}
@@ -173,6 +170,7 @@ export default async function RootLayout({
           <ServiceWorkerRegister userId={user?.id ?? ""} />
           <OfflineSubmitGuard />
           <NativeAppBridge />
+          </KonstaRoot>
         </LocaleProvider>
       </body>
     </html>

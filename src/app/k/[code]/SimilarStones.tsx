@@ -14,6 +14,7 @@ import { loadSimilarStones, type CatalogItem } from "@/lib/catalog";
 import type { CardViewer } from "@/lib/public-card";
 import { publicDict, type PublicLocale } from "@/lib/public-i18n";
 import StoneTile from "@/components/public/StoneTile";
+import PhotoGrid from "@/components/ui/PhotoGrid";
 
 export default async function SimilarStones({
   stoneTypeId,
@@ -34,17 +35,17 @@ export default async function SimilarStones({
   if (items.length === 0) return null;
   const t = publicDict(locale);
   return (
-    <section className="mt-6" aria-labelledby="similar-title">
-      <h2 id="similar-title" className="text-xl font-semibold text-ink">
+    <section className="mb-6" aria-labelledby="similar-title">
+      <h2 id="similar-title" className="mb-3 px-1 text-[17px] font-semibold text-ink-2">
         {t.similarTitle}
       </h2>
-      <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+      <PhotoGrid className="gap-x-4 gap-y-6">
         {items.map((item) => (
-          <li key={item.code}>
+          <li key={item.code} className="min-w-0">
             <StoneTile item={item} t={t} compact />
           </li>
         ))}
-      </ul>
+      </PhotoGrid>
     </section>
   );
 }

@@ -3,7 +3,7 @@
 // SaleForm (kind="sample"): камень → что выдаём → клиент и срок → проверка.
 // Отправка — issueSampleAction (без изменений), успех → /obraztsy?ok=issued.
 import type { Metadata } from "next";
-import Link from "next/link";
+import PageHeader from "@/components/ui/PageHeader";
 import NoAccess from "@/components/NoAccess";
 import Alert from "@/components/ui/Alert";
 import { getCapabilities, currentActorId } from "@/lib/session";
@@ -49,16 +49,9 @@ export default async function IssueSamplePage({
   });
 
   return (
-    <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
-      <header className="mb-4">
-        <Link
-          href="/obraztsy"
-          className="inline-flex min-h-11 items-center text-sm text-honey-ink hover:underline desk:min-h-9"
-        >
-          {t.issueBack}
-        </Link>
-        <h1 className="text-display font-semibold text-ink">{t.issueCta}</h1>
-      </header>
+    <main className="mx-auto w-full max-w-[760px] p-4 pb-12 md:p-6 xl:max-w-[1200px] xl:p-8 xl:[&>*]:max-w-[760px]">
+      {/* F2-B — большой заголовок iOS; «Назад» даёт верхняя панель. */}
+      <PageHeader title={t.issueCta} />
 
       {catalog.catalogTruncated && (
         <Alert variant="warning" title={tp.catalogLimited} className="mb-4">

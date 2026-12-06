@@ -48,7 +48,7 @@ export default function CollapsibleList({
   return (
     <details className={className} data-collapsible-list="" open={defaultOpen || undefined}>
       <summary
-        className={`${summaryClass} ${summaryText} min-h-11 w-fit rounded-field transition-colors duration-150 hover:text-honey-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold desk:min-h-8`}
+        className={`${summaryClass} ${summaryText} min-h-11 w-fit rounded-field transition-colors duration-150 hover:text-honey-ink active:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold desk:min-h-8`}
       >
         <span>{summary}</span>
         <DisclosureChevron />

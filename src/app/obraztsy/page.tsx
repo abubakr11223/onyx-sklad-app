@@ -9,13 +9,16 @@ import { formatTashkentDate } from "@/lib/datetime";
 import { listSamples, sumDepositsByCurrency } from "@/lib/samples";
 import { formatDebtMoney, formatCurrencySummaryLine } from "@/lib/debts-ui";
 import NoAccess from "@/components/NoAccess";
-import Card from "@/components/ui/Card";
-import Badge from "@/components/ui/Badge";
+import Badge, { chipClass } from "@/components/ui/Badge";
+import PageHeader from "@/components/ui/PageHeader";
+import Kpi from "@/components/ui/Kpi";
+import { ListRow, ListSection } from "@/components/ui/List";
+import SheetRow from "@/app/prodazha/_ui/SheetRow";
+import { BlockRow, FormRow, rowInputClass } from "@/app/prodazha/_ui/rows";
+import salesUi from "@/i18n/sales-ui";
 import { buttonClass } from "@/components/ui/Button";
 import SubmitButton from "@/components/ui/SubmitButton";
 import Alert from "@/components/ui/Alert";
-import { inputClass } from "@/components/ui/Field";
-import { DisclosureChevron, summaryClass } from "@/components/ui/Icons";
 import { returnSampleAction, extendSampleAction } from "./actions";
 import SellSampleForm from "./SellSampleForm";
 import { getLocale } from "@/lib/i18n/server";
@@ -55,7 +58,7 @@ export default async function ObraztsyPage({
   const caps = await getCapabilities();
   if (!caps.canSell) {
     return (
-      <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
+      <main className="mx-auto w-full max-w-[760px] p-4 pb-12 md:p-6 xl:max-w-[1200px] xl:p-8">
         <NoAccess />
       </main>
     );
@@ -116,24 +119,28 @@ export default async function ObraztsyPage({
     groups.set(it.clientId, arr);
   }
 
+  const ui = salesUi[locale];
+
   return (
-    <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
-      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-display font-semibold text-ink">{t.title}</h1>
-        {/* U2-C — выдача образца живёт здесь (раньше — галочка в «Продаже»). */}
-        <Link href="/obraztsy/vydat" className={buttonClass("primary", "md")}>
-          {t.issueCta}
-        </Link>
-      </header>
+    <main className="mx-auto w-full max-w-[760px] p-4 pb-12 md:p-6 xl:max-w-[1200px] xl:p-8">
+      {/* U2-C — выдача образца живёт здесь (раньше — галочка в «Продаже»). */}
+      <PageHeader
+        title={t.title}
+        actions={
+          <Link href="/obraztsy/vydat" className={buttonClass("primary", "md")}>
+            {t.issueCta}
+          </Link>
+        }
+      />
 
       {ok && (
-        <Alert variant="success" title={t.doneTitle} className="mb-3">
+        <Alert variant="success" title={t.doneTitle} className="mb-4">
           {/* Unknown ok code — never empty green banner (silent success class). */}
           {t.ok[ok] ?? t.okUnknown}
         </Alert>
       )}
       {err && (
-        <Alert variant="danger" title={c.error} className="mb-3">
+        <Alert variant="danger" title={c.error} className="mb-4">
           {/* Actions send full RU message (encodeURIComponent); never a bare code. */}
           {(() => {
             try {
@@ -145,34 +152,18 @@ export default async function ObraztsyPage({
         </Alert>
       )}
 
-      <Card className="mb-4">
-        <dl className="grid grid-cols-3 gap-3">
-          <div>
-            <dt className="text-xs font-medium text-ink-2">{t.kpiActive}</dt>
-            <dd className="tnum mt-1 text-[28px] font-medium leading-9 text-ink">{activeAll.length}</dd>
-          </div>
-          <div>
-            <dt className="text-xs font-medium text-ink-2">{t.kpiOverdue}</dt>
-            <dd
-              className={
-                "tnum mt-1 text-[28px] font-medium leading-9 " +
-                (overdueCount > 0 ? "text-carnelian" : "text-ink")
-              }
-            >
-              {overdueCount}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs font-medium text-ink-2">{t.kpiDeposits}</dt>
-            <dd className="tnum mt-1 text-sm font-medium text-ink">{depositLine ?? "—"}</dd>
-          </div>
-        </dl>
-      </Card>
+      {/* F2-B — итоги ячейками iOS (kit Kpi). */}
+      <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-3">
+        <Kpi label={t.kpiActive} line={activeAll.length} />
+        <Kpi label={t.kpiOverdue} line={overdueCount} danger={overdueCount > 0} />
+        <Kpi label={t.kpiDeposits} line={depositLine} className="col-span-2 md:col-span-1" />
+      </div>
 
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-2 border-b border-line">
+      <div className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-3">
         <Tabs
           underline={false}
           label={c.tabs}
+          className="min-w-0 flex-1 md:max-w-[360px] md:flex-none"
           items={[
             { href: "/obraztsy", label: t.tabActive, active: tab === "active" },
             { href: "/obraztsy?tab=closed", label: t.tabClosed, active: tab === "closed" },
@@ -182,10 +173,7 @@ export default async function ObraztsyPage({
           <Link
             href={overdueOnly ? "/obraztsy" : "/obraztsy?overdue=1"}
             aria-current={overdueOnly ? "page" : undefined}
-            className={
-              "flex min-h-11 items-center text-sm hover:underline desk:min-h-10 " +
-              (overdueOnly ? "font-semibold text-ink" : "text-honey-ink")
-            }
+            className={chipClass(overdueOnly, "min-h-11 desk:min-h-9")}
           >
             {t.onlyOverdue}
           </Link>
@@ -199,7 +187,7 @@ export default async function ObraztsyPage({
           <EmptyState
             title={t.emptyActive}
             action={
-              <Link href="/obraztsy/vydat" className={buttonClass("secondary", "sm")}>
+              <Link href="/obraztsy/vydat" className={buttonClass("secondary", "md")}>
                 {t.issueCta}
               </Link>
             }
@@ -208,131 +196,125 @@ export default async function ObraztsyPage({
           </EmptyState>
         )
       ) : (
-        <div className="flex flex-col gap-4">
+        <div className="xl:grid xl:grid-cols-2 xl:items-start xl:gap-x-8">
           {[...groups.entries()].map(([clientId, list]) => (
-            <section key={clientId}>
-              <h2 className="mb-2 text-base font-semibold text-ink">
+            <ListSection
+              key={clientId}
+              id={`client-${clientId}`}
+              title={
                 <Link
                   href={`/klienty/${clientId}`}
-                  className="text-ink hover:text-honey-ink hover:underline"
+                  className="inline-flex min-h-11 items-center text-ink active:opacity-60 desk:min-h-0 desk:hover:text-honey-ink"
                 >
                   {list[0].clientName}
-                </Link>{" "}
-                <span className="text-sm font-normal text-ink-2">
-                  {list[0].clientPhone}
-                </span>
-              </h2>
-              <ul className="flex flex-col gap-2">
-                {list.map((s) => (
-                  <li
+                </Link>
+              }
+              titleAfter={<span className="tnum text-ink-2">{list[0].clientPhone}</span>}
+            >
+              {list.map((s) => {
+                const dep =
+                  s.depositAmount && s.depositCurrency
+                    ? depositMoney(s.depositAmount, s.depositCurrency, locale)
+                    : null;
+                return (
+                  <SheetRow
                     key={s.id}
-                    className={
-                      "rounded-card border bg-marble p-4 text-sm " +
-                      (s.overdue ? "border-carnelian-line" : "border-line")
+                    anchorId={`sample-${s.id}`}
+                    tone={s.overdue ? "danger" : "default"}
+                    title={<span className="font-medium">{s.stoneLabel}</span>}
+                    subtitle={
+                      <>
+                        {t.issuedLine(formatTashkentDate(s.issuedAt))}{" "}
+                        <span className={s.overdue ? "font-medium text-carnelian" : "text-ink"}>
+                          {formatTashkentDate(s.returnDueDate)}
+                        </span>
+                        {dep && (
+                          <>
+                            {t.deposit}
+                            <span className="tnum font-medium text-ink">{dep}</span>
+                          </>
+                        )}
+                      </>
                     }
+                    after={
+                      s.overdue ? (
+                        <Badge variant="danger">{t.overdue}</Badge>
+                      ) : s.status !== "ACTIVE" ? (
+                        <Badge variant="neutral">{s.status === "SOLD" ? t.sold : t.returned}</Badge>
+                      ) : s.awaitsWarehouse ? (
+                        <Badge variant="warning">{t.awaitsWarehouse}</Badge>
+                      ) : undefined
+                    }
+                    sheetTitle={s.stoneLabel}
                   >
-                    <div className="flex flex-wrap justify-between gap-2">
-                      <span className="font-semibold text-ink">{s.stoneLabel}</span>
-                      <span className="flex flex-wrap gap-1">
-                        {s.awaitsWarehouse && s.status === "ACTIVE" && (
-                          <Badge variant="warning">
-                            {t.awaitsWarehouse}
-                          </Badge>
-                        )}
-                        {s.overdue && (
-                          <Badge variant="danger">{t.overdue}</Badge>
-                        )}
-                        {s.status !== "ACTIVE" && (
-                          <Badge variant="neutral">
-                            {s.status === "SOLD" ? t.sold : t.returned}
-                          </Badge>
-                        )}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-ink-2">
-                      {t.issuedLine(formatTashkentDate(s.issuedAt))}{" "}
-                      <span className={s.overdue ? "font-medium text-carnelian" : "text-ink"}>
-                        {formatTashkentDate(s.returnDueDate)}
-                      </span>
-                      {s.depositAmount && s.depositCurrency && (
-                        <>
-                          {t.deposit}
-                          <span className="tnum font-medium text-ink">
-                            {depositMoney(s.depositAmount, s.depositCurrency, locale)}
+                    <ListSection as="div">
+                      <ListRow header={c.client} title={s.clientName} subtitle={s.clientPhone || undefined} />
+                      <ListRow header={ui.issued} title={<span className="tnum">{formatTashkentDate(s.issuedAt)}</span>} />
+                      <ListRow
+                        header={ui.due}
+                        title={
+                          <span className={"tnum " + (s.overdue ? "text-carnelian" : "")}>
+                            {formatTashkentDate(s.returnDueDate)}
                           </span>
-                        </>
-                      )}
-                    </p>
-                    {s.locationNote && (
-                      <p className="text-xs text-ink-2">{t.where(s.locationNote)}</p>
-                    )}
-                    {s.comment && (
-                      <p className="text-xs text-ink-2">{s.comment}</p>
-                    )}
-                    {caps.canSeeAllClients && (
-                      <p className="text-xs text-ink-2">
-                        {t.manager(s.managerName)}
-                      </p>
-                    )}
+                        }
+                        after={s.overdue ? <Badge variant="danger">{t.overdue}</Badge> : undefined}
+                      />
+                      {dep && <ListRow header={ui.deposit} title={<span className="tnum">{dep}</span>} />}
+                      {s.locationNote && <ListRow header={ui.where} title={s.locationNote} />}
+                      {s.comment && <ListRow header={c.comment} title={s.comment} />}
+                      {caps.canSeeAllClients && <ListRow header={ui.manager} title={s.managerName} />}
+                      {(s.awaitsWarehouse && s.status === "ACTIVE") || s.status !== "ACTIVE" ? (
+                        <ListRow
+                          header={ui.status}
+                          title={
+                            s.status !== "ACTIVE"
+                              ? s.status === "SOLD"
+                                ? t.sold
+                                : t.returned
+                              : t.awaitsWarehouse
+                          }
+                        />
+                      ) : null}
+                    </ListSection>
                     {s.status === "ACTIVE" && (
-                      <div className="mt-3 flex flex-col gap-2 border-t border-line pt-3">
-                        <form action={returnSampleAction}>
+                      <>
+                        <form action={returnSampleAction} className="mb-6">
                           <input type="hidden" name="sampleId" value={s.id} />
-                          <SubmitButton size="md" variant="secondary">
+                          <SubmitButton size="lg" variant="primary" className="w-full">
                             {t.returnedBtn}
                           </SubmitButton>
                         </form>
-                        {/* U2-C — продление и продажа свёрнуты: на телефоне
-                            карточка не тянется на экран, нужное — в один тап. */}
-                        <details className="group">
-                          <summary
-                            className={`${summaryClass} min-h-11 w-fit text-sm font-medium text-honey-ink desk:min-h-9`}
-                          >
-                            {t.extendBtn}
-                            <DisclosureChevron />
-                          </summary>
-                          <form
-                            action={extendSampleAction}
-                            className="mt-2 flex flex-wrap items-end gap-2"
-                          >
-                            <input type="hidden" name="sampleId" value={s.id} />
-                            <label className="min-w-0 flex-1 text-xs font-medium text-ink-2 sm:flex-none">
-                              {t.extendTo}
+                        <form action={extendSampleAction}>
+                          <input type="hidden" name="sampleId" value={s.id} />
+                          <ListSection as="div" title={t.extendBtn}>
+                            <FormRow label={t.extendTo} htmlFor={`ext-${s.id}`} required>
                               <input
+                                id={`ext-${s.id}`}
                                 type="date"
                                 name="returnDueDate"
                                 required
-                                className={inputClass + " mt-1"}
+                                className={rowInputClass}
                               />
-                            </label>
-                            <SubmitButton size="md" variant="secondary">
-                              {t.extendSave}
-                            </SubmitButton>
-                          </form>
-                        </details>
-                        <details className="group">
-                          <summary
-                            className={`${summaryClass} min-h-11 w-fit text-sm font-medium text-honey-ink desk:min-h-9`}
-                          >
-                            {t.sellTitle}
-                            <DisclosureChevron />
-                          </summary>
-                          <div className="mt-2">
-                            {/* W1-T2: клиентская форма — useActionState, ввод не
-                                теряется при ошибке, цена парсится как в SaleForm. */}
-                            <SellSampleForm sampleId={s.id} />
-                          </div>
-                        </details>
-                      </div>
+                            </FormRow>
+                            <BlockRow>
+                              <SubmitButton size="md" variant="secondary" className="w-full">
+                                {t.extendSave}
+                              </SubmitButton>
+                            </BlockRow>
+                          </ListSection>
+                        </form>
+                        {/* W1-T2: клиентская форма — useActionState, ввод не
+                            теряется при ошибке, цена парсится как в SaleForm. */}
+                        <SellSampleForm sampleId={s.id} />
+                      </>
                     )}
-                  </li>
-                ))}
-              </ul>
-            </section>
+                  </SheetRow>
+                );
+              })}
+            </ListSection>
           ))}
         </div>
       )}
-
     </main>
   );
 }

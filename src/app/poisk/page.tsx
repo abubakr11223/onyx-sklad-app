@@ -30,6 +30,7 @@
 import { redirect } from "next/navigation";
 import AiSearchBox from "@/components/public/AiSearchBox";
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { getCapabilities } from "@/lib/session";
@@ -58,13 +59,14 @@ import {
 } from "@/lib/poisk-query";
 import { loadPatternStock } from "@/lib/pattern-stock";
 import { formatLowStockShort, loadLowStock } from "@/lib/min-stock";
-import Card from "@/components/ui/Card";
 import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
 import { buttonClass } from "@/components/ui/Button";
 import SubmitButton from "@/components/ui/SubmitButton";
-import { inputClass } from "@/components/ui/Field";
-import { SearchIcon } from "@/components/ui/Icons";
+import { DisclosureChevron, SearchIcon, summaryClass } from "@/components/ui/Icons";
+import PageHeader from "@/components/ui/PageHeader";
+import { ListRow, ListSection } from "@/components/ui/List";
+import { ROWS, SEARCH_INPUT, SearchGlyph, Section } from "@/app/kamen/_ui/ios-blocks";
 import { formatThickness, thicknessToNumber } from "@/lib/dimensions";
 import { formatLocation } from "@/lib/locations";
 import {
@@ -215,62 +217,84 @@ function SearchForm({
   lenDim: DimInput;
   widDim: DimInput;
 }) {
+  // F2-A (iOS): поиск — белая «пилюля», размер — строка из двух полей в
+  // белом блоке, «Найти» — крупная кнопка. Имена полей прежние (q, l, w).
   return (
-    <Card>
-      <form action={poiskSearch} className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1.5">
-          <label htmlFor="q" className="text-sm font-semibold text-ink">
-            {m.qLabel}
-          </label>
+    <form action={poiskSearch} role="search" className="mb-6 flex max-w-[760px] flex-col gap-3">
+      <div className="relative">
+        <SearchGlyph />
+        <input
+          id="q"
+          name="q"
+          type="search"
+          inputMode="search"
+          enterKeyHint="search"
+          defaultValue={q}
+          placeholder={m.qPlaceholder}
+          aria-label={m.qLabel}
+          autoComplete="off"
+          className={SEARCH_INPUT}
+        />
+      </div>
+
+      <fieldset className="min-w-0">
+        <legend className="px-4 pb-2 text-[15px] font-semibold text-ink-2">{m.sizeLegend}</legend>
+        <div className="flex items-center rounded-card bg-marble">
           <input
-            id="q"
-            name="q"
-            type="search"
-            inputMode="search"
-            defaultValue={q}
-            placeholder={m.qPlaceholder}
-            className={inputClass}
+            name="l"
+            type="text"
+            inputMode="numeric"
+            // Yaroqli bo'lsa — qidiruvda ISHLATILGAN son (maydon o'zini
+            // tuzatadi), yaroqsiz bo'lsa — kiritilgani (tuzatib bo'lsin).
+            defaultValue={lenDim.mm ?? lenDim.raw}
+            placeholder={m.dimLength}
+            aria-label={m.dimLength}
+            autoComplete="off"
+            className="tnum min-h-12 min-w-0 flex-1 bg-transparent px-4 text-[17px] text-ink placeholder:text-ink-3 focus:outline-none desk:min-h-11 desk:text-[15px]"
+          />
+          <span aria-hidden="true" className="text-[17px] text-ink-3">
+            ×
+          </span>
+          <input
+            name="w"
+            type="text"
+            inputMode="numeric"
+            defaultValue={widDim.mm ?? widDim.raw}
+            placeholder={m.dimWidth}
+            aria-label={m.dimWidth}
+            autoComplete="off"
+            className="tnum min-h-12 min-w-0 flex-1 bg-transparent px-4 text-[17px] text-ink placeholder:text-ink-3 focus:outline-none desk:min-h-11 desk:text-[15px]"
           />
         </div>
+        <p className="px-4 pt-2 text-[13px] text-ink-2">{m.marginHint(CUTTING_MARGIN_MM)}</p>
+      </fieldset>
 
-        <fieldset>
-          <legend className="text-sm font-semibold text-ink">
-            {m.sizeLegend}
-          </legend>
-          <div className="mt-1.5 flex items-center gap-2">
-            <input
-              name="l"
-              type="text"
-              inputMode="numeric"
-              // Yaroqli bo'lsa — qidiruvda ISHLATILGAN son (maydon o'zini
-              // tuzatadi), yaroqsiz bo'lsa — kiritilgani (tuzatib bo'lsin).
-              defaultValue={lenDim.mm ?? lenDim.raw}
-              placeholder={m.dimLength}
-              aria-label={m.dimLength}
-              className={inputClass}
-            />
-            <span className="text-ink-2">×</span>
-            <input
-              name="w"
-              type="text"
-              inputMode="numeric"
-              defaultValue={widDim.mm ?? widDim.raw}
-              placeholder={m.dimWidth}
-              aria-label={m.dimWidth}
-              className={inputClass}
-            />
-          </div>
-          <p className="mt-1.5 text-xs text-ink-2">
-            {m.marginHint(CUTTING_MARGIN_MM)}
-          </p>
-        </fieldset>
+      <SubmitButton size="lg" className="w-full md:w-auto md:self-start md:px-10">
+        <SearchIcon className="h-5 w-5" />
+        {m.find}
+      </SubmitButton>
+    </form>
+  );
+}
 
-        <SubmitButton className="w-full sm:w-auto sm:self-start">
-          <SearchIcon className="h-5 w-5" />
-          {m.find}
-        </SubmitButton>
-      </form>
-    </Card>
+/** F2-A — «Поиск по описанию / по фото» свёрнут в строку (как в каталоге). */
+function AiDisclosure({
+  m,
+  open,
+  children,
+}: {
+  m: (typeof poisk)[Locale];
+  open: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <details open={open || undefined} className="mb-6 max-w-[760px] rounded-card bg-marble">
+      <summary className={`${summaryClass} min-h-11 justify-between px-4 py-3 text-[17px] text-ink`}>
+        {m.aiOpen}
+        <DisclosureChevron />
+      </summary>
+      {children}
+    </details>
   );
 }
 
@@ -304,20 +328,20 @@ export default async function PoiskPage({
   const checkMode = !describeMode && firstParam(params.check) === "1" && canSeeExact;
   if (describeMode || checkMode) {
     return (
-      <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
-        <header className="mb-6">
-          <h1 className="text-display font-semibold text-ink">{m.title}</h1>
-        </header>
+      <main className="mx-auto w-full max-w-[1200px] p-4 pb-12 md:p-6 xl:p-8">
+        <PageHeader title={m.title} />
         {/* Ответ — сразу под полем запроса (на телефоне без прокрутки);
             обычная форма — по «Сбросить» / «Весь поиск». */}
         {describeMode ? (
           <>
-            <AiSearchBox
-              labels={m.ai}
-              defaultQuery={firstParam(params.ai)}
-              textAction={poiskTextSearch}
-              photoAction={poiskPhotoSearch}
-            />
+            <AiDisclosure m={m} open>
+              <AiSearchBox
+                labels={m.ai}
+                defaultQuery={firstParam(params.ai)}
+                textAction={poiskTextSearch}
+                photoAction={poiskPhotoSearch}
+              />
+            </AiDisclosure>
             <DescribeResults sp={params} locale={locale} />
           </>
         ) : (
@@ -740,55 +764,45 @@ export default async function PoiskPage({
     showroomSlabsMatched.length + showroomPiecesMatched.length;
 
   return (
-    <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
-      <header className="mb-6">
-        <h1 className="text-display font-semibold text-ink">
-          {m.title}
-        </h1>
-      </header>
-
-      {/* «Поиск по описанию» / «Найти по фото» — ответ здесь же (?ai= / ?aiPhoto=). */}
-      <AiSearchBox labels={m.ai} textAction={poiskTextSearch} photoAction={poiskPhotoSearch} />
+    <main className="mx-auto w-full max-w-[1200px] p-4 pb-12 md:p-6 xl:p-8">
+      <PageHeader title={m.title} />
 
       <SearchForm m={m} q={q} lenDim={lenDim} widDim={widDim} />
 
+      {/* «Поиск по описанию» / «Найти по фото» — ответ здесь же (?ai= / ?aiPhoto=). */}
+      <AiDisclosure m={m} open={false}>
+        <AiSearchBox labels={m.ai} textAction={poiskTextSearch} photoAction={poiskPhotoSearch} />
+      </AiDisclosure>
+
       {/* ТЗ №20 G — находка по коду ONX-…. */}
       {codeHit && (
-        <Card className="mt-6">
-          <p className="text-xs font-medium text-ink-2">
-            {m.foundByCode}
-          </p>
-          <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-            <div className="min-w-0">
-              <p className="font-semibold text-ink">
-                {codeHitName ?? m.stoneFallback}
-                <span className="ml-2 text-sm font-normal text-ink-2">
-                  {stoneCodeKindLabel(codeHit.kind, locale)}
-                </span>
-              </p>
-              <p className="tnum text-sm font-semibold tracking-wide text-ink-2">
-                {codeHit.code}
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Link href={staffCardHref(codeHit)} className={buttonClass("primary", "sm")}>
-                {m.openCard}
+        <ListSection title={m.foundByCode}>
+          <ListRow
+            href={staffCardHref(codeHit)}
+            title={<span className="font-semibold">{codeHitName ?? m.stoneFallback}</span>}
+            subtitle={
+              <>
+                {stoneCodeKindLabel(codeHit.kind, locale)} ·{" "}
+                <span className="font-mono">{codeHit.code}</span>
+              </>
+            }
+            after={<span className="text-[15px] text-honey-ink">{m.openCard}</span>}
+          />
+          {caps.canPrintQr && (
+            <li>
+              <Link
+                href={qrPrintHref([codeHit.code])}
+                target="_blank"
+                className="flex min-h-11 items-center px-4 text-[17px] text-honey-ink active:bg-ink/[0.06]"
+              >
+                QR
               </Link>
-              {caps.canPrintQr && (
-                <Link
-                  href={qrPrintHref([codeHit.code])}
-                  target="_blank"
-                  className={buttonClass("secondary", "sm")}
-                >
-                  QR
-                </Link>
-              )}
-            </div>
-          </div>
-        </Card>
+            </li>
+          )}
+        </ListSection>
       )}
       {queryCode && !codeHit && /^\s*onx/i.test(q) && (
-        <Alert variant="warning" className="mt-6">
+        <Alert variant="warning" className="mb-6">
           {m.codeNotFound(queryCode)}
         </Alert>
       )}
@@ -800,7 +814,7 @@ export default async function PoiskPage({
         <Alert
           variant={hasDims ? "info" : "warning"}
           title={hasDims ? m.dimsRefined : m.dimsNotApplied}
-          className="mt-6"
+          className="mb-6"
         >
           {dimNotes.length === 1 ? (
             <p className="text-sm">{dimNotes[0]}</p>
@@ -815,22 +829,10 @@ export default async function PoiskPage({
       )}
 
       {hasDims && showroomHits > 0 && (
-        <section
-          id="shourum"
-          className="mt-6 scroll-mt-4 rounded-card border border-honey bg-honey-soft p-4"
-        >
-          <h2 className="text-base font-semibold text-ink">
-            {m.inShowroomTitle}
-          </h2>
-          <p className="text-sm text-ink-2">
-            {m.showroomBody}
-          </p>
-          <ul className="mt-3 space-y-2">
+        <Section id="shourum" title={m.inShowroomTitle} footer={m.showroomBody} flush>
+          <ul className={ROWS}>
             {showroomSlabsMatched.map((s) => (
-              <li
-                key={s.id}
-                className="rounded-field border border-line bg-marble p-3"
-              >
+              <li key={s.id} className="px-4 py-3">
                 <div className="flex flex-wrap items-center gap-2 font-medium text-ink">
                   <span>
                     {s.stoneType.name} — {s.label}
@@ -846,19 +848,13 @@ export default async function PoiskPage({
                     </>
                   )}
                 </div>
-                <Link
-                  href="/shourum"
-                  className="mt-1 inline-block text-sm text-gold-deep underline"
-                >
+                <Link href="/shourum" className={buttonClass("ghost", "sm", "-ms-2 mt-1")}>
                   {m.openShowroom}
                 </Link>
               </li>
             ))}
             {showroomPiecesMatched.map((p) => (
-              <li
-                key={p.id}
-                className="rounded-field border border-line bg-marble p-3"
-              >
+              <li key={p.id} className="px-4 py-3">
                 <div className="flex flex-wrap items-center gap-2 font-medium text-ink">
                   <span>{p.stoneType.name}</span>
                   <Badge variant="warning">{m.inShowroomBadge}</Badge>
@@ -872,27 +868,19 @@ export default async function PoiskPage({
                     </>
                   )}
                 </div>
-                <Link
-                  href="/shourum"
-                  className="mt-1 inline-block text-sm text-gold-deep underline"
-                >
+                <Link href="/shourum" className={buttonClass("ghost", "sm", "-ms-2 mt-1")}>
                   {m.openShowroom}
                 </Link>
               </li>
             ))}
           </ul>
-        </section>
+        </Section>
       )}
 
       {hasDims && (
-        <section
-          id="ostatki"
-          className="mt-6 scroll-mt-4 rounded-card border border-line bg-marble p-4 shadow-[inset_3px_0_0_var(--color-amber)]"
-        >
-          <h2 className="text-base font-semibold text-ink">
-            {m.piecesTitle}
-          </h2>
-          <p className="text-sm text-ink-2">
+        <section id="ostatki" className="mb-6 scroll-mt-20">
+          <h2 className="px-4 pb-1 text-[17px] font-semibold text-ink-2 desk:text-[15px]">{m.piecesTitle}</h2>
+          <p className="px-4 pb-2 text-[13px] text-ink-2">
             {m.withMargin(lenMm, widMm)}
             {/* Aniq «N из M» — qoldiq inventar soni; PARTNER ga yopiq. */}
             {canSeeExact && fittingPieces.length > 0 && (
@@ -904,16 +892,13 @@ export default async function PoiskPage({
             )}
           </p>
           {fittingPieces.length === 0 ? (
-            <p className="mt-3 text-sm text-ink-2">
+            <p className="rounded-card bg-marble px-4 py-3 text-[15px] text-ink-2">
               {m.noPieces}
             </p>
           ) : (
-            <ul className="mt-3 space-y-2">
+            <ul className={"overflow-hidden rounded-card bg-marble " + ROWS}>
               {visiblePieces.map((p) => (
-                <li
-                  key={p.id}
-                  className="rounded-field border border-line bg-marble p-3"
-                >
+                <li key={p.id} className="px-4 py-3">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium text-ink">
                     <span>{p.stoneType.name}</span>
                     <Badge variant="neutral">
@@ -944,7 +929,7 @@ export default async function PoiskPage({
           )}
 
           {canSeeExact && hasMorePieces && (
-            <div className="mt-3">
+            <div className="mt-3 px-1">
               <Link
                 href={buildHref({
                   q,
@@ -954,7 +939,7 @@ export default async function PoiskPage({
                   pn: visiblePieces.length + PIECES_PAGE_SIZE,
                   hash: "#ostatki",
                 })}
-                className={buttonClass("secondary", "sm")}
+                className={buttonClass("secondary", "md")}
               >
                 {m.morePieces}
               </Link>
@@ -962,7 +947,7 @@ export default async function PoiskPage({
           )}
 
           {canSeeExact && piecesCapped && (
-            <p className="mt-3 text-sm font-medium text-warning">
+            <p className="mt-2 px-4 text-[13px] font-medium text-amber">
               {m.firstN(MAX_POISK_PIECES)}
             </p>
           )}
@@ -971,29 +956,26 @@ export default async function PoiskPage({
 
       {/* ТЗ №12: именованные плиты под размер */}
       {hasDims && (
-        <section className="mt-6 rounded-card border border-line bg-marble p-4">
-          <h2 className="text-base font-semibold text-ink">{m.slabsTitle}</h2>
-          <p className="text-sm text-ink-2">
+        <section className="mb-6">
+          <h2 className="px-4 pb-1 text-[17px] font-semibold text-ink-2 desk:text-[15px]">{m.slabsTitle}</h2>
+          <p className="px-4 pb-2 text-[13px] text-ink-2">
             {m.slabsSub(lenMm, widMm)}
             {canSeeExact && fittingSlabs.length > 0 && (
               <> · {m.shown(`${fittingSlabs.length}${slabsCapped ? "+" : ""}`)}</>
             )}
           </p>
           {fittingSlabs.length === 0 ? (
-            <p className="mt-3 text-sm text-ink-2">
+            <p className="rounded-card bg-marble px-4 py-3 text-[15px] text-ink-2">
               {m.noSlabs}
             </p>
           ) : (
-            <ul className="mt-3 space-y-2">
+            <ul className={"overflow-hidden rounded-card bg-marble " + ROWS}>
               {fittingSlabs.map((s) => (
-                <li
-                  key={s.id}
-                  className="rounded-field border border-line bg-marble p-3"
-                >
+                <li key={s.id} className="px-4 py-3">
                   <div className="flex flex-wrap items-center gap-x-2 font-medium text-ink">
                     <Link
                       href={"/kamen/" + s.stoneType.id}
-                      className="text-gold-deep hover:underline"
+                      className="inline-flex min-h-11 items-center text-honey-ink desk:min-h-0"
                     >
                       {s.stoneType.name}
                     </Link>
@@ -1018,7 +1000,7 @@ export default async function PoiskPage({
             </ul>
           )}
           {canSeeExact && slabsCapped && (
-            <p className="mt-3 text-sm font-medium text-warning">
+            <p className="mt-2 px-4 text-[13px] font-medium text-amber">
               {m.firstNSlabs(MAX_POISK_PIECES)}
             </p>
           )}
@@ -1028,25 +1010,22 @@ export default async function PoiskPage({
       {/* ТЗ №12 / №19 C2: партии и узоры с форматом плиты под размер.
           Строка на УЗОР (не на партию): «… · 280×160×2 см · 3 плиты · Блок A1». */}
       {hasDims && batchHits.length > 0 && (
-        <section className="mt-6 rounded-card border border-line bg-marble p-4">
-          <h2 className="text-base font-semibold text-ink">{m.batchesTitle}</h2>
-          <p className="text-sm text-ink-2">
+        <section className="mb-6">
+          <h2 className="px-4 pb-1 text-[17px] font-semibold text-ink-2 desk:text-[15px]">{m.batchesTitle}</h2>
+          <p className="px-4 pb-2 text-[13px] text-ink-2">
             {m.batchesSub}
             {canSeeExact && (
               <> · {m.shown(`${batchHits.length}${batchesCapped ? "+" : ""}`)}</>
             )}
           </p>
-          <ul className="mt-3 space-y-2">
+          <ul className={"overflow-hidden rounded-card bg-marble " + ROWS}>
             {batchHits.map((h) => {
               const qty = canSeeExact ? formatHitQty(h.free, locale) : null;
               return (
-                <li
-                  key={h.key}
-                  className="rounded-field border border-line bg-marble p-3"
-                >
+                <li key={h.key} className="px-4 py-3">
                   <Link
                     href={"/kamen/" + h.stoneTypeId}
-                    className="font-medium text-gold-deep hover:underline"
+                    className="inline-flex min-h-11 items-center font-medium text-honey-ink desk:min-h-0"
                   >
                     {h.stoneName}
                   </Link>
@@ -1060,7 +1039,7 @@ export default async function PoiskPage({
                         <span
                           className={
                             h.locationMissing
-                              ? "font-medium text-warning"
+                              ? "font-medium text-amber"
                               : "font-mono text-ink"
                           }
                         >
@@ -1074,16 +1053,16 @@ export default async function PoiskPage({
             })}
           </ul>
           {canSeeExact && batchesCapped && (
-            <p className="mt-3 text-sm font-medium text-warning">
+            <p className="mt-2 px-4 text-[13px] font-medium text-amber">
               {m.firstNBatches(MAX_POISK_PIECES)}
             </p>
           )}
         </section>
       )}
 
-      <section className="mt-6">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-semibold text-ink">
+      <section className="mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-2">
+          <h2 className="text-[17px] font-semibold text-ink-2 desk:text-[15px]">
             {hasDims ? m.plateAndBatches : m.inStockTitle}
           </h2>
           {/* ТЗ №20 G (§8.3) — «отметить несколько → Печать QR». Галочки у
@@ -1104,12 +1083,12 @@ export default async function PoiskPage({
                 id="qr-format"
                 name="format"
                 defaultValue="a4"
-                className="min-h-11 rounded-field border border-line bg-paper px-2 text-base text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
+                className="min-h-11 rounded-full bg-ink/[0.06] px-3 text-[15px] text-ink focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-honey/40 desk:min-h-9"
               >
                 <option value="a4">{m.fmtA4}</option>
                 <option value="label">{m.fmtLabel}</option>
               </select>
-              <SubmitButton variant="secondary" size="sm">
+              <SubmitButton variant="secondary" size="md">
                 {m.printChecked}
               </SubmitButton>
             </form>
@@ -1127,19 +1106,18 @@ export default async function PoiskPage({
             <Alert
               variant="warning"
               title={m.searchContinues}
-              className="mt-3"
             >
               <p className="text-sm">
                 {m.firstScanned(typesPage.scannedRows)}
               </p>
             </Alert>
           ) : (
-            <p className="mt-3 text-ink-2">
+            <p className="rounded-card bg-marble px-4 py-6 text-center text-[17px] text-ink-2">
               {hasDims ? m.noPlatesForSize : m.nothingFound}
             </p>
           )
         ) : (
-          <ul className="mt-3 space-y-2.5">
+          <ul className={"overflow-hidden rounded-card bg-marble " + ROWS}>
             {visibleTypesForDims.map((t0) => {
               // ТЗ №21 А1 + F1 — итог вида = узоры + не разнесено по узорам
               // (= итог каталога; выделенные плиты — строкой «отдельных плит»).
@@ -1218,17 +1196,17 @@ export default async function PoiskPage({
                 .charAt(0)
                 .toUpperCase();
               return (
-                <li key={t.st.id} className="flex items-stretch gap-2">
+                <li key={t.st.id} className="flex items-stretch">
                   {/* ТЗ №20 G — галочка для пакетной печати QR (вне ссылки). */}
                   {caps.canPrintQr && t.st.code && (
-                    <label className="flex w-11 shrink-0 cursor-pointer items-center justify-center rounded-card border border-line bg-marble">
+                    <label className="flex w-11 shrink-0 cursor-pointer items-center justify-end">
                       <span className="sr-only">{m.markForQr(t.st.name)}</span>
                       <input
                         type="checkbox"
                         name="code"
                         value={t.st.code}
                         form="qr-print"
-                        className="h-5 w-5 accent-[var(--color-gold)]"
+                        className="size-[22px] accent-[var(--color-honey)]"
                       />
                     </label>
                   )}
@@ -1236,7 +1214,7 @@ export default async function PoiskPage({
                       hover-lift). Внутри нет других интерактивных элементов. */}
                   <Link
                     href={"/kamen/" + t.st.id}
-                    className="group flex min-w-0 flex-1 items-start gap-3.5 rounded-card border border-line bg-marble p-4 transition-colors duration-150 hover:border-honey focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 focus-visible:ring-offset-travertine sm:gap-4"
+                    className="group flex min-w-0 flex-1 items-start gap-3 py-3 pe-3 ps-3 active:bg-ink/[0.06] focus-visible:bg-ink/[0.06] focus-visible:outline-none sm:gap-4 sm:px-4"
                   >
                     {/* Фото не загрузилось (404) — та же плашка, что без фото. */}
                     <PhotoThumb
@@ -1246,15 +1224,15 @@ export default async function PoiskPage({
 
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-baseline gap-x-2">
-                        <h3 className="font-semibold text-ink transition-colors duration-150 group-hover:text-honey-ink">
+                        <h3 className="text-[17px] font-semibold text-ink">
                           {t.st.name}
                         </h3>
-                        <span className="text-sm text-ink-2">
+                        <span className="text-[15px] text-ink-2">
                           {t.st.rockType}
                           {t.st.color && <> · {t.st.color}</>}
                         </span>
                         {t.st.code && (
-                          <span className="tnum text-xs font-semibold tracking-wide text-ink-2">
+                          <span className="font-mono text-[13px] text-ink-2">
                             {t.st.code}
                           </span>
                         )}
@@ -1267,7 +1245,7 @@ export default async function PoiskPage({
                           </Badge>
                         )}
                       </div>
-                      <p className="tnum mt-1.5 text-sm text-ink-2">
+                      <p className="tnum mt-1 text-[15px] text-ink">
                         {stockLine}
                         {canSeeExact && t.hasAvailability && t.countedSlabs > 0 && (
                           <> · {m.separateSlabs(t.countedSlabs)}</>
@@ -1289,20 +1267,20 @@ export default async function PoiskPage({
                       {/* W5-A / §5.2 — menejer joyini shu yerda ko'radi (kamen'ga
                           o'tmasdan). PARTNER ga chiqmaydi. */}
                       {formatsLine && (
-                        <p className="tnum mt-1 text-sm text-ink-2">
+                        <p className="tnum mt-0.5 text-[15px] text-ink-2">
                           {formatsLine}
                         </p>
                       )}
                       {unassignedLine && (
-                        <p className="tnum mt-1 text-sm text-ink-2">
+                        <p className="tnum mt-0.5 text-[15px] text-ink-2">
                           {unassignedLine}
                         </p>
                       )}
                       {(locLine || unlocatedBatches > 0) && (
-                        <p className="mt-1 text-sm text-ink-2">
+                        <p className="mt-0.5 text-[15px] text-ink-2">
                           {locLine}
                           {unlocatedBatches > 0 && (
-                            <span className="font-medium text-warning">
+                            <span className="font-medium text-amber">
                               {locLine && " · "}
                               {m.locMissing}
                               {unlocatedBatches > 1 && m.unlocatedBatches(unlocatedBatches)}
@@ -1313,7 +1291,10 @@ export default async function PoiskPage({
                     </div>
 
                     <div className="flex shrink-0 items-center gap-1.5 self-center">
-                      <Badge variant={t.hasAvailability ? "success" : "neutral"}>
+                      <Badge
+                        variant={t.hasAvailability ? "success" : "neutral"}
+                        className="hidden sm:inline-flex"
+                      >
                         {t.hasAvailability ? m.inStock : m.no}
                       </Badge>
                       <svg
@@ -1326,7 +1307,7 @@ export default async function PoiskPage({
                         strokeLinecap="round"
                         strokeLinejoin="round"
                         aria-hidden="true"
-                        className="hidden text-ink-2 transition-colors duration-150 group-hover:text-honey-ink sm:block"
+                        className="text-ink-3"
                       >
                         <path d="M9 6l6 6-6 6" />
                       </svg>
@@ -1342,13 +1323,13 @@ export default async function PoiskPage({
             ogohlantirishi bilan bir uslubda). Bo'sh natijada bu xabar
             takrorlanmaydi — u yerda yuqoridagi Alert allaqachon aytadi. */}
         {typesIncomplete && visibleTypesForDims.length > 0 && (
-          <p className="mt-3 text-sm font-medium text-warning">
+          <p className="mt-2 px-4 text-[13px] font-medium text-amber">
             {m.notAll}
           </p>
         )}
 
         {nextCursor && (
-          <div className="mt-4">
+          <div className="mt-4 px-1">
             <Link
               href={buildHref({
                 q,
@@ -1358,7 +1339,7 @@ export default async function PoiskPage({
                 // Vidlar sahifasi almashsa ham qoldiqlar bloki yopilib qolmasin.
                 pn: shownPieces,
               })}
-              className={buttonClass("secondary", "sm")}
+              className={buttonClass("secondary", "md", "w-full md:w-auto")}
             >
               {m.showMore}
             </Link>

@@ -12,7 +12,7 @@ export default function PrintButton({ disabled = false }: { disabled?: boolean }
       type="button"
       disabled={disabled}
       onClick={() => window.print()}
-      className={buttonClass("primary", "md")}
+      className={buttonClass("primary", "lg", "w-full md:w-auto md:px-10")}
     >
       {c.print}
     </button>

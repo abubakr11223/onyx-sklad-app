@@ -24,6 +24,7 @@ import {
   type BreakMissing,
 } from "./break-form-errors";
 import { STICKY_CTA } from "@/app/priemka/sticky-cta";
+import { FormGroup, SWITCH } from "@/app/_components/ios-form";
 import PiecePhoto, { EMPTY_PHOTO, type PiecePhotoValue } from "./PiecePhoto";
 import { BREAK_CAUSES, breakCauseLabel } from "@/lib/breaking";
 import { useLocale } from "@/lib/i18n/client";
@@ -398,7 +399,7 @@ export default function BreakForm({
       <WarehouseGridDatalists blocks={blocks} />
 
       {/* ── Что разбиваем ── */}
-      <Card>
+      <FormGroup title={m.whatLabel}>
         <SegmentedControl
           className="mb-4"
           label={m.whatLabel}
@@ -445,7 +446,7 @@ export default function BreakForm({
           {selectedSlab && (
             /* ТЗ №20 §7.5 — карточка камня: фото 72×72 слева, справа вид,
                плита, габарит и локация моно, бронь — бейджем. */
-            <div className="mt-3 flex gap-3 rounded-card border border-line bg-marble p-3 text-sm text-ink">
+            <div className="mt-3 flex gap-3 rounded-field bg-ink/[0.04] p-3 text-sm text-ink">
               {selectedSlab.photoId ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
@@ -549,10 +550,10 @@ export default function BreakForm({
               </Field>
             )}
             {/* fixes0809 BUG-A: §3 — каждый прямой кусок всегда −1 свободная плита. */}
-            <p className="text-xs text-ink-2">{m.eachPieceHint}</p>
+            <p className="text-[13px] text-ink-2">{m.eachPieceHint}</p>
           </div>
         )}
-      </Card>
+      </FormGroup>
 
       {/* ── Куски ── */}
       {e.pieces && (
@@ -562,20 +563,22 @@ export default function BreakForm({
         const row = rows[id] ?? emptyPiece();
         const hasOutline = Boolean(row.photo.outline);
         return (
-          <Card key={id}>
-            <div className="mb-3 flex items-center justify-between">
-              <h2 className="text-base font-semibold text-ink">{m.piece(idx + 1)}</h2>
-              {rowIds.length > 1 && (
+          <FormGroup
+            key={id}
+            title={m.piece(idx + 1)}
+            titleAfter={
+              rowIds.length > 1 ? (
                 <Button
                   variant="ghost"
                   size="sm"
                   onClick={() => removeRow(id)}
-                  className="text-carnelian hover:bg-carnelian-bg"
+                  className="-my-2 text-carnelian hover:bg-carnelian-bg"
                 >
                   {m.remove}
                 </Button>
-              )}
-            </div>
+              ) : undefined
+            }
+          >
 
             {/* Параллельные массивы: каждая строка шлёт все поля, даже пустые. */}
             <input type="hidden" name="pKind" value={row.kind} />
@@ -681,14 +684,14 @@ export default function BreakForm({
               {/* Без фото: непрямоугольный кусок — стороны вручную (тихая опция). */}
               {!hasOutline && (
                 <>
-                  <label className="flex min-h-11 items-center gap-3 text-sm text-ink">
+                  <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-[17px] text-ink desk:text-[15px]">
+                    {m.notRect}
                     <input
                       type="checkbox"
                       checked={!row.isRect}
                       onChange={(ev) => setPieceRect(id, !ev.target.checked)}
-                      className="h-5 w-5 accent-ink"
+                      className={SWITCH}
                     />
-                    {m.notRect}
                   </label>
                   {!row.isRect && (
                     <Field
@@ -705,19 +708,19 @@ export default function BreakForm({
                 </>
               )}
             </div>
-          </Card>
+          </FormGroup>
         );
       })}
       <Button
-        variant="secondary"
+        variant="ghost"
         onClick={addRow}
-        className="w-full border-dashed"
+        className="w-full justify-start rounded-card bg-marble px-4"
       >
         {m.addPiece}
       </Button>
 
       {/* TZ §5.6 — причина (AuditLog + экран успеха). */}
-      <Card>
+      <FormGroup>
         <Field id="breakCause" label={m.cause_} required error={e.breakCause}>
           <select
             id="breakCause"
@@ -749,21 +752,21 @@ export default function BreakForm({
             />
           </div>
         )}
-      </Card>
+      </FormGroup>
 
       {/* ── Распил: часть ушла клиенту (только для плиты) ── */}
       {mode === "slab" && (
-        <Card>
-          <label className="flex min-h-11 items-center gap-3 text-base font-medium text-ink">
+        <FormGroup blockClassName="py-2">
+          <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-[17px] text-ink desk:text-[15px]">
+            {m.soldPart}
             <input
               type="checkbox"
               name="soldPart"
               value="1"
               checked={soldPart}
               onChange={(ev) => setSoldPart(ev.target.checked)}
-              className="h-6 w-6 accent-ink"
+              className={SWITCH}
             />
-            {m.soldPart}
           </label>
           {soldPart && (
             <div className="mt-3 flex flex-col gap-4">
@@ -784,22 +787,23 @@ export default function BreakForm({
               />
             </div>
           )}
-        </Card>
+        </FormGroup>
       )}
 
       {/* Липкая нижняя панель — CTA под большим пальцем: телефон — над
           нижним меню, планшет — у края экрана, мышь — в потоке (U2). */}
       <div className={STICKY_CTA}>
         {confirming ? (
-          <div className="flex flex-col gap-3">
-            <p className="text-sm font-medium text-ink">
+          <div className="flex w-full flex-col gap-3">
+            <p className="text-[15px] font-medium text-ink">
               {mode === "slab" ? m.confirmSlab : m.confirmBatch}
             </p>
             <div className="flex items-center gap-2">
               <Button
                 variant="secondary"
+                size="lg"
                 onClick={() => setConfirming(false)}
-                className="desk:flex-none"
+                className="shrink-0"
               >
                 {c.back}
               </Button>
@@ -807,7 +811,7 @@ export default function BreakForm({
                 type="submit"
                 size="lg"
                 pending={pending}
-                className="flex-1 desk:flex-none"
+                className="flex-1"
               >
                 {pending ? m.writing : m.write}
               </Button>
@@ -818,7 +822,7 @@ export default function BreakForm({
             type="button"
             size="lg"
             onClick={goConfirm}
-            className="w-full desk:w-auto"
+            className="w-full"
           >
             {m.next}
           </Button>

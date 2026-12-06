@@ -1,0 +1,188 @@
+"use client";
+
+// Верхняя панель — Konsta Navbar iOS (F1). Большой заголовок страницы — её
+// собственный <h1> (PageHeader / h1.text-display): он и есть Large Title.
+// Когда он уезжает под панель при прокрутке, в панели по центру плавно
+// появляется тот же заголовок маленьким (как «сжатие» Large Title в iOS).
+//
+// Слева — круглая «стеклянная» кнопка «Назад» на внутренних страницах:
+// если внутри приложения уже был переход — шаг назад по истории, иначе
+// (открыли по ссылке) — на родительский раздел/центр (lib/hubs parentHref).
+// От 768px разделы — строки бокового меню, поэтому у самих разделов «Назад»
+// нет (как в split view iPad), у их подстраниц — есть.
+// Справа — QR (кладовщик, зав. складом, менеджер) и аватар (лист профиля).
+// Безопасная зона сверху (вырез iPhone, строка состояния) — внутри панели.
+
+import NextLink from "next/link";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { Navbar } from "konsta/react";
+import { BackChevron, QrIcon } from "@/components/shell/hub-icons";
+import { Avatar, type ShellUser } from "@/components/shell/shared";
+import { isRootPath, parentHref, type HubPlacement } from "@/lib/hubs";
+import { useLocale } from "@/lib/i18n/client";
+import hubsDict from "@/i18n/hubs";
+
+// Глубина истории внутри приложения: + при переходе, − при «Назад» браузера.
+let inAppDepth = 0;
+let lastPath: string | null = null;
+let popped = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("popstate", () => {
+    popped = true;
+  });
+}
+
+/** Следит за переходами внутри приложения (для кнопки «Назад»). */
+function useInAppDepth(pathname: string) {
+  useEffect(() => {
+    if (lastPath !== null && lastPath !== pathname) {
+      if (popped) inAppDepth = Math.max(0, inAppDepth - 1);
+      else inAppDepth += 1;
+    }
+    popped = false;
+    lastPath = pathname;
+  }, [pathname]);
+}
+
+// Планшет/десктоп (≥768px): разделы видны в боковом меню — у них «Назад» нет.
+const WIDE = "(min-width: 768px)";
+function subscribeWide(cb: () => void) {
+  const m = window.matchMedia(WIDE);
+  m.addEventListener?.("change", cb);
+  return () => m.removeEventListener?.("change", cb);
+}
+const readWide = () => window.matchMedia(WIDE).matches;
+
+/** Заголовок страницы для маленькой панели: текст h1 и «виден ли он». */
+function usePageTitle(pathname: string, barRef: React.RefObject<HTMLElement | null>) {
+  const [title, setTitle] = useState("");
+  const [h1Visible, setH1Visible] = useState(true);
+
+  useEffect(() => {
+    const root = document.querySelector(".onyx-shell-content");
+    if (!root) return;
+    let io: IntersectionObserver | null = null;
+    let current: Element | null = null;
+    let raf = 0;
+
+    const bind = () => {
+      raf = 0;
+      const h1 = root.querySelector("main h1, h1");
+      if (h1 === current) {
+        if (h1) setTitle((h1.textContent ?? "").trim());
+        return;
+      }
+      current = h1;
+      io?.disconnect();
+      io = null;
+      if (!h1) {
+        setTitle("");
+        setH1Visible(false);
+        return;
+      }
+      setTitle((h1.textContent ?? "").trim());
+      const barH = barRef.current?.getBoundingClientRect().height ?? 60;
+      io = new IntersectionObserver(
+        ([e]) => setH1Visible(e.isIntersecting),
+        { rootMargin: `-${Math.round(barH)}px 0px 0px 0px`, threshold: 0 },
+      );
+      io.observe(h1);
+    };
+
+    raf = requestAnimationFrame(bind);
+    const mo = new MutationObserver(() => {
+      if (!raf) raf = requestAnimationFrame(bind);
+    });
+    mo.observe(root, { childList: true, subtree: true, characterData: true });
+    return () => {
+      mo.disconnect();
+      io?.disconnect();
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [pathname, barRef]);
+
+  return { title, showTitle: title !== "" && !h1Visible };
+}
+
+export default function AppNavbar({
+  user,
+  placement,
+  showQr,
+  onOpenProfile,
+  onOpenQr,
+}: {
+  user: ShellUser;
+  placement: HubPlacement[];
+  showQr: boolean;
+  onOpenProfile: () => void;
+  onOpenQr: () => void;
+}) {
+  const locale = useLocale();
+  const t = hubsDict[locale];
+  const pathname = usePathname() ?? "/";
+  const router = useRouter();
+  const barRef = useRef<HTMLElement>(null);
+  useInAppDepth(pathname);
+  const { title, showTitle } = usePageTitle(pathname, barRef);
+  const wide = useSyncExternalStore(subscribeWide, readWide, () => false);
+  const inSidebar = wide && placement.some((h) => h.sections.includes(pathname));
+  const root = inSidebar || isRootPath(pathname, placement);
+  const parent = root ? null : parentHref(pathname, placement);
+
+  const glassBtn =
+    "grid size-11 place-items-center rounded-full text-ink focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-honey/40 active:opacity-50";
+
+  return (
+    <Navbar
+      ref={barRef}
+      className="onyx-shell-chrome onyx-navbar"
+      titleClassName="max-w-[calc(100%-8rem)] overflow-hidden text-ellipsis"
+      title={
+        <span
+          aria-hidden={!showTitle}
+          className="block truncate transition-opacity duration-200"
+          style={{ opacity: showTitle ? 1 : 0 }}
+        >
+          {title}
+        </span>
+      }
+      left={
+        parent ? (
+          <NextLink
+            href={parent}
+            aria-label={t.back}
+            title={t.back}
+            className={glassBtn}
+            onClick={(e) => {
+              if (inAppDepth > 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+                e.preventDefault();
+                router.back();
+              }
+            }}
+          >
+            <BackChevron />
+          </NextLink>
+        ) : undefined
+      }
+      right={
+        <div className="flex items-center">
+          {showQr && (
+            <button type="button" onClick={onOpenQr} aria-label={t.qrOpen} title={t.qrOpen} className={glassBtn}>
+              <QrIcon />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onOpenProfile}
+            aria-label={t.openProfile}
+            title={user.name}
+            className={glassBtn}
+          >
+            <Avatar name={user.name} size={32} />
+          </button>
+        </div>
+      }
+    />
+  );
+}

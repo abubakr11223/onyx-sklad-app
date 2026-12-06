@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 //
-// Оболочка на узбекском: боковое меню и нижняя панель берут подписи из
-// src/i18n/nav.ts по языку LocaleProvider; без провайдера — русский.
+// Оболочка на узбекском (F1): центры, разделы, боковое меню, нижняя панель и
+// лист профиля берут подписи из src/i18n/nav.ts и src/i18n/hubs.ts по языку
+// LocaleProvider; без провайдера — русский.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 
@@ -11,60 +12,73 @@ vi.mock("@/lib/i18n/actions", () => ({ setLocale: vi.fn() }));
 
 import Nav from "@/components/Nav";
 import BottomTabBar from "@/components/BottomTabBar";
+import ProfileSheet from "@/components/shell/ProfileSheet";
+import KonstaRoot from "@/components/shell/KonstaRoot";
 import { LocaleProvider } from "@/lib/i18n/client";
 import { capabilitiesFor } from "@/lib/permissions";
-import { bottomTabItems, groupedNavItems, visibleNavItems } from "@/components/nav-items";
+import { roleHubs, visibleNavItems } from "@/components/nav-items";
+import hubsDict from "@/i18n/hubs";
+import { HUB_KEYS } from "@/lib/hubs";
 
 afterEach(cleanup);
 
 const owner = capabilitiesFor("OWNER", { canSeePurchasePrice: true });
 const user = { name: "Ali", role: "OWNER" as const };
 
-describe("nav-items по языку", () => {
-  it("по умолчанию — русские подписи (как раньше)", () => {
-    const labels = visibleNavItems(owner).map((i) => i.label);
-    expect(labels).toContain("Отгрузки");
-    expect(groupedNavItems(owner).map((g) => g.title)).toEqual([
-      "Склад",
+describe("центры и разделы по языку", () => {
+  it("по умолчанию — русские подписи", () => {
+    expect(visibleNavItems(owner).map((i) => i.label)).toContain("Отгрузки");
+    expect(roleHubs(owner, "ru", "OWNER").map((h) => h.label)).toEqual([
+      "Сегодня",
+      "Камни",
       "Продажи",
-      "Справочники",
-      "Контроль",
+      "Клиенты",
+      "Отчёты",
+      "Управление",
     ]);
   });
 
-  it("uz — подписи и группы по глоссарию", () => {
+  it("uz — подписи по глоссарию, тот же состав и порядок", () => {
     const labels = visibleNavItems(owner, "uz").map((i) => i.label);
     expect(labels).toEqual(expect.arrayContaining(["Jo‘natmalar", "Qabul", "Ombor xaritasi", "Qarzdorlar"]));
-    expect(groupedNavItems(owner, "uz").map((g) => g.title)).toEqual([
-      "Ombor",
+    expect(roleHubs(owner, "uz", "OWNER").map((h) => h.label)).toEqual([
+      "Bugun",
+      "Toshlar",
       "Sotuvlar",
-      "Ma’lumotnomalar",
-      "Nazorat",
+      "Mijozlar",
+      "Hisobotlar",
+      "Boshqaruv",
     ]);
-    // Тот же состав и порядок, меняются только подписи.
-    expect(bottomTabItems(owner, "uz").map((i) => i.href)).toEqual(
-      bottomTabItems(owner).map((i) => i.href),
+    expect(roleHubs(owner, "uz", "OWNER").map((h) => h.href)).toEqual(
+      roleHubs(owner, "ru", "OWNER").map((h) => h.href),
     );
+  });
+
+  it("у каждого центра есть подпись на обоих языках, и они различаются там, где должны", () => {
+    for (const k of HUB_KEYS) {
+      expect(hubsDict.ru.hubs[k].label.length).toBeGreaterThan(0);
+      expect(hubsDict.uz.hubs[k].label.length).toBeGreaterThan(0);
+    }
+    expect(hubsDict.uz.hubs.today.label).not.toBe(hubsDict.ru.hubs.today.label);
   });
 });
 
-describe("Nav / BottomTabBar на узбекском", () => {
-  it("Nav: разделы, роль, «Chiqish», переключатель RU | UZ", () => {
+describe("Nav / BottomTabBar / профиль на узбекском", () => {
+  it("Nav: центры, разделы, роль", () => {
     render(
       <LocaleProvider locale="uz">
-        <Nav caps={owner} user={user} />
+        <KonstaRoot>
+          <Nav caps={owner} user={user} />
+        </KonstaRoot>
       </LocaleProvider>,
     );
     const nav = screen.getByRole("navigation", { name: "Asosiy navigatsiya" });
     expect(within(nav).getByText("Jo‘natmalar")).toBeTruthy();
-    expect(within(nav).getByText("Ombor")).toBeTruthy();
-    expect(screen.getByText("Egasi")).toBeTruthy();
-    expect(screen.getByText("Chiqish")).toBeTruthy();
+    expect(within(nav).getByText("Toshlar")).toBeTruthy();
+    expect(within(nav).getByText("Egasi")).toBeTruthy();
     expect(screen.queryByText("Отгрузки")).toBeNull();
-    // Текущий язык отмечен.
-    const uzButtons = screen.getAllByRole("button", { name: "UZ" });
-    expect(uzButtons[0].getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getAllByRole("button", { name: "RU" })[0].getAttribute("aria-pressed")).toBe("false");
+    // /otgruzki у владельца — внутри «Sotuvlar»; строка отмечена.
+    expect(within(nav).getByRole("link", { current: "page" }).textContent).toContain("Jo‘natmalar");
   });
 
   it("Nav без провайдера — русский", () => {
@@ -74,14 +88,34 @@ describe("Nav / BottomTabBar на узбекском", () => {
     expect(screen.getByText("Владелец")).toBeTruthy();
   });
 
-  it("BottomTabBar: короткие подписи и «Yana»", () => {
+  it("BottomTabBar: подписи центров по-узбекски", () => {
     render(
       <LocaleProvider locale="uz">
-        <BottomTabBar caps={owner} user={user} />
+        <KonstaRoot>
+          <BottomTabBar caps={owner} user={user} />
+        </KonstaRoot>
       </LocaleProvider>,
     );
-    // Вкладки владельца (U1): Hisobot · Sotuv · Qarzlar · Qidiruv.
-    expect(screen.getByText("Qarzlar")).toBeTruthy();
-    expect(screen.getByText("Yana")).toBeTruthy();
+    const bar = screen.getByRole("navigation", { name: "Markazlar" });
+    expect(within(bar).getAllByRole("link").map((a) => a.textContent)).toEqual([
+      "Bugun",
+      "Toshlar",
+      "Sotuvlar",
+      "Mijozlar",
+      "Hisobotlar",
+    ]);
+  });
+
+  it("лист профиля: «Chiqish», «Ko‘rinish», UZ отмечен", () => {
+    render(
+      <LocaleProvider locale="uz">
+        <ProfileSheet open onClose={() => {}} user={user} profileHubs={[]} />
+      </LocaleProvider>,
+    );
+    const sheet = screen.getByRole("dialog", { name: "Profil" });
+    expect(within(sheet).getByText("Chiqish")).toBeTruthy();
+    expect(within(sheet).getByText("Ko‘rinish")).toBeTruthy();
+    expect(within(sheet).getByRole("button", { name: "UZ" }).getAttribute("aria-pressed")).toBe("true");
+    expect(within(sheet).getByRole("radio", { name: "Avto" })).toBeTruthy();
   });
 });

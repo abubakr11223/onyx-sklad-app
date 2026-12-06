@@ -1,116 +1,107 @@
 ---
 name: onyx-ui
-description: Onyx design system — exact tokens, component vocabulary, layout shell, form contracts and warehouse-field rules. Use whenever building or changing ANY user-facing screen, form, list or component in this repo, and before adding a new page.
+description: Onyx design system — native-iOS look on Konsta UI with Onyx colours: exact tokens, component vocabulary (ListSection/ListRow, PageHeader, BottomActionBar…), role-hub app shell, form contracts and warehouse-field rules. Use whenever building or changing ANY user-facing screen, form, list or component in this repo, and before adding a new page.
 ---
 
-# Onyx UI — «Оникс» (ТЗ №20 «Редизайн интерфейса»)
+# Onyx UI — native iOS on Konsta UI (F1, 2026-12)
 
-The single source of truth is `src/app/globals.css` (Tailwind v4 `@theme`; there is **no** `tailwind.config.*`). This file records what that system actually is, plus the rules that keep screens consistent. When code and this file disagree, the code wins — fix this file in the same change.
+The whole site looks like a native iOS app on every platform (iPhone, Android, iPad, desktop): **Konsta UI 5.6 (`konsta`, iOS theme everywhere)**, iOS system font, inset grouped lists, large titles, a glass tab bar — but **only Onyx colours**. The reference prototype is `p3` (Konsta-only flows).
 
-Read this before touching any screen. Never invent a colour, radius or font size that is not below.
+Sources of truth: `src/app/globals.css` (Tailwind v4 `@theme` + Konsta theme import; there is **no** `tailwind.config.*`), `src/components/ui/*` (the kit), `src/components/ui/ios.ts` (Konsta class recipes for server components), `src/lib/hubs.ts` (role hubs). When code and this file disagree, the code wins — fix this file in the same change.
+
+Never invent a colour, radius or font size that is not below.
 
 ---
 
-## 1. Tokens (exact — use the Tailwind utility, not the hex)
+## 1. Tokens (use the Tailwind utility, not the hex)
 
-Spec: ТЗ №20 «Редизайн интерфейса Onyx» (2026-11-11). Palette is taken from the stone itself: black onyx for the menu and buttons, travertine and marble for the background, and honey onyx as the ONLY accent. Prefer the TZ names in new code. The old names (`paper`, `ink`, `line`, `side*`, `gold*`) remain as aliases.
+Konsta's iOS colour roles are remapped to Onyx in `globals.css` (`--color-brand-primary` = honey, `--color-ios-light-surface` = travertine, `--color-ios-*-surface-1` = cells, `--color-black` = ink).
 
-| Token | Hex | Use for |
-|---|---|---|
-| `onyx-950` / `side` | `#16130F` | sidebar, login background |
-| `onyx-900` | `#211D18` | menu item hover |
-| `onyx-800` / `side-2` | `#2E2822` | active menu item, primary-button hover |
-| `ink` | `#1C1915` | text, headings, **primary button background** |
-| `ink-2` | `#6B6359` | secondary text, field labels, column headers |
-| `ink-3` | `#9A9184` | placeholders and disabled only |
-| `side-text` | `#B5AC9F` | inactive menu items |
-| `travertine` / `paper` | `#F4F1EC` | page background |
-| `marble` / `paper-2` | `#FFFFFF` | cards, tables, inputs |
-| `stone-100` | `#EDE8E0` | table header, row hover, segment-control track |
-| `line` | `#E2DCD2` | every border and divider |
-| `line-strong` | `#CFC6B8` | input border, secondary-button border |
-| `honey` / `gold` | `#D4A24C` | active marker, tab underline, focus ring, selected-row strip |
-| `honey-soft` | `#F6EBD3` | selected-row / selected-segment background, focus halo |
-| `honey-ink` / `gold-deep` | `#8A5A14` | text links, accent figure |
+| Token | Light | Dark (`.dark`) | Use for |
+|---|---|---|---|
+| `travertine` | `#F4F1EC` | `#16130F` (onyx-950) | grouped page background |
+| `marble` | `#FFFFFF` | `#211D18` | cells, list blocks, cards, sheets |
+| `ink` | `#1C1915` | `#F4F1EC` | text, headings |
+| `ink-2` | `#6B6359` | `#B5AC9F` | secondary text, labels, section titles |
+| `ink-3` | `#9A9184` | `#847B70` | placeholders, disabled |
+| `line` | `#E2DCD2` | `#3A332B` | separators (`--k-hairline-color` too) |
+| `stone-100` | `#EDE8E0` | `#2E2822` | skeleton, photo placeholder |
+| `honey` | `#D4A24C` | same | **tint**: primary fill, active tab, focus ring, selected |
+| `honey-ink` | `#8A5A14` | `#D4A24C` | honey as TEXT on white: links, active row, clear buttons |
+| `honey-press` | `#C08F3D` | same | primary button pressed |
+| `on-gold` | `#1C1915` | same | text on honey — **always dark, never white** |
 
-Text on honey is always `ink`, never white. **Buttons are never honey.**
+Statuses (text + tint pair `bg-*-bg text-*`, lighter in dark): `malachite` (в наличии, готово), `amber` (к отгрузке, бронь), `carnelian` (долг, ошибка, удаление — the destructive colour), `slate` (шоу-рум, образец), `neutral` (архив). Aliases `success` / `warning` / `danger`.
 
-Statuses come as a text + tint pair (`bg-*-bg text-*`):
-- `malachite` `#2F6B3F` / `#E5F0E4`: в наличии, отгружено, оплачено.
-- `amber` `#8A5A14` / `#F8ECD4`: к отгрузке, бронь, частично.
-- `carnelian` `#9B3426` / `#F6E2DD`: долг, просрочка, ошибки, удаление, бой.
-- `slate` `#345A78` / `#E3ECF3`: шоу-рум, образец, подсказки.
-- `neutral` `#6B6359` / `#EDE8E0`: закрыто, архив.
+**Dark theme** is real: class `dark` on `<html>` (Konsta `dark:` variant), set before first paint by `THEME_SCRIPT` (`src/lib/theme.ts`). Default «Авто» follows `prefers-color-scheme`, light otherwise; the choice (Авто / Светлая / Тёмная) lives in the profile sheet (`localStorage onyx-theme`). Because every token is remapped under `.dark`, pages built from tokens darken automatically — **never hard-code `bg-white`/`text-black`/hex**. Print forces black on white.
 
-The aliases `success`, `warning` and `danger` point at malachite, amber and carnelian.
+**Type.** iOS system stack `font-ios` (= `font-sans`): SF Pro on Apple, **Inter** elsewhere (next/font `--font-inter`). IBM Plex Mono (`font-mono`) only for block codes, batch numbers, stone codes and dimensions. Figures are tabular everywhere.
+- Large title: `text-display` (34/41 bold on phone, 30/36 from 768px) — the page `<h1>`, use `PageHeader`.
+- Cell title 17px; secondary line 15px `ink-2`; section title 17px semibold `ink-2`; footnote 13px.
+- Field label 15px `ink-2` (13px with a mouse); field text 16px on touch, 14px with a mouse.
 
-**Type.** IBM Plex Sans is used everywhere (`font-sans`; `font-serif` is the same face, with no serif anywhere). IBM Plex Mono (`font-mono`) is for block codes, batch numbers and dimensions (`A1 · 5`, `118 × 64 × 2 см`). Weights are 400/500/600, and all figures use tabular-nums.
-- Page title: `text-display font-semibold` (24/32).
-- Block heading: 16/24 semibold.
-- KPI: 28/36 medium.
-- Body: 14/20.
-- Dense table: 13/18.
-- Label: 12 medium `ink-2`.
+**Radii.** `rounded-field` 12px (fields), `rounded-badge` 8px, `rounded-card` 20px (inset list blocks, cards, dialogs), `rounded-full` for buttons, chips, tab bar, glass buttons, sheets `rounded-t-4xl` (2rem).
 
-Do not use uppercase or italics, except the 11px menu-group labels.
+**Depth.** Cells are white on travertine with **no border and no shadow**; separators are Konsta hairlines (`hairline-b`) inset after the icon. `shadow-pop` only for floating menus, dialogs. Glass (Konsta `Glass`, `bg-ios-light-glass`) only for the shell: navbar buttons, tab bar, toasts.
 
-**Grid.** Spacing is 4, 8, 12, 16, 24, 32 or 48 px.
-- Page gutter: 32px at ≥1280, 24px at 768–1279, 16px below.
-- Content max width is 1440; forms are at most 760.
-- Radii: `rounded-field` 6px (inputs, buttons), `rounded-badge` 4px, `rounded-card` 10px (cards, modals, photos).
+**Forbidden:** blue/indigo/any non-Onyx colour (including Konsta's default iOS blue), white text on honey, emoji, sparkles/"AI" badges, decorative gradients outside the shell's glass, sparklines and invented percentages, greetings.
 
-Use lines instead of shadows: `shadow-card` is `none`. `shadow-pop` is only for menus, modals and toasts. Transitions run 150ms and change only background and border colour.
+## 2. The kit — `src/components/ui/*` (reuse, never re-roll)
 
-**Forbidden** (TZ §2):
-- gradients, glass, glow and coloured shadows
-- emoji, ✦ sparkles and "AI" badges
-- radius above 12px and pill buttons
-- sparklines and invented percentages
-- avatar placeholders and greetings
-- Inter, blue `#3B82F6` and the slate/indigo palettes
-- decorative animation
+All primitives keep their old props API. Server-safe ones (no `"use client"`) get their look from Konsta class recipes in `ios.ts` (`iosButtonClass`, `LIST_ITEM`, `LIST_BLOCK`, `merge` = tailwind-merge); client-only ones use Konsta React components (they must render inside `KonstaRoot`, which the root layout provides).
 
-There is no dark theme: only the sidebar is dark.
-
-## 2. Components — reuse, never re-roll
-
-Everything lives in `src/components/ui/` (ТЗ №20 §7, stage 3 done 2026-11-12):
-
-- **Button** — `primary` (black ink, hover onyx-800) · `secondary` (marble + line-strong) · `ghost` (honey-ink text link) · `danger` (marble + carnelian outline). Sizes (touch / mouse, see «Touch vs mouse» below): `lg` 52px 16px semibold / 44px — the ONE main action of a screen; `md` (default) 44px / 36px; `sm` row actions 36px / 32px. `pending` prop = 14px spinner + disabled. `buttonClass(variant, size)` for links. In a plain `<form action>` use **SubmitButton** (useFormStatus → pending; takes `size` too).
-- **Field** — label 12px ink-2, `required` adds a carnelian `*` via CSS, `suffix` puts the unit inside the field («см», «м²»), hint/error 12px. Exports `inputClass` (44px + 16px on touch, 36px + 14px with a mouse), `labelClass`, `hintClass`, `errorClass`.
-- **SearchResults** + `Highlight` — the one look for client/block/batch search results (rows 36px, match bold). Search logic stays in the form.
-- **SegmentedControl** — mode switch (stone-100 track, marble selected), 44px segments on touch / 32px with a mouse, `hint` = one line under it.
-- **Tabs** — link tabs, honey 2px underline, optional `count`; 44px on touch / 40px with a mouse.
-- **Table** — CSS classes `.onyx-table-wrap` + `.onyx-table` (stone-100 header 12px, line rows, hover, `data-selected` row = honey-soft + 3px strip). Numbers right-aligned, codes `font-mono`.
-- **Badge** — statuses + `type-sale` / `type-sample` / `type-showroom` outline badges.
-- **CollapsibleList** — long list inside a read/accounting view (patterns of a batch, places, slabs, history changes): one summary line + chevron, full list on click (native `<details>`, works in server components). `count ≤ 1` → no chevron, the item is shown as is. Summary strings come from `src/lib/list-summary.ts` (`patternSummaryLine`, `locationsSummaryLine`, `countRu`). Not for forms where the user enters the list.
-- **Card**, **Alert**, **Modal** (`size="lg"` = 640px; buttons bottom-right: secondary «Отмена» + main), **toast**, **EmptyState** (title + 1–2 lines + action, texts verbatim), **Skeleton** (stone-100, no animation), **Icons** (16px, stroke 1.5; never emoji).
+- **Button** — Konsta iOS button: `primary` = fill honey + ink text · `secondary` = outline honey, honey-ink text · `ghost` = clear honey-ink · `danger` = tonal carnelian. Sizes: `lg` 52px/17px semibold (44px with a mouse) — the ONE main action; `md` 44px/17px (36px/15px mouse); `sm` 36px. `pending` = spinner + disabled. `buttonClass(variant, size, extra)` for `<Link>`. Caller classes win (tailwind-merge).
+- **SubmitButton** (useFormStatus) for every `<form action>` submit; **ConfirmSubmitButton** — destructive submit: opens a Konsta iOS alert dialog («Отмена» / «Подтвердить» in carnelian) and then submits the form with that very button (`requestSubmit(button)`). Prefer an undo toast when the action is reversible.
+- **Field** — iOS list-input look: label above (15px ink-2, 13px mouse), filled pill field `bg-ink/[0.06]` without border, honey focus ring, carnelian ring + 13px carnelian error. `required` → carnelian `*`. `suffix` unit inside. Exports `inputClass` (also for `<select>`/`<textarea>`), `labelClass`, `hintClass`, `errorClass`, `requiredMark`.
+- **ListSection / ListRow / RowIcon** (`List.tsx`) — THE building block (Konsta `List strong inset` + `ListItem`): `ListSection title footer titleAfter` = section title + white rounded block; `ListRow` = `media` (icon / thumbnail), `title`, `subtitle`, `header`, `after` (count, status, money — tabular), `chevron` (default on links), `href` (next/link) | `onClick`, `active` (honey tint), `tone`, `dense` (compact with a mouse). `RowIcon` = Settings-style 30px tinted square. Use for hubs, detail pages (key/value rows), settings, short lists.
+- **PageHeader** — large title `h1` + subtitle + actions. The navbar collapses it into a small centred title on scroll automatically — do not add another title or a back link.
+- **Card** — inset block (`rounded-card bg-marble p-4 md:p-5`, `cardClass`); for free-form content that is not rows.
+- **Kpi** — iOS large-number cell. **Badge** (status pill) and **Chip** / `chipClass(active)` (Konsta Chip — filters). **Alert** (tinted block, icon + text; danger → role=alert). **EmptyState** (17px title + text + action, verbatim texts). **Skeleton** (stone-100 pulse). **CollapsibleList** (iOS disclosure on `<details>`).
+- **SegmentedControl** (radios) and **Tabs** (links + counts) — Konsta Segmented look: grey track, white selected pill. Tabs scroll horizontally when long.
+- **Modal** — phone: Konsta Sheet (bottom, grabber, safe area); ≥768px: centred dialog 480/640px. Esc, backdrop, focus, scroll lock, portal.
+- **toast(msg, variant, { action })** — Konsta Toast (glass pill above the tab bar); `action: { label: t.undo /* «Отменить» */, onClick }` for undo.
+- **PhotoGrid / PhotoTile** — 2 columns phone, 3 tablet, 4 desktop; square rounded photos + caption.
+- **BottomActionBar** — sticky main action above the tab bar (`--onyx-tabbar-h` + safe area), blurred travertine.
+- **Stepper** — iOS «− | +» with a hidden `name` input for plain forms.
+- **Tables** — `.onyx-table-wrap` + `.onyx-table` restyled (white block, 15px, hairline rows). Use tables **only ≥1280px**; below that render the same data as `ListSection`/`ListRow` (pattern: `hidden xl:block` table + `xl:hidden` list).
+- **SearchResults** + `Highlight` — dropdown results (iOS menu look).
 
 ### Touch vs mouse — sizes follow the pointer, not the width
 
-`globals.css` defines `@custom-variant desk (@media (hover: hover) and (pointer: fine))`.
+`@custom-variant desk (@media (hover: hover) and (pointer: fine))`. Control sizes step down only with `desk:` (an iPad with a finger gets phone sizes). Touch: controls ≥44px, field text ≥16px (iOS zoom). Layout (sidebar vs tab bar, columns, gutters) stays width-based `md:`/`xl:`.
 
-- **Control sizes step down only with `desk:`** — never with `md:`. An iPad (820px, finger) must get phone-size controls. Write the touch size first, then the mouse size: `min-h-11 desk:min-h-9`, `text-base desk:text-sm`.
-- Touch (phone AND tablet): controls ≥44px, `input`/`select`/`textarea` text 16px (iOS zooms any field under 16px). `globals.css` also forces `font-size: max(16px, 1em)` on fields on touch as a safety net — do not rely on it; use `inputClass`.
-- Mouse: compact 36px controls, 14px fields.
-- **Layout stays width-based**: columns, sidebar vs bottom bar, gutters keep `md:` / `lg:` / `xl:`.
-- Sticky bottom CTA: sticky on touch (phone and tablet), static with a mouse — `desk:static`, not `md:static`.
-- Checkbox / radio: 20px on touch (globals.css), browser default with a mouse.
-- Viewport (`layout.tsx`): `device-width`, `viewportFit: "cover"` (safe-area insets work), `themeColor` onyx-950; never `maximumScale`. PWA icons: `public/icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png` (generated from `public/icon.svg`).
+## 3. Shell — role hubs (`src/lib/hubs.ts`, `src/components/shell/*`)
 
-## 3. Layout shell
+`layout.tsx`: `<KonstaRoot>` (Konsta `App theme="ios" safeAreas`) → `OfflineBanner` → **AppShell** (only when logged in) → Toaster etc. Pages stay server components.
 
-`src/app/layout.tsx` is the whole shell: `OfflineBanner` → `Nav` (fixed 240px `md:` and up, 64px when collapsed) → content `min-h-screen pb-20 md:pb-0 md:pl-60` → `BottomTabBar` (`md:hidden`).
+**Hubs per role** (bottom tabs on phone, sidebar groups on iPad/desktop):
+- кладовщик / зав. складом — Сегодня · Приёмка · Отгрузка · Камни (+ QR button in navbar)
+- менеджер — Сегодня · Камни · Продажи · Клиенты (+ QR)
+- владелец — Сегодня · Камни · Продажи · Клиенты · Отчёты; **«Управление»** (сотрудники, Telegram-бот, импорт) from the avatar → profile sheet
+- партнёр — Каталог · Мои заявки
 
-**Page width — one rule:** content pages use `max-w-5xl`; forms use `max-w-2xl`. Today there are four different widths (`max-w-6xl / 5xl / 3xl / xl`), which is why `/prodazha` renders a 576px column on a 1440px screen. New pages pick one of the two; when you touch an old page, migrate it.
+Every section a role can see lands in **exactly one** hub (`SECTION_HUBS` candidates in order; unknown sections fall into the last tab hub — nothing gets lost; guarded by `src/tests/nav-role-tabs.test.tsx`). Tab target: «Сегодня» → `/`; one-section hub → that section; otherwise the hub page `/hub/<key>` (`src/app/hub/[hub]/page.tsx`: hub tasks with counts from `loadHomeTasks` + section rows). **Existing URLs never change.** Adding a section: add it to `NAV_DEFS` (nav-items), `NAV_REQUIRED_CAPABILITY` (nav-access) and `SECTION_HUBS` (hubs) + RU/UZ labels.
 
-**Navigation groups** (`NAV_GROUPS` in `src/components/nav-items.tsx`): **Склад** (приёмка, карта, разбить, поиск, фотозапросы) · **Продажи** (продажа, бронь, отгрузки, образцы, шоу-рум, должники, сводка) · **Справочники** (клиенты, объекты, партнёры, подборки, каталог) · **Контроль** (история, заявки, мои заявки, сотрудники, импорт). «Справочники» and «Контроль» are rare and collapsible in the sidebar (`src/lib/nav-tabs.ts`): collapsed by default unless they hold one of the role's daily tabs or the current page; the user's choice is remembered (`localStorage onyx-nav-groups`). The owner's sidebar must fit 1440×900 without scrolling.
+- **Phone <768:** Konsta Navbar (sticky, safe-area top; glass back button on inner pages — history back if navigated in-app, else `parentHref`; right: QR for warehouse/manager + avatar). The page's own `h1` is the large title; the small centred title fades in when it scrolls under the bar. Bottom: Konsta Tabbar (floating glass pill, filled icon + honey-ink label when active). Content bottom padding = `--onyx-tabbar-h` (80px) + safe area.
+- **Tablet 768–1279:** iPad split view — fixed sidebar `--onyx-sidebar-w` (280px; 300 at ≥1280) on travertine: «Onyx», profile cell, «Сегодня», then each hub as a section title + inset list of its sections; active row honey tint. No tab bar. No back button on sidebar-level sections.
+- **Desktop ≥1280:** same sidebar; content column `max-w-[1200px]`; forms keep `max-w-[760px]`.
+- **Profile sheet** (avatar / profile cell): account, «Управление» rows (owner), language RU|UZ, appearance Авто/Светлая/Тёмная, «Выйти». Esc closes.
+- **QR sheet**: type the label code or scan with the camera (BarcodeDetector) → `/k/<CODE>`.
+- Native app (Capacitor): `body[data-shell]` → the navbar owns the top safe area; `NativeAppBridge` switches status-bar icons with the theme.
+- Sticky CTAs inside pages must sit at `bottom-[calc(var(--onyx-tabbar-h)+env(safe-area-inset-bottom))]` (or use `BottomActionBar`).
+- Shell chrome carries `onyx-shell-chrome` (hidden in print).
 
-**Sidebar** is expanded with labels by default on tablet and desktop; the user can collapse it to icons (remembered separately for <1280px and ≥1280px). Items are 44px on touch, 36px with a mouse.
+Page skeleton:
 
-**Phone bottom bar = 4 daily sections of the role + «Ещё»** (`ROLE_TABS` in `src/lib/nav-tabs.ts`): складчик / зав. складом — Отгрузки · Приёмка · Поиск · Разбить; менеджер — Поиск · Продажа · Бронь · Клиенты; владелец — Сводка · Продажа · Должники · Поиск; партнёр — Каталог · Мои заявки. «Ещё» is a bottom sheet: account name + «Выйти» and the RU|UZ switch on top, then Главная and the remaining sections by group — never a tab already in the bar; rows ≥48px; closes on backdrop tap, Esc, handle tap, swipe down and navigation. Any nav change must keep every role-visible section reachable on a phone.
-
-**Icons:** every nav section has its own icon — no two sections share one (guarded by `src/tests/nav-role-tabs.test.tsx`).
+```tsx
+<main className="max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
+  <PageHeader title={t.title} subtitle={…} actions={…} />
+  <ListSection title={t.section}>
+    <ListRow href="/klienty/12" title="ООО Ривьера" subtitle="+998 …" after={<Badge variant="danger">$400</Badge>} />
+  </ListSection>
+  <BottomActionBar><SubmitButton size="lg" className="flex-1">{t.save}</SubmitButton></BottomActionBar>
+</main>
+```
 
 ---
 
@@ -120,57 +111,54 @@ These rules exist because each was a real, shipped bug.
 
 1. **Never lose typed input.** React 19 resets uncontrolled fields after every action call. Use the controlled + `useActionState` pattern from `SaleForm` / `IntakeForm` / `SellSampleForm`: values live in one `values` state object; the decision to clear is a pure function of the server result (see `src/app/bron/reserve-form-values.ts`), applied during render — not in an effect.
 2. **Render every error you set.** A field error set on a step the user cannot see is the same as silence. Page-level failures go to an `Alert`; field errors go through `Field`.
-3. **No optimistic success.** Never toast «готово» from `onSubmit`. Success comes from the server result or the post-redirect banner, never before.
-4. **Guard double submission on the server**, not only in the UI. Disable the button while pending (`useFormStatus`) *and* carry a `mutationId` receipt (see `src/app/singan/singan-receipt.ts`, `IntakeForm`). A double tap must never create two rows.
-5. **Money and dimensions have one parser each.** Prices go through `parseBoundedDecimal` / `validateSalePayment`; thickness through `parseThicknessCm`. Never `Number(raw)`. Currency and payment method are required — never silently default.
-6. **Destructive actions confirm, and reversible ones say so.** Deactivate, delete, purge: confirm in a `Modal` or a two-step reveal, and enforce the confirmation **server-side** so the UI cannot be bypassed. If an action can be undone, ship the undo control in the same change.
+3. **No optimistic success.** Never toast «готово» from `onSubmit`. Success comes from the server result or the post-redirect banner.
+4. **Guard double submission on the server**, not only in the UI. Disable the button while pending (`SubmitButton`) *and* carry a `mutationId` receipt. A double tap must never create two rows.
+5. **Money and dimensions have one parser each.** Prices: `parseBoundedDecimal` / `validateSalePayment`; thickness: `parseThicknessCm`. Never `Number(raw)`. Currency and payment method are required.
+6. **Destructive actions confirm, and reversible ones say so.** `ConfirmSubmitButton` (iOS alert) or a two-step reveal, and enforce the confirmation **server-side**. If an action can be undone, ship the undo (toast action «Отменить») in the same change.
 
 ---
 
 ## 5. Data presentation
 
-1. **Numbers line up or they are useless.** Every quantity, area, price and dimension gets `tabular-nums` (or the `.tnum` utility) and is **right-aligned in its own column**. Never concatenate values into a grey sentence with `·` separators — a manager scanning 30 rows cannot compare numbers that start at a different x on every line.
-2. **Lists that grow get a table, not cards.** Cards are for one object; rows of the same shape are a table with column headers. Today the app has exactly one `<table>`.
-3. **Lists that grow get keyset pagination.** Compound cursor (sort key + id), page size ~50, «Показать ещё» preserving filters in the URL. A timestamp-only cursor skips rows sharing a timestamp — that bug shipped twice. Reference: `/dolzhniki`, `src/lib/shipments.ts`, `src/lib/leads.ts`.
-4. **Totals stay global.** A summary line above a paginated list sums the whole result set, never the current page.
-5. **Show the stone.** Any list of stone types carries a photo thumbnail; when there is no photo, show a marked placeholder with the «запросить фото» affordance — never a letter monogram pretending to be an image.
-6. **Availability comes from the shared helpers only** — `src/lib/batch-remainders.ts` and `src/lib/volume-holds.ts`. Never re-derive remainder math in a page; a fork silently disagrees with the sale guard.
-7. **UZS and USD are never summed.** There is no exchange rate in this system. Group by currency, always.
+1. **Numbers line up.** Every quantity, area, price and dimension is tabular (`.tnum`) and right-aligned — in a table column or in `ListRow after`.
+2. **Phone = lists, wide = tables.** Rows of the same shape are `ListSection`/`ListRow` below 1280px and an `.onyx-table` from 1280px.
+3. **Lists that grow get keyset pagination** (sort key + id, ~50, «Показать ещё» keeps filters in the URL). Reference: `/dolzhniki`, `src/lib/shipments.ts`, `src/lib/leads.ts`.
+4. **Totals stay global** — sum the whole result set, never the page.
+5. **Show the stone** — stone lists carry a photo (PhotoGrid / ListRow media); no photo → marked placeholder with «запросить фото».
+6. **Availability comes from the shared helpers only** — `src/lib/batch-remainders.ts`, `src/lib/volume-holds.ts`.
+7. **UZS and USD are never summed.** Group by currency.
 
 ---
 
 ## 6. The warehouse-field rules
 
-The складчик uses this on a phone, outdoors, in sun, sometimes with gloves and dusty hands.
+Phone, outdoors, sun, gloves, dusty hands.
 
-- Touch targets ≥44px (phone and tablet — see «Touch vs mouse»); the screen's main action uses Button `size="lg"` (52px).
-- Numeric fields set `inputMode` (`decimal` / `numeric`), never `type="number"` — the spinner and scroll-wheel edits are hazards.
-- One primary action per screen, sticky at the bottom on mobile.
-- A long form is a sequence of short steps, not a 3800px scroll (`/priemka` is that today).
-- The page masthead (eyebrow + serif h1) costs ~120px above the fold on a phone and repeats what the tab bar already says — keep it compact on mobile.
-- Offline state is honest: the existing «нужен интернет» banner is correct behaviour. Do not queue sales or reservations offline — a delayed hold makes a false promise to a client.
+- Touch targets ≥44px; the main action is `Button size="lg"` (52px), sticky at the bottom (`BottomActionBar`).
+- Numeric fields set `inputMode` (`decimal` / `numeric`), never `type="number"`.
+- One primary action per screen. A long form is a sequence of short steps.
+- Offline is honest: the «нужен интернет» banner is correct. Never queue sales/reservations offline.
 
 ---
 
-## 7. Copy (Russian UI)
+## 7. Copy (RU + UZ)
 
-- Interface language is Russian; code, comments and commits follow the repo's existing mix.
-- Name things as the worker says them: «плита», «остаток», «бой», «партия», «ориентир» — not model names.
-- Buttons say what happens: «Принять партию», «Оформить продажу», «Снять бронь». Then the confirmation says it happened.
-- Errors state what went wrong and what to do: «На эту локацию есть фотозапрос — сначала закройте его», not «Ошибка 500».
-- Sentence case in body text; UPPERCASE only for the eyebrow and small label patterns above.
+- Every new string goes into `src/i18n/*` for both `ru` and `uz` (`uz: typeof ru`, Latin script, ‘ ’ apostrophes — docs/i18n.md). Shell/kit strings: `src/i18n/hubs.ts`.
+- Name things as the worker says them: «плита», «остаток», «бой», «партия», «ориентир».
+- Buttons say what happens («Принять партию», «Снять бронь»); errors say what went wrong and what to do.
 
 ---
 
 ## 8. Checklist before you call a screen done
 
-- [ ] Only tokens above — no ad-hoc hex, no third radius
-- [ ] `loading.tsx` and `error.tsx` exist for the route
-- [ ] Empty state written (not a blank panel)
-- [ ] Failed submit keeps every typed value; the error is visible on the step the user is on
-- [ ] Submit disabled while pending; server-side idempotency for anything that writes
-- [ ] Numbers `tabular-nums`, right-aligned, one column each
-- [ ] Growing list: table + keyset pagination + global totals
-- [ ] Works at 390px wide; targets ≥44px; nav reachable
-- [ ] Focus ring visible on every interactive element (`focus-visible:ring-gold`)
+- [ ] Only tokens above — no hex, no `bg-white`/`text-black`; checked in light **and** dark
+- [ ] `PageHeader` large title; no own back link (the navbar has it)
+- [ ] Lists as `ListSection`/`ListRow` on phone; tables only ≥1280
+- [ ] `loading.tsx` and `error.tsx` exist; empty state written
+- [ ] Failed submit keeps every typed value; error visible where the user is
+- [ ] Submit disabled while pending; server-side idempotency for writes
+- [ ] Works at 390 / 820 / 1440 without horizontal scroll; targets ≥44px on touch
+- [ ] Sticky actions clear the tab bar (`--onyx-tabbar-h`) and the safe area
+- [ ] Focus ring visible (`focus-visible:ring-honey/40`)
+- [ ] New section placed in a hub (`SECTION_HUBS`), RU + UZ labels
 - [ ] Role gate on the page **and** on every server action (deny by default)

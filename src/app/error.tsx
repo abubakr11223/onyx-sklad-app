@@ -1,9 +1,8 @@
 "use client";
 
-// Глобальная граница ошибок (обязана быть client-компонентом). Раньше воркер
-// увидел бы дефолтный английский экран Next — теперь дружелюбный русский текст
-// и кнопка «Повторить» (reset). error.tsx рендерится ВНЕ layout, поэтому
-// навигацию сюда не тянем — даём явный путь назад.
+// Граница ошибок страницы (обязана быть client-компонентом). Вместо
+// английского экрана Next — спокойный экран iOS: значок, заголовок, текст,
+// большая медовая «Повторить» (reset) и «На главную».
 
 import Link from "next/link";
 import { useEffect } from "react";
@@ -26,26 +25,26 @@ export default function Error({
   }, [error]);
 
   return (
-    <main className="mx-auto flex min-h-[70vh] max-w-md flex-col items-center justify-center px-4 text-center">
-      <span className="flex size-14 items-center justify-center rounded-card bg-carnelian-bg text-carnelian">
-        <AlertTriangleIcon width={28} height={28} />
+    <main className="mx-auto flex min-h-[70vh] w-full max-w-[420px] flex-col items-center justify-center px-4 py-10 text-center">
+      <span className="grid size-16 place-items-center rounded-full bg-carnelian-bg text-carnelian">
+        <AlertTriangleIcon width={30} height={30} />
       </span>
 
-      <h1 className="mt-5 text-display font-semibold text-ink">{m.errorTitle}</h1>
-      <p className="mt-2 text-base text-ink-2">{m.errorBody}</p>
+      <h1 className="mt-5 text-[28px] font-bold leading-tight text-ink">{m.errorTitle}</h1>
+      <p className="mt-2 text-[17px] text-ink-2">{m.errorBody}</p>
 
-      <div className="mt-6 flex w-full flex-col gap-2 sm:flex-row sm:justify-center">
-        <Button variant="primary" onClick={() => reset()}>
+      <div className="mt-8 flex w-full flex-col gap-3">
+        <Button variant="primary" size="lg" className="w-full" onClick={() => reset()}>
           {m.retry}
         </Button>
-        <Link href="/" className={buttonClass("secondary")}>
+        <Link href="/" className={buttonClass("ghost", "lg", "w-full")}>
           {m.toHome}
         </Link>
       </div>
 
       {error.digest && (
-        <p className="mt-6 text-xs text-ink-2">
-          {m.errorCode} {error.digest}
+        <p className="mt-6 text-[13px] text-ink-2">
+          {m.errorCode} <span className="font-mono">{error.digest}</span>
         </p>
       )}
     </main>

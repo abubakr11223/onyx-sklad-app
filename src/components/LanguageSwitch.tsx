@@ -4,8 +4,8 @@
 // на server action setLocale: работает и без JS. back — текущий адрес; сервер
 // пропускает его через белый список (safeLocaleBack).
 //
-// tone="dark"  — боковое меню и /login (фон onyx-950);
-// tone="light" — лист «Ещё» на телефоне (как SegmentedControl: трек stone-100).
+// tone="dark"  — экран входа /login (фон onyx-950);
+// tone="light" — лист профиля (F1): сегмент-контрол iOS, как SegmentedControl.
 
 import { usePathname } from "next/navigation";
 import { setLocale } from "@/lib/i18n/actions";
@@ -20,9 +20,9 @@ const TONE = {
     off: "text-side-text hover:text-white",
   },
   light: {
-    track: "bg-stone-100",
-    on: "bg-marble text-ink shadow-[inset_0_0_0_1px_var(--color-line)]",
-    off: "text-ink-2 hover:text-ink",
+    track: "rounded-[0.75rem]! bg-ink/[0.06]",
+    on: "rounded-[0.625rem]! bg-marble font-semibold text-ink shadow-[0_1px_3px_rgba(0,0,0,0.12),0_1px_1px_rgba(0,0,0,0.04)]",
+    off: "rounded-[0.625rem]! text-ink active:opacity-60",
   },
 } as const;
 

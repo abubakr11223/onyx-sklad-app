@@ -7,8 +7,12 @@
 // Создание нового: «мягкий» запрет дубля по телефону (reason=duplicate) и
 // тёзки (reason=same_name, E1) — как было в обеих формах.
 // В списке рядом с именем всегда телефон: два «Тимур» различимы.
+//
+// F2-B — вид iOS (p3 «Клиент»): секция inset-списка — поле поиска в ячейке,
+// найденные клиенты строками с инициалами, «Недавние» (последние выбранные
+// на этом устройстве, localStorage), «+ Новый клиент» строкой-действием.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   createClientForSale,
   searchClientsForSale,
@@ -18,13 +22,77 @@ import { clientTypeLabel, type ClientType } from "@/lib/clients";
 import { useLocale } from "@/lib/i18n/client";
 import common from "@/i18n/common";
 import salesLabels from "@/i18n/sales-labels";
-import SearchResults, { Highlight } from "@/components/ui/SearchResults";
+import salesUi from "@/i18n/sales-ui";
+import { Highlight } from "@/components/ui/SearchResults";
 import SegmentedControl from "@/components/ui/SegmentedControl";
 import Button from "@/components/ui/Button";
-import Field, { inputClass } from "@/components/ui/Field";
 import Alert from "@/components/ui/Alert";
+import { ListRow, ListSection } from "@/components/ui/List";
+import { requiredMark } from "@/components/ui/Field";
+import {
+  BlockRow,
+  FormRow,
+  Monogram,
+  SearchIconSlot,
+  rowInputClass,
+  rowInputLeftClass,
+  searchInputClass,
+} from "./_ui/rows";
 
 const TYPES: ClientType[] = ["B2C", "B2B"];
+
+// ── Недавние клиенты (на устройстве) ──
+const RECENT_KEY = "onyx-recent-clients";
+const RECENT_MAX = 5;
+const recentListeners = new Set<() => void>();
+let recentCache: { raw: string | null; list: ClientHit[] } = { raw: null, list: [] };
+
+function readRecent(): ClientHit[] {
+  let raw: string | null = null;
+  try {
+    raw = window.localStorage.getItem(RECENT_KEY);
+  } catch {
+    raw = null;
+  }
+  if (raw === recentCache.raw) return recentCache.list;
+  let list: ClientHit[] = [];
+  try {
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    if (Array.isArray(parsed)) {
+      list = parsed.filter(
+        (c): c is ClientHit =>
+          !!c && typeof c === "object" && typeof (c as ClientHit).id === "string" &&
+          typeof (c as ClientHit).name === "string",
+      );
+    }
+  } catch {
+    list = [];
+  }
+  recentCache = { raw, list };
+  return list;
+}
+
+function pushRecent(c: ClientHit) {
+  try {
+    const next = [c, ...readRecent().filter((x) => x.id !== c.id)].slice(0, RECENT_MAX);
+    window.localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+  } catch {
+    /* приватный режим — без «недавних» */
+  }
+  recentListeners.forEach((fn) => fn());
+}
+
+const EMPTY: ClientHit[] = [];
+function useRecentClients(): ClientHit[] {
+  return useSyncExternalStore(
+    (fn) => {
+      recentListeners.add(fn);
+      return () => recentListeners.delete(fn);
+    },
+    readRecent,
+    () => EMPTY,
+  );
+}
 
 export default function ClientPicker({
   value,
@@ -32,6 +100,8 @@ export default function ClientPicker({
   error,
   inputId,
   boxId,
+  title,
+  required = true,
 }: {
   value: ClientHit | null;
   onChange: (c: ClientHit | null) => void;
@@ -41,10 +111,15 @@ export default function ClientPicker({
   inputId: string;
   /** id плашки выбранного клиента (фокус, когда не хватает телефона). */
   boxId?: string;
+  /** Заголовок секции (по умолчанию «Клиент»). */
+  title?: string;
+  required?: boolean;
 }) {
   const locale = useLocale();
   const t = salesLabels[locale].picker;
   const cm = common[locale];
+  const ui = salesUi[locale];
+  const recent = useRecentClients();
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<ClientHit[]>([]);
   const [busy, setBusy] = useState(false);
@@ -106,6 +181,7 @@ export default function ClientPicker({
   }, [query, value]);
 
   const pick = (c: ClientHit) => {
+    pushRecent(c);
     onChange(c);
     setHits([]);
     setQuery("");
@@ -150,147 +226,187 @@ export default function ClientPicker({
     }
   };
 
+  const sectionTitle = (
+    <span className={required ? requiredMark : undefined}>{title ?? cm.client}</span>
+  );
+  const sub = (c: ClientHit) => (
+    <span className="tnum">
+      {clientTypeLabel(c.type, locale)} · {c.phone}
+    </span>
+  );
+
   if (value) {
     return (
-      <div>
-        <div
-          id={boxId}
-          tabIndex={boxId ? -1 : undefined}
-          className="rounded-field border border-honey bg-honey-soft p-3 focus:outline-none focus-visible:ring-[3px] focus-visible:ring-honey-soft"
-        >
-          <input type="hidden" name="clientId" value={value.id} />
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="font-semibold text-ink">{value.name}</p>
-              <p className="tnum text-sm text-ink-2">
+      <ListSection title={sectionTitle}>
+        <li className="group/row">
+          <div
+            id={boxId}
+            tabIndex={boxId ? -1 : undefined}
+            className="flex min-h-11 items-center gap-3 ps-4 focus:outline-none focus-visible:bg-ink/[0.06]"
+          >
+            <input type="hidden" name="clientId" value={value.id} />
+            <Monogram name={value.name} />
+            <div className="min-w-0 flex-1 py-3">
+              <p className="truncate text-[17px] font-semibold text-ink">{value.name}</p>
+              <p className="tnum text-[15px] text-ink-2">
                 {clientTypeLabel(value.type, locale)} · {value.phone}
               </p>
             </div>
-            <Button type="button" variant="ghost" size="sm" onClick={() => onChange(null)}>
+            <Button type="button" variant="ghost" size="sm" className="me-2" onClick={() => onChange(null)}>
               {t.change}
             </Button>
           </div>
-        </div>
-        {error && <p className="mt-1 text-sm font-medium text-carnelian">{error}</p>}
-      </div>
+        </li>
+        {error && (
+          <li className="px-4 pb-3 text-[13px] font-medium text-carnelian">{error}</li>
+        )}
+      </ListSection>
     );
   }
 
-  return (
-    <div className="flex flex-col gap-2">
-      <input
-        id={inputId}
-        type="search"
-        enterKeyHint="search"
-        className={inputClass}
-        placeholder={t.searchPh}
-        value={query}
-        onChange={(ev) => setQuery(ev.target.value)}
-        onKeyDown={(ev) => {
-          if (ev.key === "Enter") {
-            ev.preventDefault();
-            void runSearch(query);
-          }
-        }}
-        autoComplete="off"
-        aria-invalid={error ? true : undefined}
-      />
-      {error && <p className="text-sm font-medium text-carnelian">{error}</p>}
-      {busy && <p className="text-xs text-ink-2">{t.searching}</p>}
-      {hits.length > 0 && (
-        <SearchResults
-          items={hits.map((c) => ({
-            key: c.id,
-            onSelect: () => pick(c),
-            content: (
-              <span className="min-w-0 truncate">
-                <Highlight text={c.name} query={query} />
-                <span className="tnum text-ink-2">
-                  {" · "}
-                  {clientTypeLabel(c.type, locale)} · <Highlight text={c.phone} query={query} />
-                </span>
-              </span>
-            ),
-          }))}
-        />
-      )}
-      {msg && <p className="text-sm text-ink-2">{msg}</p>}
+  const showRecent = !creating && query.trim() === "" && recent.length > 0;
 
-      <button
-        type="button"
-        className="inline-flex min-h-11 items-center self-start text-sm font-semibold text-honey-ink hover:underline"
-        aria-expanded={creating}
-        onClick={() => {
-          setCreating((v) => !v);
-          setDup(null);
-          setSimilar(null);
-          setCreateError(null);
-        }}
-      >
-        {creating ? t.hideForm : t.newClient}
-      </button>
+  return (
+    <>
+      <ListSection title={sectionTitle}>
+        <BlockRow className="py-2">
+          <div className="relative">
+            <SearchIconSlot />
+            <input
+              id={inputId}
+              type="search"
+              enterKeyHint="search"
+              className={searchInputClass}
+              placeholder={t.searchPh}
+              aria-label={title ?? cm.client}
+              value={query}
+              onChange={(ev) => setQuery(ev.target.value)}
+              onKeyDown={(ev) => {
+                if (ev.key === "Enter") {
+                  ev.preventDefault();
+                  void runSearch(query);
+                }
+              }}
+              autoComplete="off"
+              aria-invalid={error ? true : undefined}
+            />
+          </div>
+          {error && <p className="pt-1.5 text-[13px] font-medium text-carnelian">{error}</p>}
+          {busy && <p className="pt-1.5 text-[13px] text-ink-2">{t.searching}</p>}
+          {msg && <p className="pt-1.5 text-[15px] text-ink-2">{msg}</p>}
+        </BlockRow>
+        {hits.map((c) => (
+          <ListRow
+            key={c.id}
+            onClick={() => pick(c)}
+            media={<Monogram name={c.name} />}
+            title={<Highlight text={c.name} query={query} />}
+            subtitle={
+              <span className="tnum">
+                {clientTypeLabel(c.type, locale)} · <Highlight text={c.phone} query={query} />
+              </span>
+            }
+          />
+        ))}
+        <ListRow
+          tone="honey"
+          title={creating ? t.hideForm : t.newClient}
+          onClick={() => {
+            setCreating((v) => !v);
+            setDup(null);
+            setSimilar(null);
+            setCreateError(null);
+          }}
+        />
+      </ListSection>
+
+      {showRecent && (
+        <ListSection title={ui.recent}>
+          {recent.map((c) => (
+            <ListRow
+              key={c.id}
+              onClick={() => pick(c)}
+              media={<Monogram name={c.name} />}
+              title={c.name}
+              subtitle={sub(c)}
+            />
+          ))}
+        </ListSection>
+      )}
 
       {creating && (
-        <div className="flex flex-col gap-3 rounded-card border border-line bg-marble p-3">
-          <p className="text-base font-semibold text-ink">{t.newTitle}</p>
-          <Field
-            id={`${inputId}-new-name`}
-            label={t.nameLabel}
-            placeholder={t.namePh}
-            value={newName}
-            onChange={(ev) => {
-              setNewName(ev.target.value);
-              setSimilar(null);
-            }}
-          />
-          <SegmentedControl
-            label={t.typeLabel}
-            options={TYPES.map((tp) => ({ value: tp, label: clientTypeLabel(tp, locale) }))}
-            value={newType}
-            onChange={setNewType}
-          />
-          <Field
-            id={`${inputId}-new-phone`}
-            label={cm.phone}
-            inputMode="tel"
-            placeholder="+998 90 …"
-            autoComplete="tel"
-            value={newPhone}
-            onChange={(ev) => setNewPhone(ev.target.value)}
-          />
-          {dup && (
-            <Alert variant="warning" title={t.phoneDupTitle}>
-              <p className="text-sm">
-                {dup.name} · {dup.phone}
-              </p>
-              <Button type="button" size="sm" className="mt-2" onClick={() => pick(dup)}>
-                {t.pick}
-              </Button>
-            </Alert>
+        <ListSection title={t.newTitle}>
+          <FormRow label={t.nameLabel} htmlFor={`${inputId}-new-name`} stacked>
+            <input
+              id={`${inputId}-new-name`}
+              className={rowInputLeftClass}
+              placeholder={t.namePh}
+              autoComplete="off"
+              value={newName}
+              onChange={(ev) => {
+                setNewName(ev.target.value);
+                setSimilar(null);
+              }}
+            />
+          </FormRow>
+          <FormRow label={cm.phone} htmlFor={`${inputId}-new-phone`}>
+            <input
+              id={`${inputId}-new-phone`}
+              className={rowInputClass}
+              inputMode="tel"
+              placeholder="+998 90 …"
+              autoComplete="tel"
+              value={newPhone}
+              onChange={(ev) => setNewPhone(ev.target.value)}
+            />
+          </FormRow>
+          <BlockRow className="py-2.5">
+            <SegmentedControl
+              label={t.typeLabel}
+              options={TYPES.map((tp) => ({ value: tp, label: clientTypeLabel(tp, locale) }))}
+              value={newType}
+              onChange={setNewType}
+            />
+          </BlockRow>
+          {(dup || (similar && similar.length > 0) || createError) && (
+            <BlockRow className="flex flex-col gap-2 py-3">
+              {dup && (
+                <Alert variant="warning" title={t.phoneDupTitle}>
+                  <p className="text-sm">
+                    {dup.name} · {dup.phone}
+                  </p>
+                  <Button type="button" size="sm" className="mt-2" onClick={() => pick(dup)}>
+                    {t.pick}
+                  </Button>
+                </Alert>
+              )}
+              {similar && similar.length > 0 && (
+                <Alert variant="warning" title={t.sameNameTitle}>
+                  <p className="text-sm">{t.sameNameHint}</p>
+                  <ul className="mt-2 flex flex-col gap-2">
+                    {similar.map((c) => (
+                      <li key={c.id} className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm">
+                          <span className="font-semibold text-ink">{c.name}</span> · {c.phone}
+                        </span>
+                        <Button type="button" size="sm" variant="secondary" onClick={() => pick(c)}>
+                          {t.pick}
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                </Alert>
+              )}
+              {createError && <p className="text-[13px] font-medium text-carnelian">{createError}</p>}
+            </BlockRow>
           )}
-          {similar && similar.length > 0 && (
-            <Alert variant="warning" title={t.sameNameTitle}>
-              <p className="text-sm">{t.sameNameHint}</p>
-              <ul className="mt-2 flex flex-col gap-2">
-                {similar.map((c) => (
-                  <li key={c.id} className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-sm">
-                      <span className="font-semibold text-ink">{c.name}</span> · {c.phone}
-                    </span>
-                    <Button type="button" size="sm" variant="secondary" onClick={() => pick(c)}>
-                      {t.pick}
-                    </Button>
-                  </li>
-                ))}
-              </ul>
-            </Alert>
-          )}
-          {createError && <p className="text-sm font-medium text-carnelian">{createError}</p>}
-          <Button type="button" pending={saving} onClick={() => void submitNew()}>
-            {saving ? t.saving : similar ? t.createAnyway : t.save}
-          </Button>
-        </div>
+          <BlockRow className="py-2.5">
+            <Button type="button" className="w-full" pending={saving} onClick={() => void submitNew()}>
+              {saving ? t.saving : similar ? t.createAnyway : t.save}
+            </Button>
+          </BlockRow>
+        </ListSection>
       )}
-    </div>
+    </>
   );
 }

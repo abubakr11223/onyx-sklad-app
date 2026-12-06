@@ -159,7 +159,7 @@ export default async function ShipmentDocPage({
 
         <article
           lang={docLocale}
-          className="rounded-card border border-line bg-marble p-4 text-ink sm:p-8 md:p-10 print:rounded-none print:border-0 print:p-0"
+          className="rounded-card bg-marble p-4 text-ink sm:p-8 md:p-10 print:rounded-none print:p-0"
         >
           <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-1 border-b-2 border-ink pb-3">
             <div>

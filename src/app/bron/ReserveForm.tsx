@@ -4,6 +4,7 @@
 // объём из партии → клиент и срок. Крупные touch-поля — менеджер с телефона.
 // C-pilot: разметка переведена на бренд-дизайн-систему (Button/Field/Alert).
 // Поведение, имена полей и контракт валидации НЕ менялись.
+// F2-B: сгруппированный список iOS (FormRow) + липкая BottomActionBar.
 
 import { startTransition, useActionState, useState, type FormEvent } from "react";
 import {
@@ -24,7 +25,11 @@ import {
 import { leftoverErrorMessages } from "@/lib/form-errors";
 import type { ReservationAlternative } from "@/lib/reservations";
 import Button from "@/components/ui/Button";
-import Field, { inputClass } from "@/components/ui/Field";
+import BottomActionBar from "@/components/ui/BottomActionBar";
+import { ListRow, ListSection } from "@/components/ui/List";
+import { merge } from "@/components/ui/ios";
+import { FormRow, RowSelect, rowInputClass, rowSelectClass } from "@/app/prodazha/_ui/rows";
+import salesUi from "@/i18n/sales-ui";
 import Alert from "@/components/ui/Alert";
 import ClientPicker from "@/app/prodazha/ClientPicker";
 import { useLocale } from "@/lib/i18n/client";
@@ -69,11 +74,6 @@ function alternativeLine(a: ReservationAlternative): string {
 
 const m2Fmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
 
-/** Звёздочка «обязательное поле». */
-function Req() {
-  return <span className="text-carnelian">*</span>;
-}
-
 export default function ReserveForm({
   stones,
   defaultDays,
@@ -85,6 +85,7 @@ export default function ReserveForm({
   const t = bronDict[locale];
   const c = common[locale];
   const sl = salesLabels[locale];
+  const ui = salesUi[locale];
   const [state, formAction, pending] = useActionState(
     createReservation,
     initialState,
@@ -171,9 +172,9 @@ export default function ReserveForm({
 
   if (stones.length === 0) {
     return (
-      <p className="text-ink-2">
-        {t.noStock}
-      </p>
+      <ListSection as="div">
+        <ListRow title={<span className="text-ink-2">{t.noStock}</span>} />
+      </ListSection>
     );
   }
 
@@ -199,9 +200,9 @@ export default function ReserveForm({
   ];
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
+    <form onSubmit={handleSubmit} noValidate>
       {errorBanner.length > 0 && (
-        <Alert variant="danger" title={t.errTitle}>
+        <Alert variant="danger" title={t.errTitle} className="mb-4">
           {errorBanner.length === 1 ? (
             <p className="text-base font-semibold">{errorBanner[0]}</p>
           ) : (
@@ -216,7 +217,7 @@ export default function ReserveForm({
 
       {/* TZ §7: отказ брони не «глухой» — похожие AVAILABLE (не авто-бронь). */}
       {alternatives.length > 0 && (
-        <Alert variant="info" title={t.altTitle}>
+        <Alert variant="info" title={t.altTitle} className="mb-4">
           <p className="mb-2 text-sm text-ink-2">
             {t.altBody}
           </p>
@@ -225,7 +226,7 @@ export default function ReserveForm({
               <li key={a.target}>
                 <button
                   type="button"
-                  className="w-full rounded-field border border-line bg-marble px-3 py-2 text-left text-sm font-medium text-ink transition-colors duration-150 hover:border-honey hover:text-honey-ink"
+                  className="min-h-11 w-full rounded-field bg-marble px-3 py-2 text-left text-[15px] font-medium text-ink active:bg-honey-soft focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-honey/40"
                   onClick={() => {
                     // target = "SLAB:id" | "PIECE:id" | "BATCH:id"
                     const stone = stones.find(
@@ -246,144 +247,165 @@ export default function ReserveForm({
         </Alert>
       )}
 
+      {/* F2-B — форма брони как сгруппированный список iOS (подпись слева,
+          значение справа); id/name/подписи полей прежние. */}
       {/* ── Вид камня (клиентский фильтр — без name, не уходит на сервер) ── */}
-      <Field id="bron-stone" label={<>{c.stoneType} <Req /></>} error={e.stone}>
-        <select
-          id="bron-stone"
-          className={inputClass}
-          value={stoneId}
-          aria-invalid={e.stone ? true : undefined}
-          onChange={(ev) => {
-            setStoneId(ev.target.value);
-            setTarget("");
-          }}
-        >
-          <option value="" disabled>
-            {t.pickType}
-          </option>
-          {stones.map((s) => (
-            <option key={s.id} value={s.id}>
-              {s.name} ({s.rockType})
-            </option>
-          ))}
-        </select>
-      </Field>
+      <ListSection title={ui.newReservation} as="div">
+        <FormRow label={c.stoneType} htmlFor="bron-stone" required error={e.stone} errorId="bron-stone-error">
+          <RowSelect>
+            <select
+              id="bron-stone"
+              className={rowSelectClass}
+              value={stoneId}
+              aria-invalid={e.stone ? true : undefined}
+              aria-describedby={e.stone ? "bron-stone-error" : undefined}
+              onChange={(ev) => {
+                setStoneId(ev.target.value);
+                setTarget("");
+              }}
+            >
+              <option value="" disabled>
+                {t.pickType}
+              </option>
+              {stones.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.rockType})
+                </option>
+              ))}
+            </select>
+          </RowSelect>
+        </FormRow>
 
-      {stone && (
-        <Field id="bron-target" label={<>{t.whatLabel} <Req /></>} error={e.target}>
-          <select
-            id="bron-target"
-            name="target"
-            className={inputClass}
-            value={target}
-            onChange={(ev) => setTarget(ev.target.value)}
-            aria-invalid={e.target ? true : undefined}
-            aria-describedby={e.target ? "bron-target-error" : undefined}
+        {stone && (
+          <FormRow
+            label={t.whatLabel}
+            htmlFor="bron-target"
+            required
+            stacked
+            error={e.target}
+            errorId="bron-target-error"
           >
-            <option value="" disabled>
-              {t.pickTarget}
-            </option>
-            {stone.slabs.length > 0 && (
-              <optgroup label={t.groupSlabs}>
-                {stone.slabs.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            {stone.pieces.length > 0 && (
-              <optgroup label={t.groupPieces}>
-                {stone.pieces.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            {stone.batches.length > 0 && (
-              <optgroup label={t.groupBatches}>
-                {stone.batches.map((o) => (
-                  <option key={o.value} value={o.value} disabled={o.disabled}>
-                    {o.label}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-          </select>
-        </Field>
-      )}
+            <RowSelect>
+              <select
+                id="bron-target"
+                name="target"
+                className={merge(rowSelectClass, "text-left text-ink [text-align-last:left]")}
+                value={target}
+                onChange={(ev) => setTarget(ev.target.value)}
+                aria-invalid={e.target ? true : undefined}
+                aria-describedby={e.target ? "bron-target-error" : undefined}
+              >
+                <option value="" disabled>
+                  {t.pickTarget}
+                </option>
+                {stone.slabs.length > 0 && (
+                  <optgroup label={t.groupSlabs}>
+                    {stone.slabs.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {stone.pieces.length > 0 && (
+                  <optgroup label={t.groupPieces}>
+                    {stone.pieces.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {stone.batches.length > 0 && (
+                  <optgroup label={t.groupBatches}>
+                    {stone.batches.map((o) => (
+                      <option key={o.value} value={o.value} disabled={o.disabled}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            </RowSelect>
+          </FormRow>
+        )}
+      </ListSection>
 
-      {/* Объём из партии — «требует ввода количества»: янтарный caution-блок. */}
+      {/* Объём из партии — количество; свободный остаток — подписью секции. */}
       {isBatch && (
-        <div className="rounded-card border border-amber/25 bg-amber-bg p-4">
-          <p className="mb-3 text-sm text-amber">
-            {t.freeForReserve}{" "}
-            {freeParts.length > 0 ? freeParts.join(" · ") : t.noData}
-          </p>
-          <div className="grid grid-cols-2 gap-3">
-            <Field
+        <ListSection
+          as="div"
+          footer={
+            <span className="text-amber">
+              {t.freeForReserve} {freeParts.length > 0 ? freeParts.join(" · ") : t.noData}
+            </span>
+          }
+        >
+          <FormRow
+            label={t.slabsHowMany}
+            htmlFor="bron-qty-slabs"
+            required
+            error={e.qtySlabs}
+            errorId="bron-qty-slabs-error"
+          >
+            <input
               id="bron-qty-slabs"
               name="qtySlabs"
               inputMode="numeric"
-              label={<>{t.slabsHowMany} <Req /></>}
               placeholder={sl.eg("10")}
               value={values.qtySlabs}
               onChange={(ev) => setValue("qtySlabs")(ev.target.value)}
-              error={e.qtySlabs}
+              aria-invalid={e.qtySlabs ? true : undefined}
+              aria-describedby={e.qtySlabs ? "bron-qty-slabs-error" : undefined}
+              className={rowInputClass}
             />
-            <Field
+          </FormRow>
+          <FormRow label={sl.m2} htmlFor="bron-qty-area" error={e.qtyAreaM2} errorId="bron-qty-area-error">
+            <input
               id="bron-qty-area"
               name="qtyAreaM2"
               inputMode="decimal"
-              label={sl.m2}
               placeholder={sl.eg("12,5")}
               value={values.qtyAreaM2}
               onChange={(ev) => setValue("qtyAreaM2")(ev.target.value)}
-              error={e.qtyAreaM2}
+              aria-invalid={e.qtyAreaM2 ? true : undefined}
+              aria-describedby={e.qtyAreaM2 ? "bron-qty-area-error" : undefined}
+              className={rowInputClass}
             />
-          </div>
-        </div>
+          </FormRow>
+        </ListSection>
       )}
 
-      <div>
-        <p className="mb-1 text-xs font-medium text-ink-2">
-          {c.client} <Req />
-        </p>
-        <ClientPicker
-          value={client}
-          onChange={setClient}
-          error={e.customerName}
-          inputId="bron-client-search"
-        />
-      </div>
+      <ClientPicker
+        value={client}
+        onChange={setClient}
+        error={e.customerName}
+        inputId="bron-client-search"
+      />
 
-      <div className="grid grid-cols-2 gap-3">
-        <Field
-          id="bron-days"
-          name="days"
-          inputMode="numeric"
-          label={t.daysLabel}
-          placeholder={t.daysPlaceholder(defaultDays)}
-          value={values.days}
-          onChange={(ev) => setValue("days")(ev.target.value)}
-          error={e.days}
-        />
-      </div>
+      <ListSection as="div">
+        <FormRow label={t.daysLabel} htmlFor="bron-days" error={e.days} errorId="bron-days-error">
+          <input
+            id="bron-days"
+            name="days"
+            inputMode="numeric"
+            placeholder={t.daysPlaceholder(defaultDays)}
+            value={values.days}
+            onChange={(ev) => setValue("days")(ev.target.value)}
+            aria-invalid={e.days ? true : undefined}
+            aria-describedby={e.days ? "bron-days-error" : undefined}
+            className={rowInputClass}
+          />
+        </FormRow>
+      </ListSection>
 
-      {/* U2-C — главное действие: большое, липкое внизу на касании (телефон —
-          над нижним меню, планшет — у края), с мышью — в потоке. Липкость
-          ограничена самой формой: на «Историю» под формой панель не наезжает. */}
-      <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 -mx-4 mt-2 border-t border-line bg-marble px-4 py-3 md:bottom-[env(safe-area-inset-bottom)] desk:static desk:mx-0 desk:border-0 desk:bg-transparent desk:p-0">
-        <Button
-          type="submit"
-          size="lg"
-          pending={pending}
-          className="w-full desk:w-auto"
-        >
+      {/* Главное действие — липкая панель (kit BottomActionBar): на телефоне над
+          нижним меню. Липкость ограничена самой формой. */}
+      <BottomActionBar className="mt-0 xl:mx-0 xl:px-0">
+        <Button type="submit" size="lg" pending={pending} className="flex-1">
           {pending ? t.reserving : t.reserve}
         </Button>
-      </div>
+      </BottomActionBar>
     </form>
   );
 }

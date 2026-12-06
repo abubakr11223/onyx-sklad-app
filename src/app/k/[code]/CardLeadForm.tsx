@@ -55,7 +55,7 @@ export default function CardLeadForm({
 
   if (state.status === "ok") {
     return (
-      <Alert variant="success" className="mt-3">
+      <Alert variant="success">
         {t.leadOk}
       </Alert>
     );
@@ -68,7 +68,7 @@ export default function CardLeadForm({
   } as const;
 
   return (
-    <form action={action} className="mt-3 flex flex-col gap-3" noValidate>
+    <form action={action} className="flex flex-col gap-3" noValidate>
       <input type="hidden" name="code" value={code} />
       {collection && <input type="hidden" name="collection" value={collection} />}
       {/* Ловушка для ботов: человек её не видит и не заполняет. */}
@@ -119,7 +119,7 @@ export default function CardLeadForm({
           className={`${inputClass} py-2`}
         />
       </Field>
-      <Button type="submit" pending={pending} className="w-full sm:w-auto">
+      <Button type="submit" size="lg" pending={pending} className="w-full">
         {pending ? t.sending : t.submit}
       </Button>
     </form>

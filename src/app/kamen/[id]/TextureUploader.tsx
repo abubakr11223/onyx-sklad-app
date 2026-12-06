@@ -87,7 +87,7 @@ export default function TextureUploader({
       />
       <Button
         type="button"
-        size="sm"
+        size="md"
         variant="secondary"
         disabled={busy}
         onClick={() => input.current?.click()}
@@ -98,11 +98,11 @@ export default function TextureUploader({
         <p
           role="status"
           className={
-            "text-xs " +
+            "text-[13px] " +
             (msg.kind === "err"
               ? "text-danger"
               : msg.kind === "warn"
-                ? "text-warning"
+                ? "text-amber"
                 : "text-success")
           }
         >

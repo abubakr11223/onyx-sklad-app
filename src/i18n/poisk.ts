@@ -58,6 +58,7 @@ const ru = {
   // Форма.
   qLabel: "Название / порода / цвет / код ONX",
   qPlaceholder: "травертин или ONX-7K3QD",
+  aiOpen: "Найти по описанию или фото",
   sizeLegend: "Размер, см",
   marginHint: (cm: number) => `С запасом на рез ${cm} см, с учётом поворота.`,
   find: "Найти",
@@ -201,6 +202,7 @@ const uz: typeof ru = {
 
   qLabel: "Nomi / jinsi / rangi / ONX kodi",
   qPlaceholder: "travertin yoki ONX-7K3QD",
+  aiOpen: "Tavsif yoki surat bo‘yicha topish",
   sizeLegend: "O‘lcham, sm",
   marginHint: (cm: number) => `Kesish uchun ${cm} sm zaxira bilan, burishni hisobga olib.`,
   find: "Topish",

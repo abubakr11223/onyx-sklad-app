@@ -31,6 +31,7 @@ import { parseMutationId } from "@/lib/intake-receipt";
 import SegmentedControl from "@/components/ui/SegmentedControl";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
+import { FILE_INPUT, FormGroup, SUBGROUP, SWITCH, TOTAL_PILL } from "@/app/_components/ios-form";
 import Field, { inputClass } from "@/components/ui/Field";
 import Alert from "@/components/ui/Alert";
 import { orderedErrorMessages } from "@/lib/form-errors";
@@ -1089,8 +1090,7 @@ export default function IntakeForm({
           выбираются селектами (см. WarehouseLocationSelect ниже). */}
 
       {/* ── Вид камня ── */}
-      <Card>
-        <h2 className="mb-3 text-base font-semibold text-ink"><Step n={1} />{tr.stoneType}</h2>
+      <FormGroup title={<><Step n={1} />{tr.stoneType}</>}>
         <SegmentedControl
           className="mb-4"
           label={tr.stoneType}
@@ -1186,26 +1186,23 @@ export default function IntakeForm({
             </select>
           </Field>
         )}
-      </Card>
+      </FormGroup>
 
       {/* ── 2 · Размер плиты (ТЗ №12, см). ТЗ №22 — размер ДО количества:
           площадь считается из него. U2 — «Разные размеры, узоры или
           толщины» — переключатель здесь же (выключен = однородная партия);
           включён → вместо размера узоры, у каждого свой размер. ── */}
-      <Card>
-        <h2 className="mb-3 text-base font-semibold text-ink">
-          <Step n={2} />{patternsEnabled ? tr.patterns : tr.slabSize}
-        </h2>
+      <FormGroup title={<><Step n={2} />{patternsEnabled ? tr.patterns : tr.slabSize}</>}>
         {patternsEnabled ? (
           <>
-            <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm font-medium text-ink desk:min-h-9">
+            <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-[17px] text-ink desk:min-h-9 desk:text-[15px]">
+              {tr.multiPatterns}
               <input
                 type="checkbox"
                 checked={patternsEnabled}
                 onChange={(ev) => setPatternsEnabled(ev.target.checked)}
-                className="h-5 w-5 shrink-0 accent-ink"
+                className={SWITCH}
               />
-              {tr.multiPatterns}
             </label>
             <div className="mt-4 flex flex-col gap-4">
               <input type="hidden" name="patternsEnabled" value="1" />
@@ -1234,7 +1231,7 @@ export default function IntakeForm({
                 const perSlab = patPerSlab(p);
                 const sizeRows = perSlab ? patSizeRows(p) : [];
                 return (
-                  <div key={id} className="rounded-card border border-line bg-marble p-3">
+                  <div key={id} className={SUBGROUP}>
                     <div className="mb-2 flex items-center justify-between gap-2">
                       <span className="tnum min-w-0 text-base font-semibold text-ink">{heading}</span>
                       {patRowIds.length > 1 && (
@@ -1451,7 +1448,7 @@ export default function IntakeForm({
                           accept="image/*"
                           capture="environment"
                           onChange={onPhotoChange}
-                          className="block w-full rounded-card border border-dashed border-line-strong bg-marble p-3 text-sm text-ink-2 file:mr-3 file:rounded-field file:border file:border-line-strong file:bg-marble file:px-3 file:py-2 file:text-sm file:font-medium file:text-ink hover:file:bg-stone-100"
+                          className={FILE_INPUT}
                         />
                         <p className="text-xs text-ink-2">
                           {tr.patternPhotoHint}
@@ -1462,7 +1459,7 @@ export default function IntakeForm({
                 );
               })}
 
-              <Button variant="secondary" size="sm" onClick={addPat} className="self-start">
+              <Button variant="ghost" onClick={addPat} className="-mx-4 justify-start rounded-none border-t border-line px-4">
                 {tr.addPattern}
               </Button>
 
@@ -1470,7 +1467,7 @@ export default function IntakeForm({
                   количество партии (поля «Количество» выше только для чтения),
                   поэтому сверки «не сходится с партией» больше нет. */}
               <p
-                className="tnum rounded-card border border-line bg-stone-100 px-3 py-2 text-sm font-semibold text-ink"
+                className={TOTAL_PILL}
                 aria-live="polite"
               >
                 {tr.totalLine(patTotals.slabs, formatArea2(patTotalArea))}
@@ -1520,27 +1517,24 @@ export default function IntakeForm({
             >
               {tr.perSlabOn}
             </Button>
-            <label className="mt-1 flex min-h-11 cursor-pointer items-center gap-3 text-sm font-medium text-ink desk:min-h-9">
+            <label className="-mx-4 mt-3 flex min-h-11 cursor-pointer items-center justify-between gap-3 border-t border-line px-4 pt-3 text-[17px] text-ink desk:min-h-9 desk:text-[15px]">
+              {tr.multiPatterns}
               <input
                 type="checkbox"
                 checked={patternsEnabled}
                 onChange={(ev) => setPatternsEnabled(ev.target.checked)}
-                className="h-5 w-5 shrink-0 accent-ink"
+                className={SWITCH}
               />
-              {tr.multiPatterns}
             </label>
           </>
         )}
-      </Card>
+      </FormGroup>
 
       {/* ── Количество ── */}
-      <Card>
-        <h2 className={`${patternsEnabled ? "mb-1" : "mb-3"} text-base font-semibold text-ink`}>
-          <Step n={3} />{tr.quantity}
-        </h2>
-        {patternsEnabled && (
-          <p className="mb-4 text-sm text-ink-2">{tr.sumOfPatterns}</p>
-        )}
+      <FormGroup
+        title={<><Step n={3} />{tr.quantity}</>}
+        footer={patternsEnabled ? tr.sumOfPatterns : undefined}
+      >
         {patternsEnabled ? (
           // ТЗ №19 A1 — только чтение: = ИТОГО по узорам (складчик не
           // вводит одно и то же дважды и не ловит «не сходится»).
@@ -1618,13 +1612,12 @@ export default function IntakeForm({
         <div className="mt-1.5">
           <CrossError msg={e.quantity} />
         </div>
-      </Card>
+      </FormGroup>
 
       {/* ── 4 · Место (локации). U2 — одно место однородной партии = блок и
           ориентир: «плит / м² здесь» пустые = весь приход, поэтому скрыты,
           пока мест одно и в них ничего нет; со второго места — видны. ── */}
-      <Card>
-        <h2 className="mb-3 text-base font-semibold text-ink"><Step n={4} />{tr.place}</h2>
+      <FormGroup title={<><Step n={4} />{tr.place}</>}>
         {e.locations && (
           <div className="mb-3">
             <CrossError msg={e.locations} />
@@ -1645,7 +1638,7 @@ export default function IntakeForm({
             return (
               <div
                 key={id}
-                className={several ? "rounded-card border border-line bg-marble p-3" : ""}
+                className={several && idx > 0 ? SUBGROUP : ""}
               >
                 {several && (
                 <div className="mb-2 flex items-center justify-between">
@@ -1835,9 +1828,9 @@ export default function IntakeForm({
           })}
         </div>
         <Button
-          variant="secondary"
+          variant="ghost"
           onClick={addRow}
-          className="mt-3 w-full border-dashed"
+          className="-mx-4 mt-3 w-[calc(100%+2rem)] justify-start rounded-none border-t border-line px-4"
         >
           {tr.addLocation}
         </Button>
@@ -1897,12 +1890,12 @@ export default function IntakeForm({
         <div className="mt-2">
           <CrossError msg={e.locationsSum} />
         </div>
-      </Card>
+      </FormGroup>
 
       {/* ── «Дата, поставщик, фото» — U2: одна свёрнутая строка (дата =
           сегодня). Поля всегда в DOM (скрыты) — уходят с формой. Сама
           открывается, если в них ошибка или черновик что-то в них хранит. ── */}
-      <Card>
+      <FormGroup blockClassName="py-1.5">
         <button
           type="button"
           id="intakeDetailsToggle"
@@ -1911,7 +1904,7 @@ export default function IntakeForm({
           onClick={() => setDetailsOpen((o) => !o)}
           className="flex min-h-11 w-full items-center justify-between gap-3 rounded-field text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold desk:min-h-9"
         >
-          <span className="text-base font-semibold text-ink">{tr.detailsRow}</span>
+          <span className="text-[17px] text-ink desk:text-[15px]">{tr.detailsRow}</span>
           <span className="flex shrink-0 items-center gap-2 text-sm text-ink-2">
             {!detailsShown && <span className="tnum">{isoToRuDate(values.arrivedAt)}</span>}
             <ChevronDownIcon
@@ -1919,7 +1912,7 @@ export default function IntakeForm({
             />
           </span>
         </button>
-        <div id="intakeDetails" className={detailsShown ? "mt-3 flex flex-col gap-4" : "hidden"}>
+        <div id="intakeDetails" className={detailsShown ? "mt-2 mb-2.5 flex flex-col gap-4" : "hidden"}>
           <Field
             id="arrivedAt"
             name="arrivedAt"
@@ -1945,7 +1938,7 @@ export default function IntakeForm({
           <div className="flex flex-col gap-1.5">
             <label
               htmlFor="batchPhoto"
-              className="text-sm font-semibold text-ink"
+              className="text-[15px] font-medium text-ink-2 desk:text-[13px]"
             >
               {tr.batchPhoto}
             </label>
@@ -1957,7 +1950,7 @@ export default function IntakeForm({
               capture="environment"
               multiple
               onChange={onPhotoChange}
-              className="block w-full rounded-card border border-dashed border-line-strong bg-marble p-3 text-sm text-ink-2 file:mr-3 file:rounded-field file:border file:border-line-strong file:bg-marble file:px-3 file:py-2 file:text-sm file:font-medium file:text-ink hover:file:bg-stone-100"
+              className={FILE_INPUT}
             />
             <p className="text-xs text-ink-2">
               {tr.batchPhotoHint(MAX_BATCH_PHOTOS)}
@@ -1969,7 +1962,7 @@ export default function IntakeForm({
             )}
           </div>
         </div>
-      </Card>
+      </FormGroup>
 
       {/* Липкая нижняя панель отправки — большой палец достаёт CTA: на
           телефоне над нижним меню, на планшете (меню нет) — у края экрана;
@@ -1979,7 +1972,7 @@ export default function IntakeForm({
           type="submit"
           size="lg"
           pending={pending}
-          className="w-full desk:w-auto"
+          className="w-full"
         >
           {pending ? tr.saving : tr.accept}
         </Button>

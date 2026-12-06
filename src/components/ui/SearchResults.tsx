@@ -1,4 +1,4 @@
-// Onyx UI — список результатов выпадающего поиска (ТЗ №20 §7.2): блок,
+// Onyx UI — список результатов выпадающего поиска (iOS-меню, F1): блок,
 // клиент, партия — один общий вид. Строки 44px на касании (36px с мышью), совпадение
 // с запросом — полужирным. Сам поиск (запрос к серверу, задержка) остаётся у
 // формы — компонент только рисует результаты.
@@ -37,7 +37,7 @@ export default function SearchResults({
   return (
     <ul
       className={[
-        "max-h-72 overflow-y-auto rounded-field border border-line bg-marble py-1",
+        "max-h-72 overflow-y-auto rounded-2xl bg-marble py-1 shadow-pop",
         className,
       ]
         .filter(Boolean)
@@ -48,7 +48,7 @@ export default function SearchResults({
           <button
             type="button"
             onClick={it.onSelect}
-            className="flex min-h-11 w-full items-center gap-1 px-3 text-left text-sm text-ink transition-colors duration-150 hover:bg-stone-100 focus-visible:bg-stone-100 focus-visible:outline-none desk:min-h-9"
+            className="flex min-h-11 w-full items-center gap-1 px-4 text-left text-[17px] text-ink transition-colors duration-150 hover:bg-ink/[0.04] active:bg-ink/10 focus-visible:bg-ink/[0.06] focus-visible:outline-none desk:min-h-9 desk:px-3 desk:text-sm"
           >
             {it.content}
           </button>

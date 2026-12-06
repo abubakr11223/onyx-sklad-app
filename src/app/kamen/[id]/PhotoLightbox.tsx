@@ -8,9 +8,14 @@
 //
 // Презентационный слой (BATCH-C): данные/логика «свежести» считаются на сервере
 // и приходят готовыми (id/caption/stale) — здесь только показ и поведение.
+//
+// F2-A (iOS): variant="hero" — галерея на всю ширину вверху карточки
+// (листается пальцем, точки + счётчик «1 / 4», тап — во весь экран); нет фото
+// или фото не загрузилось — нейтральная заглушка с кодом камня.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Badge from "@/components/ui/Badge";
+import { PhotoImg, PhotoPlaceholder } from "@/components/ui/PhotoGrid";
 import { AlertTriangleIcon } from "@/components/ui/Icons";
 import { useLocale } from "@/lib/i18n/client";
 import common from "@/i18n/common";
@@ -24,7 +29,17 @@ export interface LightboxPhoto {
   stale: boolean;
 }
 
-export default function PhotoLightbox({ photos }: { photos: LightboxPhoto[] }) {
+export default function PhotoLightbox({
+  photos,
+  variant = "grid",
+  code,
+}: {
+  photos: LightboxPhoto[];
+  /** grid — сетка миниатюр с датами; hero — галерея на всю ширину. */
+  variant?: "grid" | "hero";
+  /** Код камня — для заглушки «нет фото». */
+  code?: string;
+}) {
   const locale = useLocale();
   const m = kamen[locale];
   const c = common[locale];
@@ -35,6 +50,9 @@ export default function PhotoLightbox({ photos }: { photos: LightboxPhoto[] }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   // Куда вернуть фокус после закрытия (миниатюра, с которой открыли).
   const lastTriggerRef = useRef<HTMLButtonElement | null>(null);
+  // Галерея hero: текущий слайд (по прокрутке ленты).
+  const stripRef = useRef<HTMLDivElement>(null);
+  const [slide, setSlide] = useState(0);
 
   const close = useCallback(() => {
     setOpenIndex(null);
@@ -115,30 +133,97 @@ export default function PhotoLightbox({ photos }: { photos: LightboxPhoto[] }) {
   const atFirst = openIndex === 0;
   const atLast = openIndex === photos.length - 1;
 
+  const openAt = (i: number, el: HTMLButtonElement) => {
+    lastTriggerRef.current = el;
+    setOpenIndex(i);
+  };
+  const goSlide = (i: number) => {
+    const el = stripRef.current;
+    if (el) el.scrollTo({ left: i * el.clientWidth, behavior: "smooth" });
+  };
+
+  const hero = (
+    <div className="relative">
+      <div className="relative -mx-4 overflow-hidden md:mx-0 md:rounded-card">
+        <div
+          ref={stripRef}
+          onScroll={(ev) => {
+            const el = ev.currentTarget;
+            if (el.clientWidth > 0) setSlide(Math.round(el.scrollLeft / el.clientWidth));
+          }}
+          className="flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {photos.length === 0 ? (
+            <div className="aspect-[4/3] w-full shrink-0 bg-stone-100">
+              <PhotoPlaceholder code={code} label={m.noPhotos} />
+            </div>
+          ) : (
+            photos.map((p, i) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={(ev) => openAt(i, ev.currentTarget)}
+                aria-label={`${m.lbOpen} · ${i + 1} / ${photos.length}`}
+                className="block aspect-[4/3] w-full shrink-0 snap-center bg-stone-100 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-inset focus-visible:ring-honey/60"
+              >
+                <PhotoImg
+                  src={"/api/photo/" + p.id}
+                  alt={m.lbStoneAlt}
+                  code={code}
+                  loading={i === 0 ? "eager" : "lazy"}
+                />
+              </button>
+            ))
+          )}
+        </div>
+        {photos.length > 1 && (
+          <span
+            aria-hidden="true"
+            className="tnum pointer-events-none absolute right-3 top-3 rounded-full bg-ink/55 px-2.5 py-1 text-[13px] font-semibold text-travertine"
+          >
+            {slide + 1} / {photos.length}
+          </span>
+        )}
+      </div>
+      {photos.length > 1 && (
+        <div className="flex justify-center">
+          {photos.map((p, i) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => goSlide(i)}
+              aria-label={`${i + 1} / ${photos.length}`}
+              aria-current={i === slide ? "true" : undefined}
+              className="grid h-11 w-6 place-items-center focus-visible:outline-none"
+            >
+              <span
+                className={
+                  "size-[7px] rounded-full transition-colors " + (i === slide ? "bg-ink" : "bg-ink/20")
+                }
+              />
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <>
-      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+      {variant === "hero" ? hero : (
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {photos.map((p, i) => (
           <figure key={p.id} className="text-xs">
             <button
               type="button"
-              onClick={(ev) => {
-                lastTriggerRef.current = ev.currentTarget;
-                setOpenIndex(i);
-              }}
-              className="block w-full overflow-hidden rounded-card border border-line transition
-                         focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold
-                         focus-visible:ring-offset-2 focus-visible:ring-offset-travertine"
+              onClick={(ev) => openAt(i, ev.currentTarget)}
+              className="block aspect-square w-full overflow-hidden rounded-2xl bg-stone-100 active:opacity-70
+                         focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-honey/40"
               aria-label={m.lbOpen}
             >
-              <img
-                src={"/api/photo/" + p.id}
-                className="aspect-square w-full object-cover"
-                loading="lazy"
-                alt={m.lbStoneAlt}
-              />
+              <PhotoImg src={"/api/photo/" + p.id} alt={m.lbStoneAlt} code={code} />
             </button>
-            <figcaption className="mt-1 text-ink-2">{p.caption}</figcaption>
+            <figcaption className="mt-1 text-[13px] text-ink-2">{p.caption}</figcaption>
             {p.stale && (
               <Badge variant="warning" className="mt-1">
                 <AlertTriangleIcon width={12} height={12} />
@@ -148,6 +233,7 @@ export default function PhotoLightbox({ photos }: { photos: LightboxPhoto[] }) {
           </figure>
         ))}
       </div>
+      )}
 
       {open && (
         <div
@@ -257,6 +343,7 @@ export default function PhotoLightbox({ photos }: { photos: LightboxPhoto[] }) {
             onClick={(ev) => ev.stopPropagation()}
             className="flex max-h-full max-w-full flex-col items-center gap-3"
           >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={"/api/photo/" + open.id}
               alt={m.lbStoneAlt}

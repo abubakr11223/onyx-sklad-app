@@ -4,10 +4,13 @@
 // пропорционально (цена × доля) и пересчитывается при вводе количества, пока
 // менеджер не поправил её руками. Окончательная проверка — на сервере
 // (sale-returns.ts): количество ≤ остатка, сумма ≤ цена − уже возвращено.
+// F2-B: кнопка открывает лист (iOS sheet) со строками-полями; имена полей и
+// action прежние.
 
 import { useState } from "react";
 import SubmitButton from "@/components/ui/SubmitButton";
-import { inputClass } from "@/components/ui/Field";
+import Button from "@/components/ui/Button";
+import { ListSection } from "@/components/ui/List";
 import { PAY_METHODS, payMethodLabel } from "@/lib/payment-rows";
 import { currencyLabel } from "@/lib/validators/sale-payment";
 import { useLocale } from "@/lib/i18n/client";
@@ -15,7 +18,8 @@ import prodazhaDict from "@/i18n/prodazha";
 import salesLabels from "@/i18n/sales-labels";
 import { returnSalePartialAction } from "./actions";
 import { normalizeMoneyForSubmit } from "./money-input";
-import { DisclosureChevron, summaryClass } from "@/components/ui/Icons";
+import Sheet, { useSheetState } from "./_ui/Sheet";
+import { FormRow, RadioRow, RowSelect, rowInputClass, rowInputLeftClass, rowSelectClass } from "./_ui/rows";
 
 export interface ReturnSaleFormProps {
   saleId: string;
@@ -53,6 +57,17 @@ export default function ReturnSaleForm(p: ReturnSaleFormProps) {
   const [area, setArea] = useState("");
   const [refund, setRefund] = useState("");
   const [refundTouched, setRefundTouched] = useState(false);
+  const sheet = useSheetState();
+  const idp = `ret-${p.saleId}`;
+  const header = t.r.header(
+    p.title,
+    [
+      p.soldSlabs !== null && sl.slabsShort(p.soldSlabs),
+      p.soldAreaM2 !== null && `${m2Fmt.format(p.soldAreaM2)} ${sl.m2}`,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+  );
 
   const bySlabs = p.soldSlabs !== null;
   const leftCents =
@@ -73,105 +88,88 @@ export default function ReturnSaleForm(p: ReturnSaleFormProps) {
   const shownRefund = refundTouched ? refund : suggested === null ? "" : money(suggested);
 
   return (
-    <details className="mt-2">
-      <summary className={`${summaryClass} min-h-11 w-fit text-sm font-semibold text-honey-ink hover:underline desk:min-h-9`}>
+    <>
+      <Button type="button" variant="ghost" size="md" aria-haspopup="dialog" onClick={sheet.show} className="-ms-3">
         {t.returnBtn}
-        <DisclosureChevron />
-      </summary>
-      <form action={returnSalePartialAction} className="mt-2 space-y-2 rounded-card border border-line p-3">
-        <input type="hidden" name="saleRecordId" value={p.saleId} />
-        <input type="hidden" name="currency" value={p.currency ?? ""} />
-        <p className="text-xs font-semibold text-ink-2">
-          {t.r.header(
-            p.title,
-            [
-              p.soldSlabs !== null && sl.slabsShort(p.soldSlabs),
-              p.soldAreaM2 !== null && `${m2Fmt.format(p.soldAreaM2)} ${sl.m2}`,
-            ]
-              .filter(Boolean)
-              .join(" · "),
+      </Button>
+      <Sheet open={sheet.open} onClose={sheet.close} title={t.returnBtn} titleId={`ret-${p.saleId}-title`}>
+        <form action={returnSalePartialAction}>
+          <input type="hidden" name="saleRecordId" value={p.saleId} />
+          <input type="hidden" name="currency" value={p.currency ?? ""} />
+          <ListSection title={header}>
+            {p.soldSlabs !== null && (
+              <FormRow label={t.r.slabsOf(String(p.remSlabs))} htmlFor={`${idp}-slabs`}>
+                <input
+                  id={`${idp}-slabs`}
+                  name="qtySlabs"
+                  inputMode="numeric"
+                  value={slabs}
+                  onChange={(e) => setSlabs(e.target.value)}
+                  placeholder={String(p.remSlabs ?? "")}
+                  className={rowInputClass}
+                />
+              </FormRow>
+            )}
+            {p.soldAreaM2 !== null && (
+              <FormRow label={t.r.areaOf(m2Fmt.format(p.remAreaM2 ?? 0))} htmlFor={`${idp}-area`}>
+                <input
+                  id={`${idp}-area`}
+                  name="qtyAreaM2"
+                  inputMode="decimal"
+                  value={area}
+                  onChange={(e) => setArea(e.target.value)}
+                  placeholder={m2Fmt.format(p.remAreaM2 ?? 0)}
+                  className={rowInputClass}
+                />
+              </FormRow>
+            )}
+          </ListSection>
+          {leftCents !== null && (
+            <ListSection footer={t.r.refundMax(money(leftCents))}>
+              <FormRow
+                label={t.r.refundLabel(currencyLabel(p.currency === "USD" ? "USD" : "UZS", locale))}
+                htmlFor={`${idp}-refund`}
+                stacked
+              >
+                <input
+                  id={`${idp}-refund`}
+                  inputMode="decimal"
+                  value={shownRefund}
+                  onChange={(e) => {
+                    setRefundTouched(true);
+                    setRefund(e.target.value);
+                  }}
+                  className={rowInputLeftClass}
+                />
+                <input type="hidden" name="refund" value={normalizeMoneyForSubmit(shownRefund)} />
+              </FormRow>
+              <FormRow label={t.r.method} htmlFor={`${idp}-method`}>
+                <RowSelect>
+                  <select id={`${idp}-method`} name="method" defaultValue="CASH" className={rowSelectClass}>
+                    {PAY_METHODS.map((m) => (
+                      <option key={m} value={m}>
+                        {payMethodLabel(m, locale)}
+                      </option>
+                    ))}
+                  </select>
+                </RowSelect>
+              </FormRow>
+            </ListSection>
           )}
-        </p>
-        <div className="grid grid-cols-2 gap-2">
-          {p.soldSlabs !== null && (
-            <label className="block text-sm text-ink-2">
-              {t.r.slabsOf(String(p.remSlabs))}
-              <input
-                name="qtySlabs"
-                inputMode="numeric"
-                value={slabs}
-                onChange={(e) => setSlabs(e.target.value)}
-                placeholder={String(p.remSlabs ?? "")}
-                className={inputClass + " mt-1"}
-              />
-            </label>
-          )}
-          {p.soldAreaM2 !== null && (
-            <label className="block text-sm text-ink-2">
-              {t.r.areaOf(m2Fmt.format(p.remAreaM2 ?? 0))}
-              <input
-                name="qtyAreaM2"
-                inputMode="decimal"
-                value={area}
-                onChange={(e) => setArea(e.target.value)}
-                className={inputClass + " mt-1"}
-              />
-            </label>
-          )}
-        </div>
-        {leftCents !== null && (
-          <div className="grid grid-cols-2 gap-2">
-            <label className="block text-sm text-ink-2">
-              {t.r.refundLabel(currencyLabel(p.currency === "USD" ? "USD" : "UZS", locale))}
-              <input
-                inputMode="decimal"
-                value={shownRefund}
-                onChange={(e) => {
-                  setRefundTouched(true);
-                  setRefund(e.target.value);
-                }}
-                className={inputClass + " mt-1"}
-              />
-              <input type="hidden" name="refund" value={normalizeMoneyForSubmit(shownRefund)} />
-              <span className="mt-1 block text-xs text-ink-2">
-                {t.r.refundMax(money(leftCents))}
-              </span>
-            </label>
-            <label className="block text-sm text-ink-2">
-              {t.r.method}
-              <select name="method" defaultValue="CASH" className={inputClass + " mt-1"}>
-                {PAY_METHODS.map((m) => (
-                  <option key={m} value={m}>
-                    {payMethodLabel(m, locale)}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-        )}
-        <fieldset className="text-sm text-ink">
-          <legend className="mb-1 text-ink-2">{t.r.whereStone}</legend>
-          <label className="mr-4 inline-flex items-center gap-1">
-            <input type="radio" name="destination" value="SAME_PATTERN" defaultChecked />{" "}
-            {t.r.samePattern}
-          </label>
-          {bySlabs && (
-            <label className="inline-flex items-center gap-1">
-              <input type="radio" name="destination" value="REMAINDER" /> {t.r.toRemainder}
-            </label>
-          )}
-        </fieldset>
-        <label className="block text-sm text-ink-2">
-          {t.r.reason}
-          <input name="reason" maxLength={500} className={inputClass + " mt-1"} />
-        </label>
-        <p className="text-xs text-ink-2">
-          {t.r.hint}
-        </p>
-        <SubmitButton variant="secondary" size="sm">
-          {t.returnBtn}
-        </SubmitButton>
-      </form>
-    </details>
+          <ListSection title={t.r.whereStone}>
+            <RadioRow name="destination" value="SAME_PATTERN" defaultChecked label={t.r.samePattern} />
+            {bySlabs && <RadioRow name="destination" value="REMAINDER" label={t.r.toRemainder} />}
+          </ListSection>
+          <ListSection footer={t.r.hint}>
+            <FormRow label={t.r.reason} htmlFor={`${idp}-reason`} stacked>
+              <input id={`${idp}-reason`} name="reason" maxLength={500} className={rowInputLeftClass} />
+            </FormRow>
+          </ListSection>
+          <SubmitButton variant="primary" size="lg" className="mb-2 w-full">
+            {t.returnBtn}
+          </SubmitButton>
+        </form>
+      </Sheet>
+    </>
   );
 }

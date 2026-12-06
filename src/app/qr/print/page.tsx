@@ -33,7 +33,6 @@ import {
   type QrLabel,
   type QrPrintFormat,
 } from "@/lib/qr";
-import { buttonClass } from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
 import NoAccess from "@/components/NoAccess";
 import PrintButton from "./PrintButton";
@@ -125,7 +124,7 @@ export default async function QrPrintPage({ searchParams }: Props) {
   const m = qrPrint[locale];
   if (!caps.canPrintQr) {
     return (
-      <main className="max-w-5xl p-4 pb-12 md:p-6 xl:p-8">
+      <main className="mx-auto w-full max-w-[1200px] p-4 pb-12 md:p-6 xl:p-8">
         <NoAccess />
       </main>
     );
@@ -149,12 +148,12 @@ export default async function QrPrintPage({ searchParams }: Props) {
   }
 
   return (
-    <main className="qr-print-root max-w-5xl p-4 pb-12 md:p-6 xl:p-8">
+    <main className="qr-print-root mx-auto w-full max-w-[1200px] p-4 pb-12 md:p-6 xl:p-8">
       <style>{LABEL_CSS + PRINT_CSS[format]}</style>
 
       <div className="mb-6 print:hidden">
-        <h1 className="text-display font-semibold text-ink">{m.title}</h1>
-        <p className="mt-1 text-sm text-ink-2">
+        <h1 className="text-display font-bold text-ink">{m.title}</h1>
+        <p className="mt-1 text-[15px] text-ink-2">
           {labels.length > 0 ? (
             <>
               {m.labelsCount} <span className="tnum">{labels.length}</span>.
@@ -164,22 +163,24 @@ export default async function QrPrintPage({ searchParams }: Props) {
           )}
         </p>
 
-        <div className="mt-4 flex flex-wrap items-center gap-2">
+        <div className="mt-4 flex flex-col gap-3 md:flex-row md:items-center">
+          {/* F2-A — формат как сегмент-контрол iOS (ссылки: без JS). */}
+          <nav className="flex rounded-full bg-ink/[0.06] p-1 md:inline-flex">
+            {QR_PRINT_FORMATS.map((f) => (
+              <Link
+                key={f}
+                href={qrPrintHref(params.codes, f)}
+                aria-current={f === format ? "page" : undefined}
+                className={
+                  "flex min-h-11 flex-1 items-center justify-center rounded-full px-4 text-center text-[15px] leading-tight transition-colors md:flex-none " +
+                  (f === format ? "bg-marble font-semibold text-ink shadow-sm" : "text-ink-2 active:bg-ink/[0.06]")
+                }
+              >
+                {m.format[f]}
+              </Link>
+            ))}
+          </nav>
           <PrintButton disabled={labels.length === 0} />
-          {QR_PRINT_FORMATS.map((f) => (
-            <Link
-              key={f}
-              href={qrPrintHref(params.codes, f)}
-              aria-current={f === format ? "page" : undefined}
-              className={buttonClass(
-                f === format ? "secondary" : "ghost",
-                "sm",
-                f === format ? "border-honey bg-honey-soft" : "",
-              )}
-            >
-              {m.format[f]}
-            </Link>
-          ))}
         </div>
 
         {(missing > 0 || params.invalid > 0 || params.truncated > 0) && (
@@ -196,7 +197,7 @@ export default async function QrPrintPage({ searchParams }: Props) {
           </div>
         )}
         {params.codes.length === 0 && (
-          <p className="mt-4 text-sm text-ink-2">
+          <p className="mt-4 text-[15px] text-ink-2">
             {m.howToOpen}
           </p>
         )}

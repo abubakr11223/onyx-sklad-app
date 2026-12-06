@@ -1,35 +1,59 @@
 @import "tailwindcss";
+/* F1 — Konsta UI (iOS-тема на всех платформах, MIT): компоненты iOS
+   (Navbar, Tabbar, List, Sheet, Dialog, Toast, Segmented…) и их утилиты
+   (hairline-*, pl-safe-*, k-*). Только цвета Onyx — роли Konsta
+   переназначены ниже (как в прототипе p3). */
+@import "konsta/react/theme.css";
 
 /* ─────────────────────────────────────────────────────────────────────────
-   Onyx — фирменные токены. Бренд «Графит + золото» (см. public/karta.html).
-   Only ADD tokens: Tailwind v4 merges @theme with its defaults, so every
-   existing utility across the app (gray, green, rounded and the rest) keeps
-   working.
+   Onyx — фирменные токены «Оникс» + роли Konsta iOS. Tailwind v4 сливает
+   @theme со своими значениями по умолчанию: все утилиты приложения (ink,
+   marble, line, honey…) продолжают работать. Тёмная тема — те же имена,
+   другие значения (.dark ниже), поэтому страницы темнеют целиком.
    ───────────────────────────────────────────────────────────────────────── */
 @theme {
-  /* ── ТЕМА «ОНИКС» (ТЗ №20 «Редизайн интерфейса», 2026-11-11) ──────────
-     Палитра из самого камня: чёрный оникс — меню и кнопки, травертин и
-     мрамор — фон, медовый оникс — единственный акцент. Сменила «Графит».
+  /* ── Konsta iOS ← палитра Onyx (p3/src/app.css) ── */
+  --color-brand-primary: #d4a24c; /* tint: мёд */
+  --color-ios-light-surface: #f4f1ec; /* сгруппированный фон: травертин */
+  --color-ios-light-surface-1: #ffffff; /* ячейки */
+  --color-ios-light-surface-2: #faf8f5;
+  --color-ios-light-surface-3: #ffffff;
+  --color-ios-light-surface-variant: #ede8e0;
+  --color-ios-dark-surface: #16130f; /* onyx-950 */
+  --color-ios-dark-surface-1: #211d18; /* тёмные ячейки */
+  --color-ios-dark-surface-2: #1b1814;
+  --color-ios-dark-surface-3: #211d18;
+  --color-ios-dark-surface-variant: #2e2822;
+  --color-black: #1c1915; /* «чёрный» Konsta = ink (text-black/55 — тёплая вторичная) */
 
-     Старые имена (paper, ink, line, side*, gold*) сохранены как алиасы —
-     всё приложение перекрашивается разом. «gold*» = роль АКЦЕНТА (мёд).
+  /* Системный шрифт iOS. Не на Apple — Inter (next/font, layout.tsx),
+     ближе всего к SF: один вид на iPhone, Android и компьютере. */
+  --font-ios: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF UI Text",
+    var(--font-inter), system-ui, "Helvetica Neue", Arial, sans-serif;
+  --font-material: var(--font-ios);
+
+  /* ── ТЕМА «ОНИКС» (ТЗ №20 «Редизайн интерфейса», 2026-11-11) ──────────
+     Палитра из самого камня: чёрный оникс — тёмные поверхности, травертин и
+     мрамор — фон и ячейки, медовый оникс — единственный акцент (tint).
+
+     Старые имена (paper, ink, line, side*, gold*) сохранены как алиасы.
      Новый код — по именам ТЗ: onyx-*, ink/ink-2/ink-3, travertine, marble,
      stone-100, line/line-strong, honey*, malachite/amber/carnelian/slate. */
 
   /* 3.1 Основа */
-  --color-onyx-950: #16130f; /* фон бокового меню и экрана входа */
-  --color-onyx-900: #211d18; /* hover пункта меню */
-  --color-onyx-800: #2e2822; /* активный пункт меню, hover основной кнопки */
-  --color-ink: #1c1915; /* основной текст, заголовки, фон основной кнопки */
-  --color-ink-2: #6b6359; /* второстепенный текст, подписи, шапки колонок */
+  --color-onyx-950: #16130f; /* тёмный фон, экран входа */
+  --color-onyx-900: #211d18; /* тёмная ячейка */
+  --color-onyx-800: #2e2822; /* тёмная ячейка нажата */
+  --color-ink: #1c1915; /* основной текст, заголовки */
+  --color-ink-2: #6b6359; /* второстепенный текст, подписи */
   --color-ink-3: #9a9184; /* только плейсхолдеры и неактивное */
-  --color-side-text: #b5ac9f; /* неактивные пункты меню */
-  --color-travertine: #f4f1ec; /* фон страницы */
-  --color-marble: #ffffff; /* карточки, таблицы, поля ввода */
-  --color-stone-100: #ede8e0; /* шапка таблицы, hover строки, сегмент */
-  --color-line: #e2dcd2; /* все рамки и разделители */
-  --color-line-strong: #cfc6b8; /* рамка поля ввода и вторичной кнопки */
-  --color-row-hover: #faf8f4; /* hover строки таблицы (ТЗ №20 §7.3) */
+  --color-side-text: #b5ac9f; /* текст на тёмном */
+  --color-travertine: #f4f1ec; /* фон страницы (iOS grouped background) */
+  --color-marble: #ffffff; /* ячейки, карточки, таблицы */
+  --color-stone-100: #ede8e0; /* трек сегмента, шапка таблицы, скелетон */
+  --color-line: #e2dcd2; /* все разделители */
+  --color-line-strong: #cfc6b8; /* рамка поля ввода / контурной кнопки */
+  --color-row-hover: #faf8f4; /* hover строки таблицы */
 
   /* Алиасы старых имён */
   --color-paper: #f4f1ec; /* = travertine */
@@ -38,16 +62,17 @@
   --color-side: #16130f; /* = onyx-950 */
   --color-side-2: #2e2822; /* = onyx-800 */
   --color-side-ink: #b5ac9f; /* = side-text */
-  --color-side-muted: #7a7166; /* метки групп меню */
+  --color-side-muted: #7a7166;
 
-  /* 3.2 Акцент — медовый оникс. На мёде текст только тёмный (ink). */
-  --color-honey: #d4a24c; /* маркер активного, фокус, выделенная строка */
-  --color-honey-soft: #f6ebd3; /* фон выделенной строки / сегмента */
-  --color-honey-ink: #8a5a14; /* текстовые ссылки, акцентная цифра */
+  /* 3.2 Акцент — медовый оникс. На мёде текст только тёмный (on-gold). */
+  --color-honey: #d4a24c; /* tint, заливка главной кнопки, активная вкладка */
+  --color-honey-soft: #f6ebd3; /* фон выбранной строки / сегмента */
+  --color-honey-ink: #8a5a14; /* мёд текстом на белом (ссылки, акцентная цифра) */
+  --color-honey-press: #c08f3d; /* главная кнопка нажата */
   --color-gold: #d4a24c; /* = honey */
   --color-gold-soft: #d4a24c; /* = honey */
-  --color-gold-hi: #d4a24c; /* = honey (градиентов больше нет) */
-  --color-on-gold: #1c1915; /* текст поверх мёда — только ink */
+  --color-gold-hi: #d4a24c; /* = honey */
+  --color-on-gold: #1c1915; /* текст поверх мёда — всегда тёмный */
   --color-gold-deep: #8a5a14; /* = honey-ink */
 
   /* 3.3 Статусы — пара «текст + тонированный фон». */
@@ -66,35 +91,97 @@
   --color-warning: #8a5a14; /* = amber */
   --color-danger: #9b3426; /* = carnelian */
 
-  /* 5. Радиусы: поля/кнопки 6px, бейдж 4px, карточки/модалки/фото 10px. */
-  --radius-field: 0.375rem;
-  --radius-badge: 0.25rem;
-  --radius-card: 0.625rem;
+  /* 5. Радиусы iOS: поле 12px, бейдж 8px, блок/карточка (inset-список) 20px. */
+  --radius-field: 0.75rem;
+  --radius-badge: 0.5rem;
+  --radius-card: 1.25rem;
 
-  /* Линии вместо теней. Тень — только у всплывающего (меню, модалки, тосты). */
+  /* Тени: блоки без тени (белая ячейка на травертине); всплывающее — мягко. */
   --shadow-card: none;
   --shadow-gold: none;
   --shadow-gold-lg: none;
-  --shadow-pop: 0 8px 24px rgba(22, 19, 15, 0.12);
+  --shadow-pop: 0 8px 32px rgba(22, 19, 15, 0.14);
 
-  /* 4. Типографика: IBM Plex Sans (всё), IBM Plex Mono (коды, габариты).
-     Засечек нет — роль «serif» оставлена именем, это тот же Plex Sans. */
-  --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, -apple-system,
-    "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-serif: var(--font-plex-sans), ui-sans-serif, system-ui, -apple-system,
-    "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* 4. Типографика: системный шрифт iOS (выше), IBM Plex Mono — коды
+     блоков/партий и габариты. «serif» — тот же системный. */
+  --font-sans: var(--font-ios);
+  --font-serif: var(--font-ios);
   --font-mono: var(--font-plex-mono), ui-monospace, "SF Mono", Menlo, Consolas,
     monospace;
 
-  /* Заголовок страницы: 24 / 32. */
-  --text-display: 1.5rem;
-  --text-display--line-height: 2rem;
-  --text-display--letter-spacing: 0;
+  /* Заголовок страницы = большой заголовок iOS: 34 / 41, жирный. */
+  --text-display: 2.125rem;
+  --text-display--line-height: 2.5625rem;
+  --text-display--letter-spacing: 0.01em;
 }
 
-/* Боковое меню свёрнуто до иконок: <html data-nav="collapsed"> (состояние
-   запоминается — см. Nav.tsx и скрипт в layout.tsx). */
-@custom-variant nav-collapsed (&:where([data-nav="collapsed"], [data-nav="collapsed"] *));
+/* Тёмная тема (класс .dark на <html> — src/lib/theme.ts): те же токены,
+   значения onyx-950 / #211d18 (p3). Текст на мёде остаётся тёмным. */
+.dark {
+  --color-ink: #f4f1ec;
+  --color-ink-2: #b5ac9f;
+  --color-ink-3: #847b70;
+  --color-travertine: #16130f;
+  --color-marble: #211d18;
+  --color-stone-100: #2e2822;
+  --color-line: #3a332b;
+  --color-line-strong: #4a423a;
+  --color-row-hover: #2a251f;
+  --color-paper: #16130f;
+  --color-paper-2: #211d18;
+  --color-panel: #211d18;
+  --color-honey-soft: #3a2f1d;
+  --color-honey-ink: #d4a24c;
+  --color-gold-deep: #d4a24c;
+  --color-malachite: #86c495;
+  --color-malachite-bg: #1f3324;
+  --color-amber: #e0b86a;
+  --color-amber-bg: #3a2e17;
+  --color-carnelian: #ec8a76;
+  --color-carnelian-bg: #3d1f1a;
+  --color-carnelian-line: #6b3328;
+  --color-slate: #8fb3d1;
+  --color-slate-bg: #1e2a35;
+  --color-neutral: #b5ac9f;
+  --color-neutral-bg: #2e2822;
+  --color-success: #86c495;
+  --color-warning: #e0b86a;
+  --color-danger: #ec8a76;
+  --color-white: #f4f1ec; /* «белый» Konsta = светлый текст */
+  background-color: #16130f;
+  color-scheme: dark;
+}
+:root {
+  --k-hairline-color: #e2dcd2;
+  /* Высота нижней панели телефона (плавающая «стеклянная» Tabbar Konsta:
+     64px + 16px снизу). Липкие кнопки и тосты встают над ней. От 768px
+     панели нет — 0. Безопасную зону снизу добавляет сам потребитель. */
+  --onyx-tabbar-h: 80px;
+  /* Ширина боковой панели iPad (split view): нет на телефоне, 280px на
+     планшете, 300px на десктопе. Контент сдвинут на неё (AppShell). */
+  --onyx-sidebar-w: 0px;
+}
+/* Волосок-разделитель Konsta в тёмной теме (после :root — иначе :root
+   с той же специфичностью перебивает). */
+:root.dark {
+  --k-hairline-color: #3a332b;
+}
+@media (min-width: 768px) {
+  :root {
+    --onyx-tabbar-h: 0px;
+    --onyx-sidebar-w: 280px;
+  }
+}
+@media (min-width: 1280px) {
+  :root {
+    --onyx-sidebar-w: 300px;
+  }
+}
+/* Публичные страницы (никто не вошёл) — нижней панели нет: липкие кнопки
+   стоят у края экрана, а не на 80px выше. */
+body:not([data-shell="ios"]) {
+  --onyx-tabbar-h: 0px;
+}
 
 /* Размер контролов зависит от УКАЗАТЕЛЯ, а не от ширины экрана (ТЗ U1).
    `desk:` — мышь/тачпад (hover + точный указатель): компактные 36px / 14px.
@@ -106,24 +193,33 @@
 @layer base {
   :root {
     /* Скроллбары, календарь в <input type="date">, выпадающие списки —
-       браузер рисует их сам. Без этой строки они остаются белыми. */
+       браузер рисует их сам; в тёмной теме — .dark { color-scheme: dark }. */
     color-scheme: light;
   }
   ::selection {
     background: var(--color-honey-soft);
     color: var(--color-ink);
   }
+  html {
+    background-color: var(--color-travertine);
+  }
   body {
-    background-color: var(--color-paper);
+    background-color: var(--color-travertine);
     color: var(--color-ink);
+    font-family: var(--font-ios);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
-  }
-  /* Цифры во всём интерфейсе — табличные (ТЗ №20 §4). */
-  body {
+    /* Цифры во всём интерфейсе — табличные (ТЗ №20 §4). */
     font-variant-numeric: tabular-nums;
   }
-  /* Уважать «уменьшить движение» — micro-lift/анимации отключаются. */
+  /* Ссылки и кнопки на касании — без серой вспышки WebKit (отклик даёт
+     active:-фон самих элементов, как у Konsta). */
+  a,
+  button,
+  summary {
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* Уважать «уменьшить движение» — анимации отключаются. */
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
@@ -134,6 +230,18 @@
   }
 }
 
+/* Большой заголовок страницы (h1.text-display) — iOS Large Title: жирный.
+   Вне слоёв — сильнее утилиты font-semibold, которую ставят страницы. */
+.text-display {
+  font-weight: 700;
+}
+@media (min-width: 768px) {
+  .text-display {
+    font-size: 1.875rem; /* 30px: колонка контента у.же экрана телефона */
+    line-height: 2.25rem;
+  }
+}
+
 /* Цифры в одну колонку (остатки, м², цены) — не «прыгают» по ширине. */
 @layer utilities {
   .tnum {
@@ -141,15 +249,15 @@
   }
 }
 
-/* ── Общие компоненты «Оникс» (ТЗ №20 §7) ────────────────────────────────
+/* ── Общие компоненты «Оникс» на iOS (ТЗ №20 §7, F1) ─────────────────────
    Классы, а не React-компоненты: таблицы и поля живут и в серверных, и в
    клиентских страницах. Слой components — утилиты Tailwind на элементе
    (отступы, выравнивание) по-прежнему побеждают. */
 @layer components {
-  /* 7.2 Радио и чекбоксы — 16px, отмеченное состояние ink. */
+  /* Радио и чекбоксы — отмеченные мёдом (tint iOS). */
   input[type="checkbox"],
   input[type="radio"] {
-    accent-color: var(--color-ink);
+    accent-color: var(--color-honey);
   }
   /* Палец: 20px вместо 13px браузера (подпись рядом — тоже зона нажатия).
      Утилита на самом элементе (size-4 и т.п.) по-прежнему побеждает. */
@@ -161,31 +269,31 @@
     }
   }
 
-  /* 7.3 Таблица. Контейнер: .onyx-table-wrap (marble, рамка, 10px,
-     горизонтальная прокрутка внутри — не у страницы). */
+  /* Таблица (только широкие экраны; на телефоне — строки списка iOS).
+     Контейнер: .onyx-table-wrap — белый блок inset-списка, прокрутка внутри. */
   .onyx-table-wrap {
     overflow-x: auto;
     background: var(--color-marble);
-    border: 1px solid var(--color-line);
     border-radius: var(--radius-card);
   }
   .onyx-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 14px;
+    font-size: 15px;
     font-variant-numeric: tabular-nums;
   }
   .onyx-table th {
-    background: var(--color-stone-100);
+    background: transparent;
     color: var(--color-ink-2);
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 500;
     text-transform: none;
     letter-spacing: 0;
     text-align: left;
     white-space: nowrap;
+    border-bottom: 1px solid var(--color-line);
   }
-  .onyx-table tbody tr {
+  .onyx-table tbody tr + tr {
     border-top: 1px solid var(--color-line);
   }
   .onyx-table tbody tr:hover {
@@ -227,73 +335,35 @@
   }
 }
 
-/* Toast — правый нижний угол, мрамор, рамка line, слева полоса 3px цвета
-   статуса (ТЗ №20 §7.7). На телефоне — над нижней панелью, во всю ширину. */
+/* Toaster (src/components/ui/toast.tsx) — тосты Konsta по центру снизу:
+   над нижней панелью телефона, на широком экране — у нижнего края. */
 .onyx-toaster {
   position: fixed;
-  right: 24px;
-  bottom: 24px;
+  left: 16px;
+  right: 16px;
+  bottom: calc(var(--onyx-tabbar-h) + env(safe-area-inset-bottom) + 12px);
   z-index: 80;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  align-items: flex-end;
+  align-items: center;
   pointer-events: none;
-  max-width: min(420px, calc(100vw - 32px));
 }
-@media (max-width: 767px) {
+@media (min-width: 768px) {
   .onyx-toaster {
-    right: 16px;
-    left: 16px;
-    bottom: calc(76px + env(safe-area-inset-bottom));
-    max-width: none;
-    align-items: stretch;
+    bottom: calc(env(safe-area-inset-bottom) + 24px);
   }
 }
 .onyx-toast {
-  pointer-events: auto;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 16px;
-  border-radius: var(--radius-field);
-  background: var(--color-marble);
-  color: var(--color-ink);
-  font-size: 14px;
-  font-weight: 500;
-  box-shadow: var(--shadow-pop), inset 3px 0 0 var(--toast-strip, var(--color-ink-2));
-  border: 1px solid var(--color-line);
-  animation: onyx-toast-in 0.16s ease-out;
+  animation: onyx-toast-in 0.2s ease-out;
 }
 .onyx-toast[data-leaving="true"] {
   animation: onyx-toast-out 0.16s ease-in forwards;
 }
-.onyx-toast svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-}
-.onyx-toast-success {
-  --toast-strip: var(--color-malachite);
-}
-.onyx-toast-success svg {
-  color: var(--color-malachite);
-}
-.onyx-toast-danger {
-  --toast-strip: var(--color-carnelian);
-}
-.onyx-toast-danger svg {
-  color: var(--color-carnelian);
-}
-.onyx-toast-info {
-  --toast-strip: var(--color-slate);
-}
-.onyx-toast-info svg {
-  color: var(--color-slate);
-}
 @keyframes onyx-toast-in {
   from {
     opacity: 0;
+    transform: translateY(12px);
   }
 }
 @keyframes onyx-toast-out {
@@ -302,57 +372,54 @@
   }
 }
 
-/* Modal — затемнение + всплывающая карточка. */
-.onyx-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 70;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 16px;
-  background: rgba(22, 19, 15, 0.45);
-  animation: onyx-fade 0.15s ease-out;
+/* Modal (src/components/ui/Modal.tsx): лист снизу на телефоне (Konsta
+   Sheet), карточка по центру шире 768px (Dialog). */
+.onyx-backdrop {
+  animation: onyx-fade-in 0.25s ease-out;
 }
-.onyx-modal {
-  width: 480px;
-  max-width: 100%;
-  background: var(--color-panel, var(--color-paper-2));
-  color: var(--color-ink);
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-card);
-  box-shadow: var(--shadow-pop);
-  padding: 20px;
-  animation: onyx-fade 0.15s ease-out;
+.onyx-sheet {
+  animation: onyx-sheet-in 0.32s cubic-bezier(0.32, 0.72, 0, 1);
 }
-.onyx-modal-lg {
-  width: 640px;
+@media (min-width: 768px) {
+  .onyx-sheet {
+    animation: onyx-dialog-in 0.2s ease-out;
+  }
 }
-/* Низкий экран / открытая клавиатура: карточка прокручивается внутри. */
-.onyx-modal {
-  max-height: calc(100dvh - 32px);
-  overflow-y: auto;
-}
-@keyframes onyx-fade {
+@keyframes onyx-fade-in {
   from {
     opacity: 0;
   }
 }
+@keyframes onyx-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes onyx-dialog-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
 
 /* ── Печать ─────────────────────────────────────────────────────────────
-   Принудительно «чёрным по белому»: принтеры не печатают фон, а серый
-   фон приложения и синий акцент на бумаге не нужны. */
+   Принудительно «чёрным по белому» (и в тёмной теме): принтеры не печатают
+   фон, а оболочка (панели, меню) на бумаге не нужна. */
 @media print {
-  :root {
+  :root,
+  .dark {
     color-scheme: light;
     --color-paper: #ffffff;
     --color-paper-2: #ffffff;
     --color-panel: #ffffff;
+    --color-travertine: #ffffff;
+    --color-marble: #ffffff;
     --color-ink: #000000;
     --color-ink-2: #000000;
     --color-line: #b9b3a8;
     --color-gold: #7d5e17;
     --color-gold-deep: #6b4f13;
+    --color-honey-ink: #6b4f13;
     --color-success: #14532d;
     --color-warning: #7a4f00;
     --color-danger: #8c1d18;
@@ -361,22 +428,31 @@
     --shadow-gold: none;
     --shadow-gold-lg: none;
   }
+  html,
   body {
     background: #ffffff !important;
     color: #000000 !important;
   }
-  /* Приподнятые поверхности на бумаге не нужны — только тонкая рамка. */
   .shadow-card,
   .shadow-pop {
     box-shadow: none !important;
   }
+  .onyx-shell-chrome {
+    display: none !important;
+  }
+  .onyx-shell-content {
+    padding: 0 !important;
+  }
 }
 
 /* M1 — безопасная зона сверху (приложение Android/iOS, docs/mobile-app.md).
-   В приложении страница рисуется под строкой состояния (viewport-fit=cover):
-   контент сдвигается на её высоту, а сама полоса закрашена onyx-950 — светлые
-   значки строки состояния на тёмном. В обычном браузере inset = 0 — ничего не
-   меняется. Низ уже учтён: нижняя панель, липкие кнопки, тосты. */
+   Страница рисуется под строкой состояния (viewport-fit=cover). Без оболочки
+   (вход, публичные страницы) контент сдвигается на её высоту, а полоса
+   закрашена onyx-950 — светлые значки строки состояния на тёмном. В оболочке
+   (body[data-shell]) верх даёт сама iOS-панель Konsta (Navbar включает
+   безопасную зону), а NativeAppBridge переключает значки под тему. В обычном
+   браузере inset = 0 — ничего не меняется. Низ — нижняя панель, липкие
+   кнопки и тосты. */
 @media screen {
   body {
     padding-top: env(safe-area-inset-top);
@@ -392,8 +468,10 @@
     z-index: 45;
     pointer-events: none;
   }
-  /* Боковое меню (планшет): логотип не под строкой состояния. */
-  aside.fixed.inset-y-0 {
-    padding-top: env(safe-area-inset-top);
+  body[data-shell] {
+    padding-top: 0;
+  }
+  body[data-shell]::before {
+    display: none;
   }
 }

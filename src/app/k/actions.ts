@@ -9,6 +9,7 @@
 
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { sendMessage } from "@/lib/telegram";
 import {
@@ -143,5 +144,8 @@ export async function toggleLikeAction(formData: FormData): Promise<void> {
     console.error("[podborka] like:", e);
   }
   const back = safePublicBack(`/podborka/${code}`);
+  // Редирект меняет только якорь — без revalidate страница осталась бы со
+  // старым состоянием кнопки до перезагрузки.
+  if (back !== "/") revalidatePath(back);
   redirect(back === "/" ? "/" : `${back}#s-${encodeURIComponent(itemId)}`);
 }

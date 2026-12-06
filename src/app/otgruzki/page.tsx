@@ -16,6 +16,8 @@ import {
 } from "@/lib/shipments";
 import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
+import PageHeader from "@/components/ui/PageHeader";
+import { sectionTitleClass } from "@/components/ui/List";
 import Badge from "@/components/ui/Badge";
 import { buttonClass } from "@/components/ui/Button";
 import SubmitButton from "@/components/ui/SubmitButton";
@@ -238,11 +240,9 @@ export default async function OtgruzkiPage({
   ].filter((x): x is string => Boolean(x));
 
   return (
-    <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
+    <main className="max-w-[1200px] p-4 pb-12 md:p-6 xl:p-8">
       <ScrollToHash />
-      <header className="mb-4">
-        <h1 className="text-display font-semibold text-ink">{t.title}</h1>
-      </header>
+      <PageHeader title={t.title} />
 
       {ok === "shipped" && (
         <Alert variant="success" title={t.done} className="mb-3">
@@ -301,7 +301,7 @@ export default async function OtgruzkiPage({
             <span className="min-w-0 text-sm text-ink-2">{filterSummary.join(" · ")}</span>
           )}
         </summary>
-        <form method="get" className="mt-3 rounded-card border border-line bg-marble p-4">
+        <form method="get" className="mt-3 max-w-[760px] rounded-card bg-marble p-4">
           {tab === "archive" ? (
             <input type="hidden" name="tab" value="archive" />
           ) : (
@@ -394,8 +394,8 @@ export default async function OtgruzkiPage({
 
       {pendingReturns.rows.length > 0 && (
         <section className="mb-4">
-          <h2 className="mb-2 text-base font-semibold text-ink">{t.returnsTitle}</h2>
-          <ul className="flex flex-col gap-3">
+          <h2 className={sectionTitleClass}>{t.returnsTitle}</h2>
+          <ul className="grid gap-4 xl:grid-cols-2 xl:items-start">
             {pendingReturns.rows.map((r) => {
               const sale = r.saleRecord;
               const where = [
@@ -409,10 +409,10 @@ export default async function OtgruzkiPage({
                 .join(", ");
               return (
                 <li key={r.id}>
-                  <Card className="border-honey">
+                  <Card>
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
-                        <p className="font-semibold text-ink">
+                        <p className="text-[17px] font-semibold text-ink">
                           {sale.batch?.stoneType.name ?? t.stoneFallback}
                           {sale.batchPattern ? ` · ${t.patternQuoted(sale.batchPattern.description)}` : ""}
                         </p>
@@ -463,7 +463,7 @@ export default async function OtgruzkiPage({
       {items.length === 0 ? (
         <EmptyState title={tab === "open" ? t.emptyOpen : t.emptyArchive} />
       ) : (
-        <ul className="flex flex-col gap-3">
+        <ul className="grid gap-4 xl:grid-cols-2 xl:items-start">
           {items.map((s) => {
             const plan = formatShipmentPlan(s, locale);
             const single = s.lines.length <= 1;
@@ -495,12 +495,14 @@ export default async function OtgruzkiPage({
               >
                 <Card
                   className={[
+                    // F2-C — без рамок: подсветка — кольцо мёда, просрочка —
+                    // тонкое кольцо сердолика.
                     s.id === focusId
-                      ? "border-honey"
+                      ? "ring-2 ring-honey"
                       : s.planOverdue
-                        ? "border-carnelian-line"
+                        ? "ring-1 ring-carnelian/40"
                         : "",
-                    "[li:target_&]:border-honey",
+                    "[li:target_&]:ring-2 [li:target_&]:ring-honey",
                   ]
                     .filter(Boolean)
                     .join(" ")}
@@ -531,7 +533,7 @@ export default async function OtgruzkiPage({
                   )}
 
                   {/* U2-B — кому, что, где взять. Остальное — в «Подробнее». */}
-                  <p className="text-base font-semibold text-ink">
+                  <p className="text-[17px] font-semibold text-ink">
                     {s.clientName ?? (s.isShowroom ? t.kindShowroom : "—")}
                     {s.siteName && (
                       <span className="font-normal text-ink-2"> · {s.siteName}</span>
@@ -568,7 +570,7 @@ export default async function OtgruzkiPage({
                       {s.lines.map((l) => (
                         <li
                           key={l.id}
-                          className="flex flex-col gap-2 rounded-field border border-line p-3 sm:flex-row sm:items-center sm:justify-between"
+                          className="flex flex-col gap-2 border-t border-line pt-3 first:border-t-0 first:pt-0 sm:flex-row sm:items-center sm:justify-between"
                         >
                           <div className="min-w-0">
                             {l.patternLabel && (
@@ -755,7 +757,7 @@ export default async function OtgruzkiPage({
         <div className="mt-4">
           <Link
             href={buildHref({ after: page.nextCursor })}
-            className={buttonClass("secondary", "md")}
+            className={buttonClass("secondary", "md", "w-full sm:w-auto")}
           >
             {c.showMore}
           </Link>

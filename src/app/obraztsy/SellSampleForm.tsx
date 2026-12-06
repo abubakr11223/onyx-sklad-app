@@ -19,7 +19,8 @@ import {
 } from "react";
 import Alert from "@/components/ui/Alert";
 import Button from "@/components/ui/Button";
-import Field, { inputClass } from "@/components/ui/Field";
+import { ListSection } from "@/components/ui/List";
+import { FormRow, RowSelect, rowInputClass, rowSelectClass } from "@/app/prodazha/_ui/rows";
 import {
   applyMoneyInputChange,
   normalizeMoneyForSubmit,
@@ -86,33 +87,27 @@ export default function SellSampleForm({ sampleId }: { sampleId: string }) {
     startTransition(() => formAction(fd));
   };
 
+  // F2-B — строки-поля iOS (подпись слева, значение справа); id/name прежние.
   return (
-    <form
-      onSubmit={handleSubmit}
-      noValidate
-      className="flex flex-col gap-3 rounded-field border border-line bg-marble p-3"
-    >
+    <form onSubmit={handleSubmit} noValidate>
       <input type="hidden" name="sampleId" value={sampleId} />
       <input
         type="hidden"
         name="price"
         value={priceSubmit || normalizeMoneyForSubmit(priceDisplay)}
       />
-      <p className="text-sm font-semibold text-ink">{t.sellTitle}</p>
       {banner && (
-        <Alert variant="danger" title={t.saleNotDone}>
+        <Alert variant="danger" title={t.saleNotDone} className="mb-4">
           {banner}
         </Alert>
       )}
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Field
-          id={`price-${sampleId}`}
-          label={
-            <>
-              {common[locale].price} <span className="text-carnelian">*</span>
-            </>
-          }
+      <ListSection as="div" title={t.sellTitle}>
+        <FormRow
+          label={common[locale].price}
+          htmlFor={`price-${sampleId}`}
+          required
           error={e.price}
+          errorId={`price-${sampleId}-error`}
         >
           <input
             ref={priceInputRef}
@@ -123,38 +118,43 @@ export default function SellSampleForm({ sampleId }: { sampleId: string }) {
             value={priceDisplay}
             onChange={onPriceChange}
             aria-invalid={e.price ? true : undefined}
-            className={`${inputClass} tnum`}
+            aria-describedby={e.price ? `price-${sampleId}-error` : undefined}
+            className={rowInputClass}
           />
-        </Field>
-        <Field id={`cur-${sampleId}`} label={t.currency} error={e.currency}>
-          <select
-            id={`cur-${sampleId}`}
-            name="currency"
-            className={inputClass}
-            value={currency}
-            onChange={(ev) => setCurrency(ev.target.value as SaleCurrency)}
-          >
-            <option value="UZS">{currencyLabel("UZS", locale)}</option>
-            <option value="USD">{currencyLabel("USD", locale)}</option>
-          </select>
-        </Field>
-        <Field id={`pay-${sampleId}`} label={t.payment} error={e.paymentMethod}>
-          <select
-            id={`pay-${sampleId}`}
-            name="paymentMethod"
-            className={inputClass}
-            value={paymentMethod}
-            onChange={(ev) =>
-              setPaymentMethod(ev.target.value as PaymentMethod)
-            }
-          >
-            <option value="CASH">{paymentMethodLabel("CASH", locale)}</option>
-            <option value="CARD">{paymentMethodLabel("CARD", locale)}</option>
-            <option value="CREDIT">{paymentMethodLabel("CREDIT", locale)}</option>
-          </select>
-        </Field>
-      </div>
-      <Button type="submit" size="sm" pending={pending} className="self-start">
+        </FormRow>
+        <FormRow label={t.currency} htmlFor={`cur-${sampleId}`} error={e.currency}>
+          <RowSelect>
+            <select
+              id={`cur-${sampleId}`}
+              name="currency"
+              className={rowSelectClass}
+              value={currency}
+              onChange={(ev) => setCurrency(ev.target.value as SaleCurrency)}
+            >
+              <option value="UZS">{currencyLabel("UZS", locale)}</option>
+              <option value="USD">{currencyLabel("USD", locale)}</option>
+            </select>
+          </RowSelect>
+        </FormRow>
+        <FormRow label={t.payment} htmlFor={`pay-${sampleId}`} error={e.paymentMethod}>
+          <RowSelect>
+            <select
+              id={`pay-${sampleId}`}
+              name="paymentMethod"
+              className={rowSelectClass}
+              value={paymentMethod}
+              onChange={(ev) =>
+                setPaymentMethod(ev.target.value as PaymentMethod)
+              }
+            >
+              <option value="CASH">{paymentMethodLabel("CASH", locale)}</option>
+              <option value="CARD">{paymentMethodLabel("CARD", locale)}</option>
+              <option value="CREDIT">{paymentMethodLabel("CREDIT", locale)}</option>
+            </select>
+          </RowSelect>
+        </FormRow>
+      </ListSection>
+      <Button type="submit" size="lg" pending={pending} className="mb-3 w-full">
         {pending ? t.processing : t.sell}
       </Button>
     </form>
