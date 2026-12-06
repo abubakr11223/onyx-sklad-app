@@ -374,7 +374,7 @@ export default function ReserveForm({
       {/* U2-C — главное действие: большое, липкое внизу на касании (телефон —
           над нижним меню, планшет — у края), с мышью — в потоке. Липкость
           ограничена самой формой: на «Историю» под формой панель не наезжает. */}
-      <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 -mx-4 mt-2 border-t border-line bg-marble px-4 py-3 md:bottom-[env(safe-area-inset-bottom)] desk:static desk:mx-0 desk:border-0 desk:bg-transparent desk:p-0">
+      <div className="sticky bottom-[calc(var(--onyx-tabbar-h)+env(safe-area-inset-bottom))] z-30 -mx-4 mt-2 border-t border-line bg-marble px-4 py-3 md:bottom-[env(safe-area-inset-bottom)] desk:static desk:mx-0 desk:border-0 desk:bg-transparent desk:p-0">
         <Button
           type="submit"
           size="lg"

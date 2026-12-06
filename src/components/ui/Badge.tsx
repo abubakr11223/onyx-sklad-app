@@ -1,7 +1,13 @@
-// Onyx UI — Badge. Статус-метка. Не полагается ТОЛЬКО на цвет — рядом всегда
-// текст (WCAG). warning=ЯНТАРНЫЙ теперь отделён от danger=красный (аудит).
+// Onyx UI — Badge и Chip (Konsta Chip iOS). Статус-метка: не полагается ТОЛЬКО
+// на цвет — рядом всегда текст (WCAG). warning = янтарный, danger = красный.
+//
+// Badge — статус в строке/карточке: тонированная «таблетка» (iOS), 13px.
+// Chip  — фильтр/метка-переключатель (Konsta Chip): 32px, скругление full;
+//         active — мёд (выбран), иначе серый ink 6%. Может быть ссылкой или
+//         кнопкой — вызывающий выбирает элемент через chipClass().
 
 import type { HTMLAttributes } from "react";
+import { CHIP_BASE, merge } from "./ios";
 
 export type BadgeVariant =
   | "success"
@@ -14,7 +20,8 @@ export type BadgeVariant =
   | "type-sample"
   | "type-showroom";
 
-// ТЗ №20 §3.3/§7.4: пара «текст + тонированный фон» из «камневых» оттенков.
+// Пара «текст + тонированный фон» из «камневых» оттенков (тёмная тема —
+// те же имена, другие значения).
 const VARIANTS: Record<BadgeVariant, string> = {
   success: "bg-malachite-bg text-malachite",
   warning: "bg-amber-bg text-amber",
@@ -37,14 +44,30 @@ export default function Badge({
 }: BadgeProps) {
   return (
     <span
-      className={[
-        "inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-badge px-2 text-xs font-medium",
+      className={merge(
+        "inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-semibold",
         VARIANTS[variant],
         className,
-      ]
-        .filter(Boolean)
-        .join(" ")}
+      )}
       {...props}
     />
   );
+}
+
+/** Классы чипа Konsta (для <Link>/<button>/<label> вызывающего). */
+export function chipClass(active = false, extra = ""): string {
+  return merge(
+    CHIP_BASE,
+    "min-h-8 rounded-full px-3 text-[15px] font-medium desk:min-h-7 desk:text-sm",
+    "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-honey/40",
+    active ? "bg-honey text-on-gold" : "bg-ink/[0.06] text-ink active:bg-ink/15",
+    extra,
+  );
+}
+
+type ChipProps = HTMLAttributes<HTMLSpanElement> & { active?: boolean };
+
+/** Чип-метка (не интерактивный). Для фильтра — chipClass() на ссылке/кнопке. */
+export function Chip({ active = false, className = "", ...props }: ChipProps) {
+  return <span className={chipClass(active, className)} {...props} />;
 }

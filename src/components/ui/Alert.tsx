@@ -1,27 +1,29 @@
-// Onyx UI — Alert. Единый flash-баннер ok/err (аудит: переизобретён ~10× по
-// страницам). Один компонент, 4 тона. Не только цвет — иконка + заголовок текстом.
-// success/warning ⇒ role="status"; danger ⇒ role="alert" (озвучивается сразу).
+// Onyx UI — Alert. Единый flash-баннер (аудит: был переизобретён ~10× по
+// страницам). F1: блок iOS — скругление 20px, тонированный фон без рамки,
+// иконка + текст (не только цвет). success/warning/info ⇒ role="status";
+// danger ⇒ role="alert" (озвучивается сразу).
 
 import type { ReactNode } from "react";
 import { AlertTriangleIcon } from "./Icons";
+import { merge } from "./ios";
 
 export type AlertVariant = "success" | "danger" | "warning" | "info";
 
 const TONE: Record<AlertVariant, { box: string; mark: ReactNode }> = {
   success: {
-    box: "border-malachite/25 bg-malachite-bg text-malachite",
+    box: "bg-malachite-bg text-malachite",
     mark: <CheckMark />,
   },
   danger: {
-    box: "border-carnelian-line bg-carnelian-bg text-carnelian",
+    box: "bg-carnelian-bg text-carnelian",
     mark: <AlertTriangleIcon className="mt-0.5 shrink-0" />,
   },
   warning: {
-    box: "border-amber/25 bg-amber-bg text-amber",
+    box: "bg-amber-bg text-amber",
     mark: <AlertTriangleIcon className="mt-0.5 shrink-0" />,
   },
   info: {
-    box: "border-line bg-stone-100 text-ink",
+    box: "bg-marble text-ink",
     mark: null,
   },
 };
@@ -30,11 +32,11 @@ function CheckMark() {
   return (
     <svg
       viewBox="0 0 24 24"
-      width={16}
-      height={16}
+      width={18}
+      height={18}
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.5}
+      strokeWidth={2}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -63,17 +65,15 @@ export default function Alert({
   return (
     <div
       role={variant === "danger" ? "alert" : "status"}
-      className={[
-        "flex gap-2.5 rounded-card border px-4 py-3 text-sm",
+      className={merge(
+        "flex gap-2.5 rounded-card px-4 py-3 text-[15px] leading-snug desk:text-sm",
         tone.box,
         className,
-      ]
-        .filter(Boolean)
-        .join(" ")}
+      )}
     >
       {tone.mark}
       <div className="min-w-0">
-        {title && <p className="font-medium">{title}</p>}
+        {title && <p className="font-semibold">{title}</p>}
         {children && <div className={title ? "mt-0.5" : ""}>{children}</div>}
       </div>
     </div>
