@@ -47,6 +47,11 @@ function taskTexts(
     const money = formatCurrencySummaryLine(t.money ?? [], locale);
     return { label: m.task.debts, sub: money ?? m.noDebts };
   }
+  if (t.key === "salesToday") {
+    // Q1 — сумма за сегодня (та же выборка, что итог истории продаж),
+    // тем же видом, что «Долги» рядом; валюты раздельно, без продаж — пусто.
+    return { label: m.task.salesToday, sub: formatCurrencySummaryLine(t.money ?? [], locale) };
+  }
   return { label: m.task[t.key], sub: null };
 }
 

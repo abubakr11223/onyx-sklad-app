@@ -33,6 +33,21 @@ export function formatSaleListPrice(
 }
 
 /**
+ * Q1 — итог продаж по валютам тем же видом, что цена строки истории
+ * («12 000 $ · 1 500 000 сум»). Валюты не складываются. Пусто → null.
+ */
+export function formatSaleTotals(
+  totals: ReadonlyArray<{ currency: string; amount: string }>,
+  locale: Locale = "ru",
+): string | null {
+  const fmt = new Intl.NumberFormat(numberLocale(locale), { maximumFractionDigits: 2 });
+  const parts = totals
+    .map((x) => formatSaleListPrice(x.amount, x.currency, fmt, locale))
+    .filter((x): x is string => x !== null);
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+/**
  * U1-C — площадь продажи для баннера успеха: «5,2 м²», а не «5.2 м²»
  * (`${Number(x)}` даёт точку). До 3 знаков — как formatReturnQty.
  */

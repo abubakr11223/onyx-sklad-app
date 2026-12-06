@@ -190,7 +190,10 @@ export default function BottomTabBar({
           onTouchMove={onTouchMove}
           onTouchEnd={onTouchEnd}
           onTouchCancel={onTouchEnd}
-          className="fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] z-50 max-h-[78dvh] overflow-y-auto overscroll-contain rounded-t-card border-t border-line bg-marble px-4 pb-4 shadow-pop focus:outline-none md:hidden"
+          // Q1 — высота до верха экрана минус 48px полосы фона (тап закрывает):
+          // раньше 78dvh обрезали лист владельца ровно перед «Контролем» —
+          // не было видно, что ниже есть ещё. Длиннее — прокрутка внутри.
+          className="fixed inset-x-0 bottom-[calc(56px+env(safe-area-inset-bottom))] z-50 max-h-[calc(100dvh-56px-env(safe-area-inset-bottom)-3rem)] overflow-y-auto overscroll-contain rounded-t-card border-t border-line bg-marble px-4 pb-4 shadow-pop focus:outline-none md:hidden"
         >
           {/* Ручка: вид «потяни вниз»; тап по ней тоже закрывает. */}
           <button

@@ -11,6 +11,7 @@
 // (purchasePrice SaleRecord da yo'q).
 
 import type { Prisma, PrismaClient } from "@prisma/client";
+import { netDecStr } from "./sale-net";
 
 export const SALE_HISTORY_PAGE_SIZE = 20;
 
@@ -269,6 +270,50 @@ export async function fetchSaleHistoryPage(
       : null;
 
   return { rows, hasMore, nextCursor };
+}
+
+/** Q1 — итог списка в одной валюте (UZS и USD не складываются). */
+export type SaleTotal = { currency: "UZS" | "USD"; amount: string; count: number };
+
+/** groupBy-строка итога: Σ price и Σ returnedAmount одной валюты. */
+export type SaleTotalGroup = {
+  currency: string | null;
+  _sum: { price: { toString(): string } | null; returnedAmount: { toString(): string } | null };
+  _count: { _all: number };
+};
+
+/**
+ * Чисто: группы по валюте → итоги. Сумма — за вычетом частичных возвратов
+ * (price − returnedAmount, как «Сводка» и карточка клиента); полностью
+ * возвращённые продажи в группы не входят (returnedAt: null в запросе).
+ * Продажи без валюты (legacy) пропускаются: их нельзя подписать.
+ */
+export function saleTotalsFromGroups(groups: ReadonlyArray<SaleTotalGroup>): SaleTotal[] {
+  const out: SaleTotal[] = [];
+  for (const cur of ["UZS", "USD"] as const) {
+    const g = groups.find((x) => x.currency === cur);
+    if (!g || g._count._all === 0) continue;
+    const amount = netDecStr(g._sum.price ?? "0", g._sum.returnedAmount, 2) ?? "0.00";
+    out.push({ currency: cur, amount, count: g._count._all });
+  }
+  return out;
+}
+
+/**
+ * Q1 — итог отфильтрованного списка истории (весь набор, не текущая страница):
+ * тот же saleHistoryWhere, что у списка и плитки «Продажи сегодня».
+ */
+export async function saleHistoryTotals(
+  db: PrismaClient,
+  filters: SaleHistoryFilters,
+): Promise<SaleTotal[]> {
+  const groups = await db.saleRecord.groupBy({
+    by: ["currency"],
+    where: { AND: [saleHistoryWhere(filters, null), { returnedAt: null }] },
+    _sum: { price: true, returnedAmount: true },
+    _count: { _all: true },
+  });
+  return saleTotalsFromGroups(groups as unknown as SaleTotalGroup[]);
 }
 
 /** Query string → filters (sof). managerScope — saleHistoryAccess natijasi. */

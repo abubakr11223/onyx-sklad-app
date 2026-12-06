@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { getCapabilities, currentActorId } from "@/lib/session";
-import { type SiteStatus, type SiteType } from "@/lib/clients";
+import { clientVisibleWhere, type SiteStatus, type SiteType } from "@/lib/clients";
 import {
   formatMoneyLineLoc,
   formatVolumeLine,
@@ -77,11 +77,8 @@ export default async function ObektyPage({
       actorId,
     }),
     db.client.findMany({
-      where: caps.canSeeAllClients
-        ? {}
-        : actorId
-          ? { managerId: actorId }
-          : { managerId: "__none__" },
+      // Q1 — то же правило видимости, что у «Клиентов».
+      where: clientVisibleWhere({ canSeeAllClients: caps.canSeeAllClients, actorId }),
       orderBy: { name: "asc" },
       take: 200,
       select: { id: true, name: true },

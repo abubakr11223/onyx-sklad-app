@@ -16,6 +16,7 @@ const ru = {
   ariaPeriod: "Период",
   ariaSort: "Сортировка",
   periods: {
+    today: "Сегодня",
     month: "Этот месяц",
     "prev-month": "Прошлый месяц",
     quarter: "Квартал",
@@ -24,6 +25,7 @@ const ru = {
   },
   // U2-C — короткие подписи сегмента периода (телефон: 5 сегментов в ряд).
   periodsShort: {
+    today: "Сегодня",
     month: "Месяц",
     "prev-month": "Прошлый",
     quarter: "Квартал",
@@ -60,6 +62,8 @@ const ru = {
   inactive: "неактивен",
   colCollectedUzs: "Собрано, сум",
   colCollectedUsd: "Собрано, $",
+  // Q1 — под отрицательным «Собрано»: возвраты периода больше оплат периода.
+  collectedNegative: "возвратов больше, чем оплат",
   colClientDebt: "Долг клиентов",
 
   // ИИ-поиск.
@@ -129,6 +133,7 @@ const uz: typeof ru = {
   ariaPeriod: "Davr",
   ariaSort: "Saralash",
   periods: {
+    today: "Bugun",
     month: "Shu oy",
     "prev-month": "O‘tgan oy",
     quarter: "Chorak",
@@ -136,6 +141,7 @@ const uz: typeof ru = {
     all: "Butun davr",
   },
   periodsShort: {
+    today: "Bugun",
     month: "Shu oy",
     "prev-month": "O‘tgan",
     quarter: "Chorak",
@@ -170,6 +176,7 @@ const uz: typeof ru = {
   inactive: "faol emas",
   colCollectedUzs: "Yig‘ildi, so‘m",
   colCollectedUsd: "Yig‘ildi, $",
+  collectedNegative: "qaytarish to‘lovdan ko‘p",
   colClientDebt: "Mijozlar qarzi",
 
   aiTitle: "SI qidiruv: nima qidirishadi",

@@ -7,7 +7,7 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { getCapabilities, currentActorId } from "@/lib/session";
 import { findByCode } from "@/lib/stone-code";
-import { clientListScope } from "@/lib/clients";
+import { clientVisibleWhere } from "@/lib/clients";
 import {
   COLLECTION_COMMENT_MAX,
   COLLECTION_TITLE_MAX,
@@ -63,7 +63,7 @@ export default async function AddToCollectionPage({
     }),
     listCollections(db, { caps, actorId, onlyOpen: true, take: 50 }),
     db.client.findMany({
-      where: clientListScope({ canSeeAllClients: caps.canSeeAllClients, actorId }),
+      where: clientVisibleWhere({ canSeeAllClients: caps.canSeeAllClients, actorId }),
       orderBy: [{ name: "asc" }],
       take: 500,
       select: { id: true, name: true, phone: true },

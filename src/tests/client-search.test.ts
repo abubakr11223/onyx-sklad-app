@@ -11,6 +11,12 @@ import {
   normalizeClientSearchQuery,
   searchClients,
 } from "@/lib/client-search";
+import { clientVisibleWhere } from "@/lib/clients";
+
+// Q1 — скоуп менеджера = clientVisibleWhere (в AND), OR поиска — сверху.
+const mgrScope = (actorId: string) => ({
+  AND: [clientVisibleWhere({ canSeeAllClients: false, actorId })],
+});
 
 describe("normalizeClientSearchQuery", () => {
   it("trim + collapse internal spaces", () => {
@@ -76,13 +82,13 @@ describe("clientSearchWhere — directory scope + same OR", () => {
     expect(where.OR).toEqual(clientSearchOrFilters("Тим"));
   });
 
-  it("manager: managerId = actor, same OR (name not phone-only)", () => {
+  it("manager: visibility scope in AND, same OR (name not phone-only)", () => {
     const where = clientSearchWhere({
       q: "Тимур",
       canSeeAllClients: false,
       actorId: "mgr-9",
     });
-    expect(where.managerId).toBe("mgr-9");
+    expect(where.AND).toEqual(mgrScope("mgr-9").AND);
     expect(where.OR).toEqual(clientSearchOrFilters("Тимур"));
     // Name branch present — not phone-only.
     expect(
@@ -105,7 +111,7 @@ describe("clientSearchWhere — directory scope + same OR", () => {
 describe("searchClients — both call sites same OR; sale attachAnyExisting", () => {
   it("directory-style (scoped only): uses clientSearchWhere OR", async () => {
     type FindManyArgs = {
-      where: { managerId?: string; OR?: unknown };
+      where: { managerId?: string; AND?: unknown; OR?: unknown };
       take: number;
     };
     const findMany = vi.fn(
@@ -134,7 +140,7 @@ describe("searchClients — both call sites same OR; sale attachAnyExisting", ()
     expect(hits[0]!.name).toBe("Тимур Каримов");
     expect(findMany).toHaveBeenCalledTimes(1);
     const arg = findMany.mock.calls[0][0];
-    expect(arg.where.managerId).toBe("mgr-1");
+    expect(arg.where.AND).toEqual(mgrScope("mgr-1").AND);
     expect(arg.where.OR).toEqual(clientSearchOrFilters("тим"));
     expect(arg.take).toBeLessThanOrEqual(CLIENT_SEARCH_MAX_TAKE);
   });
@@ -166,15 +172,16 @@ describe("searchClients — both call sites same OR; sale attachAnyExisting", ()
     expect(hits.map((h) => h.id)).toEqual(["owner-client"]);
     expect(findMany).toHaveBeenCalledTimes(2);
     const scoped = findMany.mock.calls[0]![0] as unknown as {
-      where: { managerId?: string; OR?: unknown };
+      where: { managerId?: string; AND?: unknown; OR?: unknown };
     };
     const global = findMany.mock.calls[1]![0] as unknown as {
-      where: { managerId?: string; OR?: unknown };
+      where: { managerId?: string; AND?: unknown; OR?: unknown };
     };
-    expect(scoped.where.managerId).toBe("mgr-other");
+    expect(scoped.where.AND).toEqual(mgrScope("mgr-other").AND);
     expect(scoped.where.OR).toEqual(clientSearchOrFilters("Тимур"));
-    // Global: same OR, no managerId
+    // Global: same OR, no manager scope
     expect(global.where.managerId).toBeUndefined();
+    expect(global.where.AND).toBeUndefined();
     expect(global.where.OR).toEqual(clientSearchOrFilters("Тимур"));
   });
 

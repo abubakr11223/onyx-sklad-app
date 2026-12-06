@@ -6,7 +6,7 @@
 
 import { netDecStr } from "./sale-net";
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { clientListScope, type MoneyCurrency } from "@/lib/clients";
+import { clientVisibleWhere, type MoneyCurrency } from "@/lib/clients";
 import { todayTashkentISO } from "@/lib/datetime";
 import type { Locale } from "@/lib/i18n/locale";
 import svodka from "@/i18n/svodka";
@@ -16,9 +16,11 @@ type Dec = { toString(): string } | null | undefined;
 
 // ───────────────────────── Период ─────────────────────────
 
-export type RatingPeriodKey = "month" | "prev-month" | "quarter" | "year" | "all";
+export type RatingPeriodKey = "today" | "month" | "prev-month" | "quarter" | "year" | "all";
 
 export const RATING_PERIODS: ReadonlyArray<{ key: RatingPeriodKey; label: string }> = [
+  // Q1 — «Сегодня» первым: деньги за день (по умолчанию по-прежнему месяц).
+  { key: "today", label: "Сегодня" },
   { key: "month", label: "Этот месяц" },
   { key: "prev-month", label: "Прошлый месяц" },
   { key: "quarter", label: "Квартал" },
@@ -69,7 +71,7 @@ function dayBeforeISO(iso: string): string {
 
 /**
  * Быстрые периоды по ташкентскому календарю (UTC+5, без DST):
- * месяц / прошлый месяц / текущий квартал / текущий год / всё время.
+ * сегодня / месяц / прошлый месяц / текущий квартал / текущий год / всё время.
  */
 export function resolveRatingPeriod(
   key: RatingPeriodKey,
@@ -78,10 +80,16 @@ export function resolveRatingPeriod(
   if (key === "all") {
     return { key, from: null, toExclusive: null, fromISO: null, toISO: null };
   }
-  const [y, m] = todayTashkentISO(now).split("-").map(Number);
+  const todayISO = todayTashkentISO(now);
+  const [y, m] = todayISO.split("-").map(Number);
   let startISO: string;
   let endExclISO: string;
-  if (key === "month") {
+  if (key === "today") {
+    startISO = todayISO;
+    const next = new Date(`${todayISO}T00:00:00.000Z`);
+    next.setUTCDate(next.getUTCDate() + 1);
+    endExclISO = next.toISOString().slice(0, 10);
+  } else if (key === "month") {
     startISO = monthStartISO(y, m);
     endExclISO = monthStartISO(y, m + 1);
   } else if (key === "prev-month") {
@@ -290,8 +298,8 @@ export function buildClientRating(args: {
 
 /**
  * DB: рейтинг клиентов за период.
- * Скоуп — тот же, что в «Клиентах» (`clientListScope`): владелец — все,
- * менеджер — только клиенты с Client.managerId = он. Продажи без карточки
+ * Скоуп — тот же, что в «Клиентах» (`clientVisibleWhere`): владелец — все,
+ * менеджер — свои карточки и клиенты, с которыми он работал. Продажи без карточки
  * клиента (legacy) в рейтинг не входят.
  */
 export async function loadClientRating(
@@ -304,7 +312,7 @@ export async function loadClientRating(
     actorId: string | null;
   },
 ): Promise<ClientRatingRow[]> {
-  const scope = clientListScope({
+  const scope = clientVisibleWhere({
     canSeeAllClients: args.canSeeAllClients,
     actorId: args.actorId,
   });
@@ -313,7 +321,7 @@ export async function loadClientRating(
     returnedAt: null,
     clientId: { not: null },
     ...(range ? { soldAt: range } : {}),
-    ...(scope.managerId ? { client: { managerId: scope.managerId } } : {}),
+    ...(Object.keys(scope).length > 0 ? { client: scope } : {}),
   };
   const grouped = await db.saleRecord.groupBy({
     by: ["clientId", "currency"],

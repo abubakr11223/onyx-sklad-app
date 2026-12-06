@@ -2,6 +2,7 @@
 // Scope mirrors reservationListScope (owner all / manager own).
 // Money totals NEVER mix UZS and USD (TZ «Правки модели» §5 / CONTRACT).
 
+import type { Prisma } from "@prisma/client";
 import type { Locale } from "@/lib/i18n/locale";
 import salesLabels from "@/i18n/sales-labels";
 
@@ -57,6 +58,36 @@ export function clientListScope(args: {
   if (args.canSeeAllClients) return {};
   if (args.actorId) return { managerId: args.actorId };
   return { managerId: "__no_actor__" };
+}
+
+/**
+ * Q1 — ОДНО правило «какого клиента видит менеджер» (список «Клиенты», поиск
+ * в справочнике, карточка /klienty/[id], рейтинг «Сводки», выбор клиента
+ * подборки). Владелец (canSeeAllClients) — всех. Менеджер — карточки, которые
+ * он завёл, И клиентов, с которыми он работал: его продажа, бронь, образец,
+ * объект или подборка. Раньше справочник смотрел только на автора карточки:
+ * после продажи клиенту владельца «Клиенты» оставались пустыми, а ссылки на
+ * этого клиента из своих же продаж/образцов давали 404.
+ *
+ * Возвращает Prisma `ClientWhereInput` — класть в AND (у него свой OR).
+ */
+export function clientVisibleWhere(args: {
+  canSeeAllClients: boolean;
+  actorId: string | null;
+}): Prisma.ClientWhereInput {
+  if (args.canSeeAllClients) return {};
+  if (!args.actorId) return { managerId: "__no_actor__" };
+  const mine = { some: { managerId: args.actorId } };
+  return {
+    OR: [
+      { managerId: args.actorId },
+      { sales: mine },
+      { reservations: mine },
+      { samples: mine },
+      { sites: mine },
+      { collections: mine },
+    ],
+  };
 }
 
 /** Same scope rules for Site (manager who created the site). */

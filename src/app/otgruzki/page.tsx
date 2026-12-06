@@ -158,8 +158,8 @@ export default async function OtgruzkiPage({
   });
   const items = page.items;
 
-  // «На сегодня»: сколько ещё задач к отгрузке на другие дни / без даты
-  // (те же фильтры, без «сегодня»). Тем же where-хелпером, что и список.
+  // «На сегодня» (сегодня, просрочено и без даты): сколько ещё задач на
+  // будущие дни (те же фильтры, без «сегодня»). Тем же where-хелпером.
   const otherDays = todayOn
     ? (await db.shipment.count({
         where: shipmentsListWhere({

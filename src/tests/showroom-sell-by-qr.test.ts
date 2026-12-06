@@ -135,7 +135,12 @@ describe("карточка /k/<код> камня на витрине — кно
     }
   });
   it("плита НЕ на витрине — прежняя продажа через /prodazha", () => {
-    const f = showroomSlab({ unitStatus: "AVAILABLE", inShowroom: false });
+    // Свободная плита: loadCardFacts даёт free = 1 плита (AVAILABLE, не «проверить»).
+    const f = showroomSlab({
+      unitStatus: "AVAILABLE",
+      inShowroom: false,
+      free: { slabs: 1, areaM2: 5.3 },
+    });
     const view = buildCardView(f, "staff", capabilitiesFor("MANAGER", OPTS));
     if (view.viewer !== "staff") throw new Error();
     expect(view.actions.sellHref).toBe("/prodazha?slab=s9");

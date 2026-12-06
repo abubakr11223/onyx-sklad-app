@@ -242,10 +242,15 @@ export function staffActionsFor(f: CardFacts, caps: CardCaps): StaffActions {
         : (f.ids.batchId ?? f.staff?.showroomBatchId ?? null);
     if (pick) showroom = `/shourum?batch=${encodeURIComponent(pick)}`;
   }
+  // Q1 — «Продать» / «Забронировать» только когда есть свободное: проданная
+  // плита или партия с нулевым свободным остатком их не предлагает. Свободное —
+  // те же facts.free / freePieces (общие помощники остатка, min-stock.ts),
+  // что и «В наличии» (availabilityOf). Единица на витрине продаётся из шоу-рума.
+  const hasFree = availabilityOf(f) === "IN_STOCK";
   return {
-    sellHref: caps.canSell ? sell : null,
+    sellHref: caps.canSell && (hasFree || onShowroom) ? sell : null,
     sellFromShowroom: caps.canSell && onShowroom,
-    reserveHref: caps.canReserve ? `/bron?catalogQ=${byName}` : null,
+    reserveHref: caps.canReserve && hasFree ? `/bron?catalogQ=${byName}` : null,
     showroomHref: caps.canSendToShowroom && showroom ? showroom : null,
     fullCardHref: `/kamen/${f.stoneTypeId}`,
     reservationsHref: caps.canReserve ? "/bron" : null,

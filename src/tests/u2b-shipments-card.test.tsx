@@ -131,8 +131,8 @@ describe("словарь «Отгрузок» (U2-B)", () => {
   });
 
   it("строка «ещё на другие дни» и подписи без «→»", () => {
-    expect(otgruzki.ru.otherDays(1)).toBe("Ещё 1 задача на другие дни или без даты.");
-    expect(otgruzki.ru.otherDays(5)).toBe("Ещё 5 задач на другие дни или без даты.");
+    expect(otgruzki.ru.otherDays(1)).toBe("Ещё 1 задача на другие дни.");
+    expect(otgruzki.ru.otherDays(5)).toBe("Ещё 5 задач на другие дни.");
     expect(otgruzki.uz.otherDays(2)).toContain("2 ta");
     expect(otgruzki.ru.waybill).toBe("Накладная");
     expect(otgruzki.uz.waybill).not.toContain("→");
