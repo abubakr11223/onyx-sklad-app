@@ -16,6 +16,8 @@ import { roleHubs } from "@/components/nav-items";
 import { ListRow, ListSection, RowIcon } from "@/components/ui/List";
 import PageHeader from "@/components/ui/PageHeader";
 import EmptyState from "@/components/ui/EmptyState";
+import Link from "next/link";
+import { buttonClass } from "@/components/ui/Button";
 import NoAccess from "@/components/NoAccess";
 import { getLocale } from "@/lib/i18n/server";
 import hubsDict from "@/i18n/hubs";
@@ -68,10 +70,27 @@ export default async function HubPage({ params }: Props) {
     : [];
   const m = home[locale];
   const t = hubsDict[locale];
+  // F2-C — главное действие центра (как «Новая продажа» на «Сегодня»):
+  // одна большая кнопка, только если раздел есть у роли.
+  const has = (href: string) => hub.sections.some((s) => s.href === href);
+  const mainAction =
+    key === "priemka" && has("/priemka")
+      ? { href: "/priemka", label: m.acceptBatch }
+      : key === "prodazhi" && has("/prodazha")
+        ? { href: "/prodazha", label: m.newSale }
+        : null;
 
   return (
     <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
       <PageHeader title={hub.title} />
+
+      {mainAction && (
+        <div className="mb-8">
+          <Link href={mainAction.href} className={buttonClass("primary", "lg", "w-full")}>
+            {mainAction.label}
+          </Link>
+        </div>
+      )}
 
       {tasks.length > 0 && (
         <ListSection id="hub-tasks" title={hubsDict[locale].hubs.today.title}>
@@ -85,6 +104,7 @@ export default async function HubPage({ params }: Props) {
                 media={Icon ? <RowIcon><Icon /></RowIcon> : undefined}
                 title={task.key === "reservationsExpiring" && homeRoleOf(caps) === "manager" ? m.myReservationsExpiring : m.task[task.key]}
                 after={<span className="font-semibold text-ink">{task.count}</span>}
+                subtitle={task.key === "reservationsExpiring" ? m.reservationsHint : undefined}
               />
             );
           })}

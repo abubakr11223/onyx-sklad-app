@@ -11,11 +11,10 @@ import type { Locale } from "@/lib/i18n/locale";
 import priemka from "@/i18n/priemka";
 import common from "@/i18n/common";
 import CollapsibleList from "@/components/ui/CollapsibleList";
-import Card from "@/components/ui/Card";
+import { ListRow, ListSection, sectionTitleClass } from "@/components/ui/List";
 import EmptyState from "@/components/ui/EmptyState";
-import Badge from "@/components/ui/Badge";
+import { SearchInput } from "@/app/_components/ios-form";
 import Button, { buttonClass } from "@/components/ui/Button";
-import Field from "@/components/ui/Field";
 
 export type BatchListItem = {
   id: string;
@@ -101,6 +100,17 @@ function BatchPatterns({
 
 const m2Fmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
 
+/** Количество партии: «12 плит / 60 м²». */
+function qtyText(b: BatchListItem, locale: Locale): string {
+  const c = common[locale];
+  return [
+    b.slabsTotal !== null && c.slabs(b.slabsTotal),
+    b.areaTotalM2 !== null && `${m2Fmt.format(b.areaTotalM2)} ${c.m2}`,
+  ]
+    .filter(Boolean)
+    .join(" / ");
+}
+
 export default function BatchList({
   batches,
   q,
@@ -113,133 +123,106 @@ export default function BatchList({
   const m = priemka[locale];
   const c = common[locale];
   return (
-    <Card>
-      <form method="get" action="/priemka" className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-end">
+    <>
+      {/* F2-C — поиск iOS: поле с лупой, «Найти» и «Сброс» рядом. */}
+      <form method="get" action="/priemka" role="search" className="mb-6 flex items-center gap-1">
         <input type="hidden" name="list" value="1" />
-        <div className="min-w-0 flex-1">
-          <Field
-            id="q"
-            name="q"
-            label={c.search}
-            defaultValue={q}
-            placeholder={m.searchPlaceholder}
-          />
-        </div>
-        <div className="flex gap-2">
-          <Button type="submit" variant="secondary">
-            {m.find}
-          </Button>
-          {q ? (
-            <Link href="/priemka?list=1" className={buttonClass("ghost", "md")}>
-              {m.resetShort}
-            </Link>
-          ) : null}
-        </div>
+        <SearchInput id="q" name="q" label={c.search} defaultValue={q} placeholder={m.searchPlaceholder} />
+        <Button type="submit" variant="ghost" className="px-3">
+          {m.find}
+        </Button>
+        {q ? (
+          <Link href="/priemka?list=1" className={buttonClass("ghost", "md", "px-3")}>
+            {m.resetShort}
+          </Link>
+        ) : null}
       </form>
 
-      <div className="mb-3">
-        <Badge variant="neutral">{m.inList(batches.length)}</Badge>
-      </div>
       {batches.length === 0 ? (
-        <EmptyState
-          bare
-          title={q ? m.nothingFound : m.noBatches}
-        />
+        <EmptyState title={q ? m.nothingFound : m.noBatches} />
       ) : (
         <>
-          {/* ≥768px — плотная таблица (ТЗ №20 §8); телефон — карточки (§9). */}
-          <div className="onyx-table-wrap hidden lg:block">
-            <table className="onyx-table">
-              <thead>
-                <tr>
-                  <th className="py-2 pl-3 pr-2">{m.colStone}</th>
-                  <th className="py-2 pr-2">{m.colDate}</th>
-                  <th className="py-2 pr-2 text-right">{m.colQty}</th>
-                  <th className="py-2 pr-2">{m.colGabarit}</th>
-                  <th className="py-2 pr-2">{m.colPatterns}</th>
-                  <th className="py-2 pr-3" />
-                </tr>
-              </thead>
-              <tbody>
-                {batches.map((b) => {
-                  const qty = [
-                    b.slabsTotal !== null && c.slabs(b.slabsTotal),
-                    b.areaTotalM2 !== null && `${m2Fmt.format(b.areaTotalM2)} ${c.m2}`,
-                  ]
-                    .filter(Boolean)
-                    .join(" / ");
-                  const gab = formatGabarit(b.lengthMm, b.widthMm, b.thicknessMm, locale);
-                  return (
-                    <tr key={b.id} className="align-top">
-                      <td className="py-2 pl-3 pr-2">
-                        <p className="font-medium text-ink">{b.stoneName}</p>
-                        {b.supplierNote && (
-                          <p className="max-w-xs truncate text-xs text-ink-2">{b.supplierNote}</p>
-                        )}
-                      </td>
-                      <td className="py-2 pr-2 text-ink-2">{formatTashkentDate(b.arrivedAt)}</td>
-                      <td className="tnum whitespace-nowrap py-2 pr-2 text-right">{qty || "—"}</td>
-                      <td className="py-2 pr-2 font-mono">{gab}</td>
-                      <td className="py-2 pr-2">
-                        {b.patterns.length > 0 ? <BatchPatterns patterns={b.patterns} locale={locale} /> : "—"}
-                      </td>
-                      <td className="py-2 pr-3 text-right">
-                        <Link
-                          href={`/priemka/edit/${b.id}`}
-                          className="text-sm text-honey-ink hover:underline"
-                        >
-                          {m.edit}
-                        </Link>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        <ul className="flex flex-col gap-3 lg:hidden">
-          {batches.map((b) => {
-            const qty = [
-              b.slabsTotal !== null && c.slabs(b.slabsTotal),
-              b.areaTotalM2 !== null &&
-                `${m2Fmt.format(b.areaTotalM2)} ${c.m2}`,
-            ]
-              .filter(Boolean)
-              .join(" / ");
-            const gab = formatGabarit(b.lengthMm, b.widthMm, b.thicknessMm, locale);
-            return (
-              <li
-                key={b.id}
-                className="flex flex-col gap-2 rounded-card border border-line bg-marble p-3"
-              >
-                <div className="min-w-0">
-                  <p className="font-semibold text-ink">{b.stoneName}</p>
-                  <p className="mt-0.5 text-sm text-ink-2">
-                    {formatTashkentDate(b.arrivedAt)}
-                    {qty ? ` · ${qty}` : ""}
-                    {gab !== "—" ? <span className="font-mono">{` · ${gab}`}</span> : ""}
-                  </p>
-                  {b.patterns.length > 0 && (
-                    <BatchPatterns patterns={b.patterns} className="mt-1" locale={locale} />
-                  )}
-                  {b.supplierNote && (
-                    <p className="mt-0.5 truncate text-xs text-ink-2">
-                      {b.supplierNote}
-                    </p>
-                  )}
-                </div>
-                <Link
+          {/* ≥1280px — плотная таблица (ТЗ №20 §8); уже — список iOS. */}
+          <section aria-label={m.inList(batches.length)} className="hidden xl:block">
+            <p className={sectionTitleClass}>{m.inList(batches.length)}</p>
+            <div className="onyx-table-wrap">
+              <table className="onyx-table">
+                <thead>
+                  <tr>
+                    <th className="py-2 pl-3 pr-2">{m.colStone}</th>
+                    <th className="py-2 pr-2">{m.colDate}</th>
+                    <th className="py-2 pr-2 text-right">{m.colQty}</th>
+                    <th className="py-2 pr-2">{m.colGabarit}</th>
+                    <th className="py-2 pr-2">{m.colPatterns}</th>
+                    <th className="py-2 pr-3" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {batches.map((b) => {
+                    const qty = qtyText(b, locale);
+                    const gab = formatGabarit(b.lengthMm, b.widthMm, b.thicknessMm, locale);
+                    return (
+                      <tr key={b.id} className="align-top">
+                        <td className="py-2 pl-3 pr-2">
+                          <p className="font-medium text-ink">{b.stoneName}</p>
+                          {b.supplierNote && (
+                            <p className="max-w-xs truncate text-xs text-ink-2">{b.supplierNote}</p>
+                          )}
+                        </td>
+                        <td className="py-2 pr-2 text-ink-2">{formatTashkentDate(b.arrivedAt)}</td>
+                        <td className="tnum whitespace-nowrap py-2 pr-2 text-right">{qty || "—"}</td>
+                        <td className="py-2 pr-2 font-mono">{gab}</td>
+                        <td className="py-2 pr-2">
+                          {b.patterns.length > 0 ? <BatchPatterns patterns={b.patterns} locale={locale} /> : "—"}
+                        </td>
+                        <td className="py-2 pr-3 text-right">
+                          <Link
+                            href={`/priemka/edit/${b.id}`}
+                            className={buttonClass("ghost", "sm", "px-2")}
+                          >
+                            {m.edit}
+                          </Link>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* Телефон и планшет — строки списка: вся строка открывает правку. */}
+          <ListSection title={m.inList(batches.length)} className="xl:hidden">
+            {batches.map((b) => {
+              const qty = qtyText(b, locale);
+              const gab = formatGabarit(b.lengthMm, b.widthMm, b.thicknessMm, locale);
+              return (
+                <ListRow
+                  key={b.id}
                   href={`/priemka/edit/${b.id}`}
-                  className={buttonClass("secondary", "md", "w-full")}
-                >
-                  {m.edit}
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+                  title={<span className="font-semibold">{b.stoneName}</span>}
+                  after={<span className="text-[15px] text-ink-2">{formatTashkentDate(b.arrivedAt)}</span>}
+                  subtitle={
+                    <span className="flex flex-col gap-0.5">
+                      <span className="tnum">
+                        {qty}
+                        {gab !== "—" ? <span className="font-mono">{`${qty ? " · " : ""}${gab}`}</span> : null}
+                      </span>
+                      {b.patterns.map((p) => (
+                        <span key={p.id} className="tnum text-[13px]">
+                          {patternLine(p, locale)}
+                        </span>
+                      ))}
+                      {b.supplierNote && <span className="truncate text-[13px]">{b.supplierNote}</span>}
+                      <span className="sr-only">{m.edit}</span>
+                    </span>
+                  }
+                />
+              );
+            })}
+          </ListSection>
         </>
       )}
-    </Card>
+    </>
   );
 }

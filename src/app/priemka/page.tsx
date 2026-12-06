@@ -13,7 +13,7 @@ import IntakeForm from "./IntakeForm";
 import BatchList, { type BatchListItem } from "./BatchList";
 import Link from "next/link";
 import { buttonClass } from "@/components/ui/Button";
-import { ChevronDownIcon } from "@/components/ui/Icons";
+import PageHeader from "@/components/ui/PageHeader";
 import { formatArea2, thicknessToNumber } from "@/lib/dimensions";
 import { slabSizesFromJson } from "@/lib/slab-sizes";
 import { qrPrintHref } from "@/lib/qr";
@@ -178,19 +178,20 @@ export default async function PriemkaPage({
     })),
   }));
 
-  const linkClass =
-    "inline-flex min-h-11 items-center gap-1 text-sm font-medium text-honey-ink underline-offset-4 hover:underline desk:min-h-9";
+  // F2-C — второе действие страницы — кнопка-ссылка у большого заголовка.
+  const linkClass = buttonClass("ghost", "md", "-mx-3 px-3");
 
   if (listView) {
     return (
       <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:max-w-[1084px] xl:p-8">
-        <header className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-          <h1 className="text-display font-semibold text-ink">{m.listTitle}</h1>
-          <Link href="/priemka" className={linkClass}>
-            <ChevronDownIcon className="rotate-90" />
-            {m.newIntake}
-          </Link>
-        </header>
+        <PageHeader
+          title={m.listTitle}
+          actions={
+            <Link href="/priemka" className={linkClass}>
+              {m.newIntake}
+            </Link>
+          }
+        />
         {edited && (
           <Alert variant="success" title={m.updated} className="mb-6">
             {changeN ? m.changedFields(changeN) : null}
@@ -203,14 +204,14 @@ export default async function PriemkaPage({
 
   return (
     <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:max-w-[1084px] xl:p-8">
-      <header className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <h1 className="text-display font-semibold text-ink">
-          {m.title}
-        </h1>
-        <Link href="/priemka?list=1" className={linkClass}>
-          {m.listTitle}
-        </Link>
-      </header>
+      <PageHeader
+        title={m.title}
+        actions={
+          <Link href="/priemka?list=1" className={linkClass}>
+            {m.listTitle}
+          </Link>
+        }
+      />
 
       {ok && stone && (
         <Alert variant="success" title={m.accepted} className="mb-6">

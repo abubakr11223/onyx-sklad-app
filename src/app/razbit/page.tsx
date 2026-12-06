@@ -23,7 +23,8 @@ import {
 } from "@/lib/catalog-bounds";
 import NoAccess from "@/components/NoAccess";
 import Alert from "@/components/ui/Alert";
-import Field from "@/components/ui/Field";
+import PageHeader from "@/components/ui/PageHeader";
+import { SearchInput } from "@/app/_components/ios-form";
 import Button from "@/components/ui/Button";
 import BreakForm, { type BatchOption, type SlabOption } from "./BreakForm";
 import { formatArea2, thicknessToNumber } from "@/lib/dimensions";
@@ -253,9 +254,7 @@ export default async function RazbitPage({
 
   return (
     <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:max-w-[1104px] xl:p-8">
-      <header className="mb-4">
-        <h1 className="text-display font-semibold text-ink">{m.title}</h1>
-      </header>
+      <PageHeader title={m.title} />
 
       <BreakForm
         // Новый бой — новая форма (и новый mutationId): ?r= меняется на каждый успех.
@@ -295,21 +294,9 @@ export default async function RazbitPage({
 
       {/* Catalog bound: name filter + explicit cap notice (picker, never silent). */}
       {showSearch && (
-      <form
-        method="get"
-        action="/razbit"
-        className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-end"
-      >
-        <div className="min-w-0 flex-1">
-          <Field
-            id="q"
-            name="q"
-            label={m.searchLabel}
-            defaultValue={q}
-            placeholder={m.searchPlaceholder}
-          />
-        </div>
-        <Button type="submit" variant="secondary">
+      <form method="get" action="/razbit" role="search" className="mb-4 flex items-center gap-1">
+        <SearchInput id="q" name="q" label={m.searchLabel} defaultValue={q} placeholder={m.searchPlaceholder} />
+        <Button type="submit" variant="ghost" className="px-3">
           {m.find}
         </Button>
       </form>

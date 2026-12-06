@@ -21,6 +21,9 @@ import { unlinkTelegram } from "@/app/accounts/actions";
 import { getCapabilities, getCurrentUser } from "@/lib/session";
 import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
+import PageHeader from "@/components/ui/PageHeader";
+import { ListRow, ListSection } from "@/components/ui/List";
+import { buttonClass } from "@/components/ui/Button";
 import Badge, { type BadgeVariant } from "@/components/ui/Badge";
 import Alert from "@/components/ui/Alert";
 import SubmitButton from "@/components/ui/SubmitButton";
@@ -133,7 +136,7 @@ export default async function FotozaprosPage({
   const m = fotozapros[locale];
   if (!caps.canViewPhotoTasks) {
     return (
-      <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
+      <main className="max-w-[1200px] p-4 pb-12 md:p-6 xl:p-8">
         <NoAccess />
       </main>
     );
@@ -262,15 +265,11 @@ export default async function FotozaprosPage({
   );
 
   return (
-    <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
-      <header className="mb-6">
-        <h1 className="text-display font-semibold text-ink">
-          {canManageRequests ? m.titleManage : m.titleTasks}
-        </h1>
-        <p className="mt-1 text-sm text-ink-2">
-          {canManageRequests ? m.introManage : m.introTasks}
-        </p>
-      </header>
+    <main className="max-w-[1200px] p-4 pb-12 md:p-6 xl:p-8">
+      <PageHeader
+        title={canManageRequests ? m.titleManage : m.titleTasks}
+        subtitle={canManageRequests ? m.introManage : m.introTasks}
+      />
 
       {sp.closed === "ok" && (
         <Alert variant="success" className="mb-4">
@@ -304,25 +303,19 @@ export default async function FotozaprosPage({
       )}
 
       {canManageRequests && (
-        <Card className="mb-6">
-          <h2 className="text-base font-semibold text-ink">
-            {m.workersTitle}
-          </h2>
-          <p className="mt-1 text-sm text-ink-2">
-            {m.workersIntro}
-          </p>
+        <div className="mb-6 max-w-[760px]">
           {sp.tgUnlink === "ok" && (
-            <Alert variant="success" className="mt-3">
+            <Alert variant="success" className="mb-3">
               {m.tgUnlinked}
             </Alert>
           )}
           {sp.tgErr && (
-            <Alert variant="danger" className="mt-3">
+            <Alert variant="danger" className="mb-3">
               {m.tgUnlinkFailed(sp.tgErr)}
             </Alert>
           )}
           {realLinked.length === 0 ? (
-            <Alert variant="danger" className="mt-3">
+            <Alert variant="danger" className="mb-3">
               {m.noWorkersBefore}{" "}
               <Link href="/accounts" className="font-semibold underline">
                 {m.noWorkersLink}
@@ -330,7 +323,17 @@ export default async function FotozaprosPage({
               {m.noWorkersAfter}
             </Alert>
           ) : null}
-          <ul className="mt-3 space-y-2">
+          <ListSection
+            as="div"
+            className="mb-0"
+            title={m.workersTitle}
+            footer={
+              <>
+                {m.workersIntro}
+                {unlinkedActive.length > 0 && <span className="mt-1 block">{m.linkHint}</span>}
+              </>
+            }
+          >
             {warehouseUsers.map((u) => {
               const demo = isDemoWarehouseAccount(u);
               const linked = Boolean(u.telegramId);
@@ -339,12 +342,10 @@ export default async function FotozaprosPage({
                 ownerTelegramIds,
               );
               return (
-                <li
+                <ListRow
                   key={u.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-field border border-line bg-ink/[0.02] px-3 py-2 text-sm"
-                >
-                  <div className="min-w-0">
-                    <span className="font-medium text-ink">
+                  title={
+                    <span className="text-ink">
                       {u.name}
                       {demo && (
                         <span className="ml-1.5 font-semibold text-warning">
@@ -355,7 +356,9 @@ export default async function FotozaprosPage({
                         <span className="ml-1.5 text-ink-2">{m.inactive}</span>
                       )}
                     </span>
-                    <p className="tnum text-ink-2">
+                  }
+                  subtitle={
+                    <span className="tnum">
                       {linked ? (
                         <>
                           TG: {u.telegramId}
@@ -373,21 +376,23 @@ export default async function FotozaprosPage({
                       ) : (
                         <span className="text-warning">{m.tgNotLinked}</span>
                       )}
-                    </p>
-                  </div>
-                  {isOwner && linked && u.isActive && (
-                    <form action={unlinkTelegram}>
-                      <input type="hidden" name="userId" value={u.id} />
-                      <input type="hidden" name="next" value="/fotozapros" />
-                      <SubmitButton variant="danger" size="sm">
-                        {m.unlink}
-                      </SubmitButton>
-                    </form>
-                  )}
-                </li>
+                    </span>
+                  }
+                  after={
+                    isOwner && linked && u.isActive ? (
+                      <form action={unlinkTelegram}>
+                        <input type="hidden" name="userId" value={u.id} />
+                        <input type="hidden" name="next" value="/fotozapros" />
+                        <SubmitButton variant="danger" size="sm">
+                          {m.unlink}
+                        </SubmitButton>
+                      </form>
+                    ) : undefined
+                  }
+                />
               );
             })}
-          </ul>
+          </ListSection>
           {(demoLinked.length > 0 || ownerChatOnWarehouse.length > 0) && (
             <Alert variant="danger" className="mt-3">
               {ownerChatOnWarehouse.length > 0 ? (
@@ -397,12 +402,7 @@ export default async function FotozaprosPage({
               )}
             </Alert>
           )}
-          {unlinkedActive.length > 0 && (
-            <p className="mt-2 text-xs text-ink-2">
-              {m.linkHint}
-            </p>
-          )}
-        </Card>
+        </div>
       )}
 
       {requests.length === 0 ? (
@@ -412,7 +412,7 @@ export default async function FotozaprosPage({
           {canManageRequests ? m.emptyManageBody : undefined}
         </EmptyState>
       ) : (
-        <ul className="space-y-3">
+        <ul className="grid gap-4 xl:grid-cols-2 xl:items-start">
           {requests.map((r) => {
             const stoneName = r.batch.stoneType?.name ?? m.stoneFallback;
             const loc = r.batchLocation
@@ -423,7 +423,7 @@ export default async function FotozaprosPage({
               <li key={r.id}>
                 <Card>
                   <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-                    <h3 className="text-base font-semibold text-ink">{stoneName}</h3>
+                    <h3 className="text-[17px] font-semibold text-ink">{stoneName}</h3>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {r.status === "PENDING" && canManageRequests && (
                         <Badge variant={DELIVERY_VARIANT[delivery]}>
@@ -435,7 +435,7 @@ export default async function FotozaprosPage({
                       </Badge>
                     </div>
                   </div>
-                  <p className="mt-1 text-sm text-ink-2">{loc}</p>
+                  <p className="mt-1 text-[15px] text-ink-2">{loc}</p>
                   {r.comment && (
                     <p className="mt-1 text-sm text-ink-2">
                       {m.commentLabel} {r.comment}
@@ -449,7 +449,7 @@ export default async function FotozaprosPage({
                   {/* W9-A: who was targeted in Telegram (by chatId → user).
                       W2-1: по строке на складчика — свёрнуто в сводку. */}
                   {canManageRequests && r.dispatches.length > 0 && (
-                    <div className="mt-2 rounded-field border border-line bg-paper px-3 py-2 text-sm">
+                    <div className="mt-3 rounded-field bg-ink/[0.04] px-3 py-2 text-sm">
                       <CollapsibleList
                         count={r.dispatches.length}
                         summary={dispatchSummary(r.dispatches, locale)}
@@ -496,7 +496,7 @@ export default async function FotozaprosPage({
                         <img
                           key={photo.id}
                           src={`/api/photo/${photo.id}`}
-                          className="h-20 w-20 rounded-field border border-line object-cover"
+                          className="size-20 rounded-field bg-stone-100 object-cover"
                           alt={m.photoAlt}
                           loading="lazy"
                         />
@@ -506,7 +506,7 @@ export default async function FotozaprosPage({
                   {canManageRequests && r.status === "PENDING" && (
                     <form action={closePhotoRequest} className="mt-3">
                       <input type="hidden" name="id" value={r.id} />
-                      <PendingSubmit className="rounded-field border border-line bg-ink/[0.03] px-3 py-1.5 text-sm font-semibold text-ink transition-colors duration-150 hover:bg-ink/[0.06] disabled:opacity-40">
+                      <PendingSubmit className={buttonClass("secondary", "md", "w-full sm:w-auto")}>
                         {m.closeRequest}
                       </PendingSubmit>
                     </form>
