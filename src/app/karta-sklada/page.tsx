@@ -11,7 +11,8 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { getCapabilities, getRealSessionUser } from "@/lib/session";
 import NoAccess from "@/components/NoAccess";
-import Card from "@/components/ui/Card";
+import PageHeader from "@/components/ui/PageHeader";
+import { Section } from "@/app/kamen/_ui/ios-blocks";
 import EmptyState from "@/components/ui/EmptyState";
 import Badge from "@/components/ui/Badge";
 import { buttonClass } from "@/components/ui/Button";
@@ -88,10 +89,10 @@ function StoneList({
   m2: string;
 }) {
   if (stones.length === 0) {
-    return <p className="text-xs text-ink-2">{m.empty}</p>;
+    return <p className="text-[15px] text-ink-2">{m.empty}</p>;
   }
   return (
-    <ul className="space-y-0.5">
+    <ul className="divide-y divide-line">
       {stones.map((s, i) => {
         const qty: string[] = [];
         if (s.slabsHere !== null) qty.push(m.slabsApprox(s.slabsHere));
@@ -100,11 +101,11 @@ function StoneList({
           <li key={s.stoneTypeId + "|" + i}>
             <Link
               href={"/kamen/" + s.stoneTypeId}
-              className="flex min-h-11 flex-wrap items-center gap-x-2 text-ink hover:text-gold-deep hover:underline"
+              className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 py-2 text-[17px] text-ink active:opacity-70 hover:text-honey-ink"
             >
               <span className="font-medium">{s.name}</span>
               {(s.pattern || s.size) && (
-                <span className="text-sm text-ink-2">
+                <span className="text-[15px] text-ink-2">
                   {s.pattern}
                   {s.pattern && s.size && " · "}
                   {s.size && <span className="tnum font-mono">{s.size}</span>}
@@ -129,7 +130,7 @@ export default async function KartaSkladaPage({
   const c = common[locale];
   if (!caps.canSeeExactRemainder) {
     return (
-      <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
+      <main className="mx-auto w-full max-w-[1200px] p-4 pb-12 md:p-6 xl:p-8">
         <NoAccess />
       </main>
     );
@@ -271,15 +272,12 @@ export default async function KartaSkladaPage({
     }));
 
   return (
-    <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
-      <header className="mb-6 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-display font-semibold text-ink">
-            {m.title}
-          </h1>
-        </div>
-        {/* ТЗ №6 / №17 §6 — режим редактирования: владелец или зав. складом. */}
-        {canEditMap &&
+    <main className="mx-auto w-full max-w-[1200px] p-4 pb-12 md:p-6 xl:p-8">
+      <PageHeader
+        title={m.title}
+        actions={
+          /* ТЗ №6 / №17 §6 — режим редактирования: владелец или зав. складом. */
+          canEditMap &&
           (editMode ? (
             <Link href="/karta-sklada" className={buttonClass("primary", "md")}>
               {m.done}
@@ -288,8 +286,9 @@ export default async function KartaSkladaPage({
             <Link href="/karta-sklada?edit=1" className={buttonClass("secondary", "md")}>
               {m.editMap}
             </Link>
-          ))}
-      </header>
+          ))
+        }
+      />
 
       {okMsg && (
         <Alert variant="success" className="mb-4">
@@ -304,9 +303,16 @@ export default async function KartaSkladaPage({
 
       {/* Режим редактирования: добавить новый блок. */}
       {editMode && (
-        <Card className="mb-6 border-honey">
-          <h2 className="mb-3 text-base font-semibold text-ink">{m.addBlockTitle}</h2>
-          <form action={addBlock} className="flex flex-wrap items-end gap-2">
+        <Section
+          title={m.addBlockTitle}
+          className="md:max-w-[760px]"
+          footer={
+            /* ТЗ №17 §3.1 — код блока только латиницей: подсказка совпадает
+               с текстом ошибки, чтобы не вводить в заблуждение. */
+            m.codeHint
+          }
+        >
+          <form action={addBlock} className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
             <input
               name="letter"
               placeholder={m.codePlaceholder}
@@ -321,16 +327,11 @@ export default async function KartaSkladaPage({
               aria-label={m.blockAreaAria}
               className={`${inputClass} sm:max-w-[12rem]`}
             />
-            <SubmitButton>
+            <SubmitButton className="w-full sm:w-auto">
               {m.addBlock}
             </SubmitButton>
           </form>
-          {/* ТЗ №17 §3.1 — код блока только латиницей: подсказка совпадает
-              с текстом ошибки, чтобы не вводить в заблуждение. */}
-          <p className="mt-2 text-xs text-ink-2">
-            {m.codeHint}
-          </p>
-        </Card>
+        </Section>
       )}
 
       {blocks.length === 0 ? (
@@ -371,14 +372,14 @@ export default async function KartaSkladaPage({
             return (
             <section
               key={blk.letter}
-              className="relative overflow-hidden rounded-card border border-line bg-marble p-5"
+              className="relative min-w-0 overflow-hidden rounded-card bg-marble p-4"
             >
               <div className="mb-2 flex items-baseline justify-between gap-2">
                 <div className="flex items-baseline gap-2">
-                  <span className="font-mono text-xl font-medium leading-none text-ink">
+                  <span className="font-mono text-[22px] font-semibold leading-none text-ink">
                     {blk.letter}
                   </span>
-                  <span className="text-xs font-semibold text-ink-2">
+                  <span className="text-[15px] text-ink-2">
                     {m.blockWord}
                   </span>
                 </div>
@@ -389,7 +390,7 @@ export default async function KartaSkladaPage({
 
               {/* Площадь + заметка (просмотр). */}
               {(blk.areaM2 !== null || blk.note) && (
-                <p className="mb-3 text-xs text-ink-2">
+                <p className="mb-3 text-[15px] text-ink-2">
                   {blk.areaM2 !== null && <>≈{m2Fmt.format(blk.areaM2)} {c.m2}</>}
                   {blk.areaM2 !== null && blk.note && " · "}
                   {blk.note}
@@ -398,9 +399,9 @@ export default async function KartaSkladaPage({
 
               {/* ── Режим редактирования: правки блока (все блоки, ТЗ №7 §4) ── */}
               {editMode && (
-                <div className="mb-3 flex flex-col gap-2 rounded-field border border-honey bg-travertine p-3">
+                <div className="mb-3 flex flex-col gap-2 rounded-field bg-honey-soft p-3">
                   {!blk.blockId && (
-                    <p className="text-xs text-ink-2">
+                    <p className="text-[13px] text-ink-2">
                       {m.fromIntake}
                     </p>
                   )}
@@ -442,13 +443,13 @@ export default async function KartaSkladaPage({
                       aria-label={m.noteAria}
                       className={inputClass}
                     />
-                    <label className="flex min-h-11 items-center gap-2 text-sm text-ink desk:min-h-0">
+                    <label className="flex min-h-11 items-center gap-2 text-[17px] text-ink desk:min-h-0 desk:text-[15px]">
                       <input
                         type="checkbox"
                         name="isFull"
                         value="1"
                         defaultChecked={blk.isFull}
-                        className="h-5 w-5 desk:h-4 desk:w-4"
+                        className="size-[22px] accent-[var(--color-honey)] desk:size-4"
                       />
                       {m.fullCheckbox}
                     </label>
@@ -471,7 +472,7 @@ export default async function KartaSkladaPage({
                       {m.deleteBlock}
                     </ConfirmSubmitButton>
                     {stonesInBlock > 0 && (
-                      <p className="text-xs text-ink-2">
+                      <p className="text-[13px] text-ink-2">
                         {m.blockHasStone}
                       </p>
                     )}
@@ -486,23 +487,23 @@ export default async function KartaSkladaPage({
                     адрес до уровня блока. Если бы такой камень не отображался
                     на карте, приёмка без ориентира была бы хуже блокировки. */}
                 {blk.noLandmark.length > 0 && (
-                  <div className="rounded-field border border-dashed border-line-strong bg-travertine p-3">
-                    <div className="mb-2 inline-flex items-center rounded-field bg-stone-100 px-2.5 py-1 text-sm font-medium text-ink-2">
+                  <div className="rounded-field bg-travertine px-3 py-2">
+                    <div className="mb-1 mt-1 inline-flex items-center rounded-full bg-stone-100 px-2.5 py-1 text-[15px] font-medium text-ink-2">
                       {m.noLandmark}
                     </div>
                     <StoneList stones={blk.noLandmark} m={m} m2={c.m2} />
                   </div>
                 )}
                 {blk.landmarks.length === 0 && blk.noLandmark.length === 0 && (
-                  <p className="text-xs text-ink-2">{m.noLandmarks}</p>
+                  <p className="text-[15px] text-ink-2">{m.noLandmarks}</p>
                 )}
                 {blk.landmarks.map((lm) => (
                   <div
                     key={lm.number}
-                    className="rounded-field border border-line bg-travertine p-3"
+                    className="rounded-field bg-travertine px-3 py-2"
                   >
-                    <div className="mb-2 flex items-center justify-between gap-2">
-                      <div className="inline-flex items-center gap-1.5 rounded-field border border-line bg-marble px-2.5 py-1 font-mono text-sm font-medium text-ink">
+                    <div className="mb-1 mt-1 flex items-center justify-between gap-2">
+                      <div className="inline-flex items-center gap-1.5 rounded-full bg-marble px-2.5 py-1 font-mono text-[15px] font-medium text-ink">
                         <FlagIcon className="h-4 w-4" />
                         <span>{lm.number}</span>
                       </div>
@@ -513,7 +514,7 @@ export default async function KartaSkladaPage({
                           <ConfirmSubmitButton
                             variant="ghost"
                             size="md"
-                            className="text-danger"
+                            className="text-carnelian"
                             disabled={lm.stones.length > 0}
                             message={m.removeLandmarkConfirm(lm.number, blk.letter)}
                             title={

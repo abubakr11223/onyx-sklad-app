@@ -13,8 +13,8 @@ import Badge from "@/components/ui/Badge";
 import { buttonClass } from "@/components/ui/Button";
 
 const rowClass =
-  "flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 rounded-field border border-line bg-marble px-3 py-2.5 " +
-  "transition-colors duration-150 hover:border-honey focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold";
+  "flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 text-[17px] " +
+  "transition-colors duration-150 active:bg-ink/[0.06] hover:bg-stone-100/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-gold";
 
 export default async function NeedsCheckList({ locale }: { locale: Locale }) {
   const m = poisk[locale];
@@ -26,29 +26,29 @@ export default async function NeedsCheckList({ locale }: { locale: Locale }) {
   const block = (title: string, shown: number, total: number, rows: React.ReactNode) =>
     total > 0 ? (
       <section className="mt-6" data-check-block>
-        <h2 className="text-base font-semibold text-ink">
-          {title} <span className="tnum font-normal text-ink-2">{total}</span>
+        <h2 className="px-4 pb-2 text-[15px] font-semibold text-ink-2">
+          {title} <span className="tnum font-normal">{total}</span>
         </h2>
-        <ul className="mt-2 space-y-2">{rows}</ul>
-        {total > shown && <p className="mt-2 text-sm text-ink-2">{k.firstN(shown, total)}</p>}
+        <ul className="divide-y divide-line overflow-hidden rounded-card bg-marble">{rows}</ul>
+        {total > shown && <p className="px-4 pt-2 text-[13px] text-ink-2">{k.firstN(shown, total)}</p>}
       </section>
     ) : null;
 
   return (
     <section id="check" className="scroll-mt-4">
-      <div className="flex flex-wrap items-start justify-between gap-2 rounded-card border border-line bg-marble p-4 shadow-[inset_3px_0_0_var(--color-amber)]">
+      <div className="flex flex-wrap items-start justify-between gap-2 rounded-card bg-marble p-4">
         <div className="min-w-0">
-          <p className="text-base font-semibold text-ink">
+          <p className="text-[17px] font-semibold text-ink">
             {k.title} <span className="tnum" data-testid="check-total">{counts.total}</span>
           </p>
-          <p className="mt-1 text-sm text-ink-2">{k.intro}</p>
+          <p className="mt-1 text-[15px] text-ink-2">{k.intro}</p>
         </div>
-        <Link href="/poisk" className={buttonClass("ghost", "sm")}>
+        <Link href="/poisk" className={buttonClass("ghost", "md")}>
           {k.allSearch}
         </Link>
       </div>
 
-      {counts.total === 0 && <p className="mt-4 text-ink-2">{k.empty}</p>}
+      {counts.total === 0 && <p className="mt-4 px-4 text-[17px] text-ink-2">{k.empty}</p>}
 
       {block(
         k.batches,

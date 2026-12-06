@@ -30,6 +30,10 @@ import LocaleSwitch from "@/components/public/LocaleSwitch";
 import ShareButtons from "@/components/public/ShareButtons";
 import StoneTile from "@/components/public/StoneTile";
 import { buttonClass } from "@/components/ui/Button";
+import EmptyState from "@/components/ui/EmptyState";
+import PhotoGrid from "@/components/ui/PhotoGrid";
+import { ListRow, ListSection } from "@/components/ui/List";
+import { DisclosureChevron, summaryClass } from "@/components/ui/Icons";
 import PendingSubmit from "@/app/_components/PendingSubmit";
 
 async function typeIdsByCodes(codes: string[]): Promise<string[]> {
@@ -91,10 +95,8 @@ export default async function PublicCollectionPage({
   const back = data.status === "notfound" ? "/katalog" : collectionPath(data.code);
 
   const top = (
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-      <p className="text-xs font-medium text-ink-2">
-        {t.collectionEyebrow}
-      </p>
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <p className="text-[15px] font-medium text-ink-2">{t.collectionEyebrow}</p>
       <LocaleSwitch locale={locale} back={back} t={t} />
     </div>
   );
@@ -102,20 +104,19 @@ export default async function PublicCollectionPage({
   if (data.status !== "open") {
     const notFound = data.status === "notfound";
     return (
-      <main lang={htmlLangOf(locale)} className="mx-auto max-w-2xl px-4 pb-12 pt-4 sm:p-8">
+      <main lang={htmlLangOf(locale)} className="mx-auto w-full max-w-[760px] px-4 pb-12 pt-4 md:p-6 xl:p-8">
         {top}
-        <div className="rounded-card border border-line bg-paper-2 p-6 text-center">
-          {!notFound && <p className="text-sm text-ink-2">«{data.title}»</p>}
-          <h1 className="mt-1 text-xl font-semibold text-ink">
-            {notFound ? t.collectionNotFoundTitle : t.collectionClosedTitle}
-          </h1>
-          <p className="mt-2 text-sm text-ink-2">
-            {notFound ? t.collectionNotFoundBody : t.collectionClosedBody}
-          </p>
-          <Link href="/katalog" className={buttonClass("secondary", "md", "mt-4")}>
-            {t.catalogLink}
-          </Link>
-        </div>
+        <EmptyState
+          title={notFound ? t.collectionNotFoundTitle : t.collectionClosedTitle}
+          action={
+            <Link href="/katalog" className={buttonClass("secondary", "lg")}>
+              {t.catalogLink}
+            </Link>
+          }
+        >
+          {!notFound && <span className="block">«{data.title}»</span>}
+          {notFound ? t.collectionNotFoundBody : t.collectionClosedBody}
+        </EmptyState>
       </main>
     );
   }
@@ -125,19 +126,15 @@ export default async function PublicCollectionPage({
   const has3d =
     (await typesWithTexture(db, await typeIdsByCodes(data.items.map((i) => i.stone.code)))).size > 0;
   return (
-    <main lang={htmlLangOf(locale)} className="mx-auto max-w-5xl px-4 pb-12 pt-4 sm:p-8">
+    <main lang={htmlLangOf(locale)} className="mx-auto w-full max-w-[1200px] px-4 pb-12 pt-4 md:p-6 xl:p-8">
       {top}
-      <header className="mb-4">
-        <h1 className="text-display font-semibold text-ink">{data.title}</h1>
-        <p className="mt-1 text-sm text-ink-2">{t.collectionHint}</p>
-        {isStaff && (
-          <p className="mt-1 text-sm text-ink-2">
-            {t.staffCollectionNote}
-          </p>
-        )}
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+      <header className="mb-5">
+        <h1 className="text-display font-bold text-ink [overflow-wrap:anywhere]">{data.title}</h1>
+        <p className="mt-1 text-[15px] text-ink-2">{t.collectionHint}</p>
+        {isStaff && <p className="mt-1 text-[15px] text-ink-2">{t.staffCollectionNote}</p>}
+        <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           {has3d && (
-            <Link href={`${path}/3d`} className={buttonClass("primary", "sm")}>
+            <Link href={`${path}/3d`} className={buttonClass("primary", "md", "w-full sm:w-auto")}>
               {t.show3d}
             </Link>
           )}
@@ -150,19 +147,15 @@ export default async function PublicCollectionPage({
       </header>
 
       {data.items.length === 0 ? (
-        <div className="rounded-card border border-line bg-paper-2 p-6 text-center">
-          <p className="text-sm text-ink-2">{t.collectionEmpty}</p>
-        </div>
+        <EmptyState title={t.collectionEmpty} />
       ) : (
-        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <PhotoGrid className="grid-cols-1 gap-x-4 gap-y-8 min-[480px]:grid-cols-2 md:grid-cols-3">
           {data.items.map((it) => (
-            <li key={it.id} id={`s-${it.id}`}>
+            <li key={it.id} id={`s-${it.id}`} className="flex min-w-0 flex-col">
               <StoneTile item={it.stone} t={t} href={`/k/${it.code}`}>
                 {it.comment && (
-                  <p className="rounded-field bg-honey-soft px-3 py-2 text-sm text-ink">
-                    <span className="block text-xs font-semibold text-gold-deep">
-                      {t.managerComment}
-                    </span>
+                  <p className="rounded-field bg-honey-soft px-3 py-2 text-[15px] text-ink">
+                    <span className="block text-[13px] font-semibold text-honey-ink">{t.managerComment}</span>
                     {it.comment}
                   </p>
                 )}
@@ -172,37 +165,39 @@ export default async function PublicCollectionPage({
                   <PendingSubmit
                     aria-pressed={it.liked}
                     title={it.liked ? t.likeUndo : t.like}
-                    className={buttonClass(
-                      it.liked ? "primary" : "secondary",
-                      "sm",
-                      "w-full",
-                    )}
+                    className={buttonClass(it.liked ? "primary" : "secondary", "md", "w-full")}
                   >
                     {it.liked ? t.liked : t.like}
                   </PendingSubmit>
                 </form>
-                <details className="rounded-field border border-line bg-paper px-3 py-2">
-                  <summary className="min-h-11 cursor-pointer py-2 text-sm font-semibold text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold">
+                <details className="rounded-card bg-marble">
+                  <summary
+                    className={
+                      summaryClass +
+                      " min-h-11 justify-between px-3 py-2 text-[15px] font-medium text-honey-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
+                    }
+                  >
                     {t.requestThis}
+                    <DisclosureChevron />
                   </summary>
-                  <CardLeadForm
-                    code={it.code}
-                    collection={data.code}
-                    idPrefix={`p-${it.id}`}
-                    t={leadTexts(t)}
-                  />
+                  <div className="px-3 pb-3">
+                    <CardLeadForm
+                      code={it.code}
+                      collection={data.code}
+                      idPrefix={`p-${it.id}`}
+                      t={leadTexts(t)}
+                    />
+                  </div>
                 </details>
               </StoneTile>
             </li>
           ))}
-        </ul>
+        </PhotoGrid>
       )}
 
-      <p className="mt-6 text-center">
-        <Link href="/katalog" className="text-sm font-semibold text-gold-deep underline">
-          {t.catalogLink}
-        </Link>
-      </p>
+      <ListSection className="mt-8 md:max-w-[760px]">
+        <ListRow href="/katalog" title={t.catalogLink} tone="honey" />
+      </ListSection>
     </main>
   );
 }

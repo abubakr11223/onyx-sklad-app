@@ -65,19 +65,19 @@ export default async function Stone3DPage({ params }: { params: Promise<{ code: 
   const stones = uniqueByTexture([...own, ...similar]);
 
   return (
-    <main lang={htmlLangOf(locale)} className="mx-auto max-w-5xl px-4 pb-12 pt-4 sm:p-8">
+    <main lang={htmlLangOf(locale)} className="mx-auto w-full max-w-[1200px] px-4 pb-12 pt-4 md:p-6 xl:p-8">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <Link href={back} className="text-sm font-semibold text-gold-deep underline">
-          ← {t.back}
+        <Link href={back} className="inline-flex min-h-11 items-center gap-1 text-[17px] text-honey-ink">
+          ‹ {t.back}
         </Link>
         {viewer !== "staff" && <LocaleSwitch locale={locale} back={`/k/${encodeURIComponent(code)}/3d`} t={t} />}
       </div>
-      <h1 className="text-display font-semibold text-ink">{t.show3d}</h1>
-      <p className="mb-4 mt-1 text-sm text-ink-2">{t.show3dHint}</p>
+      <h1 className="text-display font-bold text-ink">{t.show3d}</h1>
+      <p className="mb-4 mt-1 text-[15px] text-ink-2">{t.show3dHint}</p>
       {own.length === 0 ? (
-        <div className="rounded-card border border-line bg-paper-2 p-6 text-center">
-          <p className="text-sm text-ink-2">{hit ? t.scene3dEmpty : t.notFoundBody}</p>
-          <Link href={back} className={buttonClass("secondary", "md", "mt-4")}>
+        <div className="rounded-card bg-marble px-6 py-10 text-center">
+          <p className="text-[17px] text-ink-2">{hit ? t.scene3dEmpty : t.notFoundBody}</p>
+          <Link href={back} className={buttonClass("secondary", "lg", "mt-5")}>
             {t.back}
           </Link>
         </div>

@@ -15,12 +15,14 @@ import { formatTashkentDate } from "@/lib/datetime";
 import { createCollectionAction } from "./actions";
 import { collectionErrorText, collectionOkText } from "./messages";
 import NoAccess from "@/components/NoAccess";
-import Card from "@/components/ui/Card";
+import PageHeader from "@/components/ui/PageHeader";
+import { ListRow, ListSection } from "@/components/ui/List";
+import { FORM_ROW, ROW_INPUT, ROW_SELECT, ROWS, Section } from "@/app/kamen/_ui/ios-blocks";
 import Badge from "@/components/ui/Badge";
 import Alert from "@/components/ui/Alert";
 import { buttonClass } from "@/components/ui/Button";
 import SubmitButton from "@/components/ui/SubmitButton";
-import { inputClass } from "@/components/ui/Field";
+
 import { getLocale } from "@/lib/i18n/server";
 import podborki from "@/i18n/podborki";
 import common from "@/i18n/common";
@@ -39,7 +41,7 @@ export default async function CollectionsPage({
   const caps = await getCapabilities();
   if (!caps.canManageCollections) {
     return (
-      <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
+      <main className="mx-auto w-full max-w-[1200px] p-4 pb-12 md:p-6 xl:p-8">
         <NoAccess />
       </main>
     );
@@ -62,19 +64,19 @@ export default async function CollectionsPage({
   ]);
 
   return (
-    <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
-      <header className="mb-4">
-        <h1 className="text-display font-semibold text-ink">
-          {caps.canSeeAllCollections ? t.titleAll : t.titleMine}
-        </h1>
-        <p className="mt-1 text-sm text-ink-2">
-          {t.hintBefore}{" "}
-          <Link href="/katalog" className="font-semibold text-gold-deep underline">
-            {t.hintLink}
-          </Link>
-          {t.hintAfter}
-        </p>
-      </header>
+    <main className="mx-auto w-full max-w-[1200px] p-4 pb-12 md:p-6 xl:p-8">
+      <PageHeader
+        title={caps.canSeeAllCollections ? t.titleAll : t.titleMine}
+        subtitle={
+          <>
+            {t.hintBefore}{" "}
+            <Link href="/katalog" className="font-medium text-honey-ink">
+              {t.hintLink}
+            </Link>
+            {t.hintAfter}
+          </>
+        }
+      />
 
       {okText && (
         <Alert variant="success" className="mb-4">
@@ -87,33 +89,40 @@ export default async function CollectionsPage({
         </Alert>
       )}
 
-      <Card className="mb-4">
-        <h2 className="text-base font-semibold text-ink">{t.newTitle}</h2>
-        <form action={createCollectionAction} className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
-          <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-            {t.name} <span className="sr-only">{t.required}</span>
-            <input
-              name="title"
-              required
-              maxLength={COLLECTION_TITLE_MAX}
-              placeholder={t.namePh}
-              className={inputClass}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-            {t.clientOptional}
-            <select name="clientId" defaultValue="" className={inputClass}>
-              <option value="">{t.noClient}</option>
-              {clients.map((cl) => (
-                <option key={cl.id} value={cl.id}>
-                  {cl.name} · {cl.phone}
-                </option>
-              ))}
-            </select>
-          </label>
-          <SubmitButton>{t.create}</SubmitButton>
+      <Section title={t.newTitle} flush className="md:max-w-[760px]">
+        <form action={createCollectionAction}>
+          <div className={ROWS}>
+            <label className={FORM_ROW}>
+              <span className="shrink-0">
+                {t.name} <span className="sr-only">{t.required}</span>
+              </span>
+              <input
+                name="title"
+                required
+                maxLength={COLLECTION_TITLE_MAX}
+                placeholder={t.namePh}
+                className={ROW_INPUT}
+              />
+            </label>
+            <label className={FORM_ROW}>
+              <span className="shrink-0">{t.clientOptional}</span>
+              <select name="clientId" defaultValue="" className={ROW_SELECT}>
+                <option value="">{t.noClient}</option>
+                {clients.map((cl) => (
+                  <option key={cl.id} value={cl.id}>
+                    {cl.name} · {cl.phone}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="p-4 pt-3">
+            <SubmitButton size="lg" className="w-full md:w-auto md:px-10">
+              {t.create}
+            </SubmitButton>
+          </div>
         </form>
-      </Card>
+      </Section>
 
       <Tabs
         className="mb-3"
@@ -125,59 +134,85 @@ export default async function CollectionsPage({
       />
 
       {rows.length === 0 ? (
-        <EmptyState title={t.emptyTitle}>
-          {t.emptyBody}
-        </EmptyState>
+        <EmptyState title={t.emptyTitle}>{t.emptyBody}</EmptyState>
       ) : (
-        <div className="onyx-table-wrap">
-          <table className="onyx-table">
-            <thead>
-              <tr>
-                <th className="py-2 pl-3 font-medium">{t.colCollection}</th>
-                <th className="py-2 pl-3 font-medium">{c.client}</th>
-                {caps.canSeeAllCollections && <th className="py-2 pl-3 font-medium">{c.manager}</th>}
-                <th className="py-2 pl-3 text-right font-medium">{t.colStones}</th>
-                <th className="py-2 pl-3 text-right font-medium">{t.colLikes}</th>
-                <th className="py-2 pl-3 font-medium">{t.colCreated}</th>
-                <th className="py-2 px-3 font-medium">{t.colLink}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.id} className="align-top">
-                  <td className="py-2 pl-3">
-                    <Link href={`/podborki/${r.id}`} className="font-semibold text-ink underline decoration-gold/50 hover:text-gold-deep">
-                      {r.title}
-                    </Link>
-                    {r.closedAt && (
-                      <Badge className="ml-2" variant="neutral">
-                        {t.closedBadge}
-                      </Badge>
-                    )}
-                  </td>
-                  <td className="py-2 pl-3 text-ink-2">
-                    {r.clientId ? (
-                      <Link href={`/klienty/${r.clientId}`} className="underline">
-                        {r.clientName}
-                      </Link>
-                    ) : (
-                      "—"
-                    )}
-                  </td>
-                  {caps.canSeeAllCollections && <td className="py-2 pl-3 text-ink-2">{r.managerName}</td>}
-                  <td className="tnum py-2 pl-3 text-right">{r.items}</td>
-                  <td className="tnum py-2 pl-3 text-right">{r.likes}</td>
-                  <td className="tnum py-2 pl-3 text-ink-2">{formatTashkentDate(r.createdAt)}</td>
-                  <td className="py-2 px-3">
-                    <Link href={collectionPath(r.code)} className={buttonClass("ghost", "sm")}>
-                      {t.open}
-                    </Link>
-                  </td>
+        <>
+          {/* До 1280 — строками iOS; шире — таблица. */}
+          <ListSection className="xl:hidden">
+            {rows.map((r) => (
+              <ListRow
+                key={r.id}
+                href={`/podborki/${r.id}`}
+                title={
+                  <span className="inline-flex flex-wrap items-center gap-2">
+                    <span className="font-semibold">{r.title}</span>
+                    {r.closedAt && <Badge variant="neutral">{t.closedBadge}</Badge>}
+                  </span>
+                }
+                subtitle={
+                  <>
+                    <span className="block">
+                      {r.clientId ? r.clientName : "—"}
+                      {caps.canSeeAllCollections && <> · {r.managerName}</>}
+                    </span>
+                    <span className="tnum block">
+                      {t.colStones}: {r.items} · {t.colLikes}: {r.likes} · {formatTashkentDate(r.createdAt)}
+                    </span>
+                  </>
+                }
+              />
+            ))}
+          </ListSection>
+          <div className="hidden onyx-table-wrap xl:block">
+            <table className="onyx-table">
+              <thead>
+                <tr>
+                  <th className="py-2 pl-3 font-medium">{t.colCollection}</th>
+                  <th className="py-2 pl-3 font-medium">{c.client}</th>
+                  {caps.canSeeAllCollections && <th className="py-2 pl-3 font-medium">{c.manager}</th>}
+                  <th className="py-2 pl-3 text-right font-medium">{t.colStones}</th>
+                  <th className="py-2 pl-3 text-right font-medium">{t.colLikes}</th>
+                  <th className="py-2 pl-3 font-medium">{t.colCreated}</th>
+                  <th className="py-2 px-3 font-medium">{t.colLink}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.id} className="align-top">
+                    <td className="py-2 pl-3">
+                      <Link href={`/podborki/${r.id}`} className="font-semibold text-ink hover:text-honey-ink">
+                        {r.title}
+                      </Link>
+                      {r.closedAt && (
+                        <Badge className="ml-2" variant="neutral">
+                          {t.closedBadge}
+                        </Badge>
+                      )}
+                    </td>
+                    <td className="py-2 pl-3 text-ink-2">
+                      {r.clientId ? (
+                        <Link href={`/klienty/${r.clientId}`} className="text-honey-ink">
+                          {r.clientName}
+                        </Link>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    {caps.canSeeAllCollections && <td className="py-2 pl-3 text-ink-2">{r.managerName}</td>}
+                    <td className="tnum py-2 pl-3 text-right">{r.items}</td>
+                    <td className="tnum py-2 pl-3 text-right">{r.likes}</td>
+                    <td className="tnum py-2 pl-3 text-ink-2">{formatTashkentDate(r.createdAt)}</td>
+                    <td className="py-2 px-3">
+                      <Link href={collectionPath(r.code)} className={buttonClass("ghost", "sm")}>
+                        {t.open}
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
     </main>
   );

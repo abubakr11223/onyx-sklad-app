@@ -4,11 +4,17 @@
 // по роли): клиенту — без цифр; партнёру — свободно плит и м²; сотруднику —
 // ещё бой/остатки и пометка «скрыт из каталога» / «нет фото».
 // Клик по фото и названию — карточка /k/<код>.
+//
+// F2-A (iOS): плитка как в прототипе p3 — квадратное фото со скруглением на
+// травертине, под ним название, порода · цвет, остаток и наличие словом
+// (зелёным, если есть). Без рамок и белых «веб-карточек». Нет фото или фото не
+// загрузилось — нейтральная заглушка с кодом вида (PhotoImg).
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { CatalogItem } from "@/lib/catalog";
 import type { PublicDict } from "@/lib/public-i18n";
 import Badge from "@/components/ui/Badge";
+import { PhotoImg } from "@/components/ui/PhotoGrid";
 
 const m2Fmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
 
@@ -53,86 +59,69 @@ export default function StoneTile({
       : item.availability === "IN_SHOWROOM"
         ? t.inShowroom
         : t.outOfStockOrder;
+  const available = item.availability !== "OUT_OF_STOCK";
+  const sub = [item.rockType, item.color].filter(Boolean).join(" · ");
   return (
-    <article className="flex h-full flex-col overflow-hidden rounded-card border border-line bg-marble transition-colors duration-150 hover:border-line-strong">
+    <article className="flex h-full min-w-0 flex-col">
       <Link
         href={to}
-        className="block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-honey"
+        className="group block rounded-2xl active:opacity-70 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-honey/40"
       >
-        {item.photoId ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={`/api/photo/${item.photoId}`}
+        <span className="block aspect-square overflow-hidden rounded-2xl bg-stone-100">
+          <PhotoImg
+            src={item.photoId ? `/api/photo/${item.photoId}` : null}
             alt={`${item.name} — ${t.photoAlt}`}
-            loading="lazy"
-            className="aspect-[4/3] w-full bg-stone-100 object-cover"
+            code={item.code}
           />
-        ) : (
-          // ТЗ №21 А12 / ТЗ №20 §7.5 — нет фото: плашка stone-100 с кодом вида.
-          <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-1 border-b border-line bg-stone-100 px-3">
-            <span className="font-mono text-base font-medium text-ink">{item.code}</span>
-            <span className="text-center text-xs text-ink-2">{t.noPhotos}</span>
-          </div>
-        )}
+        </span>
+        <span className="mt-2 block text-[17px] font-semibold leading-snug text-ink [overflow-wrap:anywhere]">
+          {item.name}
+        </span>
       </Link>
-      <div className="flex flex-1 flex-col gap-2 p-3">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <Link
-            href={to}
-            className="text-lg font-semibold leading-tight text-ink hover:text-honey-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey"
-          >
-            {item.name}
-          </Link>
-          <Badge variant={item.availability === "IN_STOCK" ? "success" : "neutral"}>
-            {availability}
-          </Badge>
-        </div>
-        <p className="text-sm text-ink-2">
-          {[item.rockType, item.color].filter(Boolean).join(" · ")}
+      {sub && <p className="text-[15px] leading-snug text-ink-2">{sub}</p>}
+      {item.viewer !== "client" && item.availability === "IN_STOCK" && (
+        <p className="tnum text-[15px] leading-snug text-ink">
+          <span className="sr-only">{t.freeNow}: </span>
+          {item.freeSlabs} {t.slabsShort} · {m2Fmt.format(item.freeAreaM2)} {t.m2}
+          {item.viewer === "staff" && item.freePieces > 0 && (
+            <span className="text-ink-2"> · {t.staffPieces}: {item.freePieces}</span>
+          )}
         </p>
-        {!compact && item.sizes.length > 0 && (
-          <p className="text-sm text-ink-2">
-            <span className="text-ink-2">{t.slabSizes}: </span>
-            <span className="tnum">{item.sizes.join(", ")}</span>
-          </p>
-        )}
-        {!compact && item.thicknesses.length > 0 && (
-          <p className="text-sm text-ink-2">
-            <span className="text-ink-2">{t.thicknesses}: </span>
-            <span className="tnum">{item.thicknesses.join(", ")}</span>
-          </p>
-        )}
-        {item.viewer !== "client" && item.availability === "IN_STOCK" && (
-          <p className="text-sm text-ink-2">
-            {t.freeNow}:{" "}
-            <span className="tnum font-semibold text-ink">
-              {item.freeSlabs} {t.slabsShort} · {m2Fmt.format(item.freeAreaM2)} {t.m2}
-            </span>
-            {item.viewer === "staff" && item.freePieces > 0 && (
-              <span className="tnum"> · {t.staffPieces}: {item.freePieces}</span>
-            )}
-          </p>
-        )}
-        {item.viewer === "staff" && item.hiddenReason && (
-          // Короткая метка в одну строку (Badge — whitespace-nowrap), полное
-          // пояснение — в title. aria-label не нужен: у метки есть свой текст.
-          <p>
-            <Badge
-              variant="warning"
-              title={
-                item.hiddenReason === "flagOff"
-                  ? t.staffHiddenFlagOffHint
-                  : t.staffHiddenNoPhotoHint
-              }
-            >
-              {item.hiddenReason === "flagOff"
-                ? t.staffHiddenFlagOff
-                : t.staffHiddenNoPhoto}
-            </Badge>
-          </p>
-        )}
-        {children && <div className="mt-auto flex flex-col gap-2 pt-1">{children}</div>}
-      </div>
+      )}
+      <p
+        className={
+          "text-[15px] font-medium leading-snug " + (available ? "text-malachite" : "text-ink-2")
+        }
+      >
+        {availability}
+      </p>
+      {!compact && item.sizes.length > 0 && (
+        <p className="tnum text-[13px] leading-snug text-ink-2">
+          <span>{t.slabSizes}: </span>
+          {item.sizes.join(", ")}
+        </p>
+      )}
+      {!compact && item.thicknesses.length > 0 && (
+        <p className="tnum text-[13px] leading-snug text-ink-2">
+          <span>{t.thicknesses}: </span>
+          {item.thicknesses.join(", ")}
+        </p>
+      )}
+      {item.viewer === "staff" && item.hiddenReason && (
+        // Короткая метка в одну строку (Badge — whitespace-nowrap), полное
+        // пояснение — в title. aria-label не нужен: у метки есть свой текст.
+        <p className="mt-1">
+          <Badge
+            variant="warning"
+            title={
+              item.hiddenReason === "flagOff" ? t.staffHiddenFlagOffHint : t.staffHiddenNoPhotoHint
+            }
+          >
+            {item.hiddenReason === "flagOff" ? t.staffHiddenFlagOff : t.staffHiddenNoPhoto}
+          </Badge>
+        </p>
+      )}
+      {children && <div className="mt-auto flex flex-col gap-2 pt-2">{children}</div>}
     </article>
   );
 }

@@ -69,7 +69,10 @@ export default function ShowroomSellDialog({
   code = null,
   standNote = null,
   defaultOpen = false,
+  triggerClassName = "",
 }: {
+  /** F2-A — классы кнопки-триггера (на телефоне — на всю ширину). */
+  triggerClassName?: string;
   targetType: "SLAB" | "PIECE";
   unitId: string;
   stoneLabel: string;
@@ -253,7 +256,7 @@ export default function ShowroomSellDialog({
 
   return (
     <>
-      <Button type="button" size="sm" onClick={() => setOpen(true)}>
+      <Button type="button" size="md" className={triggerClassName} onClick={() => setOpen(true)}>
         {t.sellBtn}
       </Button>
 
@@ -403,7 +406,7 @@ export default function ShowroomSellDialog({
           </div>
 
           {showNewClient && !selectedClient && (
-            <div className="rounded-card border border-line bg-marble p-3">
+            <div className="rounded-card bg-travertine p-3">
               <p className="mb-2 text-base font-semibold text-ink">
                 {t.newClient}
               </p>
@@ -510,12 +513,12 @@ export default function ShowroomSellDialog({
           )}
 
           {/* ── Оплата (TZ №9) ── */}
-          <fieldset className="rounded-card border border-line bg-marble p-3">
-            <legend className="px-1 text-base font-semibold text-ink">
+          <fieldset className="rounded-card bg-travertine p-3">
+            <legend className="float-left mb-2 w-full text-[17px] font-semibold text-ink">
               {t.payment}
             </legend>
 
-            <div className="mt-1">
+            <div className="clear-both">
               <p className="mb-2 text-sm font-semibold text-ink">
                 {t.payMethod} <span className="text-carnelian">*</span>
               </p>

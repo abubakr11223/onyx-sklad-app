@@ -4,7 +4,7 @@
 // (404, файл удалён) — вместо значка «битой картинки» та же нейтральная
 // плашка с кодом вида, что и у вида без фото.
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const BOX = "h-14 w-14 shrink-0 rounded-field sm:h-16 sm:w-16";
 
@@ -17,15 +17,22 @@ export default function PhotoThumb({
   fallbackText: string;
 }) {
   const [broken, setBroken] = useState(false);
+  const ref = useRef<HTMLImageElement>(null);
+  // Ошибка до гидратации: onError уже не придёт — проверяем сами.
+  useEffect(() => {
+    const el = ref.current;
+    if (el && el.complete && el.naturalWidth === 0) setBroken(true);
+  }, [photoId]);
   if (photoId && !broken) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
+        ref={ref}
         src={`/api/photo/${photoId}`}
         alt=""
         loading="lazy"
         onError={() => setBroken(true)}
-        className={`${BOX} border border-line bg-stone-100 object-cover`}
+        className={`${BOX} bg-stone-100 object-cover`}
       />
     );
   }

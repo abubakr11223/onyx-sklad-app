@@ -217,6 +217,11 @@ const RU = {
   staffHiddenFlagOffHint: "Скрыт из каталога — клиенты этот камень не видят",
   staffHiddenNoPhotoHint: "Нет фото — клиенты этот камень не видят",
   staffCollectionNote: "Так подборку видит клиент. Отметки «Нравится» — в «Подборках».",
+  // F2-A — iOS-каталог: поиск в одну строку, чипы, «Фильтры» в листе.
+  filters: "Фильтры",
+  searchShort: "Камень, код или цвет",
+  aiOpen: "Найти по описанию или фото",
+  stonesCount: "Камней",
 } as const;
 
 export type PublicDict = { [K in keyof typeof RU]: string };
@@ -355,6 +360,10 @@ const UZ: PublicDict = {
   staffHiddenFlagOffHint: "Katalogda yashirin — mijozlar bu toshni ko‘rmaydi",
   staffHiddenNoPhotoHint: "Rasm yo‘q — mijozlar bu toshni ko‘rmaydi",
   staffCollectionNote: "Mijoz to‘plamni shunday ko‘radi. «Yoqdi» belgilari — «To‘plamlar»da.",
+  filters: "Filtrlar",
+  searchShort: "Tosh, kod yoki rang",
+  aiOpen: "Tavsif yoki surat bo‘yicha topish",
+  stonesCount: "Toshlar",
 };
 
 const DICTS: Record<PublicLocale, PublicDict> = { ru: RU, uz: UZ };

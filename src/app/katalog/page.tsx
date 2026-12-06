@@ -10,6 +10,10 @@
 // код ONX-… (тот же поиск, что «Поиск»), порода, цвет, толщина, нужный размер
 // L×W — та же логика, что «Поиск» (poisk-size-fit.ts: запас 2 см, поворот).
 // Сортировка: в наличии → по названию. noindex — metadata + X-Robots-Tag.
+//
+// F2-A (iOS): поиск — одна белая строка; чипы «Фильтры» (лист с породой,
+// цветом, толщиной и размером — та же GET-форма), «В наличии», породы; фото
+// сеткой 2 / 3 / 4 колонки (PhotoGrid). Параметры адреса прежние (+ stock=1).
 import AiSearchBox from "@/components/public/AiSearchBox";
 import { PATTERN_RU, PATTERN_UZ, TONE_RU, TONE_UZ, parseWantedTraits } from "@/lib/stone-traits";
 import type { Metadata } from "next";
@@ -38,9 +42,19 @@ import poisk from "@/i18n/poisk";
 import LocaleSwitch from "@/components/public/LocaleSwitch";
 import StoneTile from "@/components/public/StoneTile";
 import Alert from "@/components/ui/Alert";
-import Button, { buttonClass } from "@/components/ui/Button";
-import { inputClass } from "@/components/ui/Field";
+import { buttonClass } from "@/components/ui/Button";
+import { chipClass } from "@/components/ui/Badge";
+import EmptyState from "@/components/ui/EmptyState";
+import PageHeader from "@/components/ui/PageHeader";
+import PhotoGrid from "@/components/ui/PhotoGrid";
 import { DisclosureChevron, summaryClass } from "@/components/ui/Icons";
+import {
+  CHIP_SCROLLER,
+  SEARCH_INPUT,
+  SearchGlyph,
+  Section,
+} from "@/app/kamen/_ui/ios-blocks";
+import CatalogFilterSheet from "./_ui/CatalogFilterSheet";
 
 export const dynamic = "force-dynamic";
 
@@ -56,8 +70,6 @@ export async function generateMetadata(): Promise<Metadata> {
     robots: { index: false, follow: false },
   };
 }
-
-const selectClass = inputClass + " pr-8";
 
 export default async function CatalogPage({
   searchParams,
@@ -126,231 +138,244 @@ export default async function CatalogPage({
     !!filters.q || !!filters.rock || !!filters.color || filters.thickness !== null ||
     filters.lengthCm !== null || filters.widthCm !== null;
   const halfSize = (filters.lengthCm === null) !== (filters.widthCm === null);
+  // F2-A — «В наличии» (чип): фильтр по наличию словом той же функцией, что у
+  // плиток (catalogAvailability) — без новых формул; итоги — по отобранному.
+  const stockOnly = one("stock") === "1";
+  const items = stockOnly ? result.items.filter((i) => i.availability !== "OUT_OF_STOCK") : result.items;
+  const inStockCount = result.items.filter((i) => i.availability !== "OUT_OF_STOCK").length;
+  // Ссылка каталога с заменой/удалением параметров (чипы породы и наличия).
+  const withParams = (patch: Record<string, string | null>) => {
+    const p = new URLSearchParams();
+    for (const [k, v] of Object.entries(sp)) {
+      const val = Array.isArray(v) ? v[0] : v;
+      if (val && !(k in patch)) p.set(k, val);
+    }
+    for (const [k, v] of Object.entries(patch)) if (v) p.set(k, v);
+    const q = p.toString();
+    return `/katalog${q ? `?${q}` : ""}`;
+  };
+  // Скрытые поля форм: всё, кроме того, что форма задаёт сама.
+  const hiddenExcept = (own: string[]) => {
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(sp)) {
+      const val = (Array.isArray(v) ? v[0] : v)?.trim();
+      if (val && !own.includes(k)) out[k] = val;
+    }
+    return out;
+  };
+  const sheetCount =
+    (filters.color ? 1 : 0) +
+    (filters.thickness !== null ? 1 : 0) +
+    (filters.lengthCm !== null || filters.widthCm !== null ? 1 : 0);
+  const chip = (active: boolean) => chipClass(active, "min-h-11 shrink-0 px-4 desk:min-h-9");
+  const aiPhotoFailed = aiPhoto === "0" || aiPhoto === "bad" || aiPhoto === "big";
+  const aiTextFailed = aiQuery !== "" && one("aiFail") === "1";
 
   return (
-    <main lang={htmlLangOf(locale)} className="mx-auto max-w-5xl px-4 pb-12 pt-4 sm:p-8">
-      <header className="mb-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {viewer === "staff" ? (
-            <span />
-          ) : (
-            <p className="text-xs font-medium text-ink-2">{t.brand}</p>
-          )}
-          {viewer !== "staff" && <LocaleSwitch locale={locale} back={back} t={t} />}
-          {viewer === "staff" && caps.canManageCollections && (
-            <Link href="/podborki" className="text-sm font-semibold text-gold-deep underline">
+    <main lang={htmlLangOf(locale)} className="mx-auto w-full max-w-[1200px] px-4 pb-12 pt-4 md:p-6 xl:p-8">
+      {viewer !== "staff" && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[15px] font-medium text-ink-2">{t.brand}</p>
+          <LocaleSwitch locale={locale} back={back} t={t} />
+        </div>
+      )}
+      <PageHeader
+        title={t.catalogTitle}
+        subtitle={viewer === "staff" ? ps.staffCatalogSubtitle : t.catalogSubtitle}
+        actions={
+          viewer === "staff" && caps.canManageCollections ? (
+            <Link href="/podborki" className={buttonClass("ghost", "md", "-ms-3 md:ms-0")}>
               {ps.myCollections}
             </Link>
-          )}
-        </div>
-        <h1 className="mt-1 text-display font-semibold text-ink">
-          {t.catalogTitle}
-        </h1>
-        <p className="mt-1 text-sm text-ink-2">
-          {viewer === "staff"
-            ? ps.staffCatalogSubtitle
-            : t.catalogSubtitle}
-        </p>
-      </header>
-
-      {/* ТЗ №20 K — «Поиск по описанию» / «Найти по фото» → те же фильтры ниже. */}
-      <AiSearchBox
-        defaultQuery={aiQuery}
-        labels={{
-          title: t.aiTitle,
-          placeholder: t.aiPlaceholder,
-          submit: t.aiSubmit,
-          thinking: t.aiThinking,
-          photo: t.aiPhoto,
-          photoHint: t.aiPhotoHint,
-          photoBad: t.aiPhotoBad,
-        }}
+          ) : undefined
+        }
       />
 
-      {/* Фильтры: GET-форма — состояние в адресе, кнопка «назад» работает. */}
-      {/* Клиенту и партнёру (телефон) фильтры свёрнуты, пока не заданы: камни
-          видны сразу (ТЗ §6.8 шаг 1 «сразу видит камни в наличии»). */}
-      <details
-        open={viewer === "staff" || anyFilter || halfSize}
-        className="rounded-card border border-line bg-marble"
-      >
-      <summary className={`${summaryClass} min-h-11 px-4 text-sm font-semibold text-ink`}>
-        {[t.searchLabel, t.rockType, t.color, t.filterSize].join(" · ")}
-        <DisclosureChevron />
-      </summary>
-      <form method="get" action="/katalog" className="border-t border-line p-4">
-        {/* ТЗ №20 K — правка фильтров не теряет признаки из описания. */}
-        {["ai", "tone", "pat", "vein", "tcolor"].map((k) =>
-          one(k) ? <input key={k} type="hidden" name={k} value={one(k)} /> : null,
-        )}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <label className="flex flex-col gap-1 text-xs font-medium text-ink-2 sm:col-span-2">
-            {t.searchLabel}
-            <input
-              name="q"
-              defaultValue={filters.q}
-              placeholder={t.searchPlaceholder}
-              autoComplete="off"
-              className={inputClass}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-            {t.rockType}
-            <select name="rock" defaultValue={filters.rock} className={selectClass}>
-              <option value="">{t.filterAny}</option>
-              {result.options.rocks.map((r) => (
-                <option key={r} value={r}>
-                  {r}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-            {t.color}
-            <select name="color" defaultValue={filters.color} className={selectClass}>
-              <option value="">{t.filterAny}</option>
-              {result.options.colors.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-            {t.thicknesses}
-            <select
-              name="t"
-              defaultValue={filters.thickness !== null ? String(filters.thickness) : ""}
-              className={selectClass}
-            >
-              <option value="">{t.filterAny}</option>
-              {result.options.thicknesses.map((x) => (
-                <option key={x} value={String(x)}>
-                  {formatThickness(x)} {t.cm}
-                </option>
-              ))}
-            </select>
-          </label>
-          <fieldset className="flex flex-col gap-1 sm:col-span-2 lg:col-span-2">
-            <legend className="text-sm font-semibold text-ink">{t.filterSize}</legend>
-            <div className="mt-1 grid grid-cols-2 gap-2">
-              <input
-                name="l"
-                inputMode="numeric"
-                defaultValue={filters.lengthCm ?? ""}
-                placeholder={t.lengthPlaceholder}
-                aria-label={t.lengthPlaceholder}
-                className={inputClass + " tnum"}
-              />
-              <input
-                name="w"
-                inputMode="numeric"
-                defaultValue={filters.widthCm ?? ""}
-                placeholder={t.widthPlaceholder}
-                aria-label={t.widthPlaceholder}
-                className={inputClass + " tnum"}
-              />
-            </div>
-            <p className="text-sm font-normal text-ink-2">
-              {viewer === "staff"
-                ? ps.marginHint(CUTTING_MARGIN_CM)
-                : t.sizeHint}
-            </p>
-          </fieldset>
-          <div className="flex items-end gap-2 sm:col-span-2 lg:col-span-1">
-            <Button type="submit" className="w-full">
-              {t.applyFilters}
-            </Button>
-            {anyFilter && (
-              <Link href="/katalog" className={buttonClass("ghost", "md", "w-full")}>
-                {t.resetFilters}
-              </Link>
-            )}
-          </div>
-        </div>
+      {/* Поиск по названию / коду — белая «пилюля» iOS. GET: остальные фильтры
+          едут скрытыми полями, ссылкой можно поделиться. */}
+      <form method="get" action="/katalog" role="search" className="relative mb-3">
+        {Object.entries(hiddenExcept(["q"])).map(([k, v]) => (
+          <input key={k} type="hidden" name={k} value={v} />
+        ))}
+        <SearchGlyph />
+        <input
+          type="search"
+          name="q"
+          defaultValue={filters.q}
+          placeholder={t.searchShort}
+          aria-label={t.searchLabel}
+          autoComplete="off"
+          enterKeyHint="search"
+          className={SEARCH_INPUT}
+        />
       </form>
+
+      {/* Чипы: «Фильтры» (лист) · «В наличии» · «Все» · породы. */}
+      <div className={CHIP_SCROLLER + " mb-4"}>
+        <CatalogFilterSheet
+          labels={{
+            filters: t.filters,
+            rockType: t.rockType,
+            color: t.color,
+            thicknesses: t.thicknesses,
+            filterAny: t.filterAny,
+            filterSize: t.filterSize,
+            lengthPlaceholder: t.lengthPlaceholder,
+            widthPlaceholder: t.widthPlaceholder,
+            sizeHint: viewer === "staff" ? ps.marginHint(CUTTING_MARGIN_CM) : t.sizeHint,
+            applyFilters: t.applyFilters,
+            resetFilters: t.resetFilters,
+            cm: t.cm,
+          }}
+          rocks={result.options.rocks}
+          colors={result.options.colors}
+          thicknesses={result.options.thicknesses.map((x) => [String(x), `${formatThickness(x)} ${t.cm}`])}
+          values={{
+            rock: filters.rock,
+            color: filters.color,
+            t: filters.thickness !== null ? String(filters.thickness) : "",
+            l: filters.lengthCm !== null ? String(filters.lengthCm) : "",
+            w: filters.widthCm !== null ? String(filters.widthCm) : "",
+          }}
+          hidden={hiddenExcept(["rock", "color", "t", "l", "w"])}
+          activeCount={sheetCount}
+          resetHref="/katalog"
+          defaultOpen={halfSize}
+        />
+        <Link
+          href={withParams({ stock: stockOnly ? null : "1" })}
+          aria-pressed={stockOnly}
+          className={chip(stockOnly)}
+        >
+          {t.inStock}
+        </Link>
+        <Link
+          href={withParams({ rock: null })}
+          aria-current={!filters.rock ? "true" : undefined}
+          className={chip(!filters.rock)}
+        >
+          {t.filterAny}
+        </Link>
+        {result.options.rocks.map((r) => (
+          <Link
+            key={r}
+            href={withParams({ rock: filters.rock === r ? null : r })}
+            aria-current={filters.rock === r ? "true" : undefined}
+            className={chip(filters.rock === r)}
+          >
+            {r.charAt(0).toUpperCase() + r.slice(1)}
+          </Link>
+        ))}
+      </div>
+
+      {/* ТЗ №20 K — «Поиск по описанию» / «Найти по фото» → те же фильтры. */}
+      <details open={aiMode} className="mb-6 rounded-card bg-marble">
+        <summary className={`${summaryClass} min-h-11 justify-between px-4 py-3 text-[17px] text-ink`}>
+          {t.aiOpen}
+          <DisclosureChevron />
+        </summary>
+        <AiSearchBox
+          defaultQuery={aiQuery}
+          labels={{
+            title: t.aiTitle,
+            placeholder: t.aiPlaceholder,
+            submit: t.aiSubmit,
+            thinking: t.aiThinking,
+            photo: t.aiPhoto,
+            photoHint: t.aiPhotoHint,
+            photoBad: t.aiPhotoBad,
+          }}
+        />
       </details>
 
       {halfSize && (
-        <Alert variant="info" className="mt-4">
+        <Alert variant="info" className="mb-4">
           {t.sizeNeedBoth}
         </Alert>
       )}
 
       {aiMode && (
-        <div id="results" className="mt-4 scroll-mt-4 rounded-card border border-line bg-marble p-3">
-          <p className="text-sm font-semibold text-ink">
-            {/* U2-C — как на /poisk: «Ищем: «…»» / «Ищем по фото». */}
-            {aiPhoto || !aiQuery ? t.aiByPhoto : `${t.aiSearching}: «${aiQuery}»`}
-          </p>
-          {(aiPhoto === "0" || aiPhoto === "bad" || aiPhoto === "big") && (
-            <p className="mt-1 text-sm text-ink-2">{aiPhoto === "0" ? t.aiPhotoFail : t.aiPhotoBad}</p>
+        <Section
+          id="results"
+          title={aiPhoto || !aiQuery ? t.aiByPhoto : `${t.aiSearching}: «${aiQuery}»`}
+          footer={chipDefs.length > 0 ? t.aiChipHint : undefined}
+        >
+          {aiPhotoFailed && (
+            <p className="mb-2 text-[15px] text-ink-2">{aiPhoto === "0" ? t.aiPhotoFail : t.aiPhotoBad}</p>
           )}
-          {aiQuery && one("aiFail") === "1" && (
-            <p className="mt-1 text-sm text-ink-2">{t.aiFallback}</p>
+          {aiTextFailed && <p className="mb-2 text-[15px] text-ink-2">{t.aiFallback}</p>}
+          {chipDefs.length > 0 ? (
+            <div className="flex flex-wrap gap-2">
+              {chipDefs.map((c) => (
+                <Link key={c.keys.join("+")} href={chipHref(c.keys)} className={chip(true) + " gap-1.5"}>
+                  {c.label}
+                  <span aria-hidden>✕</span>
+                </Link>
+              ))}
+            </div>
+          ) : (
+            !aiPhotoFailed &&
+            !aiTextFailed && (
+              <p className="tnum text-[15px] text-ink-2">
+                {t.catalogFound}: {result.total}
+              </p>
+            )
           )}
-          {chipDefs.length > 0 && (
-            <>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {chipDefs.map((c) => (
-                  <Link
-                    key={c.keys.join("+")}
-                    href={chipHref(c.keys)}
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-field border border-line-strong bg-marble px-3 text-sm text-ink hover:bg-stone-100"
-                  >
-                    {c.label}
-                    <span aria-hidden className="text-ink-2">✕</span>
-                  </Link>
-                ))}
-              </div>
-              <p className="mt-2 text-xs text-ink-2">{t.aiChipHint}</p>
-            </>
-          )}
-        </div>
+        </Section>
       )}
 
-      <p className="mt-4 text-sm text-ink-2">
-        {t.catalogFound}: <span className="tnum font-semibold text-ink">{result.total}</span>
-        {hasSizeFilter(filters) && (
+      <h2 className="mb-3 px-1 text-[17px] font-semibold text-ink-2">
+        <span className="tnum">
+          {t.stonesCount}: {stockOnly ? items.length : result.total}
+        </span>
+        {!stockOnly && inStockCount > 0 && inStockCount < result.items.length && (
           <span className="tnum">
+            {" "}
+            · {t.inStock.toLowerCase()}: {inStockCount}
+          </span>
+        )}
+        {hasSizeFilter(filters) && (
+          <span className="tnum font-normal">
             {" "}
             · {filters.lengthCm} × {filters.widthCm} {t.cm}
           </span>
         )}
-      </p>
+      </h2>
       {result.truncated && (
-        <Alert variant="info" className="mt-2">
+        <Alert variant="info" className="mb-3">
           {t.catalogTruncated}
         </Alert>
       )}
 
-      {result.items.length === 0 ? (
-        <div className="mt-4 rounded-card border border-line bg-marble p-6 text-center">
-          <p className="text-sm text-ink-2">
-            {viewer === "staff" ? t.catalogEmptyStaff : t.catalogEmpty}
-          </p>
-        </div>
+      {items.length === 0 ? (
+        <EmptyState
+          title={viewer === "staff" ? t.catalogEmptyStaff : t.catalogEmpty}
+          action={
+            anyFilter || stockOnly ? (
+              <Link href="/katalog" className={buttonClass("secondary", "md")}>
+                {t.resetFilters}
+              </Link>
+            ) : undefined
+          }
+        />
       ) : (
-        <ul className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {result.items.map((item) => (
-            <li key={item.code}>
+        <PhotoGrid label={t.catalogTitle} className="gap-x-4 gap-y-6">
+          {items.map((item) => (
+            <li key={item.code} className="min-w-0">
               <StoneTile item={item} t={t}>
                 {item.traitMatch !== undefined && item.traitMatch >= 2 && (
-                  <p className="text-xs font-semibold text-gold-deep">{t.aiMatch}</p>
+                  <p className="text-[13px] font-semibold text-honey-ink">{t.aiMatch}</p>
                 )}
                 {/* Нет в наличии → «Оставить заявку» (форма H на карточке). */}
                 {viewer !== "staff" && item.availability === "OUT_OF_STOCK" && (
-                  <Link
-                    href={`/k/${item.code}#zayavka`}
-                    className={buttonClass("secondary", "sm", "w-full")}
-                  >
+                  <Link href={`/k/${item.code}#zayavka`} className={buttonClass("secondary", "md", "w-full")}>
                     {viewer === "partner" ? t.volumeRequest : t.leaveRequest}
                   </Link>
                 )}
                 {viewer === "staff" && caps.canManageCollections && (
                   <Link
                     href={`/podborki/dobavit?code=${encodeURIComponent(item.code)}`}
-                    className={buttonClass("secondary", "sm", "w-full")}
+                    className={buttonClass("secondary", "md", "w-full")}
                   >
                     {ps.addToCollection}
                   </Link>
@@ -358,7 +383,7 @@ export default async function CatalogPage({
               </StoneTile>
             </li>
           ))}
-        </ul>
+        </PhotoGrid>
       )}
     </main>
   );

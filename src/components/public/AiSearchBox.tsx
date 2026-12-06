@@ -90,9 +90,9 @@ export default function AiSearchBox({
 
   // ТЗ №21 А12 — обычная карточка marble, акцент не заливкой.
   return (
-    <section className="mb-4 rounded-card border border-line bg-marble p-4" aria-label={labels.title}>
+    <section className="mb-4 rounded-card bg-marble p-4" aria-label={labels.title}>
       <form action={textAction} className="flex flex-col gap-2 sm:flex-row sm:items-end">
-        <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs font-medium text-ink-2">
+        <label className="flex min-w-0 flex-1 flex-col gap-1 text-[13px] font-medium text-ink-2">
           {labels.title}
           <input
             name="ai"
@@ -125,10 +125,10 @@ export default function AiSearchBox({
         >
           {busy ? labels.thinking : labels.photo}
         </Button>
-        <span className="text-xs text-ink-2">{labels.photoHint}</span>
+        <span className="text-[13px] text-ink-2">{labels.photoHint}</span>
       </div>
       {err && (
-        <p role="alert" className="mt-2 text-xs text-danger">
+        <p role="alert" className="mt-2 text-[13px] text-danger">
           {err}
         </p>
       )}
