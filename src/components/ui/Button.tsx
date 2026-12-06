@@ -7,7 +7,7 @@
 // планшет) — крупно, с мышью — компактнее.
 //   lg — главное действие экрана: 52px / 17px semibold (с мышью 44px)
 //   md — 44px / 17px на касании, 36px / 15px с мышью (по умолчанию)
-//   sm — действия в строках: 36px на касании, 32px с мышью
+//   sm — действия в строках: 44px на касании, 32px с мышью
 // Варианты (Konsta iOS, только цвета Onyx — как в прототипе p3):
 //   primary   — fill: мёд, тёмный текст (одно главное действие экрана)
 //   secondary — outline: рамка мёда, текст honey-ink
@@ -55,7 +55,7 @@ const KONSTA: Record<ButtonVariant, string> = {
 const SIZES: Record<ButtonSize, string> = {
   lg: "h-auto min-h-13 px-6 text-[17px] font-semibold desk:min-h-11",
   md: "h-auto min-h-11 px-5 text-[17px] font-medium desk:min-h-9 desk:px-4 desk:text-[15px]",
-  sm: "h-auto min-h-9 px-4 text-[15px] font-medium desk:min-h-8 desk:px-3 desk:text-sm",
+  sm: "h-auto min-h-11 px-4 text-[15px] font-medium desk:min-h-8 desk:px-3 desk:text-sm",
 };
 
 // Общее: без z-10 Konsta (кнопка не должна перекрывать липкие шапки),

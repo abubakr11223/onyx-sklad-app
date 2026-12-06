@@ -2,7 +2,7 @@
 // на цвет — рядом всегда текст (WCAG). warning = янтарный, danger = красный.
 //
 // Badge — статус в строке/карточке: тонированная «таблетка» (iOS), 13px.
-// Chip  — фильтр/метка-переключатель (Konsta Chip): 32px, скругление full;
+// Chip  — фильтр/метка-переключатель (Konsta Chip): 44px на касании (32px мышью; метка-span — 32px), скругление full;
 //         active — мёд (выбран), иначе серый ink 6%. Может быть ссылкой или
 //         кнопкой — вызывающий выбирает элемент через chipClass().
 
@@ -45,7 +45,7 @@ export default function Badge({
   return (
     <span
       className={merge(
-        "inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-semibold",
+        "inline-flex min-h-6 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[13px] font-semibold",
         VARIANTS[variant],
         className,
       )}
@@ -58,7 +58,7 @@ export default function Badge({
 export function chipClass(active = false, extra = ""): string {
   return merge(
     CHIP_BASE,
-    "min-h-8 rounded-full px-3 text-[15px] font-medium desk:min-h-7 desk:text-sm",
+    "min-h-11 rounded-full px-3.5 text-[15px] font-medium desk:min-h-8 desk:text-sm",
     "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-honey/40",
     active ? "bg-honey text-on-gold" : "bg-ink/[0.06] text-ink active:bg-ink/15",
     extra,
@@ -69,5 +69,5 @@ type ChipProps = HTMLAttributes<HTMLSpanElement> & { active?: boolean };
 
 /** Чип-метка (не интерактивный). Для фильтра — chipClass() на ссылке/кнопке. */
 export function Chip({ active = false, className = "", ...props }: ChipProps) {
-  return <span className={chipClass(active, className)} {...props} />;
+  return <span className={chipClass(active, merge("min-h-8", className))} {...props} />;
 }

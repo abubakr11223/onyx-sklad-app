@@ -32,11 +32,17 @@ export default function Modal({
   size?: "md" | "lg";
 }) {
   const cardRef = useRef<HTMLDivElement>(null);
+  // Последний onClose в ref: эффект ниже не перезапускается на каждом рендере
+  // (иначе инлайн-onClose возвращал фокус в первое поле при каждом нажатии).
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onCloseRef.current();
     };
     document.addEventListener("keydown", onKey);
     const prevOverflow = document.body.style.overflow;
@@ -50,7 +56,7 @@ export default function Modal({
       document.removeEventListener("keydown", onKey);
       document.body.style.overflow = prevOverflow;
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open || typeof document === "undefined") return null;
 
