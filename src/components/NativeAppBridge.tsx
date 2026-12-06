@@ -7,7 +7,10 @@
 //
 //  • убирает заставку, как только страница готова;
 //  • аппаратная «Назад» на Android: назад по истории; на главной и на /login —
-//    выход из приложения; на другой странице без истории — на главную.
+//    выход из приложения; на другой странице без истории — на главную;
+//  • F1: значки строки состояния под фон: в iOS-оболочке (body[data-shell])
+//    светлая тема — тёмные значки, тёмная — светлые; без оболочки (вход,
+//    публичные страницы, полоса onyx-950) — светлые, как раньше.
 import { useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
@@ -16,6 +19,14 @@ type CapacitorGlobal = { isNativePlatform?: () => boolean; getPlatform?: () => s
 function nativePlatform(): string | null {
   const cap = (window as unknown as { Capacitor?: CapacitorGlobal }).Capacitor;
   return cap?.isNativePlatform?.() ? (cap.getPlatform?.() ?? "native") : null;
+}
+
+/**
+ * Стиль значков строки состояния (Capacitor StatusBar): "LIGHT" — тёмные
+ * значки на светлом фоне, "DARK" — светлые значки на тёмном. Чистая функция.
+ */
+export function statusBarStyle(shell: boolean, dark: boolean): "LIGHT" | "DARK" {
+  return shell && !dark ? "LIGHT" : "DARK";
 }
 
 /** Что сделать по аппаратной «Назад». Чистая функция — покрыта тестом. */
@@ -62,6 +73,28 @@ export default function NativeAppBridge() {
       remove?.();
     };
   }, [router]);
+
+  // Значки строки состояния следуют теме и оболочке (класс .dark на <html>).
+  useEffect(() => {
+    if (!nativePlatform()) return;
+    let last: string | null = null;
+    const apply = () => {
+      const style = statusBarStyle(
+        document.body.hasAttribute("data-shell"),
+        document.documentElement.classList.contains("dark"),
+      );
+      if (style === last) return;
+      last = style;
+      import("@capacitor/status-bar")
+        .then(({ StatusBar, Style }) => StatusBar.setStyle({ style: style === "LIGHT" ? Style.Light : Style.Dark }))
+        .catch(() => {});
+    };
+    apply();
+    const mo = new MutationObserver(apply);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    mo.observe(document.body, { attributes: true, attributeFilter: ["data-shell"] });
+    return () => mo.disconnect();
+  }, [pathname]);
 
   return null;
 }

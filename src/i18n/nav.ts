@@ -1,6 +1,7 @@
-// Навигация: разделы (подпись, короткая подпись для таб-бара, описание),
-// группы бокового меню и подписи самой оболочки (Nav, BottomTabBar,
-// переключатель языка). Ключи разделов — в src/components/nav-items.tsx.
+// Навигация: разделы (подпись, короткая подпись, описание) и подписи самой
+// оболочки (Nav, переключатель языка). Ключи разделов — в
+// src/components/nav-items.tsx; центры ролей и тексты iOS-оболочки (F1) —
+// src/i18n/hubs.ts.
 
 import type { Locale } from "@/lib/i18n/locale";
 
@@ -64,20 +65,10 @@ const ru = {
       description: "Загрузить камни, остатки и клиентов из таблицы",
     },
   } satisfies Record<string, Item>,
-  groups: {
-    sklad: "Склад",
-    sales: "Продажи",
-    directories: "Справочники",
-    control: "Контроль",
-  },
   mainNav: "Основная навигация",
   homeTitle: "Onyx — главная",
-  allSections: "Все разделы",
-  more: "Ещё",
   logout: "Выйти",
   login: "Войти",
-  collapseToggle: "Свернуть или развернуть меню",
-  collapseTitle: "Свернуть / развернуть меню",
   language: "Язык",
 };
 
@@ -155,20 +146,10 @@ const uz: typeof ru = {
       description: "Toshlar, qoldiqlar va mijozlarni jadvaldan yuklash",
     },
   },
-  groups: {
-    sklad: "Ombor",
-    sales: "Sotuvlar",
-    directories: "Ma’lumotnomalar",
-    control: "Nazorat",
-  },
   mainNav: "Asosiy navigatsiya",
   homeTitle: "Onyx — bosh sahifa",
-  allSections: "Barcha bo‘limlar",
-  more: "Yana",
   logout: "Chiqish",
   login: "Kirish",
-  collapseToggle: "Menyuni yig‘ish yoki ochish",
-  collapseTitle: "Menyuni yig‘ish / ochish",
   language: "Til",
 };
 
@@ -176,4 +157,3 @@ const nav: Record<Locale, typeof ru> = { ru, uz };
 export default nav;
 
 export type NavItemKey = keyof typeof ru.items;
-export type NavGroupKey = keyof typeof ru.groups;

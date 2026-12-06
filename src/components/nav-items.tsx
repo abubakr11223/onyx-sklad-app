@@ -1,19 +1,26 @@
 // Onyx — единый источник разделов навигации (иконка + подпись + href).
-// Используется тремя владельцами: Nav (боковое меню), BottomTabBar (телефон)
-// и главной. Один список ⇒ иконки/подписи не расходятся. Подписи — из словаря
-// src/i18n/nav.ts; функции принимают язык (по умолчанию русский).
+// Используется оболочкой (Nav — боковое меню iPad/десктопа, BottomTabBar —
+// нижняя панель телефона, AppNavbar), страницей центра /hub/[hub] и NoAccess.
+// Один список ⇒ иконки/подписи не расходятся. Подписи — из словарей
+// src/i18n/nav.ts и src/i18n/hubs.ts; функции принимают язык.
 //
-// Фильтрация по роли переиспользует canAccessNav из lib/nav-access (тот же
-// капабилити-фильтр, что и раньше); какие 4 раздела роли стоят в нижней
-// панели — src/lib/nav-tabs.ts. Плоский модуль, без "use client" — подходит и
-// серверным, и клиентским потребителям.
+// Фильтрация по роли переиспользует canAccessNav из lib/nav-access; по каким
+// центрам роли разложены разделы — src/lib/hubs.ts (F1). Плоский модуль, без
+// "use client" — подходит и серверным, и клиентским потребителям.
 
 import type { ComponentType, SVGProps } from "react";
 import { canAccessNav } from "@/lib/nav-access";
-import { bottomTabHrefs } from "@/lib/nav-tabs";
+import {
+  ROLE_HUBS,
+  hubHref,
+  placeSections,
+  type HubKey,
+  type HubPlacement,
+} from "@/lib/hubs";
 import type { Capabilities, Role } from "@/lib/permissions";
 import type { Locale } from "@/lib/i18n/locale";
-import navDict, { type NavGroupKey, type NavItemKey } from "@/i18n/nav";
+import navDict, { type NavItemKey } from "@/i18n/nav";
+import hubsDict from "@/i18n/hubs";
 import {
   BookmarkIcon,
   CameraIcon,
@@ -253,7 +260,7 @@ const HOME_DEF: NavDef = { key: "home", href: "/", Icon: HomeIcon };
 export const HOME_ITEM: NavItem = localize(HOME_DEF, "ru");
 export const homeItem = (locale: Locale = "ru"): NavItem => localize(HOME_DEF, locale);
 
-/** Разделы приложения. Нижняя панель — по роли (src/lib/nav-tabs.ts). */
+/** Разделы приложения. По центрам ролей их раскладывает src/lib/hubs.ts. */
 const NAV_DEFS: NavDef[] = [
   { key: "poisk", href: "/poisk", Icon: SearchIcon },
   { key: "priemka", href: "/priemka", Icon: PackageIcon },
@@ -290,90 +297,84 @@ export function visibleNavItems(caps: Capabilities, locale: Locale = "ru"): NavI
   return NAV_DEFS.filter((d) => canAccessNav(d.href, caps)).map((d) => localize(d, locale));
 }
 
-/**
- * Группы бокового меню (ТЗ №20 §6.1). Меняют только ПОРЯДОК и подписи групп —
- * состав и видимость по ролям остаются как были (visibleNavItems). Пустая для
- * роли группа скрывается. Раздел, не попавший ни в одну группу, уходит в
- * последнюю — так новый пункт никогда не «пропадёт» из меню.
- *
- * «Справочники» и «Контроль» — редкие, сворачиваются (src/lib/nav-tabs.ts).
- * «Сводка» — ежедневный раздел владельца, поэтому она в «Продажах», а не в
- * сворачиваемом «Контроле».
- */
-export const NAV_GROUPS: { key: NavGroupKey; title: string; hrefs: string[] }[] = [
-  {
-    key: "sklad",
-    title: navDict.ru.groups.sklad,
-    hrefs: ["/priemka", "/karta-sklada", "/razbit", "/poisk", "/fotozapros"],
-  },
-  {
-    key: "sales",
-    title: navDict.ru.groups.sales,
-    hrefs: ["/prodazha", "/bron", "/otgruzki", "/obraztsy", "/shourum", "/dolzhniki", "/svodka"],
-  },
-  {
-    key: "directories",
-    title: navDict.ru.groups.directories,
-    hrefs: ["/klienty", "/obekty", "/partnery", "/podborki", "/katalog"],
-  },
-  {
-    key: "control",
-    title: navDict.ru.groups.control,
-    hrefs: ["/istoriya", "/zayavki", "/moi-zayavki", "/accounts", "/import"],
-  },
-];
+// ── F1: центры ролей (src/lib/hubs.ts) ────────────────────────────────────
 
-export type NavGroup = { key: NavGroupKey; title: string; items: NavItem[] };
+/** Строка центра: раздел меню или страница без пункта меню (Telegram-бот). */
+export type HubSection = {
+  href: string;
+  label: string;
+  description: string;
+  Icon: IconType;
+  external?: boolean;
+};
 
-export function groupedNavItems(caps: Capabilities, locale: Locale = "ru"): NavGroup[] {
-  const visible = visibleNavItems(caps, locale);
-  const titles = (navDict[locale] ?? navDict.ru).groups;
-  const byHref = new Map(visible.map((it) => [it.href, it]));
-  const placed = new Set<string>();
-  const groups: NavGroup[] = NAV_GROUPS.map((g) => ({
-    key: g.key,
-    title: titles[g.key],
-    items: g.hrefs.flatMap((h) => {
-      const it = byHref.get(h);
-      if (!it) return [];
-      placed.add(h);
-      return [it];
-    }),
-  }));
-  const rest = visible.filter((it) => !placed.has(it.href));
-  if (rest.length > 0) groups[groups.length - 1].items.push(...rest);
-  return groups.filter((g) => g.items.length > 0);
+/** Telegram-бот — строка «Управления» (не пункт меню; та же проверка, что у /accounts). */
+function BotIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Glyph {...props}>
+      <path d="m22 2-7 20-4-9-9-4Z" />
+      <path d="M22 2 11 13" />
+    </Glyph>
+  );
 }
 
+/** Все строки центров, которые роль видит: разделы меню + страницы без пункта. */
+export function hubSectionItems(caps: Capabilities, locale: Locale = "ru"): HubSection[] {
+  const h = (hubsDict[locale] ?? hubsDict.ru).extra;
+  const extra: HubSection[] = caps.canManageAccounts
+    ? [{ href: "/accounts/bot", label: h.bot.label, description: h.bot.description, Icon: BotIcon }]
+    : [];
+  return [...visibleNavItems(caps, locale), ...extra];
+}
+
+export type RoleHub = {
+  key: HubKey;
+  label: string;
+  title: string;
+  /** Куда ведёт центр; null — центр пуст. */
+  href: string | null;
+  /** Вкладка нижней панели (false — центр из профиля, «Управление»). */
+  tab: boolean;
+  sections: HubSection[];
+};
+
 /**
- * Нижняя панель телефона: до 4 ежедневных разделов роли + «Ещё» (ROLE_TABS в
- * src/lib/nav-tabs.ts). Без роли (нет сессии) — первые видимые по общему
- * порядку. Всё остальное — в листе «Ещё» (moreSheetGroups).
+ * Центры роли с разделами (каждый видимый раздел — ровно в одном центре).
+ * Пустые центры (кроме «Сегодня») выброшены. Порядок: вкладки, затем
+ * центры профиля.
  */
-export function bottomTabItems(
+export function roleHubs(
   caps: Capabilities,
   locale: Locale = "ru",
   role?: Role | null,
-): NavItem[] {
-  const visible = visibleNavItems(caps, locale);
-  const byHref = new Map(visible.map((it) => [it.href, it]));
-  return bottomTabHrefs(
+): RoleHub[] {
+  const items = hubSectionItems(caps, locale);
+  const byHref = new Map(items.map((it) => [it.href, it]));
+  const titles = (hubsDict[locale] ?? hubsDict.ru).hubs;
+  const tabKeys = role ? (ROLE_HUBS[role] ?? []) : ["katalog"];
+  return placeSections(
     role,
-    visible.map((it) => it.href),
-  ).flatMap((h) => {
-    const it = byHref.get(h);
-    return it ? [it] : [];
+    items.map((it) => it.href),
+  ).flatMap((p) => {
+    const href = hubHref(p);
+    if (!href) return [];
+    return [
+      {
+        key: p.key,
+        label: titles[p.key].label,
+        title: titles[p.key].title,
+        href,
+        tab: (tabKeys as readonly string[]).includes(p.key),
+        sections: p.sections.flatMap((h) => {
+          const it = byHref.get(h);
+          return it ? [it] : [];
+        }),
+      },
+    ];
   });
 }
 
-/** Лист «Ещё»: группы бокового меню без разделов, уже стоящих в панели. */
-export function moreSheetGroups(
-  caps: Capabilities,
-  locale: Locale = "ru",
-  role?: Role | null,
-): NavGroup[] {
-  const inBar = new Set(bottomTabItems(caps, locale, role).map((it) => it.href));
-  return groupedNavItems(caps, locale)
-    .map((g) => ({ ...g, items: g.items.filter((it) => !inBar.has(it.href)) }))
-    .filter((g) => g.items.length > 0);
+/** Раскладка для чистых функций src/lib/hubs.ts (activeHub, parentHref…). */
+export function hubPlacement(hubs: readonly RoleHub[]): HubPlacement[] {
+  return hubs.map((h) => ({ key: h.key, sections: h.sections.map((s) => s.href) }));
 }
