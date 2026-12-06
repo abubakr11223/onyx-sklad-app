@@ -18,7 +18,14 @@ import {
   parsePositiveDecimal,
 } from "@/lib/validators/intake";
 import { getCapabilities, currentActorId } from "@/lib/session";
-import { computeAreaM2, parseThicknessCm, roundArea2 } from "@/lib/dimensions";
+import { parseThicknessCm, roundArea2, computeAreaM2 } from "@/lib/dimensions";
+import {
+  decodeSlabSizesField,
+  MAX_SLAB_SIZE_ROWS,
+  normalizeSlabSizes,
+  patternAutoAreaM2,
+  type SlabSize,
+} from "@/lib/slab-sizes";
 import { strOf, allOf } from "@/lib/form";
 import { MAX_BATCH_PHOTOS } from "@/lib/photos";
 import { ensureFormError } from "@/lib/form-errors";
@@ -213,6 +220,8 @@ export async function submitBatchEdit(
   const pSlabs = all("patSlabs");
   const pArea = all("patArea");
   const pAreaManual = all("patAreaManual");
+  // W11-A — «Размер у каждой плиты свой»: JSON строк или "" (один размер).
+  const pSizes = all("patSizes");
   const patPhotoFiles = formData.getAll("patPhoto");
   const patterns: BatchEditInput["patterns"] = [];
   // W8-A — новые узоры (patId «new:…») и убранные (patRemove). Только у
@@ -243,13 +252,45 @@ export async function submitBatchEdit(
     if (th === undefined) {
       errors[`pat-${i}-th`] = ea.patThickness;
     }
-    const len = parseOptionalCm(pLen[i] ?? "");
-    if (len === undefined) errors[`pat-${i}-len`] = ea.patLength;
-    const wid = parseOptionalCm(pWid[i] ?? "");
-    if (wid === undefined) errors[`pat-${i}-wid`] = ea.patWidth;
     const sc = parsePositiveInt(pSlabs[i] ?? "");
     if (sc === null || sc === undefined) {
       errors[`pat-${i}-slabs`] = ea.patSlabs;
+    }
+    // W11-A — свой размер у каждой плиты: каждая строка обязательна (как в
+    // приёмке), строк — сколько плит; размер узора = первая плита.
+    const sizeRows = decodeSlabSizesField(pSizes[i]);
+    let len: number | null | undefined;
+    let wid: number | null | undefined;
+    let sizes: SlabSize[] | null = null;
+    if (sizeRows !== undefined) {
+      const parsed: SlabSize[] = [];
+      sizeRows.slice(0, MAX_SLAB_SIZE_ROWS).forEach((r, j) => {
+        const l = parsePositiveInt(r.lengthMm);
+        const w = parsePositiveInt(r.widthMm);
+        if (typeof l !== "number") errors[`pat-${i}-size-${j}-len`] = v.patLength;
+        if (typeof w !== "number") errors[`pat-${i}-size-${j}-wid`] = v.patWidth;
+        if (typeof l === "number" && typeof w === "number") {
+          parsed.push({ lengthMm: l, widthMm: w });
+        }
+      });
+      let countOk = true;
+      if (sizeRows.length > MAX_SLAB_SIZE_ROWS || (typeof sc === "number" && sc > MAX_SLAB_SIZE_ROWS)) {
+        errors[`pat-${i}-sizes`] = v.slabSizesMax(MAX_SLAB_SIZE_ROWS);
+        countOk = false;
+      } else if (sizeRows.length === 0 || (typeof sc === "number" && sizeRows.length !== sc)) {
+        errors[`pat-${i}-sizes`] = v.patSizesCount(typeof sc === "number" ? sc : 0);
+        countOk = false;
+      }
+      if (countOk && parsed.length === sizeRows.length) {
+        sizes = parsed;
+        len = parsed[0].lengthMm;
+        wid = parsed[0].widthMm;
+      }
+    } else {
+      len = parseOptionalCm(pLen[i] ?? "");
+      if (len === undefined) errors[`pat-${i}-len`] = ea.patLength;
+      wid = parseOptionalCm(pWid[i] ?? "");
+      if (wid === undefined) errors[`pat-${i}-wid`] = ea.patWidth;
     }
     // ТЗ №22 B2 — м² узора: «Авто» ("0") или пусто → плит × длина × ширина.
     let patManual: boolean | undefined =
@@ -258,7 +299,7 @@ export async function submitBatchEdit(
     if (canEditQuantity && (patManual === false || ar === null)) {
       const auto =
         typeof sc === "number" && typeof len === "number" && typeof wid === "number"
-          ? computeAreaM2(len, wid, sc)
+          ? patternAutoAreaM2(len, wid, sc, sizes)
           : null;
       if (auto !== null) {
         ar = roundArea2(auto);
@@ -296,6 +337,8 @@ export async function submitBatchEdit(
         slabsCount: sc,
         areaM2: ar,
         areaManual: patManual,
+        // Нет поля (старая открытая вкладка) — размеры плит не трогаем.
+        slabSizes: pSizes[i] === undefined ? undefined : normalizeSlabSizes(sizes),
       });
     } else if (
       description &&
@@ -316,6 +359,8 @@ export async function submitBatchEdit(
         slabsCount: sc,
         areaM2: ar,
         areaManual: patManual,
+        // Нет поля (старая открытая вкладка) — размеры плит не трогаем.
+        slabSizes: pSizes[i] === undefined ? undefined : normalizeSlabSizes(sizes),
       });
     }
 

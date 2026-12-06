@@ -82,6 +82,7 @@ import { deleteInteriorPhoto } from "../texture-actions";
 import { resolveDriver } from "@/lib/storage/photo-storage";
 import { INTERIOR_MAX } from "@/lib/textures";
 import { formatThickness, thicknessToNumber } from "@/lib/dimensions";
+import { formatPatternGabarit, slabSizesFromJson } from "@/lib/slab-sizes";
 import { formatLocation } from "@/lib/locations";
 import { qrPrintHref } from "@/lib/qr";
 import { capabilitiesFor } from "@/lib/permissions";
@@ -485,6 +486,8 @@ export default async function KamenPage({
                 thicknessMm: true,
                 lengthMm: true,
                 widthMm: true,
+                // W11-A — размеры плит узора, если разные.
+                slabSizes: true,
                 slabsCount: true,
                 areaM2: true,
                 slabsSold: true,
@@ -2104,12 +2107,15 @@ export default async function KamenPage({
                             <CodeTag code={pat.code} />
                             {caps.canPrintQr && <QrLink codes={[pat.code]} />}
                             {pat.lengthMm != null && pat.widthMm != null && (
-                              <span className="text-xs text-ink-2">
-                                {pat.lengthMm}×{pat.widthMm}
-                                {pat.thicknessMm != null
-                                  ? `×${formatThickness(thicknessToNumber(pat.thicknessMm))}`
-                                  : ""}{" "}
-                                {c.cm}
+                              <span className="tnum text-xs text-ink-2">
+                                {/* W11-A — плиты разных размеров: «280×160, 278×158 см · толщина 2 см». */}
+                                {formatPatternGabarit(
+                                  pat.lengthMm,
+                                  pat.widthMm,
+                                  thicknessToNumber(pat.thicknessMm),
+                                  slabSizesFromJson(pat.slabSizes),
+                                  locale,
+                                )}
                                 {/* ТЗ №22 B4 — узор приняли без толщины. */}
                                 {pat.thicknessMm == null ? ` · ${m.thicknessNotSet}` : ""}
                               </span>

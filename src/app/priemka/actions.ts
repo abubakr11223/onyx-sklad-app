@@ -20,6 +20,7 @@ import {
   type IntakeInput,
 } from "@/lib/validators/intake";
 import { strOf, allOf } from "@/lib/form";
+import { decodeSlabSizesField } from "@/lib/slab-sizes";
 import { validateLocationsAgainstGrid } from "@/lib/warehouse-grid";
 import { MAX_BATCH_PHOTOS } from "@/lib/photos";
 import { ensureFormError } from "@/lib/form-errors";
@@ -82,6 +83,8 @@ function readInput(formData: FormData): IntakeInput {
   const patArea = all("patArea");
   // ТЗ №22 — "0" = м² посчитаны формой (авто), "1" = введены руками.
   const patAreaManual = all("patAreaManual");
+  // W11-A — «Размер у каждой плиты свой»: JSON строк или "" (один размер).
+  const patSizes = all("patSizes");
   return {
     stoneTypeId: str("stoneTypeId"),
     newStoneType: formData.get("newStoneType") === "1",
@@ -115,6 +118,7 @@ function readInput(formData: FormData): IntakeInput {
       slabs: patSlabs[i] ?? "",
       areaM2: patArea[i] ?? "",
       areaManual: patAreaManual[i] !== "0",
+      slabSizes: decodeSlabSizesField(patSizes[i]),
     })),
   };
 }

@@ -34,6 +34,19 @@ import {
   parseThicknessCm,
   shareAreaM2,
 } from "@/lib/dimensions";
+import {
+  autoAreaFromRowsText,
+  encodeSlabSizesField,
+  growSlabRows,
+  MAX_SLAB_SIZE_ROWS,
+  normalizeSlabSizes,
+  parseSlabSizeRows,
+  sameSlabSizes,
+  slabSizesText,
+  visibleSlabRows,
+  type SlabSize,
+  type SlabSizeRaw,
+} from "@/lib/slab-sizes";
 import AreaHint from "./AreaHint";
 import { STICKY_CTA } from "./sticky-cta";
 import { useLocale } from "@/lib/i18n/client";
@@ -48,6 +61,8 @@ export type EditPattern = {
   thicknessMm: number | null;
   lengthMm: number | null;
   widthMm: number | null;
+  /** W11-A — размеры плит, если разные (null/нет — один размер). */
+  slabSizes?: SlabSize[] | null;
   slabsCount: number;
   areaM2: number;
   /** ТЗ №22 — м² узора введены руками (иначе считаются из размера). */
@@ -176,7 +191,44 @@ type PatRow = {
   areaM2: string;
   /** ТЗ №22 — "1" вручную, "" авто. */
   areaManual: string;
+  /** W11-A — "1" = у каждой плиты свой размер (sizes), "" — один L×W. */
+  perSlab: string;
+  /** Строки размеров; лишние (плит стало меньше) хранятся, но не видны. */
+  sizes: SlabSizeRaw[];
 };
+
+/** W11-A — видимые строки размеров узора (по числу плит). */
+function rowSizes(r: PatRow): SlabSizeRaw[] {
+  return r.perSlab === "1" ? visibleSlabRows(r.sizes, r.slabsCount) : [];
+}
+
+/** W11-A — авто-м² строки узора: сумма плит (свой размер) или плит × L × W. */
+function rowAutoArea(r: PatRow, slabs: string = r.slabsCount): string {
+  return r.perSlab === "1"
+    ? autoAreaFromRowsText(rowSizes(r))
+    : autoAreaM2Text(r.lengthMm, r.widthMm, slabs);
+}
+
+/** «280×160» / W11-A «280×160, 278×158» — для заголовка и «Что здесь». */
+function rowSizeText(r: PatRow): string {
+  if (r.perSlab === "1") {
+    const sizes = parseSlabSizeRows(rowSizes(r));
+    if (sizes === null) return "";
+    const mixed = normalizeSlabSizes(sizes);
+    return mixed ? slabSizesText(mixed) : `${sizes[0].lengthMm}×${sizes[0].widthMm}`;
+  }
+  return sizeText(r.lengthMm, r.widthMm);
+}
+
+/** W11-A — поменялся ли размер узора (L×W или размеры плит) против БД. */
+function rowSizeChanged(r: PatRow, p: EditPattern): boolean {
+  const rows = rowSizes(r);
+  const first = r.perSlab === "1" ? rows[0] : { lengthMm: r.lengthMm, widthMm: r.widthMm };
+  if ((first?.lengthMm ?? "").trim() !== n(p.lengthMm)) return true;
+  if ((first?.widthMm ?? "").trim() !== n(p.widthMm)) return true;
+  const cur = r.perSlab === "1" ? parseSlabSizeRows(rows) : null;
+  return !sameSlabSizes(cur, p.slabSizes ?? null);
+}
 
 /** Поля узора по порядку в карточке: ключ ошибки → id DOM-элемента. */
 const PAT_FIELDS = [
@@ -243,10 +295,18 @@ export default function BatchEditForm(props: EditBatchProps) {
 
   const [patRows, setPatRows] = useState<PatRow[]>(() =>
     props.patterns.map((p) => {
+      // W11-A — свои размеры плит: строка на плиту.
+      const perSlab = p.slabSizes && p.slabSizes.length > 0 ? "1" : "";
+      const sizes: SlabSizeRaw[] = (p.slabSizes ?? []).map((x) => ({
+        lengthMm: String(x.lengthMm),
+        widthMm: String(x.widthMm),
+      }));
       const auto =
         autoOn &&
         !p.areaManual &&
-        autoAreaM2Text(n(p.lengthMm), n(p.widthMm), n(p.slabsCount)) !== "";
+        (perSlab
+          ? autoAreaFromRowsText(sizes)
+          : autoAreaM2Text(n(p.lengthMm), n(p.widthMm), n(p.slabsCount))) !== "";
       return {
         id: p.id,
         orig: p,
@@ -257,6 +317,8 @@ export default function BatchEditForm(props: EditBatchProps) {
         slabsCount: n(p.slabsCount),
         areaM2: auto ? "" : nArea(p.areaM2),
         areaManual: auto ? "" : "1",
+        perSlab,
+        sizes,
       };
     }),
   );
@@ -268,17 +330,12 @@ export default function BatchEditForm(props: EditBatchProps) {
    */
   const patAreaOf = (r: PatRow): string => {
     if (autoOn) {
-      return r.areaManual === "1"
-        ? r.areaM2
-        : autoAreaM2Text(r.lengthMm, r.widthMm, r.slabsCount);
+      return r.areaManual === "1" ? r.areaM2 : rowAutoArea(r);
     }
     const p = r.orig;
-    if (
-      p &&
-      !p.areaManual &&
-      (r.lengthMm.trim() !== n(p.lengthMm) || r.widthMm.trim() !== n(p.widthMm))
-    ) {
-      const a = autoAreaM2Text(r.lengthMm, r.widthMm, n(p.slabsCount));
+    // W11-A — размеры плит тоже размер: поменяли — авто-м² следуют.
+    if (p && !p.areaManual && rowSizeChanged(r, p)) {
+      const a = rowAutoArea(r, n(p.slabsCount));
       if (a !== "") return a;
     }
     return r.areaM2;
@@ -344,17 +401,69 @@ export default function BatchEditForm(props: EditBatchProps) {
     );
 
   const setPat =
-    (id: string, key: keyof Omit<PatRow, "id" | "orig">) =>
+    (id: string, key: keyof Omit<PatRow, "id" | "orig" | "sizes">) =>
     (ev: React.ChangeEvent<HTMLInputElement>) =>
       setPatRows((rows) =>
-        rows.map((r) => (r.id === id ? { ...r, [key]: ev.target.value } : r)),
+        rows.map((r) => {
+          if (r.id !== id) return r;
+          const next = { ...r, [key]: ev.target.value };
+          // W11-A — плит больше → строк размеров столько же (копия последней).
+          if (key === "slabsCount" && r.perSlab === "1") {
+            const k = /^\d+$/.test(ev.target.value.trim()) ? Number(ev.target.value.trim()) : 0;
+            if (k > 0) next.sizes = growSlabRows(r.sizes, k);
+          }
+          return next;
+        }),
       );
+  /**
+   * W11-A — «Размер у каждой плиты свой»: L×W → строка на плиту (копии).
+   * Выключить — размер узора = первая плита.
+   */
+  const togglePerSlab = (id: string, on: boolean) =>
+    setPatRows((rows) =>
+      rows.map((r) => {
+        if (r.id !== id) return r;
+        if (!on) {
+          const first = rowSizes(r)[0];
+          return {
+            ...r,
+            perSlab: "",
+            lengthMm: first?.lengthMm ?? r.lengthMm,
+            widthMm: first?.widthMm ?? r.widthMm,
+          };
+        }
+        const k0 = /^\d+$/.test(r.slabsCount.trim()) ? Number(r.slabsCount.trim()) : 0;
+        // Плит не указано (новый узор) → пара, как в приёмке.
+        const k = k0 > 0 ? k0 : 2;
+        return {
+          ...r,
+          perSlab: "1",
+          slabsCount: k0 > 0 ? r.slabsCount : "2",
+          sizes: growSlabRows([{ lengthMm: r.lengthMm, widthMm: r.widthMm }], k),
+        };
+      }),
+    );
+  const setPatSize =
+    (id: string, j: number, key: keyof SlabSizeRaw) =>
+    (ev: React.ChangeEvent<HTMLInputElement>) => {
+      const v = ev.target.value;
+      setPatRows((rows) =>
+        rows.map((r) => {
+          if (r.id !== id) return r;
+          const sizes = [...r.sizes];
+          sizes[j] = { ...(sizes[j] ?? { lengthMm: "", widthMm: "" }), [key]: v };
+          return { ...r, sizes };
+        }),
+      );
+    };
 
   // W8-A — «+ Ещё узор», как в приёмке: толщина и размер — с последнего узора,
   // плиты, описание и фото — свои. м² — авто (L×W×плит), руками — можно.
   const nextPatKey = useRef(1);
   const addPat = () => {
     const last = visiblePats[visiblePats.length - 1];
+    // W11-A — у прошлого узора свои размеры плит → размер первой плиты.
+    const lastFirst = last ? rowSizes(last)[0] : undefined;
     const id = `${NEW_PAT_PREFIX}${nextPatKey.current++}`;
     setPatRows((rows) => [
       ...rows,
@@ -363,11 +472,13 @@ export default function BatchEditForm(props: EditBatchProps) {
         orig: null,
         description: "",
         thicknessMm: last?.thicknessMm ?? "",
-        lengthMm: last?.lengthMm ?? "",
-        widthMm: last?.widthMm ?? "",
+        lengthMm: lastFirst?.lengthMm ?? last?.lengthMm ?? "",
+        widthMm: lastFirst?.widthMm ?? last?.widthMm ?? "",
         slabsCount: "",
         areaM2: "",
         areaManual: "",
+        perSlab: "",
+        sizes: [],
       },
     ]);
   };
@@ -441,7 +552,7 @@ export default function BatchEditForm(props: EditBatchProps) {
     const sc = Number.parseInt(r.slabsCount, 10);
     return [
       label || m.pattern(i + 1),
-      sizeText(r.lengthMm, r.widthMm),
+      rowSizeText(r),
       typeof th === "number" ? `${formatThickness(th)} ${c.cm}` : "",
       Number.isFinite(sc) && sc > 0 ? m.slabsShort(sc) : "",
     ]
@@ -529,7 +640,18 @@ export default function BatchEditForm(props: EditBatchProps) {
       ["patterns", "patDesc-0"],
     ];
     for (let i = 0; i < visiblePats.length; i++) {
-      for (const [k, dom] of PAT_FIELDS) order.push([`pat-${i}-${k}`, `${dom}-${i}`]);
+      for (const [k, dom] of PAT_FIELDS) {
+        order.push([`pat-${i}-${k}`, `${dom}-${i}`]);
+        // W11-A — строки «Плита N» — после плит и м² (их число = плит).
+        if (k === "area") {
+          order.push([`pat-${i}-sizes`, `patSlabs-${i}`]);
+          const rows = rowSizes(visiblePats[i]);
+          for (let j = 0; j < Math.min(rows.length, MAX_SLAB_SIZE_ROWS); j++) {
+            order.push([`pat-${i}-size-${j}-len`, `patSizeL-${i}-${j}`]);
+            order.push([`pat-${i}-size-${j}-wid`, `patSizeW-${i}-${j}`]);
+          }
+        }
+      }
     }
     order.push(["locations", "locBlock-0"]);
     for (let i = 0; i < visibleLocs.length; i++) {
@@ -546,8 +668,10 @@ export default function BatchEditForm(props: EditBatchProps) {
       if (!msg) continue;
       const pm = /^pat-(\d+)-/.exec(k);
       const lm = /^loc-(\d+)(?:-|$)/.exec(k);
+      // W11-A — строка размера плиты: «Узор 1 · Плита 2: …».
+      const sm = /^pat-\d+-size-(\d+)-/.exec(k);
       labelled[k] = pm
-        ? `${m.pattern(Number(pm[1]) + 1)}: ${msg}`
+        ? `${m.pattern(Number(pm[1]) + 1)}${sm ? ` · ${m.slabN(Number(sm[1]) + 1)}` : ""}: ${msg}`
         : lm
           ? `${m.location(Number(lm[1]) + 1)}: ${msg}`
           : msg;
@@ -870,6 +994,9 @@ export default function BatchEditForm(props: EditBatchProps) {
               const open = photoOpen[r.id] === true || Boolean(e[`pat-${i}-photo`]);
               const blockedText = p?.removeBlockedText ?? null;
               const showRemove = canAddRemove && visiblePats.length > 1;
+              // W11-A — «Размер у каждой плиты свой».
+              const perSlab = r.perSlab === "1";
+              const sizeRows = rowSizes(r);
               return (
                 <div
                   key={r.id}
@@ -917,8 +1044,14 @@ export default function BatchEditForm(props: EditBatchProps) {
                   />
                   {/* W7-A — компактно: размер и толщина одной строкой, плиты и
                       м² — следующей (на ≥sm — всё в одну строку). */}
-                  <div className="mt-3 grid grid-cols-6 gap-3 sm:grid-cols-5">
-                    <div className="col-span-2 sm:col-span-1">
+                  <div
+                    className={
+                      perSlab
+                        ? "mt-3 grid grid-cols-3 gap-3"
+                        : "mt-3 grid grid-cols-6 gap-3 sm:grid-cols-5"
+                    }
+                  >
+                    <div className={perSlab ? "" : "col-span-2 sm:col-span-1"}>
                       <Field
                         id={`patTh-${i}`}
                         name="patThickness"
@@ -929,6 +1062,14 @@ export default function BatchEditForm(props: EditBatchProps) {
                         error={e[`pat-${i}-th`]}
                       />
                     </div>
+                    {perSlab ? (
+                      <>
+                        {/* Параллельные массивы формы: размер узора = первая плита. */}
+                        <input type="hidden" name="patLength" value={sizeRows[0]?.lengthMm ?? ""} />
+                        <input type="hidden" name="patWidth" value={sizeRows[0]?.widthMm ?? ""} />
+                      </>
+                    ) : (
+                    <>
                     <div className="col-span-2 sm:col-span-1">
                       <Field
                         id={`patLen-${i}`}
@@ -951,7 +1092,9 @@ export default function BatchEditForm(props: EditBatchProps) {
                         error={e[`pat-${i}-wid`]}
                       />
                     </div>
-                    <div className="col-span-3 sm:col-span-1">
+                    </>
+                    )}
+                    <div className={perSlab ? "" : "col-span-3 sm:col-span-1"}>
                       <Field
                         id={`patSlabs-${i}`}
                         name="patSlabs"
@@ -960,10 +1103,16 @@ export default function BatchEditForm(props: EditBatchProps) {
                         value={r.slabsCount}
                         onChange={setPat(r.id, "slabsCount")}
                         readOnly={!props.canEditQuantity}
-                        error={e[`pat-${i}-slabs`]}
+                        error={e[`pat-${i}-slabs`] ?? e[`pat-${i}-sizes`]}
                       />
                     </div>
-                    <div className="col-span-3 flex flex-col gap-1 sm:col-span-1">
+                    <div
+                      className={
+                        perSlab
+                          ? "flex flex-col gap-1"
+                          : "col-span-3 flex flex-col gap-1 sm:col-span-1"
+                      }
+                    >
                       <Field
                         id={`patArea-${i}`}
                         name="patArea"
@@ -971,11 +1120,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                         inputMode="decimal"
                         // W7-A B1 — у владельца пусто = авто, расчёт подсказкой;
                         // у склада — м² как сохранятся (с пересчётом по размеру).
-                        placeholder={
-                          ownerAuto
-                            ? autoAreaM2Text(r.lengthMm, r.widthMm, r.slabsCount) || m.auto
-                            : m.auto
-                        }
+                        placeholder={ownerAuto ? rowAutoArea(r) || m.auto : m.auto}
                         value={ownerAuto ? "" : shownArea}
                         onChange={setPatArea(r.id)}
                         readOnly={!props.canEditQuantity}
@@ -993,6 +1138,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                             slabs={r.slabsCount}
                             lengthCm={r.lengthMm}
                             widthCm={r.widthMm}
+                            sizes={perSlab ? sizeRows : undefined}
                             manual={r.areaManual === "1"}
                             value={r.areaM2}
                             onRecalc={() => resetPatArea(r.id)}
@@ -1004,6 +1150,70 @@ export default function BatchEditForm(props: EditBatchProps) {
                       )}
                     </div>
                   </div>
+                  {/* W11-A — строка «Плита N: длина × ширина» на каждую плиту. */}
+                  <input
+                    type="hidden"
+                    name="patSizes"
+                    value={perSlab ? encodeSlabSizesField(sizeRows) : ""}
+                  />
+                  {perSlab && sizeRows.length > 0 && (
+                    <div className="mt-3 flex flex-col gap-2" role="group" aria-label={m.perSlabOn}>
+                      <div className="grid grid-cols-[4.5rem_1fr_1rem_1fr] items-end gap-x-2">
+                        <span />
+                        <span className="text-xs font-medium text-ink-2">
+                          {m.length}, {c.cm}
+                        </span>
+                        <span />
+                        <span className="text-xs font-medium text-ink-2">
+                          {m.width}, {c.cm}
+                        </span>
+                      </div>
+                      {sizeRows.map((row, j) => {
+                        const errL = e[`pat-${i}-size-${j}-len`];
+                        const errW = e[`pat-${i}-size-${j}-wid`];
+                        const slabName = m.slabN(j + 1);
+                        return (
+                          <div key={j} className="flex flex-col gap-1">
+                            <div className="grid grid-cols-[4.5rem_1fr_1rem_1fr] items-center gap-x-2">
+                              <span className="text-sm text-ink-2">{slabName}</span>
+                              <input
+                                id={`patSizeL-${i}-${j}`}
+                                inputMode="numeric"
+                                aria-label={`${slabName}: ${m.length}, ${c.cm}`}
+                                aria-invalid={errL ? true : undefined}
+                                value={row.lengthMm}
+                                onChange={setPatSize(r.id, j, "lengthMm")}
+                                className={inputClass + " tnum"}
+                              />
+                              <span className="text-center text-ink-2" aria-hidden="true">×</span>
+                              <input
+                                id={`patSizeW-${i}-${j}`}
+                                inputMode="numeric"
+                                aria-label={`${slabName}: ${m.width}, ${c.cm}`}
+                                aria-invalid={errW ? true : undefined}
+                                value={row.widthMm}
+                                onChange={setPatSize(r.id, j, "widthMm")}
+                                className={inputClass + " tnum"}
+                              />
+                            </div>
+                            {(errL || errW) && (
+                              <p className="pl-[5rem] text-xs font-medium text-carnelian">
+                                {[errL, errW].filter(Boolean).join(" · ")}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <Button
+                    variant="ghost"
+                    size="md"
+                    className="mt-2"
+                    onClick={() => togglePerSlab(r.id, !perSlab)}
+                  >
+                    {perSlab ? m.perSlabOff : m.perSlabOn}
+                  </Button>
                   {/* ТЗ №14 §3 — фото узора: тот же SAMPLE+batchPatternId путь,
                       что приёмка. W7-A — свёрнуто в «+ Фото»; сами input'ы есть
                       всегда (скрыты): patPhoto — параллельный массив с patId. */}
@@ -1209,7 +1419,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                             <option key={p.id} value={p.id}>
                               {m.patternOption(
                                 pidx + 1,
-                                sizeText(p.lengthMm, p.widthMm),
+                                rowSizeText(p),
                                 // «Узор N» — описание по умолчанию: дважды не пишем.
                                 p.description.trim() === m.pattern(pidx + 1) ||
                                   p.description.trim() === `Узор ${pidx + 1}`
