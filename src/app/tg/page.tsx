@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import Script from "next/script";
 import Link from "next/link";
 import { buttonClass } from "@/components/ui/Button";
+import { LOGO_SPHERE_SRC } from "@/components/login/logo-asset";
 import common from "@/i18n/common";
 import { useLocale } from "@/lib/i18n/client";
 import accountsDict from "@/i18n/accounts";
@@ -92,7 +93,7 @@ export default function TgMiniApp() {
   }, [router]);
 
   return (
-    <main className="mx-auto flex min-h-[60vh] max-w-sm flex-col items-center justify-center gap-3 p-6 text-center">
+    <main className="mx-auto flex min-h-[70vh] w-full max-w-[420px] flex-col items-center justify-center gap-3 px-4 py-10 text-center">
       <Script
         src="https://telegram.org/js/telegram-web-app.js"
         strategy="afterInteractive"
@@ -102,19 +103,17 @@ export default function TgMiniApp() {
           void runTgAuth(setState, router, signal);
         }}
       />
-      <p className="text-xs font-medium text-ink-2">
-        Onyx
-      </p>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={LOGO_SPHERE_SRC} alt="" aria-hidden="true" width={80} height={80} className="size-20 rounded-full" />
+      <p className="text-[22px] font-bold tracking-[0.14em] text-ink">ONYX</p>
       {state.kind === "loading" && (
-        <p className="text-base text-ink-2">{t.loading}</p>
+        <p className="text-[17px] text-ink-2">{t.loading}</p>
       )}
       {state.kind === "outside" && (
-        <p className="text-base text-ink-2">
-          {t.outside}
-        </p>
+        <p className="text-[17px] text-ink-2">{t.outside}</p>
       )}
       {state.kind === "error" && (
-        <p className="text-base text-danger">
+        <p className="rounded-card bg-carnelian-bg px-4 py-3 text-[17px] text-carnelian">
           {state.reason === "not_registered"
             ? t.notRegistered
             : t.failed}
@@ -123,7 +122,7 @@ export default function TgMiniApp() {
       {/* Q1 — не тупик: открыто вне Telegram или вход не удался — на главную
           (без сессии она сама ведёт на вход). */}
       {state.kind !== "loading" && (
-        <Link href="/" className={buttonClass("secondary", "md", "mt-2")}>
+        <Link href="/" className={buttonClass("primary", "lg", "mt-5 w-full")}>
           {common[locale].toHome}
         </Link>
       )}

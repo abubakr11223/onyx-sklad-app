@@ -17,11 +17,12 @@ import common from "@/i18n/common";
 import klienty from "@/i18n/klienty";
 import NoAccess from "@/components/NoAccess";
 import Alert from "@/components/ui/Alert";
-import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
 import Badge from "@/components/ui/Badge";
-import Button, { buttonClass } from "@/components/ui/Button";
-import Field, { inputClass } from "@/components/ui/Field";
+import PageHeader from "@/components/ui/PageHeader";
+import { ListSection } from "@/components/ui/List";
+import { Avatar, LIST_MAIN, MoreLink, RichRow, SearchBar } from "@/app/_ui-office/ios";
+import FilterSelect from "@/app/_ui-office/FilterSelect";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +43,7 @@ export default async function KlientyPage({
   const caps = await getCapabilities();
   if (!caps.canSeeClients) {
     return (
-      <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
+      <main className={LIST_MAIN}>
         <NoAccess />
       </main>
     );
@@ -102,10 +103,8 @@ export default async function KlientyPage({
   };
 
   return (
-    <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
-      <header className="mb-4">
-        <h1 className="text-display font-semibold text-ink">{m.title}</h1>
-      </header>
+    <main className={LIST_MAIN}>
+      <PageHeader title={m.title} />
 
       {errText && (
         <Alert variant="danger" className="mb-4">
@@ -113,60 +112,46 @@ export default async function KlientyPage({
         </Alert>
       )}
 
-      <Card className="mb-4">
-        <form className="grid grid-cols-2 gap-3 sm:flex sm:flex-row sm:flex-wrap sm:items-end">
-          <div className="col-span-2 sm:min-w-[12rem] sm:flex-1">
-          <Field id="q" label={c.search}>
-            <input
-              id="q"
-              name="q"
-              defaultValue={q}
-              placeholder={m.searchPlaceholder}
-              className={inputClass}
-            />
-          </Field>
-          </div>
-          <Field id="type" label={m.type}>
-            <select
-              id="type"
-              name="type"
-              defaultValue={type}
-              className={inputClass}
+      {/* GET-форма фильтров: поиск iOS + чипы-меню (выбор сразу ищет). */}
+      <form role="search" className="mb-5 flex flex-col gap-3">
+        <SearchBar
+          id="q"
+          defaultValue={q}
+          placeholder={m.searchPlaceholder}
+          label={c.search}
+          submitLabel={m.find}
+        />
+        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:px-0">
+          <FilterSelect id="type" name="type" label={m.type} defaultValue={type} active={Boolean(type)}>
+            <option value="">{c.all}</option>
+            <option value="B2C">{m.clientType.B2C}</option>
+            <option value="B2B">{m.clientType.B2B}</option>
+          </FilterSelect>
+          {caps.canSeeAllClients && (
+            <FilterSelect
+              id="managerId"
+              name="managerId"
+              label={c.manager}
+              defaultValue={managerId}
+              active={Boolean(managerId)}
             >
               <option value="">{c.all}</option>
-              <option value="B2C">{m.clientType.B2C}</option>
-              <option value="B2B">{m.clientType.B2B}</option>
-            </select>
-          </Field>
-          {caps.canSeeAllClients && (
-            <Field id="managerId" label={c.manager}>
-              <select
-                id="managerId"
-                name="managerId"
-                defaultValue={managerId}
-                className={inputClass}
-              >
-                <option value="">{c.all}</option>
-                {managers.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.name}
-                  </option>
-                ))}
-              </select>
-            </Field>
+              {managers.map((mg) => (
+                <option key={mg.id} value={mg.id}>
+                  {mg.name}
+                </option>
+              ))}
+            </FilterSelect>
           )}
-          <Button type="submit" className="col-span-2 sm:mb-0.5">
-            {m.find}
-          </Button>
-        </form>
-      </Card>
+        </div>
+      </form>
 
       {clients.length === 0 ? (
         <AlertEmpty filtered={Boolean(q || type || managerId)} locale={locale} />
       ) : (
         <>
-          {/* ТЗ №20 §8: список — таблица; на телефоне — карточки (§9). */}
-          <div className="onyx-table-wrap hidden lg:block">
+          {/* ПК (≥1280): таблица; ниже — список iOS. */}
+          <div className="onyx-table-wrap mb-6 hidden xl:block">
             <table className="onyx-table">
               <thead>
                 <tr>
@@ -215,56 +200,50 @@ export default async function KlientyPage({
               </tbody>
             </table>
           </div>
-        <ul className="flex flex-col gap-2 lg:hidden">
-          {clients.map((cl) => {
-            const money = formatMoneyLineLoc(cl.purchaseTotals, locale);
-            const debt = formatMoneyLineLoc(cl.activeDebtTotals, locale);
-            return (
-              <li key={cl.id}>
-                <Link
+          <ListSection className="xl:hidden">
+            {clients.map((cl) => {
+              const money = formatMoneyLineLoc(cl.purchaseTotals, locale);
+              const debt = formatMoneyLineLoc(cl.activeDebtTotals, locale);
+              return (
+                <RichRow
+                  key={cl.id}
                   href={`/klienty/${cl.id}`}
-                  className="block rounded-card border border-line bg-marble p-4 transition-colors duration-150 hover:border-line-strong"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <Badge variant="neutral">{m.clientType[cl.type]}</Badge>
-                    {cl.hasActiveDebt && (
-                      <Badge variant="danger">{m.debtWord}{debt ? `: ${debt}` : ""}</Badge>
-                    )}
-                  </div>
-                  <p className="mt-2 text-base font-medium text-ink">{cl.name}</p>
-                  <p className="tnum text-sm text-ink-2">{cl.phone}</p>
-                  <p className="mt-1 text-sm text-ink-2">
-                    {m.salesCount} {cl.saleCount}
-                    {money && (
-                      <>
-                        {" · "}
-                        <span className="tnum font-medium text-ink">{money}</span>
-                      </>
-                    )}
-                  </p>
-                  {caps.canSeeAllClients && (
-                    <p className="mt-0.5 text-xs text-ink-2">
-                      {c.manager}: {cl.managerName}
-                    </p>
-                  )}
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+                  media={<Avatar name={cl.name} />}
+                  title={<span className="font-semibold">{cl.name}</span>}
+                  after={
+                    cl.hasActiveDebt ? (
+                      <span className="font-medium text-carnelian">{debt || m.debtWord}</span>
+                    ) : undefined
+                  }
+                  subtitle={
+                    <>
+                      <span className="tnum">{cl.phone}</span> · {m.clientType[cl.type]}
+                      <span className="block">
+                        {m.salesCount} <span className="tnum">{cl.saleCount}</span>
+                        {money && (
+                          <>
+                            {" · "}
+                            <span className="tnum text-ink">{money}</span>
+                          </>
+                        )}
+                      </span>
+                      {caps.canSeeAllClients && (
+                        <span className="block text-[13px]">
+                          {c.manager}: {cl.managerName}
+                        </span>
+                      )}
+                    </>
+                  }
+                />
+              );
+            })}
+          </ListSection>
         </>
       )}
 
       {/* Инвариант /poisk: ссылка есть ровно тогда, когда есть следующая строка. */}
       {page.nextCursor && (
-        <div className="mt-4">
-          <Link
-            href={buildHref({ after: page.nextCursor })}
-            className={buttonClass("secondary", "sm")}
-          >
-            {c.showMore}
-          </Link>
-        </div>
+        <MoreLink href={buildHref({ after: page.nextCursor })}>{c.showMore}</MoreLink>
       )}
     </main>
   );

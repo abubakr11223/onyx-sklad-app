@@ -2,8 +2,9 @@
 // владелец или менеджер (самостоятельной регистрации нет — партнёр видит
 // остатки). Тип нужен для отчётов и фильтра «Заявок», права у всех одинаковые.
 // Закреплённый менеджер получает в Telegram заявки и интересы партнёра.
+// F2-D: iOS — чипы типа, «Новый партнёр» строкой-раскрывашкой, партнёр —
+// строка списка, по тапу раскрываются его настройки (те же формы и действия).
 import type { Metadata } from "next";
-import Link from "next/link";
 import type { PartnerType } from "@prisma/client";
 import { db } from "@/lib/db";
 import { getCapabilities } from "@/lib/session";
@@ -14,13 +15,25 @@ import { getLocale } from "@/lib/i18n/server";
 import partnersDict from "@/i18n/partners";
 import { createPartner, resetPartnerPassword, setPartnerActive, updatePartner } from "./actions";
 import NoAccess from "@/components/NoAccess";
-import Card from "@/components/ui/Card";
 import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
-import Button from "@/components/ui/Button";
 import SubmitButton from "@/components/ui/SubmitButton";
-import { inputClass } from "@/components/ui/Field";
-import { DisclosureChevron, summaryClass } from "@/components/ui/Icons";
+import PageHeader from "@/components/ui/PageHeader";
+import EmptyState from "@/components/ui/EmptyState";
+import { ListRow } from "@/components/ui/List";
+import { LIST_BLOCK } from "@/components/ui/ios";
+import { ChevronDownIcon } from "@/components/ui/Icons";
+import {
+  Avatar,
+  FORM_MAIN,
+  FilterChips,
+  FormRow,
+  FormSection,
+  SelectChevrons,
+  rowInputClass,
+  rowInputWideClass,
+  rowSelectClass,
+} from "@/app/_ui-office/ios";
 
 export const dynamic = "force-dynamic";
 export async function generateMetadata(): Promise<Metadata> {
@@ -40,7 +53,7 @@ export default async function PartnersPage({
   const m = partnersDict[locale];
   if (!caps.canManagePartners) {
     return (
-      <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
+      <main className={FORM_MAIN}>
         <NoAccess />
       </main>
     );
@@ -94,14 +107,13 @@ export default async function PartnersPage({
     </>
   );
 
+
+  const typeHref = (t?: PartnerType) => (t ? `/partnery?type=${t}` : "/partnery");
+  const noColon = (s: string) => s.replace(/:\s*$/, "");
+
   return (
-    <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
-      <header className="mb-6">
-        <h1 className="text-display font-semibold text-ink">{m.title}</h1>
-        <p className="mt-1 text-sm text-ink-2">
-          {m.subtitle}
-        </p>
-      </header>
+    <main className={FORM_MAIN}>
+      <PageHeader title={m.title} subtitle={m.subtitle} />
 
       {ok && m.ok[ok] && (
         <Alert variant="success" className="mb-4">
@@ -116,173 +128,217 @@ export default async function PartnersPage({
         </Alert>
       )}
 
-      <details className="mb-6 rounded-card border border-line bg-marble p-4" open={partners.length === 0}>
-        <summary className={`${summaryClass} font-semibold text-ink`}>
-          {m.newPartner}
-          <DisclosureChevron />
+      {/* «Новый партнёр» — строка-раскрывашка; форма — сгруппированный список iOS. */}
+      <details className="group/new mb-6" open={partners.length === 0}>
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-card bg-marble px-4 py-3 text-[17px] font-medium text-honey-ink focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-honey/40 active:bg-ink/[0.06] [&::-webkit-details-marker]:hidden">
+          <PlusIcon />
+          <span className="flex-1">{m.newPartner}</span>
+          <ChevronDownIcon className="shrink-0 text-ink-2 transition-transform duration-150 group-open/new:rotate-180" />
         </summary>
-        <form action={createPartner} className="mt-3 grid gap-3 sm:grid-cols-2">
-          <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-            {m.fName}
-            <input name="name" required maxLength={120} className={inputClass} />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-            {m.fType}
-            <select name="partnerType" defaultValue="DESIGNER" className={inputClass}>
-              {PARTNER_TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {partnerTypeLabel(t, locale)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-            {m.fLogin}
-            <input name="email" type="email" required autoComplete="off" className={inputClass} />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-            {m.fPassword(MIN_PASSWORD_LENGTH)}
-            <input
-              name="password"
-              type="text"
-              required
-              minLength={MIN_PASSWORD_LENGTH}
-              autoComplete="new-password"
-              className={inputClass}
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-            {m.fPhone}
-            <input name="phone" inputMode="tel" className={inputClass} />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-            {m.fManager}
-            <select name="managerId" defaultValue="" className={inputClass}>
-              {managerOptions}
-            </select>
-          </label>
-          <div className="sm:col-span-2">
-            <SubmitButton>{m.create}</SubmitButton>
-          </div>
+        <form action={createPartner} className="mt-4">
+          <FormSection>
+            <FormRow label={m.fName} htmlFor="np-name" stacked required>
+              <input id="np-name" name="name" required maxLength={120} className={rowInputWideClass} />
+            </FormRow>
+            <FormRow label={m.fType} htmlFor="np-type">
+              <select id="np-type" name="partnerType" defaultValue="DESIGNER" className={rowSelectClass}>
+                {PARTNER_TYPES.map((t) => (
+                  <option key={t} value={t}>
+                    {partnerTypeLabel(t, locale)}
+                  </option>
+                ))}
+              </select>
+              <SelectChevrons />
+            </FormRow>
+            <FormRow label={m.fLogin} htmlFor="np-email" stacked required>
+              <input
+                id="np-email"
+                name="email"
+                type="email"
+                required
+                autoComplete="off"
+                autoCapitalize="none"
+                className={rowInputWideClass}
+              />
+            </FormRow>
+            <FormRow label={m.fPassword(MIN_PASSWORD_LENGTH)} htmlFor="np-password" stacked required>
+              <input
+                id="np-password"
+                name="password"
+                type="text"
+                required
+                minLength={MIN_PASSWORD_LENGTH}
+                autoComplete="new-password"
+                className={rowInputWideClass}
+              />
+            </FormRow>
+            <FormRow label={m.fPhone} htmlFor="np-phone" stacked>
+              <input id="np-phone" name="phone" inputMode="tel" className={rowInputWideClass} />
+            </FormRow>
+            <FormRow label={m.fManager} htmlFor="np-manager" stacked>
+              <select
+                id="np-manager"
+                name="managerId"
+                defaultValue=""
+                className={`${rowSelectClass} text-left text-ink [text-align-last:left]`}
+              >
+                {managerOptions}
+              </select>
+              <SelectChevrons />
+            </FormRow>
+          </FormSection>
+          <SubmitButton size="lg" className="-mt-2 w-full">
+            {m.create}
+          </SubmitButton>
         </form>
       </details>
 
-      <form method="get" className="mb-4 flex flex-wrap items-end gap-2">
-        <label className="flex flex-col gap-1 text-sm text-ink-2">
-          {m.fType}
-          <select name="type" defaultValue={typeFilter ?? ""} className={inputClass}>
-            <option value="">{m.all}</option>
-            {PARTNER_TYPES.map((t) => (
-              <option key={t} value={t}>
-                {partnerTypeLabel(t, locale)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <Button type="submit" variant="secondary" size="sm">
-          {m.show}
-        </Button>
-      </form>
+      <FilterChips
+        className="mb-4"
+        label={m.fType}
+        items={[
+          { href: typeHref(), label: m.all, active: !typeFilter },
+          ...PARTNER_TYPES.map((t) => ({
+            href: typeHref(t),
+            label: partnerTypeLabel(t, locale),
+            active: typeFilter === t,
+          })),
+        ]}
+      />
 
       {partners.length === 0 ? (
-        <Card>
-          <p className="text-sm text-ink-2">
-            {typeFilter ? m.emptyType : m.empty}
-          </p>
-        </Card>
+        <EmptyState title={typeFilter ? m.emptyType : m.empty} />
       ) : (
-        <ul className="space-y-3">
+        <ul className={`${LIST_BLOCK} mb-6`}>
           {partners.map((p) => (
-            <li key={p.id} id={`p-${p.id}`}>
-              <Card className={p.isActive ? "" : "opacity-70"}>
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="font-semibold text-ink">{p.name}</p>
-                    <p className="text-sm text-ink-2">
-                      {[p.email, p.phone].filter(Boolean).join(" · ")}
-                    </p>
-                    <p className="mt-1 text-xs text-ink-2">
-                      <Link
-                        href={`/zayavki?partner=${encodeURIComponent(p.id)}`}
-                        className="text-gold-deep underline"
-                      >
-                        {m.requests} <span className="tnum">{requests.get(p.id) ?? 0}</span>
-                      </Link>
-                      {" · "}
-                      {m.manager}{" "}
-                      {p.partnerManagerId
-                        ? (managerName.get(p.partnerManagerId) ?? m.managerDisabled)
-                        : m.notAssigned}
-                    </p>
+            <li key={p.id} id={`p-${p.id}`} className="group/row scroll-mt-24">
+              <details className="group/p">
+                <summary className="flex cursor-pointer list-none items-center gap-3 ps-4 focus-visible:bg-ink/[0.06] focus-visible:outline-none active:bg-ink/[0.06] [&::-webkit-details-marker]:hidden">
+                  <Avatar name={p.name} />
+                  <div className="relative flex min-w-0 flex-1 items-center gap-2 py-3 pe-4 hairline-b group-last/row:hairline-transparent group-open/p:hairline-transparent">
+                    <div className={`min-w-0 flex-1 ${p.isActive ? "" : "opacity-60"}`}>
+                      <p className="truncate text-[17px] font-semibold text-ink">{p.name}</p>
+                      <p className="truncate text-[15px] text-ink-2">
+                        {[p.email, p.phone].filter(Boolean).join(" · ")}
+                      </p>
+                    </div>
+                    <span className="flex shrink-0 flex-col items-end gap-1">
+                      {p.partnerType && <Badge variant="neutral">{partnerTypeLabel(p.partnerType, locale)}</Badge>}
+                      {!p.isActive && <Badge variant="warning">{m.disabledBadge}</Badge>}
+                    </span>
+                    <ChevronDownIcon className="shrink-0 text-ink-2 transition-transform duration-150 group-open/p:rotate-180" />
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {p.partnerType && <Badge variant="neutral">{partnerTypeLabel(p.partnerType, locale)}</Badge>}
-                    {!p.isActive && <Badge variant="warning">{m.disabledBadge}</Badge>}
-                  </div>
-                </div>
+                </summary>
 
-                <form action={updatePartner} className="mt-3 grid gap-2 sm:grid-cols-[1fr_2fr_auto] sm:items-end">
-                  <input type="hidden" name="id" value={p.id} />
-                  <label className="flex flex-col gap-1 text-xs font-semibold text-ink-2">
-                    {m.fType}
-                    <select name="partnerType" defaultValue={p.partnerType ?? "DESIGNER"} className={inputClass}>
-                      {PARTNER_TYPES.map((t) => (
-                        <option key={t} value={t}>
-                          {partnerTypeLabel(t, locale)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="flex flex-col gap-1 text-xs font-semibold text-ink-2">
-                    {m.fManager}
-                    <select
-                      name="managerId"
-                      defaultValue={p.partnerManagerId && managerName.has(p.partnerManagerId) ? p.partnerManagerId : ""}
-                      className={inputClass}
-                    >
-                      {managerOptions}
-                    </select>
-                  </label>
-                  <SubmitButton variant="secondary" size="sm">
-                    {m.save}
-                  </SubmitButton>
-                </form>
+                <div className="border-t border-line/60 bg-ink/[0.03] pb-4 pt-1">
+                  <ul>
+                    <ListRow
+                      href={`/zayavki?partner=${encodeURIComponent(p.id)}`}
+                      title={noColon(m.requests)}
+                      after={requests.get(p.id) ?? 0}
+                    />
+                    <ListRow
+                      title={noColon(m.manager)}
+                      after={
+                        p.partnerManagerId
+                          ? (managerName.get(p.partnerManagerId) ?? m.managerDisabled)
+                          : m.notAssigned
+                      }
+                    />
+                  </ul>
 
-                <div className="mt-3 flex flex-wrap items-start gap-2">
-                  <form action={setPartnerActive}>
+                  <form action={updatePartner} className="mt-2">
+                    <input type="hidden" name="id" value={p.id} />
+                    <ul>
+                      <FormRow label={m.fType} htmlFor={`pt-${p.id}`}>
+                        <select
+                          id={`pt-${p.id}`}
+                          name="partnerType"
+                          defaultValue={p.partnerType ?? "DESIGNER"}
+                          className={rowSelectClass}
+                        >
+                          {PARTNER_TYPES.map((t) => (
+                            <option key={t} value={t}>
+                              {partnerTypeLabel(t, locale)}
+                            </option>
+                          ))}
+                        </select>
+                        <SelectChevrons />
+                      </FormRow>
+                      <FormRow label={m.fManager} htmlFor={`pm-${p.id}`} stacked>
+                        <select
+                          id={`pm-${p.id}`}
+                          name="managerId"
+                          defaultValue={
+                            p.partnerManagerId && managerName.has(p.partnerManagerId) ? p.partnerManagerId : ""
+                          }
+                          className={`${rowSelectClass} text-left text-ink [text-align-last:left]`}
+                        >
+                          {managerOptions}
+                        </select>
+                        <SelectChevrons />
+                      </FormRow>
+                    </ul>
+                    <div className="px-4 pt-2">
+                      <SubmitButton variant="secondary" className="w-full desk:w-auto">
+                        {m.save}
+                      </SubmitButton>
+                    </div>
+                  </form>
+
+                  <form action={resetPartnerPassword} className="mt-3">
+                    <input type="hidden" name="id" value={p.id} />
+                    <ul>
+                      <FormRow label={m.newPassword} htmlFor={`pp-${p.id}`}>
+                        <input
+                          id={`pp-${p.id}`}
+                          name="password"
+                          type="text"
+                          required
+                          minLength={MIN_PASSWORD_LENGTH}
+                          autoComplete="new-password"
+                          placeholder={m.passwordPlaceholder(MIN_PASSWORD_LENGTH)}
+                          className={rowInputClass}
+                        />
+                      </FormRow>
+                    </ul>
+                    <div className="px-4 pt-2">
+                      <SubmitButton variant="secondary" className="w-full desk:w-auto">
+                        {m.change}
+                      </SubmitButton>
+                    </div>
+                  </form>
+
+                  <form action={setPartnerActive} className="px-4 pt-3">
                     <input type="hidden" name="id" value={p.id} />
                     <input type="hidden" name="active" value={p.isActive ? "0" : "1"} />
-                    <SubmitButton variant={p.isActive ? "ghost" : "secondary"} size="sm">
+                    <SubmitButton variant={p.isActive ? "danger" : "primary"} className="w-full desk:w-auto">
                       {p.isActive ? m.disableLogin : m.enableLogin}
                     </SubmitButton>
                   </form>
-                  <details>
-                    <summary className={`${summaryClass} w-fit py-1.5 text-sm font-semibold text-honey-ink`}>
-                      {m.newPassword}
-                      <DisclosureChevron />
-                    </summary>
-                    <form action={resetPartnerPassword} className="mt-2 flex flex-wrap gap-2">
-                      <input type="hidden" name="id" value={p.id} />
-                      <input
-                        name="password"
-                        type="text"
-                        required
-                        minLength={MIN_PASSWORD_LENGTH}
-                        autoComplete="new-password"
-                        placeholder={m.passwordPlaceholder(MIN_PASSWORD_LENGTH)}
-                        className={inputClass}
-                      />
-                      <SubmitButton size="sm">
-                        {m.change}
-                      </SubmitButton>
-                    </form>
-                  </details>
                 </div>
-              </Card>
+              </details>
             </li>
           ))}
         </ul>
       )}
     </main>
+  );
+}
+
+function PlusIcon() {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={22}
+      height={22}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      <path d="M12 5v14M5 12h14" />
+    </svg>
   );
 }

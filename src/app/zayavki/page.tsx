@@ -36,12 +36,15 @@ import { getLocale } from "@/lib/i18n/server";
 import leadsDict from "@/i18n/leads";
 import common from "@/i18n/common";
 import NoAccess from "@/components/NoAccess";
-import Card from "@/components/ui/Card";
-import Badge from "@/components/ui/Badge";
-import Button, { buttonClass } from "@/components/ui/Button";
+import Badge, { chipClass } from "@/components/ui/Badge";
+import { buttonClass } from "@/components/ui/Button";
 import SubmitButton from "@/components/ui/SubmitButton";
 import Alert from "@/components/ui/Alert";
-import { inputClass } from "@/components/ui/Field";
+import PageHeader from "@/components/ui/PageHeader";
+import EmptyState from "@/components/ui/EmptyState";
+import { LIST_BLOCK } from "@/components/ui/ios";
+import { FORM_MAIN, MoreLink, RichRow } from "@/app/_ui-office/ios";
+import FilterSelect from "@/app/_ui-office/FilterSelect";
 
 export const dynamic = "force-dynamic";
 
@@ -87,7 +90,7 @@ export default async function ZayavkiPage({
   const canSell = caps.canSell;
   if (!caps.canSeeLeads) {
     return (
-      <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
+      <main className={FORM_MAIN}>
         <NoAccess />
       </main>
     );
@@ -143,15 +146,8 @@ export default async function ZayavkiPage({
   };
 
   return (
-    <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
-      <header className="mb-6">
-        <h1 className="text-display font-semibold text-ink">
-          {m.title}
-        </h1>
-        <p className="mt-1 text-sm text-ink-2">
-          {m.subtitle}
-        </p>
-      </header>
+    <main className={FORM_MAIN}>
+      <PageHeader title={m.title} subtitle={m.subtitle} />
 
       {okMsg && (
         <Alert variant="success" className="mb-4">
@@ -164,54 +160,40 @@ export default async function ZayavkiPage({
         </Alert>
       )}
 
-      {/* GET-форма: фильтр остаётся в ссылке. Отправка формы сбрасывает
-          курсор — новый фильтр всегда начинается с первой страницы. */}
-      <form method="get" className="mb-4 flex flex-wrap items-end gap-2">
-        <label className="flex flex-col gap-1 text-sm text-ink-2">
-          {m.fStatus}
-          <select
-            name="status"
-            defaultValue={status ?? ""}
-            className={inputClass}
-          >
-            <option value="">{c.all}</option>
-            <option value="NEW">{leadStatusLabel("NEW", locale)}</option>
-            <option value="CONTACTED">{leadStatusLabel("CONTACTED", locale)}</option>
-            <option value="CLOSED">{leadStatusLabel("CLOSED", locale)}</option>
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-sm text-ink-2">
-          {m.fPartnerType}
-          <select name="type" defaultValue={partnerType ?? ""} className={inputClass}>
-            <option value="">{c.all}</option>
-            {PARTNER_TYPES.map((t) => (
-              <option key={t} value={t}>
-                {partnerTypeLabel(t, locale)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1 text-sm text-ink-2">
-          {m.fPartners}
-          <select name="mine" defaultValue={mine ? "1" : ""} className={inputClass}>
-            <option value="">{c.all}</option>
-            <option value="1">{m.fMine}</option>
-          </select>
-        </label>
+      {/* GET-форма: фильтр остаётся в ссылке. Выбор в чипе-меню сразу
+          отправляет форму и сбрасывает курсор — новый фильтр всегда с
+          первой страницы. */}
+      <form method="get" className="-mx-4 mb-5 flex gap-2 overflow-x-auto px-4 py-1 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0">
+        <FilterSelect name="status" label={m.fStatus} defaultValue={status ?? ""} active={Boolean(status)}>
+          <option value="">{c.all}</option>
+          <option value="NEW">{leadStatusLabel("NEW", locale)}</option>
+          <option value="CONTACTED">{leadStatusLabel("CONTACTED", locale)}</option>
+          <option value="CLOSED">{leadStatusLabel("CLOSED", locale)}</option>
+        </FilterSelect>
+        <FilterSelect name="type" label={m.fPartnerType} defaultValue={partnerType ?? ""} active={Boolean(partnerType)}>
+          <option value="">{c.all}</option>
+          {PARTNER_TYPES.map((t) => (
+            <option key={t} value={t}>
+              {partnerTypeLabel(t, locale)}
+            </option>
+          ))}
+        </FilterSelect>
+        <FilterSelect name="mine" label={m.fPartners} defaultValue={mine ? "1" : ""} active={mine}>
+          <option value="">{c.all}</option>
+          <option value="1">{m.fMine}</option>
+        </FilterSelect>
         {partnerId && <input type="hidden" name="partner" value={partnerId} />}
-        <Button type="submit" variant="secondary" size="sm">
-          {c.show}
-        </Button>
+        <noscript>
+          <button type="submit" className={chipClass(false, "min-h-11")}>
+            {c.show}
+          </button>
+        </noscript>
       </form>
 
       {leads.length === 0 ? (
-        <Card>
-          <p className="text-sm text-ink-2">
-            {status ? m.emptyWithStatus(leadStatusLabel(status, locale)) : m.empty}
-          </p>
-        </Card>
+        <EmptyState title={status ? m.emptyWithStatus(leadStatusLabel(status, locale)) : m.empty} />
       ) : (
-        <ul className="space-y-3">
+        <ul className={`${LIST_BLOCK} mb-6`}>
           {leads.map((l) => {
             const nextStatuses = LEAD_STATUS_FLOW[l.status];
             const freeHere =
@@ -226,214 +208,191 @@ export default async function ZayavkiPage({
                 freeHere,
               ) === "short";
             return (
-              <li key={l.id}>
-                <Card>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="font-semibold text-ink">
-                        {l.stoneType ? (
-                          <Link
-                            href={"/kamen/" + l.stoneType.id}
-                            className="text-gold-deep hover:underline"
-                          >
-                            {l.stoneType.name}
-                          </Link>
-                        ) : (
-                          <span className="text-ink-2">{m.noStoneType}</span>
-                        )}
-                      </p>
-                      <p className="text-sm text-ink-2">
-                        {m.from}{" "}
-                        {l.source === "QR_CATALOG" ? (
+              <RichRow
+                key={l.id}
+                header={
+                  <span className="flex flex-wrap items-center gap-1.5 text-[13px]">
+                    <span className="tnum">{formatTashkentDateTime(l.createdAt)}</span>
+                    {l.source === "QR_CATALOG" && (
+                      <Badge variant="neutral">{leadSourceLabel("QR_CATALOG", locale)}</Badge>
+                    )}
+                    {l.createdBy?.partnerType && (
+                      <Badge variant="info">{partnerTypeLabel(l.createdBy.partnerType, locale)}</Badge>
+                    )}
+                    <Badge variant={KIND_VARIANT[l.kind]}>{leadKindLabel(l.kind, locale)}</Badge>
+                  </span>
+                }
+                title={
+                  l.stoneType ? (
+                    <Link
+                      href={"/kamen/" + l.stoneType.id}
+                      className="relative font-semibold text-honey-ink underline-offset-4 after:absolute after:-inset-y-3 after:inset-x-0 after:content-[''] hover:underline"
+                    >
+                      {l.stoneType.name}
+                    </Link>
+                  ) : (
+                    <span className="text-ink-2">{m.noStoneType}</span>
+                  )
+                }
+                after={<Badge variant={STATUS_VARIANT[l.status]}>{leadStatusLabel(l.status, locale)}</Badge>}
+                subtitle={
+                  <>
+                    {m.from}{" "}
+                    {l.source === "QR_CATALOG" ? (
+                      <>
+                        {l.clientName ?? m.clientFallback}
+                        {l.client && (
                           <>
-                            {l.clientName ?? m.clientFallback}
-                            {l.client && (
-                              <>
-                                {" "}
-                                (
-                                <Link
-                                  href={"/klienty/" + l.client.id}
-                                  className="text-gold-deep hover:underline"
-                                >
-                                  {m.inClients} {l.client.name}
-                                </Link>
-                                )
-                              </>
-                            )}
-                          </>
-                        ) : (
-                          <>
-                            {l.createdBy?.name ?? "—"}
-                            {l.createdBy?.phone && (
-                              <>
-                                {" · "}
-                                <a
-                                  href={`tel:${l.createdBy.phone.replace(/[^\d+]/g, "")}`}
-                                  className="tnum text-gold-deep hover:underline"
-                                >
-                                  {l.createdBy.phone}
-                                </a>
-                              </>
-                            )}
+                            {" "}
+                            (
+                            <Link href={"/klienty/" + l.client.id} className="text-honey-ink hover:underline">
+                              {m.inClients} {l.client.name}
+                            </Link>
+                            )
                           </>
                         )}
-                        {l.assignedManager && (
-                          <> · {m.leads} {l.assignedManager.name}</>
+                      </>
+                    ) : (
+                      <>
+                        <span className="text-ink">{l.createdBy?.name ?? "—"}</span>
+                        {l.createdBy?.phone && (
+                          <>
+                            {" · "}
+                            <a
+                              href={`tel:${l.createdBy.phone.replace(/[^\d+]/g, "")}`}
+                              className="relative tnum text-honey-ink after:absolute after:-inset-y-3 after:inset-x-0 after:content-[''] hover:underline"
+                            >
+                              {l.createdBy.phone}
+                            </a>
+                          </>
                         )}
-                      </p>
-                      {l.createdBy?.role === "PARTNER" && (
-                        <p className="text-xs text-ink-2">
-                          {m.partnerManager} {l.createdBy.partnerManager?.name ?? m.notAssigned}
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {l.source === "QR_CATALOG" && (
-                        <Badge variant="neutral">{leadSourceLabel("QR_CATALOG", locale)}</Badge>
-                      )}
-                      {l.createdBy?.partnerType && (
-                        <Badge variant="info">{partnerTypeLabel(l.createdBy.partnerType, locale)}</Badge>
-                      )}
-                      <Badge variant={KIND_VARIANT[l.kind]}>
-                        {leadKindLabel(l.kind, locale)}
-                      </Badge>
-                      <Badge variant={STATUS_VARIANT[l.status]}>
-                        {leadStatusLabel(l.status, locale)}
-                      </Badge>
-                    </div>
-                  </div>
-
-                  <div className="mt-3 space-y-1 text-sm text-ink-2">
-                    {l.kind === "VIEW" ? (
-                      <p className="text-ink-2">
-                        {m.viewBody}
-                      </p>
-                    ) : l.kind === "TEXTURE_DOWNLOAD" ? (
-                      <p className="text-ink-2">
-                        {m.textureBody(l.stoneCode ?? "")}
-                      </p>
-                    ) : l.source === "QR_CATALOG" &&
-                      l.requestedSlabs === null &&
-                      l.requestedAreaM2 === null ? null : (
-                      <p>
-                        <span className="text-ink-2">{m.request}</span>{" "}
-                        {l.requestedSlabs === null &&
-                        l.requestedAreaM2 === null ? (
-                          <span className="text-ink-2">{m.volUnknown}</span>
-                        ) : (
-                          [
-                            l.requestedSlabs !== null
-                              ? m.slabsAbbr(l.requestedSlabs)
-                              : null,
+                      </>
+                    )}
+                    {l.assignedManager && (
+                      <>
+                        {" "}
+                        · {m.leads} {l.assignedManager.name}
+                      </>
+                    )}
+                    {l.createdBy?.role === "PARTNER" && (
+                      <span className="block text-[13px]">
+                        {m.partnerManager} {l.createdBy.partnerManager?.name ?? m.notAssigned}
+                      </span>
+                    )}
+                  </>
+                }
+              >
+                <div className="mt-2 space-y-1 text-[15px] text-ink">
+                  {l.kind === "VIEW" ? (
+                    <p className="text-ink-2">{m.viewBody}</p>
+                  ) : l.kind === "TEXTURE_DOWNLOAD" ? (
+                    <p className="text-ink-2">{m.textureBody(l.stoneCode ?? "")}</p>
+                  ) : l.source === "QR_CATALOG" &&
+                    l.requestedSlabs === null &&
+                    l.requestedAreaM2 === null ? null : (
+                    <p>
+                      <span className="text-ink-2">{m.request}</span>{" "}
+                      {l.requestedSlabs === null && l.requestedAreaM2 === null ? (
+                        <span className="text-ink-2">{m.volUnknown}</span>
+                      ) : (
+                        <span className="tnum font-semibold">
+                          {[
+                            l.requestedSlabs !== null ? m.slabsAbbr(l.requestedSlabs) : null,
                             l.requestedAreaM2 !== null
                               ? `≈${m2Fmt.format(Number(l.requestedAreaM2))} ${c.m2}`
                               : null,
                           ]
                             .filter(Boolean)
-                            .join(" · ")
-                        )}
-                      </p>
-                    )}
-                    {freeHere && (
-                      <p>
-                        <span className="text-ink-2">{m.freeNow}</span>{" "}
-                        <span className="tnum text-ink">{freeStockText(freeHere, locale)}</span>
-                        {freeShort && <span className="font-medium text-danger">{m.lessThanRequest}</span>}
-                      </p>
-                    )}
-                    {l.contact && (
-                      <p>
-                        <span className="text-ink-2">
-                          {l.source === "QR_CATALOG" ? m.phone : m.contact}
-                        </span>{" "}
-                        {l.contact}
-                      </p>
-                    )}
-                    {l.siteText && (
-                      <p>
-                        <span className="text-ink-2">{m.site}</span> {l.siteText}
-                      </p>
-                    )}
-                    {l.dueDate && (
-                      <p>
-                        <span className="text-ink-2">{m.due}</span>{" "}
-                        <span className="tnum">{formatDueDate(l.dueDate)}</span>
-                      </p>
-                    )}
-                    {l.saleRecord && (
-                      <p className="font-medium text-success">
-                        {m.saleByLead} {l.saleRecord.customerName ?? m.clientFallback},{" "}
-                        {formatTashkentDateTime(l.saleRecord.soldAt)} ·{" "}
-                        <Link
-                          href={`/prodazha?view=history&q=${encodeURIComponent(l.saleRecord.customerName ?? "")}`}
-                          className="underline"
-                        >
-                          {m.inSalesHistory}
-                        </Link>
-                      </p>
-                    )}
-                    {l.stoneCode && (
-                      <p>
-                        <span className="text-ink-2">{m.codeFromCard}</span>{" "}
-                        <Link href={"/k/" + l.stoneCode} className="tnum text-gold-deep hover:underline">
-                          {l.stoneCode}
-                        </Link>
-                      </p>
-                    )}
-                    {l.note && (
-                      <p className="whitespace-pre-line">
-                        <span className="text-ink-2">{m.comment}</span> {l.note}
-                      </p>
-                    )}
-                    <p className="text-xs text-ink-2">
-                      {formatTashkentDateTime(l.createdAt)}
+                            .join(" · ")}
+                        </span>
+                      )}
                     </p>
-                  </div>
-
-                  {nextStatuses.length > 0 && (
-                    <div className="mt-4 flex flex-wrap gap-2 border-t border-line pt-4">
-                      {/* ТЗ №20 L (§13.3) — заявка партнёра → форма продажи с камнем и объёмом. */}
-                      {canSell &&
-                        l.kind === "REQUEST" &&
-                        l.createdBy?.role === "PARTNER" &&
-                        l.stoneType &&
-                        !l.saleRecordId && (
-                          <Link
-                            href={`/prodazha?fromLead=${encodeURIComponent(l.id)}&catalogQ=${encodeURIComponent(l.stoneType.name)}`}
-                            className={buttonClass("primary", "sm")}
-                          >
-                            {m.makeSale}
-                          </Link>
-                        )}
-                      {nextStatuses.map((to) => (
-                        <form key={to} action={advanceLead}>
-                          <input type="hidden" name="id" value={l.id} />
-                          <input type="hidden" name="status" value={to} />
-                          <SubmitButton variant="secondary" size="sm">
-                            {m.transition[to]}
-                          </SubmitButton>
-                        </form>
-                      ))}
-                    </div>
                   )}
-                </Card>
-              </li>
+                  {freeHere && (
+                    <p>
+                      <span className="text-ink-2">{m.freeNow}</span>{" "}
+                      <span className="tnum">{freeStockText(freeHere, locale)}</span>
+                      {freeShort && <span className="font-medium text-carnelian">{m.lessThanRequest}</span>}
+                    </p>
+                  )}
+                  {l.contact && (
+                    <p>
+                      <span className="text-ink-2">{l.source === "QR_CATALOG" ? m.phone : m.contact}</span>{" "}
+                      {l.contact}
+                    </p>
+                  )}
+                  {l.siteText && (
+                    <p>
+                      <span className="text-ink-2">{m.site}</span> {l.siteText}
+                    </p>
+                  )}
+                  {l.dueDate && (
+                    <p>
+                      <span className="text-ink-2">{m.due}</span>{" "}
+                      <span className="tnum">{formatDueDate(l.dueDate)}</span>
+                    </p>
+                  )}
+                  {l.saleRecord && (
+                    <p className="font-medium text-malachite">
+                      {m.saleByLead} {l.saleRecord.customerName ?? m.clientFallback},{" "}
+                      {formatTashkentDateTime(l.saleRecord.soldAt)} ·{" "}
+                      <Link
+                        href={`/prodazha?view=history&q=${encodeURIComponent(l.saleRecord.customerName ?? "")}`}
+                        className="underline"
+                      >
+                        {m.inSalesHistory}
+                      </Link>
+                    </p>
+                  )}
+                  {l.stoneCode && (
+                    <p>
+                      <span className="text-ink-2">{m.codeFromCard}</span>{" "}
+                      <Link href={"/k/" + l.stoneCode} className="font-mono text-honey-ink hover:underline">
+                        {l.stoneCode}
+                      </Link>
+                    </p>
+                  )}
+                  {l.note && (
+                    <p className="whitespace-pre-line">
+                      <span className="text-ink-2">{m.comment}</span> {l.note}
+                    </p>
+                  )}
+                </div>
+
+                {nextStatuses.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {/* ТЗ №20 L (§13.3) — заявка партнёра → форма продажи с камнем и объёмом. */}
+                    {canSell &&
+                      l.kind === "REQUEST" &&
+                      l.createdBy?.role === "PARTNER" &&
+                      l.stoneType &&
+                      !l.saleRecordId && (
+                        <Link
+                          href={`/prodazha?fromLead=${encodeURIComponent(l.id)}&catalogQ=${encodeURIComponent(l.stoneType.name)}`}
+                          className={buttonClass("primary", "md")}
+                        >
+                          {m.makeSale}
+                        </Link>
+                      )}
+                    {nextStatuses.map((to) => (
+                      <form key={to} action={advanceLead}>
+                        <input type="hidden" name="id" value={l.id} />
+                        <input type="hidden" name="status" value={to} />
+                        <SubmitButton variant="secondary" size="md">
+                          {m.transition[to]}
+                        </SubmitButton>
+                      </form>
+                    ))}
+                  </div>
+                )}
+              </RichRow>
             );
           })}
         </ul>
       )}
 
       {/* Инвариант /poisk: ссылка есть ровно тогда, когда есть следующая строка. */}
-      {page.nextCursor && (
-        <div className="mt-4">
-          <Link
-            href={buildHref({ after: page.nextCursor })}
-            className={buttonClass("secondary", "sm")}
-          >
-            {m.showMore}
-          </Link>
-        </div>
-      )}
+      {page.nextCursor && <MoreLink href={buildHref({ after: page.nextCursor })}>{m.showMore}</MoreLink>}
     </main>
   );
 }

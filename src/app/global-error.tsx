@@ -44,34 +44,38 @@ export default function GlobalError({
           background: "#f4f1ec",
           color: "#1c1915",
           fontFamily:
-            "ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif",
+            "-apple-system, BlinkMacSystemFont, 'SF Pro Text', ui-sans-serif, system-ui, 'Segoe UI', Roboto, sans-serif",
           textAlign: "center",
         }}
       >
-        <div style={{ maxWidth: "24rem" }}>
+        {/* Тёмная тема системы — без токенов (layout здесь нет). */}
+        <style>{`@media (prefers-color-scheme: dark){body{background:#16130f!important;color:#f4f1ec!important}.ge-sub{color:#b5ac9f!important}}`}</style>
+        <div style={{ width: "100%", maxWidth: "24rem" }}>
           <h1
             style={{
-              fontSize: "1.5rem",
-              fontWeight: 600,
+              fontSize: "28px",
+              lineHeight: 1.2,
+              fontWeight: 700,
               margin: 0,
             }}
           >
             {m.errorTitle}
           </h1>
-          <p style={{ marginTop: "0.5rem", color: "#6b6359" }}>{m.errorAppDown}</p>
+          <p className="ge-sub" style={{ marginTop: "0.5rem", fontSize: "17px", color: "#6b6359" }}>{m.errorAppDown}</p>
           <button
             type="button"
             onClick={() => reset()}
             style={{
-              marginTop: "1.5rem",
-              minHeight: "44px",
-              padding: "0 1.25rem",
-              borderRadius: "6px",
+              marginTop: "2rem",
+              width: "100%",
+              minHeight: "52px",
+              padding: "0 1.5rem",
+              borderRadius: "9999px",
               border: "none",
-              background: "#1c1915",
-              color: "#ffffff",
-              fontSize: "0.875rem",
-              fontWeight: 500,
+              background: "#d4a24c",
+              color: "#1c1915",
+              fontSize: "17px",
+              fontWeight: 600,
               cursor: "pointer",
             }}
           >
