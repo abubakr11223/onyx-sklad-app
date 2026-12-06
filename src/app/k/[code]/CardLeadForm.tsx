@@ -83,14 +83,12 @@ export default function CardLeadForm({
         </Alert>
       )}
 
+      {/* Q1 — «*» рисует сам Field по `required` (requiredMark); вторая
+          звёздочка в подписи давала «Ваше имя * *». */}
       <Field
         id={`${idPrefix}-name`}
         name="name"
-        label={
-          <>
-            {t.name} <span className="text-danger">*</span>
-          </>
-        }
+        label={t.name}
         autoComplete="name"
         maxLength={80}
         defaultValue={state.values.name}
@@ -102,11 +100,7 @@ export default function CardLeadForm({
         name="phone"
         type="tel"
         inputMode="tel"
-        label={
-          <>
-            {t.phone} <span className="text-danger">*</span>
-          </>
-        }
+        label={t.phone}
         autoComplete="tel"
         placeholder="+998 90 123 45 67"
         maxLength={40}

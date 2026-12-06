@@ -652,11 +652,18 @@ export function shipmentsListWhere(args: {
     where.kind = f.kind;
   }
 
-  // ТЗ №20 B — «На сегодня»: задачи с плановой датой сегодня.
+  // ТЗ №20 B — «На сегодня»: всё, что нужно отгрузить к концу сегодняшнего
+  // дня. Q1 — сюда же задачи БЕЗ даты (их можно отгрузить в любой день) и
+  // просроченные: раньше склад видел «Нет задач», хотя работа была.
+  // Задачи на будущие дни — во вкладке «К отгрузке».
   if (f.today) {
     const day = parseTashkentDayStart(todayTashkentISO());
     if (day) {
-      where.plannedAt = { gte: day, lt: new Date(day.getTime() + 24 * 60 * 60 * 1000) };
+      const tomorrow = new Date(day.getTime() + 24 * 60 * 60 * 1000);
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []),
+        { OR: [{ plannedAt: null }, { plannedAt: { lt: tomorrow } }] },
+      ];
     }
   }
 

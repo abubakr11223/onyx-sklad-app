@@ -21,7 +21,7 @@
 import { randomInt } from "node:crypto";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { STONE_CODE_ALPHABET, findByCode, type StoneCodeDb } from "./stone-code";
-import { clientListScope } from "./clients";
+import { clientVisibleWhere } from "./clients";
 import type { Capabilities } from "./permissions";
 import {
   buildCatalogItem,
@@ -128,8 +128,10 @@ export async function createCollection(
   if (clientId) {
     client = await db.client.findFirst({
       where: {
-        id: clientId,
-        ...clientListScope({ canSeeAllClients: actor.caps.canSeeAllCollections, actorId: actor.id }),
+        AND: [
+          { id: clientId },
+          clientVisibleWhere({ canSeeAllClients: actor.caps.canSeeAllCollections, actorId: actor.id }),
+        ],
       },
       select: { id: true, name: true },
     });

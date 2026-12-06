@@ -14,6 +14,7 @@ import {
   fetchSaleHistoryPage,
   filtersFromSearchParams,
   saleHistoryAccess,
+  saleHistoryTotals,
 } from "@/lib/sale-history";
 import { getCapabilities, currentActorId } from "@/lib/session";
 import { formatTashkentDateTime } from "@/lib/datetime";
@@ -35,7 +36,7 @@ import {
   salePreselectAlert,
   type SalePreselectUnitRow,
 } from "./sale-preselect";
-import { formatSaleListPrice } from "./format-sale-price";
+import { formatSaleListPrice, formatSaleTotals } from "./format-sale-price";
 import { loadSaleCatalog } from "./sale-catalog";
 import { saleViewFromParams } from "./sale-view";
 import {
@@ -142,6 +143,11 @@ export default async function ProdazhaPage({
         : { rows: [], hasMore: false, nextCursor: null as string | null };
     const recentSales = salesPage.rows;
     const canSeeSalePrice = caps.canSeePrices;
+    // Q1 — сумма ВСЕГО отфильтрованного списка (не страницы), валюты раздельно.
+    const totalLine =
+      canSeeSalePrice && histFilters !== null && recentSales.length > 0
+        ? formatSaleTotals(await saleHistoryTotals(db, histFilters), locale)
+        : null;
 
     return (
       <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
@@ -223,6 +229,13 @@ export default async function ProdazhaPage({
               </Link>
             </div>
           </form>
+
+          {totalLine && (
+            <p className="mt-3 text-sm text-ink-2">
+              {t.historyTotal}{" "}
+              <span className="tnum font-semibold text-ink">{totalLine}</span>
+            </p>
+          )}
 
           {recentSales.length === 0 ? (
             <p className="mt-3 text-ink-2">

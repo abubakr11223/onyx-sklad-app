@@ -7,6 +7,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Script from "next/script";
+import Link from "next/link";
+import { buttonClass } from "@/components/ui/Button";
+import common from "@/i18n/common";
 import { useLocale } from "@/lib/i18n/client";
 import accountsDict from "@/i18n/accounts";
 
@@ -61,7 +64,8 @@ export default function TgMiniApp() {
   const router = useRouter();
   // Effect va Script onLoad bir xil cancel signal — unmount'da setState yo'q.
   const authSignalRef = useRef({ cancelled: false });
-  const t = accountsDict[useLocale()].tg;
+  const locale = useLocale();
+  const t = accountsDict[locale].tg;
 
   useEffect(() => {
     // Agar SDK allaqachon yuklangan (qayta render) — auth ni ishga tushiramiz.
@@ -115,6 +119,13 @@ export default function TgMiniApp() {
             ? t.notRegistered
             : t.failed}
         </p>
+      )}
+      {/* Q1 — не тупик: открыто вне Telegram или вход не удался — на главную
+          (без сессии она сама ведёт на вход). */}
+      {state.kind !== "loading" && (
+        <Link href="/" className={buttonClass("secondary", "md", "mt-2")}>
+          {common[locale].toHome}
+        </Link>
       )}
     </main>
   );

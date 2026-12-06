@@ -25,6 +25,8 @@ import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
 import Kpi from "@/components/ui/Kpi";
 import Tabs from "@/components/ui/Tabs";
+import EmptyState from "@/components/ui/EmptyState";
+import { buttonClass } from "@/components/ui/Button";
 import { setClientLocaleAction } from "../actions";
 import PendingSubmit from "@/app/_components/PendingSubmit";
 
@@ -79,7 +81,28 @@ export default async function ClientCardPage({
     canSeeAllClients: caps.canSeeAllClients,
     actorId,
   });
-  if (!card) notFound();
+  if (!card) {
+    // Q1 — клиент есть, но менеджеру не виден (clientVisibleWhere): понятная
+    // страница с выходом назад, а не английская 404.
+    const exists = await db.client.findUnique({ where: { id }, select: { id: true } });
+    if (!exists) notFound();
+    return (
+      <main className="max-w-5xl p-4 pb-12 md:p-6 xl:p-8">
+        <EmptyState
+          title={m.otherManagerTitle}
+          action={
+            <Link href="/klienty" className={buttonClass("secondary", "md")}>
+              {m.back}
+            </Link>
+          }
+        >
+          {m.otherManagerBody}
+        </EmptyState>
+      </main>
+    );
+  }
+  // Язык документов правит автор карточки или владелец (updateClientLocale).
+  const canEditLocale = caps.canSeeAllClients || card.managerId === actorId;
 
   const [samples, collections] = await Promise.all([
     listSamples(db, {
@@ -146,6 +169,7 @@ export default async function ClientCardPage({
         )}
         {/* Язык документов: накладная клиенту печатается на нём. Правит тот,
             кто видит карточку (владелец — любую, менеджер — свою). */}
+        {canEditLocale && (
         <form
           action={setClientLocaleAction}
           className="mt-2 flex flex-wrap items-center gap-2 text-sm"
@@ -183,6 +207,7 @@ export default async function ClientCardPage({
             })}
           </div>
         </form>
+        )}
       </header>
 
       <section className="mb-6" aria-label={m.totalsAria}>

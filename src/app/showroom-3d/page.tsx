@@ -16,6 +16,9 @@ import {
 } from "@/lib/public-i18n";
 import { uniqueByTexture, viewerLabels } from "@/lib/viewer-labels";
 import StoneViewer3D from "@/components/three/StoneViewer3D";
+import Link from "next/link";
+import { buttonClass } from "@/components/ui/Button";
+import { getCurrentUser } from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
@@ -66,7 +69,10 @@ export default async function Showroom3DPage() {
     acceptLanguage: h.get("accept-language"),
   });
   const t = publicDict(locale);
-  const stones = await showroomStones();
+  const [stones, user] = await Promise.all([showroomStones(), getCurrentUser().catch(() => null)]);
+  // Q1 — выход назад: сотрудник — в «Шоу-рум» (оттуда открывают этот режим),
+  // гость на планшете — в публичный каталог.
+  const back = { href: user && user.role !== "PARTNER" ? "/shourum" : "/katalog", label: t.back };
 
   return (
     <main lang={htmlLangOf(locale)} className="min-h-[100dvh] bg-paper">
@@ -75,10 +81,13 @@ export default async function Showroom3DPage() {
           <div>
             <h1 className="text-display font-semibold text-ink">{t.showroom3dTitle}</h1>
             <p className="mt-2 text-base text-ink-2">{t.scene3dEmpty}</p>
+            <Link href={back.href} className={buttonClass("secondary", "md", "mt-4")}>
+              {back.label}
+            </Link>
           </div>
         </div>
       ) : (
-        <StoneViewer3D stones={stones} labels={viewerLabels(t)} showroom />
+        <StoneViewer3D stones={stones} labels={viewerLabels(t)} showroom back={back} />
       )}
     </main>
   );

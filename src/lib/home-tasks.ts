@@ -3,6 +3,7 @@
 // Правило: число на плитке = число строк в списке, куда ведёт ссылка. Поэтому
 // каждый счётчик строится ТЕМ ЖЕ where-хелпером, что и целевой список:
 //   • «К отгрузке сегодня» → shipmentsListWhere(open, today) = /otgruzki?today=1
+//     (сегодня + просроченные + без даты — Q1)
 //   • «Фотозапросы»       → photoTasksListWhere             = /fotozapros
 //   • «Требует проверки»  → NEEDS_CHECK_WHERE               = /poisk?check=1
 //   • «Новые заявки»      → leadsPageWhere(status NEW)      = /zayavki?status=NEW
@@ -22,6 +23,7 @@ import { leadsPageWhere } from "@/lib/leads";
 import {
   filtersFromSearchParams,
   saleHistoryAccess,
+  saleHistoryTotals,
   saleHistoryWhere,
 } from "@/lib/sale-history";
 import { debtSummary, type CurrencyMoney } from "@/lib/debts";
@@ -44,7 +46,7 @@ export type HomeTask = {
   key: HomeTaskKey;
   count: number;
   href: string;
-  /** Только «Долги»: остаток по валютам (сум и $ не складываются). */
+  /** «Долги» — остаток; «Продажи сегодня» — сумма (Q1). По валютам: сум и $ не складываются. */
   money?: CurrencyMoney[];
 };
 
@@ -176,7 +178,20 @@ export async function loadHomeTasks(
         if (!access.allowed) return Promise.resolve(null);
         const filters = filtersFromSearchParams({ from: today, to: today }, access.managerId);
         const where = saleHistoryWhere(filters, null);
-        return guard(db.saleRecord.count({ where }).then((n) => task(n)), key);
+        // Q1 — рядом с числом сумма (та же выборка, что итог истории). Сбой
+        // суммы не прячет плитку: число остаётся. Цены — только canSeePrices.
+        const money: Promise<CurrencyMoney[] | undefined> = caps.canSeePrices
+          ? Promise.resolve()
+              .then(() => saleHistoryTotals(db, filters))
+              .catch((e: unknown) => {
+                console.warn(`[home] ${key} totals:`, e);
+                return undefined;
+              })
+          : Promise.resolve(undefined);
+        return guard(
+          Promise.all([db.saleRecord.count({ where }), money]).then(([n, m]) => task(n, m)),
+          key,
+        );
       }
     }
   };

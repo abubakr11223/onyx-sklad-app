@@ -9,7 +9,7 @@ import Tabs from "@/components/ui/Tabs";
 import EmptyState from "@/components/ui/EmptyState";
 import { db } from "@/lib/db";
 import { getCapabilities, currentActorId } from "@/lib/session";
-import { clientListScope } from "@/lib/clients";
+import { clientVisibleWhere } from "@/lib/clients";
 import { collectionPath, listCollections, COLLECTION_TITLE_MAX } from "@/lib/collections";
 import { formatTashkentDate } from "@/lib/datetime";
 import { createCollectionAction } from "./actions";
@@ -54,7 +54,7 @@ export default async function CollectionsPage({
   const [rows, clients] = await Promise.all([
     listCollections(db, { caps, actorId, onlyOpen }),
     db.client.findMany({
-      where: clientListScope({ canSeeAllClients: caps.canSeeAllClients, actorId }),
+      where: clientVisibleWhere({ canSeeAllClients: caps.canSeeAllClients, actorId }),
       orderBy: [{ name: "asc" }],
       take: 500,
       select: { id: true, name: true, phone: true },

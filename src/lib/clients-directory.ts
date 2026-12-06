@@ -7,6 +7,7 @@ import { netSaleFields, SALE_RETURNED_SELECT } from "./sale-net";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import {
   clientListScope,
+  clientVisibleWhere,
   normalizeClientPhone,
   phonesMatch,
   sumMoneyByCurrency,
@@ -587,7 +588,16 @@ export async function getClientDirectoryCard(
       canSeeAllClients: args.canSeeAllClients,
       actorId: args.actorId,
       recordManagerId: row.managerId,
-    })
+    }) &&
+    // Q1 — не автор карточки: то же правило, что у списка (clientVisibleWhere).
+    (await db.client.count({
+      where: {
+        AND: [
+          { id: row.id },
+          clientVisibleWhere({ canSeeAllClients: args.canSeeAllClients, actorId: args.actorId }),
+        ],
+      },
+    })) === 0
   ) {
     return null;
   }
@@ -886,7 +896,16 @@ export async function getSiteDirectoryCard(
       canSeeAllClients: args.canSeeAllClients,
       actorId: args.actorId,
       recordManagerId: row.managerId,
-    })
+    }) &&
+    // Q1 — не автор карточки: то же правило, что у списка (clientVisibleWhere).
+    (await db.client.count({
+      where: {
+        AND: [
+          { id: row.id },
+          clientVisibleWhere({ canSeeAllClients: args.canSeeAllClients, actorId: args.actorId }),
+        ],
+      },
+    })) === 0
   ) {
     return null;
   }

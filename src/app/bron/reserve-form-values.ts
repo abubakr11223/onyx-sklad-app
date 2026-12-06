@@ -71,29 +71,38 @@ export interface ReserveMissing {
 }
 
 /**
- * Первое пустое обязательное поле по порядку экрана: вид камня → что
- * бронируем → сколько плит (для партии) → клиент. null — можно отправлять
- * (остальное, напр. формат срока, проверяет сервер).
+ * Q1 — ВСЕ пустые обязательные поля по порядку экрана: вид камня → что
+ * бронируем → сколько плит (для партии) → клиент. Пустой список — можно
+ * отправлять (остальное, напр. формат срока, проверяет сервер). Поля, которых
+ * ещё нет на экране («что бронируем» без вида камня, «сколько плит» без
+ * партии), не считаются: ошибку некуда показать.
  */
+export function missingReserveFields(
+  input: ReserveMissingInput,
+  msg: ReserveMissingMessages,
+): ReserveMissing[] {
+  const out: ReserveMissing[] = [];
+  if (!input.stoneId) {
+    out.push({ key: "stone", fieldId: "bron-stone", message: msg.stone });
+  } else if (!input.target) {
+    out.push({ key: "target", fieldId: "bron-target", message: msg.target });
+  } else if (input.isBatch && !input.qtySlabs.trim()) {
+    out.push({ key: "qtySlabs", fieldId: "bron-qty-slabs", message: msg.qtySlabs });
+  }
+  if (!input.hasClient) {
+    out.push({
+      key: "customerName",
+      fieldId: "bron-client-search",
+      message: msg.customerName,
+    });
+  }
+  return out;
+}
+
+/** Первое пустое обязательное поле (куда ставить фокус). null — всё заполнено. */
 export function firstMissingReserveField(
   input: ReserveMissingInput,
   msg: ReserveMissingMessages,
 ): ReserveMissing | null {
-  if (!input.stoneId) {
-    return { key: "stone", fieldId: "bron-stone", message: msg.stone };
-  }
-  if (!input.target) {
-    return { key: "target", fieldId: "bron-target", message: msg.target };
-  }
-  if (input.isBatch && !input.qtySlabs.trim()) {
-    return { key: "qtySlabs", fieldId: "bron-qty-slabs", message: msg.qtySlabs };
-  }
-  if (!input.hasClient) {
-    return {
-      key: "customerName",
-      fieldId: "bron-client-search",
-      message: msg.customerName,
-    };
-  }
-  return null;
+  return missingReserveFields(input, msg)[0] ?? null;
 }

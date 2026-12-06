@@ -44,8 +44,10 @@ export default function RatingControls({
         label={t.ariaPeriod}
         value={period}
         onChange={(k) => go(periodHrefs[k])}
-        // Пять сегментов в ряд на 390px — узкие поля сегмента (dense).
+        // Шесть периодов (с «Сегодня») в ряд на 390px не влезают ни в RU,
+        // ни в UZ — на касании сетка 3×2 (grid3), с мышью один ряд (dense).
         dense
+        grid3
         options={periodKeys.map((k) => ({ value: k, label: t.periodsShort[k] }))}
         className="w-full desk:w-auto"
       />

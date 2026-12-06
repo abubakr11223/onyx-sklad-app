@@ -297,12 +297,15 @@ export default function StoneViewer3D({
   initialScene = "kitchen",
   labels,
   showroom = false,
+  back,
 }: {
   stones: ViewerStone[];
   initialIndex?: number;
   initialScene?: SceneKey;
   labels: ViewerLabels;
   showroom?: boolean;
+  /** Q1 — режим шоу-рума на весь экран: ссылка «← Назад» первой кнопкой сверху. */
+  back?: { href: string; label: string };
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
@@ -563,6 +566,17 @@ export default function StoneViewer3D({
         )}
         {/* Сцены — поверх картинки, крупно в шоу-руме. */}
         <div className="absolute left-2 top-2 flex flex-wrap gap-2">
+          {back && (
+            <a
+              href={back.href}
+              className={
+                btn +
+                " inline-flex items-center border border-line bg-paper/85 text-ink hover:bg-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
+              }
+            >
+              ← {back.label}
+            </a>
+          )}
           {SCENE_KEYS.map((k) => (
             <button
               key={k}

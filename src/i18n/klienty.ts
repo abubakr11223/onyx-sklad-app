@@ -28,6 +28,9 @@ const ru = {
   changeFilters: "Измените условия поиска.",
   emptyTitle: "Клиентов пока нет",
   emptyBody: "Клиент добавляется при оформлении продажи.",
+  // Q1 — карточка клиента, которого менеджер не видит.
+  otherManagerTitle: "Этот клиент у другого менеджера",
+  otherManagerBody: "Карточку ведёт другой менеджер. Нужен доступ — спросите владельца.",
 
   // Деньги и объём (src/lib/clients-directory.ts — formatMoneyLoc / formatVolumeLine).
   sum: "сум",
@@ -131,6 +134,8 @@ const uz: typeof ru = {
   changeFilters: "Qidiruv shartlarini o‘zgartiring.",
   emptyTitle: "Hozircha mijozlar yo‘q",
   emptyBody: "Mijoz sotuv rasmiylashtirilganda qo‘shiladi.",
+  otherManagerTitle: "Bu mijoz boshqa menejerda",
+  otherManagerBody: "Kartochkani boshqa menejer yuritadi. Kirish kerak bo‘lsa — egasidan so‘rang.",
 
   sum: "so‘m",
 

@@ -213,7 +213,9 @@ const NAME_SUFFIXES = [
   "Aurora",
 ] as const;
 
-const BLOCKS = ["А", "Б", "В", "Г", "Д"] as const;
+// Q1 — коды блоков латиницей, как сетка карты и normalizeBlockLetter (ТЗ №17):
+// кириллические «А»/«В» рядом с латинскими давали на карте два одинаковых блока.
+const BLOCKS = ["A", "B", "C", "D", "E"] as const;
 
 /** Har 3-tur — NALICHIYASI YO'Q (pagination bug aynan shu holatda uriladi). */
 function isZeroAvailabilityType(index: number): boolean {

@@ -16,7 +16,7 @@ import {
 } from "./reserve-form-errors";
 import {
   emptyReserveValues,
-  firstMissingReserveField,
+  missingReserveFields,
   nextReserveValues,
   type ReserveMissing,
   type ReserveValues,
@@ -109,10 +109,13 @@ export default function ReserveForm({
   const isBatch = target.startsWith("BATCH:") || target.startsWith("PATTERN:");
 
   // U1-C — «Забронировать» не бывает молча серой (как «Далее» в продаже):
-  // тап без данных → сообщение у первого пустого поля (по порядку экрана) и
-  // фокус на нём; экшен не зовём. Сообщение держится, пока поле не заполнено.
-  const [missing, setMissing] = useState<ReserveMissing | null>(null);
-  const liveMissing = firstMissingReserveField(
+  // тап без данных → экшен не зовём, фокус на первом пустом поле.
+  // Q1 — сообщения сразу у ВСЕХ пустых полей (раньше — по одному за тап);
+  // каждое держится, пока его поле не заполнено.
+  const [missingKeys, setMissingKeys] = useState<ReadonlySet<ReserveMissing["key"]>>(
+    () => new Set(),
+  );
+  const liveMissing = missingReserveFields(
     {
       stoneId,
       target,
@@ -127,11 +130,11 @@ export default function ReserveForm({
       customerName: t.errClient,
     },
   );
-  const shownMissing =
-    missing && liveMissing && liveMissing.key === missing.key ? liveMissing : null;
-  const e: Record<string, string | undefined> = shownMissing
-    ? { [shownMissing.key]: shownMissing.message }
-    : state.errors;
+  const shownMissing = liveMissing.filter((x) => missingKeys.has(x.key));
+  const e: Record<string, string | undefined> =
+    shownMissing.length > 0
+      ? Object.fromEntries(shownMissing.map((x) => [x.key, x.message]))
+      : state.errors;
 
   // U1-C — не `action={formAction}`: после любого вызова экшена (и отказа)
   // React 19 сбрасывает форму в DOM, и управляемый <select> показывал первый
@@ -140,9 +143,9 @@ export default function ReserveForm({
   const handleSubmit = (ev: FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
     if (pending) return;
-    const miss = liveMissing;
+    const miss = liveMissing[0];
     if (miss) {
-      setMissing(miss);
+      setMissingKeys(new Set(liveMissing.map((x) => x.key)));
       // Field не пробрасывает ref — фокус по стабильному id (как в IntakeForm).
       requestAnimationFrame(() => {
         const el = document.getElementById(miss.fieldId);
@@ -152,7 +155,7 @@ export default function ReserveForm({
       });
       return;
     }
-    setMissing(null);
+    setMissingKeys(new Set());
     const fd = new FormData(ev.currentTarget);
     startTransition(() => formAction(fd));
   };
@@ -180,7 +183,7 @@ export default function ReserveForm({
   // Preferred list always includes target/qty*; mount-aware leftovers add
   // anything not on a live Field (e.g. target when stone not chosen).
   // Баннер — только ответ сервера; подсказка «не заполнено» живёт у поля.
-  const serverErrors = shownMissing ? {} : state.errors;
+  const serverErrors = shownMissing.length > 0 ? {} : state.errors;
   const bannerItems = reserveErrorItems(serverErrors);
   const mountLeftovers = leftoverErrorMessages(
     serverErrors,

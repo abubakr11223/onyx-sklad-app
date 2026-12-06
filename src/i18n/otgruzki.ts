@@ -33,7 +33,7 @@ const ru = {
   filterFrom: (d: string) => `с ${d}`,
   filterTo: (d: string) => `по ${d}`,
   otherDays: (n: number) =>
-    `Ещё ${n} ${pluralRu(n, "задача", "задачи", "задач")} на другие дни или без даты.`,
+    `Ещё ${n} ${pluralRu(n, "задача", "задачи", "задач")} на другие дни.`,
   showAll: "Показать все",
 
   // Тип задачи.
@@ -200,7 +200,7 @@ const uz: typeof ru = {
   filter: "Filtr",
   filterFrom: (d: string) => `${d} dan`,
   filterTo: (d: string) => `${d} gacha`,
-  otherDays: (n: number) => `Boshqa kunlarga yoki sanasiz yana ${n} ta vazifa.`,
+  otherDays: (n: number) => `Boshqa kunlarga yana ${n} ta vazifa.`,
   showAll: "Hammasini ko‘rsatish",
 
   kindSale: "Sotuv",

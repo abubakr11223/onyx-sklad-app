@@ -6,7 +6,7 @@
 
 import type { Prisma, PrismaClient } from "@prisma/client";
 import {
-  clientListScope,
+  clientVisibleWhere,
   findClientByNormalizedPhone,
   normalizeClientPhone,
   type ClientType,
@@ -79,11 +79,14 @@ export function clientSearchWhere(args: {
   type?: ClientType | "";
   managerId?: string;
 }): Prisma.ClientWhereInput {
-  const scope = clientListScope({
+  // Q1 — область видимости одна (clientVisibleWhere); у неё свой OR, поэтому
+  // она в AND, а OR поиска (имя/телефон) — на верхнем уровне.
+  const scope = clientVisibleWhere({
     canSeeAllClients: args.canSeeAllClients,
     actorId: args.actorId,
   });
-  const where: Prisma.ClientWhereInput = { ...scope };
+  const where: Prisma.ClientWhereInput =
+    Object.keys(scope).length > 0 ? { AND: [scope] } : {};
   if (args.type === "B2C" || args.type === "B2B") {
     where.type = args.type;
   }

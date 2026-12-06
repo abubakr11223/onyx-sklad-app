@@ -180,15 +180,21 @@ function MoneyCell({
   amount,
   currency,
   locale,
+  negativeNote,
 }: {
   amount: string;
   currency: MoneyCurrency;
   locale: Locale;
+  /** Q1 — подпись под отрицательной суммой («Собрано» с возвратами). */
+  negativeNote?: string;
 }) {
   const zero = Number(amount) === 0;
   return (
     <td className="tnum whitespace-nowrap py-2 pl-3 text-right">
       {zero ? <span className="text-ink-2">—</span> : formatDebtMoney(amount, currency, locale)}
+      {negativeNote && Number(amount) < 0 && (
+        <span className="block text-xs text-ink-2">{negativeNote}</span>
+      )}
     </td>
   );
 }
@@ -227,6 +233,22 @@ function DebtCell({ debt, locale }: { debt: PerCurrency; locale: Locale }) {
 /** Деньги одной валюты для карточки телефона; ноль — прочерк. */
 function moneyText(amount: string, currency: MoneyCurrency, locale: Locale): string {
   return Number(amount) === 0 ? "—" : formatDebtMoney(amount, currency, locale);
+}
+
+/**
+ * Q1 — «Собрано» = оплаты периода минус возвраты денег периода. Возврат по
+ * продаже, оплаченной раньше, делает сумму отрицательной — тогда под ней
+ * короткая подпись, почему.
+ */
+function collectedText(amount: string, currency: MoneyCurrency, locale: Locale): ReactNode {
+  const text = moneyText(amount, currency, locale);
+  if (!(Number(amount) < 0)) return text;
+  return (
+    <>
+      {text}
+      <span className="block text-xs text-ink-2">{svodka[locale].collectedNegative}</span>
+    </>
+  );
 }
 
 function areaText(areaM2: string): string {
@@ -463,8 +485,8 @@ function ManagersSection({
                 [t.colSales, r.saleCount],
                 [t.colSumUzs, moneyText(r.sold.UZS, "UZS", locale)],
                 [t.colSumUsd, moneyText(r.sold.USD, "USD", locale)],
-                [t.colCollectedUzs, moneyText(r.collected.UZS, "UZS", locale)],
-                [t.colCollectedUsd, moneyText(r.collected.USD, "USD", locale)],
+                [t.colCollectedUzs, collectedText(r.collected.UZS, "UZS", locale)],
+                [t.colCollectedUsd, collectedText(r.collected.USD, "USD", locale)],
                 [t.colM2, areaText(r.areaM2)],
                 [t.colClientDebt, debtText(r.debt, locale)],
               ]}
@@ -499,8 +521,18 @@ function ManagersSection({
                   <td className="tnum py-2 pl-3 text-right">{r.saleCount}</td>
                   <MoneyCell amount={r.sold.UZS} currency="UZS" locale={locale} />
                   <MoneyCell amount={r.sold.USD} currency="USD" locale={locale} />
-                  <MoneyCell amount={r.collected.UZS} currency="UZS" locale={locale} />
-                  <MoneyCell amount={r.collected.USD} currency="USD" locale={locale} />
+                  <MoneyCell
+                    amount={r.collected.UZS}
+                    currency="UZS"
+                    locale={locale}
+                    negativeNote={t.collectedNegative}
+                  />
+                  <MoneyCell
+                    amount={r.collected.USD}
+                    currency="USD"
+                    locale={locale}
+                    negativeNote={t.collectedNegative}
+                  />
                   <AreaCell areaM2={r.areaM2} />
                   <DebtCell debt={r.debt} locale={locale} />
                 </tr>

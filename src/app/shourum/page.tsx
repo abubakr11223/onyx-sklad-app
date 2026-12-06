@@ -9,6 +9,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import EmptyState from "@/components/ui/EmptyState";
 import { db } from "@/lib/db";
+import { clientVisibleWhere } from "@/lib/clients";
 import { getCapabilities, currentActorId } from "@/lib/session";
 import { formatTashkentDateTime } from "@/lib/datetime";
 import { listShowroom, MAX_SHOWROOM_PAGE } from "@/lib/showroom";
@@ -131,11 +132,8 @@ export default async function ShourumPage({
       : Promise.resolve([]),
     caps.canSell
       ? db.client.findMany({
-          where: caps.canSeeAllClients
-            ? {}
-            : actorId
-              ? { managerId: actorId }
-              : { managerId: "__none__" },
+          // Q1 — то же правило видимости, что у «Клиентов».
+          where: clientVisibleWhere({ canSeeAllClients: caps.canSeeAllClients, actorId }),
           orderBy: { name: "asc" },
           take: 100,
           select: { id: true, name: true },
