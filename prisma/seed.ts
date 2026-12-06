@@ -106,7 +106,25 @@ async function main() {
     },
   });
 
+  // ── Ombor to'ri (TZ №6 / ТЗ №17 §6) — bloklar va oriyentirlar. Partiya
+  // lokatsiyalari FAQAT shu to'rdan (lotin harflari, normalizeBlockLetter):
+  // aks holda partiyani tahrirlash «блока нет в карте склада» bilan to'xtaydi.
+  const blockA = await prisma.warehouseBlock.create({
+    data: { letter: "A", note: "Kirish yonidagi blok", sortOrder: 1 },
+  });
+  const blockB = await prisma.warehouseBlock.create({
+    data: { letter: "B", note: "Yo'l yonida", sortOrder: 2 },
+  });
+  await prisma.warehouseLandmark.createMany({
+    data: [
+      ...["1", "2", "3", "4"].map((number) => ({ blockId: blockA.id, number })),
+      ...["1", "2", "3"].map((number) => ({ blockId: blockB.id, number })),
+    ],
+  });
+
   // ── Partiyalar (L2). batch1 — IKKI lokatsiyada (TZ §4.5 — norma) ──
+  // Lokatsiyalar = FIZIK qoldiq (batch-remainders §3, batch-edit W10-A):
+  // ajratilgan plita va boy joydan olingan, shuning uchun ular hisobda yo'q.
   const batch1 = await prisma.batch.create({
     data: {
       stoneTypeId: travertin.id,
@@ -114,13 +132,8 @@ async function main() {
       supplierNote: "Контейнер MSKU-402871, инвойс TR-118",
       slabsTotal: 40,
       areaTotalM2: "220.000",
+      thicknessMm: "2.0",
       purchasePrice: "12760.00",
-      locations: {
-        create: [
-          { block: "А", landmark: "2", slabsHere: 25, areaHereM2: "137.500" },
-          { block: "Б", landmark: "1–2", slabsHere: 15, areaHereM2: "82.500", note: "у дороги, штабель" },
-        ],
-      },
     },
   });
   const batch2 = await prisma.batch.create({
@@ -135,9 +148,16 @@ async function main() {
       // qabuldan keyin kamayadi (sale-returns.ts restorePartsInTx).
       slabsSoldDirect: 2,
       areaSoldDirectM2: "10.400",
+      // 2,60 × 2,00 = 5,2 m² × 25 = 130 m² (tahrir: qalinlik majburiy).
+      lengthMm: 260,
+      widthMm: 200,
+      thicknessMm: "2.0",
+      areaManual: false,
       purchasePrice: "33800.00",
+      // Fizik qoldiq: 25 − 2 sotilgan − 1 ajratilgan plita − 1 qoldiq (offcut)
+      // = 21 plita; 130 − 10,4 − 5,2 − 1,16 = 113,24 m².
       locations: {
-        create: [{ block: "В", landmark: "3", slabsHere: 25, areaHereM2: "130.000" }],
+        create: [{ block: "B", landmark: "3", slabsHere: 21, areaHereM2: "113.240" }],
       },
     },
   });
@@ -148,8 +168,13 @@ async function main() {
       supplierNote: "Иран, инвойс IR-77",
       slabsTotal: 12,
       areaTotalM2: "60.000",
+      // 2,50 × 2,00 = 5 m² × 12 = 60 m².
+      lengthMm: 250,
+      widthMm: 200,
+      thicknessMm: "2.0",
+      areaManual: false,
       locations: {
-        create: [{ block: "А", landmark: "4", slabsHere: 12, areaHereM2: "60.000" }],
+        create: [{ block: "A", landmark: "4", slabsHere: 12, areaHereM2: "60.000" }],
       },
     },
   });
@@ -179,6 +204,32 @@ async function main() {
       areaM2: "166.800", // 30 × (2,78 × 2,00) m²
     },
   });
+  // «Тёмные прожилки»: 10 − plita №1 − boy = 8 plita, 53,2 − 5,32 − 0,6 = 47,28 m².
+  const patternLight = await prisma.batchPattern.findFirstOrThrow({
+    where: { batchId: batch1.id, description: "Светлый фон" },
+    select: { id: true },
+  });
+  await prisma.batchLocation.createMany({
+    data: [
+      {
+        batchId: batch1.id,
+        batchPatternId: pattern.id,
+        block: "A",
+        landmark: "2",
+        slabsHere: 8,
+        areaHereM2: "47.280",
+      },
+      {
+        batchId: batch1.id,
+        batchPatternId: patternLight.id,
+        block: "B",
+        landmark: "1",
+        slabsHere: 30,
+        areaHereM2: "166.800",
+        note: "у дороги, штабель",
+      },
+    ],
+  });
 
   // ── Ajratilgan plitalar (ADR-004: faqat kerak bo'lganda) ──
   // ТЗ №12: lengthMm/widthMm/thicknessMm columns store **cm** (legacy names).
@@ -195,7 +246,7 @@ async function main() {
       thicknessMm: 2, // cm
       areaM2: "5.320",
       isAreaEstimated: false,
-      block: "А",
+      block: "A",
       landmark: "2",
       separatedById: warehouse.id,
     },
@@ -209,7 +260,7 @@ async function main() {
       // o'lchamlar hali kiritilmagan — partiya o'rtachasi (130/25)
       areaM2: "5.200",
       isAreaEstimated: true,
-      block: "В",
+      block: "B",
       landmark: "3",
       separatedById: warehouse.id,
     },
@@ -231,8 +282,8 @@ async function main() {
       boundingWidthMm: 64,
       thicknessMm: 2,
       areaM2: "0.600",
-      block: "Б",
-      landmark: "1–2",
+      block: "A",
+      landmark: "2",
       createdById: warehouse.id,
     },
   });
@@ -248,7 +299,7 @@ async function main() {
       boundingWidthMm: 80,
       thicknessMm: 2,
       areaM2: "1.160",
-      block: "В",
+      block: "B",
       landmark: "3",
       createdById: warehouse.id,
     },
@@ -359,14 +410,6 @@ async function main() {
     data: { cellId: "demo-1-1", done: true, updatedBy: owner.id },
   });
 
-  // Ombor to'ri (TZ №6) — bloklar va oriyentirlar, toshdan mustaqil.
-  const blockA = await prisma.warehouseBlock.create({
-    data: { letter: "A", note: "Kirish yonidagi blok", sortOrder: 1 },
-  });
-  await prisma.warehouseLandmark.create({
-    data: { blockId: blockA.id, number: "1" },
-  });
-
   // Sotuv zanjiri: sotuv → otgruzka → qator → qarz. Tiklashda bu zanjirning
   // TARTIBI muhim (ota-bola), shuning uchun mashqda tekshirilishi shart.
   const sale = await prisma.saleRecord.create({
@@ -396,7 +439,7 @@ async function main() {
       shipmentId: shipment.id,
       targetType: "PIECE",
       pieceId: pieceOffcut.id,
-      locationSnapshot: "Блок В · ориентир 3",
+      locationSnapshot: "Блок B · ориентир 3",
     },
   });
   await prisma.debt.create({

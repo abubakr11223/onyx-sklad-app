@@ -44,12 +44,9 @@ export default function RatingControls({
         label={t.ariaPeriod}
         value={period}
         onChange={(k) => go(periodHrefs[k])}
-        // Пять сегментов в ряд на 390px: у подписи чуть меньше полей (−6px с
-        // каждой стороны), иначе «Прошлый»/«Квартал» не помещаются в карточку.
-        options={periodKeys.map((k) => ({
-          value: k,
-          label: <span className="-mx-1.5 inline-block whitespace-nowrap sm:mx-0">{t.periodsShort[k]}</span>,
-        }))}
+        // Пять сегментов в ряд на 390px — узкие поля сегмента (dense).
+        dense
+        options={periodKeys.map((k) => ({ value: k, label: t.periodsShort[k] }))}
         className="w-full desk:w-auto"
       />
       <label className="text-sm font-medium text-ink-2 desk:w-56">

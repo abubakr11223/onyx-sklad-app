@@ -12,6 +12,12 @@ import { hashUserPassword } from "@/lib/password";
 export const OWNER_EMAIL = "owner@onyx.local";
 export const OWNER_DEFAULT_PASSWORD = "owner123"; // ⚠️ сменить после первого входа
 
+/** Блоки и ориентиры демо-сетки (код блока, ориентиры, порядок на карте). */
+const DEMO_GRID: ReadonlyArray<readonly [string, readonly string[], number]> = [
+  ["A", ["1", "2", "3", "4"], 1],
+  ["B", ["1", "2", "3"], 2],
+];
+
 export interface SeedDemoResult {
   ownerId: string;
   managerId: string;
@@ -123,8 +129,26 @@ export async function seedDemoData(
   }
 
   // ── 3) Tosh + partiya + lokatsiya (faqat bazada tosh yo'q bo'lsa) ──
+  // L1 — lokatsiyalar ombor to'ridagi bloklarda (lotin A/B, ТЗ №17 §6):
+  // to'r bo'lmasa — shu yerda yaratiladi (upsert, idempotent). Aks holda
+  // partiyani tahrirlash «блока нет в карте склада» bilan to'xtaydi.
+  // Lokatsiya plitalari = fizik qoldiq (harakat yo'q → butun kirim).
   const stoneCount = await db.stoneType.count();
   if (stoneCount === 0) {
+    for (const [letter, numbers, sortOrder] of DEMO_GRID) {
+      const block = await db.warehouseBlock.upsert({
+        where: { letter },
+        update: {},
+        create: { letter, sortOrder },
+      });
+      for (const number of numbers) {
+        await db.warehouseLandmark.upsert({
+          where: { blockId_number: { blockId: block.id, number } },
+          update: {},
+          create: { blockId: block.id, number },
+        });
+      }
+    }
     await db.stoneType.create({
       data: {
         name: "Травертин Classic (демо)",
@@ -140,10 +164,15 @@ export async function seedDemoData(
               supplierNote: "Демо-партия",
               slabsTotal: 40,
               areaTotalM2: "220.000",
+              // 2,75 × 2,00 = 5,5 m² × 40 = 220 m².
+              lengthMm: 275,
+              widthMm: 200,
+              thicknessMm: "2.0",
+              areaManual: false,
               locations: {
                 create: [
-                  { block: "А", landmark: "2", slabsHere: 25, areaHereM2: "137.500" },
-                  { block: "Б", landmark: "1–2", slabsHere: 15, areaHereM2: "82.500" },
+                  { block: "A", landmark: "2", slabsHere: 25, areaHereM2: "137.500" },
+                  { block: "B", landmark: "1", slabsHere: 15, areaHereM2: "82.500" },
                 ],
               },
             },
@@ -165,8 +194,13 @@ export async function seedDemoData(
               arrivedAt: new Date("2026-06-25T14:00:00Z"),
               slabsTotal: 12,
               areaTotalM2: "60.000",
+              // 2,50 × 2,00 = 5 m² × 12 = 60 m².
+              lengthMm: 250,
+              widthMm: 200,
+              thicknessMm: "2.0",
+              areaManual: false,
               locations: {
-                create: [{ block: "В", landmark: "3", slabsHere: 12, areaHereM2: "60.000" }],
+                create: [{ block: "B", landmark: "3", slabsHere: 12, areaHereM2: "60.000" }],
               },
             },
           ],

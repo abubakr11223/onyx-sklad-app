@@ -438,11 +438,15 @@ export async function loadBatchAvailability(
 
 // ───────────── ТЗ №19 C3 — строки по форматам в карточке вида ─────────────
 
-/** Узор для сводки форматов (подмножество PatternStock — тест без БД). */
+/**
+ * Узор для сводки форматов (подмножество PatternStock — тест без БД).
+ * slabsFree / areaFreeM2 / hold нужны только для includeUnassigned.
+ */
 export type FormatPatternStock = Pick<
   PatternStock,
   "batchId" | "lengthMm" | "widthMm" | "thicknessMm" | "availableSlabs"
->;
+> &
+  Partial<Pick<PatternStock, "slabsFree" | "areaFreeM2" | "hold">>;
 
 /**
  * ТЗ №21 А1 + F1 — итог вида в карточке Поиска («плит ~N», «≈ M м²»).
@@ -566,6 +570,11 @@ export interface TypeFormatEntry {
  * габарит партии. Количество — свободно после броней/образцов: узор — из
  * pattern-stock (availableSlabs), партия — batchStock. Порядок — первое
  * появление (партии по приходу, узоры по приёмке). Нули не показываем.
+ *
+ * L1 — includeUnassigned (каталог): остаток смешанной партии вне узоров
+ * (splitBatchByPatterns, «не разнесено по узорам» Поиска) идёт форматом самой
+ * партии — Σ форматов = итог вида Поиска. В Поиске он — отдельной строкой
+ * (formatUnassignedLine), поэтому там флаг не ставится.
  */
 export function typeFormatSummary(
   batches: readonly Pick<
@@ -574,6 +583,7 @@ export function typeFormatSummary(
   >[],
   batchStock: readonly BatchAvailable[],
   patternStock: ReadonlyMap<string, FormatPatternStock>,
+  opts: { includeUnassigned?: boolean } = {},
 ): TypeFormatEntry[] {
   const patternsByBatch = new Map<string, FormatPatternStock[]>();
   for (const p of patternStock.values()) {
@@ -582,6 +592,7 @@ export function typeFormatSummary(
     patternsByBatch.set(p.batchId, arr);
   }
   const freeByBatch = new Map(batchStock.map((s) => [s.batchId, s.slabs]));
+  const stockByBatch = new Map(batchStock.map((s) => [s.batchId, s]));
 
   const byKey = new Map<string, TypeFormatEntry>();
   const add = (
@@ -606,11 +617,36 @@ export function typeFormatSummary(
       for (const p of pats) {
         add(p.lengthMm ?? bL, p.widthMm ?? bW, p.thicknessMm ?? bT, p.availableSlabs);
       }
+      const s = stockByBatch.get(b.id);
+      if (opts.includeUnassigned && s) {
+        add(bL, bW, bT, unassignedSlabsOf(s, pats));
+      }
     } else {
       add(bL, bW, bT, freeByBatch.get(b.id) ?? null);
     }
   }
   return [...byKey.values()];
+}
+
+/**
+ * Плиты партии вне узоров после броней (splitBatchByPatterns — тот же расчёт,
+ * что reconcileTypeWithPatterns). Узор без slabsFree/areaFreeM2/hold → 0.
+ */
+function unassignedSlabsOf(
+  s: BatchAvailable,
+  pats: readonly FormatPatternStock[],
+): number {
+  const patterns: ReconcilePatternStock[] = [];
+  for (const p of pats) {
+    if (p.slabsFree === undefined || p.areaFreeM2 === undefined || !p.hold) return 0;
+    patterns.push({ batchId: p.batchId, slabsFree: p.slabsFree, areaFreeM2: p.areaFreeM2, hold: p.hold });
+  }
+  const split = splitBatchByPatterns({
+    batchFree: s.free ?? { slabs: s.slabs, areaM2: s.areaM2 },
+    batchHold: s.held ?? { slabs: 0, areaM2: 0 },
+    patterns,
+  });
+  return split.unassignedAvailable.slabs;
 }
 
 /** «220×160×2 — 50 пл. · 280×160×2 — 3 пл.»; пусто → null (строку не рисуем). */
