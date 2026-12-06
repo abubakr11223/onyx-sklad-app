@@ -71,7 +71,7 @@ export default function PartnerRequestForm({
   const invalid = (f: keyof typeof v) => (badField === f || (state.error === "volume" && f === "requestedAreaM2") ? true : undefined);
 
   return (
-    <form action={action} className="mt-3 flex flex-col gap-3" noValidate>
+    <form action={action} className="flex flex-col gap-3" noValidate>
       <input type="hidden" name="stoneTypeId" value={stoneTypeId} />
       <input type="hidden" name="stoneCode" value={stoneCode} />
 
@@ -146,7 +146,7 @@ export default function PartnerRequestForm({
         <Alert variant="danger">{t.errors[state.error] ?? t.errFallback}</Alert>
       )}
 
-      <Button type="submit" pending={pending} className="w-full sm:w-auto">
+      <Button type="submit" size="lg" pending={pending} className="w-full">
         {pending ? t.sending : t.submit}
       </Button>
     </form>

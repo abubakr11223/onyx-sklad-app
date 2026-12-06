@@ -110,7 +110,7 @@ export default function InteriorUploader({
       />
       <Button
         type="button"
-        size="sm"
+        size="md"
         variant="secondary"
         disabled={working || remaining <= 0}
         onClick={() => input.current?.click()}
@@ -119,12 +119,12 @@ export default function InteriorUploader({
         {working ? m.uploading : remaining <= 0 ? m.intFull : m.intAdd}
       </Button>
       {ok && (
-        <p role="status" className="text-xs text-success">
+        <p role="status" className="text-[13px] text-success">
           {ok}
         </p>
       )}
       {err && (
-        <p role="alert" className="text-xs text-danger">
+        <p role="alert" className="text-[13px] text-danger">
           {err}
         </p>
       )}

@@ -74,12 +74,12 @@ export default async function DescribeResults({ sp, locale }: { sp: SP; locale: 
 
   return (
     <section id="results" className="mt-2 scroll-mt-4" aria-live="polite">
-      <div className="rounded-card border border-line bg-marble p-4">
+      <div className="rounded-card bg-marble p-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
-          <p className="text-base font-semibold text-ink" data-testid="describe-heading">
+          <p className="text-[17px] font-semibold text-ink" data-testid="describe-heading">
             {aiQuery ? d.searching(aiQuery) : d.searchingByPhoto}
           </p>
-          <Link href="/poisk" className={buttonClass("ghost", "sm")}>
+          <Link href="/poisk" className={buttonClass("ghost", "md")}>
             {d.reset}
           </Link>
         </div>
@@ -96,7 +96,7 @@ export default async function DescribeResults({ sp, locale }: { sp: SP; locale: 
                 <Link
                   href={describeHrefWithout(sp, c.keys)}
                   aria-label={d.removeFilter(c.label)}
-                  className="inline-flex min-h-11 items-center gap-2 rounded-field border border-line-strong bg-marble px-3 text-sm text-ink transition-colors duration-150 hover:bg-stone-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
+                  className="inline-flex min-h-11 items-center gap-2 rounded-full bg-stone-100 px-4 text-[15px] text-ink transition-colors duration-150 active:bg-ink/[0.08] hover:bg-ink/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
                 >
                   {c.label}
                   <svg
@@ -120,17 +120,17 @@ export default async function DescribeResults({ sp, locale }: { sp: SP; locale: 
       </div>
 
       {!photoBad && result.total > 0 && (
-        <p className="mt-4 text-sm text-ink-2">
+        <p className="mt-5 px-4 text-[15px] font-semibold text-ink-2">
           <span className="tnum">{d.found(result.total)}</span>
         </p>
       )}
 
       {items.length === 0 ? (
-        <p className="mt-3 text-ink-2" data-testid="describe-empty">
+        <p className="mt-3 px-4 text-[17px] text-ink-2" data-testid="describe-empty">
           {m.nothingFound}
         </p>
       ) : (
-        <ul className="mt-3 space-y-2.5">
+        <ul className="mt-2 divide-y divide-line overflow-hidden rounded-card bg-marble">
           {items.map((item) => {
             const staff = item.viewer === "staff" ? item : null;
             const href = staff ? `/kamen/${staff.stoneTypeId}` : `/k/${item.code}`;
@@ -139,13 +139,13 @@ export default async function DescribeResults({ sp, locale }: { sp: SP; locale: 
               <li key={item.code}>
                 <Link
                   href={href}
-                  className="group flex min-w-0 items-start gap-3.5 rounded-card border border-line bg-marble p-4 transition-colors duration-150 hover:border-honey focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold sm:gap-4"
+                  className="group flex min-w-0 items-start gap-3.5 px-4 py-3 transition-colors duration-150 active:bg-ink/[0.06] hover:bg-stone-100/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-gold sm:gap-4"
                 >
                   <PhotoThumb photoId={item.photoId} fallbackText={item.code} />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-baseline gap-x-2">
-                      <h3 className="font-semibold text-ink group-hover:text-honey-ink">{item.name}</h3>
-                      <span className="text-sm text-ink-2">
+                      <h3 className="text-[17px] font-semibold text-ink">{item.name}</h3>
+                      <span className="text-[15px] text-ink-2">
                         {[item.rockType, item.color].filter(Boolean).join(" · ")}
                       </span>
                       <span className="tnum text-xs font-semibold tracking-wide text-ink-2">
@@ -153,13 +153,13 @@ export default async function DescribeResults({ sp, locale }: { sp: SP; locale: 
                       </span>
                     </div>
                     {staff && inStock && (
-                      <p className="tnum mt-1.5 text-sm text-ink-2">
+                      <p className="tnum mt-1 text-[15px] text-ink-2">
                         {d.free(staff.freeSlabs, m2Fmt.format(staff.freeAreaM2))}
                         {staff.freePieces > 0 && <> · {d.pieces(staff.freePieces)}</>}
                       </p>
                     )}
                     {item.sizes.length > 0 && (
-                      <p className="tnum mt-1 text-sm text-ink-2">{item.sizes.join(", ")}</p>
+                      <p className="tnum mt-1 text-[15px] text-ink-2">{item.sizes.join(", ")}</p>
                     )}
                   </div>
                   <Badge variant={inStock ? "success" : "neutral"}>
@@ -177,7 +177,7 @@ export default async function DescribeResults({ sp, locale }: { sp: SP; locale: 
       )}
 
       {result.total > items.length && items.length > 0 && (
-        <p className="mt-3 text-sm font-medium text-warning">
+        <p className="mt-2 px-4 text-[13px] text-ink-2">
           {d.firstN(items.length, result.total)}
         </p>
       )}

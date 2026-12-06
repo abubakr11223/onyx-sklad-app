@@ -16,11 +16,13 @@ import {
 import { addToCollectionAction } from "../actions";
 import { collectionErrorText } from "../messages";
 import NoAccess from "@/components/NoAccess";
-import Card from "@/components/ui/Card";
+import BottomActionBar from "@/components/ui/BottomActionBar";
+import { sectionTitleClass } from "@/components/ui/List";
+import { BLOCK_INPUT, FORM_ROW, ROW_INPUT, ROW_SELECT, ROWS, Section } from "@/app/kamen/_ui/ios-blocks";
 import Alert from "@/components/ui/Alert";
 import { buttonClass } from "@/components/ui/Button";
 import SubmitButton from "@/components/ui/SubmitButton";
-import { inputClass } from "@/components/ui/Field";
+
 import { getLocale } from "@/lib/i18n/server";
 import podborki from "@/i18n/podborki";
 
@@ -38,7 +40,7 @@ export default async function AddToCollectionPage({
   const caps = await getCapabilities();
   if (!caps.canManageCollections) {
     return (
-      <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
+      <main className="mx-auto w-full max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
         <NoAccess />
       </main>
     );
@@ -48,7 +50,7 @@ export default async function AddToCollectionPage({
   const hit = await findByCode(db, sp.code ?? "");
   if (!hit) {
     return (
-      <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
+      <main className="mx-auto w-full max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
         <Alert variant="danger">{t.errors.stone}</Alert>
         <Link href="/katalog" className={buttonClass("secondary", "md", "mt-4")}>
           {t.openCatalog}
@@ -72,18 +74,16 @@ export default async function AddToCollectionPage({
   const kind = hit.kind !== "STONE_TYPE" ? t.kind[hit.kind] : null;
 
   return (
-    <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
-      <header className="mb-4">
-        <p className="text-xs font-medium text-ink-2">
-          {t.addEyebrow}
-        </p>
-        <h1 className="mt-1 text-display font-semibold text-ink">
+    <main className="mx-auto w-full max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
+      <header className="mb-5">
+        <p className="text-[13px] font-medium text-ink-2">{t.addEyebrow}</p>
+        <h1 className="mt-1 text-display font-bold text-ink [overflow-wrap:anywhere]">
           {stone?.name ?? t.stoneFallback}
         </h1>
-        <p className="mt-1 text-sm text-ink-2">
+        <p className="mt-1 text-[15px] text-ink-2">
           {[kind, stone?.rockType, stone?.color].filter(Boolean).join(" · ")} ·{" "}
-          <span className="tnum tracking-wide">{hit.code}</span> ·{" "}
-          <Link href={`/k/${hit.code}`} className="text-gold-deep underline">
+          <span className="tnum whitespace-nowrap font-mono tracking-wide">{hit.code}</span> ·{" "}
+          <Link href={`/k/${hit.code}`} className="font-medium text-honey-ink">
             {t.card}
           </Link>
         </p>
@@ -95,85 +95,80 @@ export default async function AddToCollectionPage({
         </Alert>
       )}
 
-      <form action={addToCollectionAction} className="flex flex-col gap-4">
+      <form action={addToCollectionAction}>
         <input type="hidden" name="code" value={hit.code} />
-        <Card>
-          <fieldset>
-            <legend className="text-base font-semibold text-ink">{t.eyebrow}</legend>
-            <div className="mt-3 flex flex-col gap-2">
-              {open.map((c, i) => (
-                <label
-                  key={c.id}
-                  className="flex min-h-11 cursor-pointer items-center gap-3 rounded-field border border-line bg-paper px-3 py-2 text-sm has-[:checked]:border-gold"
-                >
-                  <input
-                    type="radio"
-                    name="collectionId"
-                    value={c.id}
-                    defaultChecked={i === 0}
-                    className="h-5 w-5 accent-[var(--color-gold)]"
-                  />
-                  <span>
-                    <span className="font-semibold text-ink">{c.title}</span>
-                    <span className="block text-ink-2">
-                      {[c.clientName, t.stonesCount(c.items)].filter(Boolean).join(" · ")}
-                    </span>
-                  </span>
-                </label>
-              ))}
-              <label className="flex min-h-11 cursor-pointer items-center gap-3 rounded-field border border-line bg-paper px-3 py-2 text-sm has-[:checked]:border-gold">
+        <fieldset className="mb-6 min-w-0">
+          <legend className={sectionTitleClass + " w-full"}>{t.eyebrow}</legend>
+          <div className={"overflow-hidden rounded-card bg-marble " + ROWS}>
+            {open.map((c, i) => (
+              <label
+                key={c.id}
+                className="flex min-h-11 cursor-pointer items-center gap-3 px-4 py-3 active:bg-ink/[0.06]"
+              >
                 <input
                   type="radio"
                   name="collectionId"
-                  value="__new__"
-                  defaultChecked={open.length === 0}
-                  className="h-5 w-5 accent-[var(--color-gold)]"
+                  value={c.id}
+                  defaultChecked={i === 0}
+                  className="size-[22px] shrink-0 accent-[var(--color-honey)]"
                 />
-                <span className="font-semibold text-ink">{t.newOption}</span>
+                <span className="min-w-0">
+                  <span className="block text-[17px] font-medium text-ink">{c.title}</span>
+                  <span className="block text-[15px] text-ink-2">
+                    {[c.clientName, t.stonesCount(c.items)].filter(Boolean).join(" · ")}
+                  </span>
+                </span>
               </label>
-            </div>
-            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-                {t.newName}
-                <input
-                  name="title"
-                  maxLength={COLLECTION_TITLE_MAX}
-                  placeholder={t.namePh}
-                  className={inputClass}
-                />
-              </label>
-              <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-                {t.clientOptional}
-                <select name="clientId" defaultValue="" className={inputClass}>
-                  <option value="">{t.noClient}</option>
-                  {clients.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} · {c.phone}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <p className="mt-1 text-sm text-ink-2">
-              {t.newOnlyHint}
-            </p>
-          </fieldset>
-        </Card>
-        <Card>
-          <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-            {t.commentLabel}
-            <textarea
-              name="comment"
-              rows={3}
-              maxLength={COLLECTION_COMMENT_MAX}
-              placeholder={t.commentPh}
-              className={inputClass + " py-2"}
-            />
-          </label>
-        </Card>
-        <SubmitButton className="w-full sm:w-auto">
-          {t.addSubmit}
-        </SubmitButton>
+            ))}
+            <label className="flex min-h-11 cursor-pointer items-center gap-3 px-4 py-3 active:bg-ink/[0.06]">
+              <input
+                type="radio"
+                name="collectionId"
+                value="__new__"
+                defaultChecked={open.length === 0}
+                className="size-[22px] shrink-0 accent-[var(--color-honey)]"
+              />
+              <span className="text-[17px] font-medium text-honey-ink">{t.newOption}</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <Section title={t.newOption} footer={t.newOnlyHint} flush>
+          <div className={ROWS}>
+            <label className={FORM_ROW}>
+              <span className="shrink-0">{t.newName}</span>
+              <input name="title" maxLength={COLLECTION_TITLE_MAX} placeholder={t.namePh} className={ROW_INPUT} />
+            </label>
+            <label className={FORM_ROW}>
+              <span className="shrink-0">{t.clientOptional}</span>
+              <select name="clientId" defaultValue="" className={ROW_SELECT}>
+                <option value="">{t.noClient}</option>
+                {clients.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} · {c.phone}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </Section>
+
+        <Section title={t.commentLabel} flush>
+          <textarea
+            name="comment"
+            rows={3}
+            maxLength={COLLECTION_COMMENT_MAX}
+            placeholder={t.commentPh}
+            aria-label={t.commentLabel}
+            className={BLOCK_INPUT}
+          />
+        </Section>
+
+        <BottomActionBar className="md:static md:mx-0 md:bg-transparent md:px-0 md:backdrop-blur-none">
+          <SubmitButton size="lg" className="flex-1 md:flex-none md:px-10">
+            {t.addSubmit}
+          </SubmitButton>
+        </BottomActionBar>
       </form>
     </main>
   );

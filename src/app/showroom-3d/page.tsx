@@ -75,13 +75,13 @@ export default async function Showroom3DPage() {
   const back = { href: user && user.role !== "PARTNER" ? "/shourum" : "/katalog", label: t.back };
 
   return (
-    <main lang={htmlLangOf(locale)} className="min-h-[100dvh] bg-paper">
+    <main lang={htmlLangOf(locale)} className="min-h-[100dvh] bg-travertine">
       {stones.length === 0 ? (
         <div className="flex min-h-[100dvh] items-center justify-center p-8 text-center">
           <div>
-            <h1 className="text-display font-semibold text-ink">{t.showroom3dTitle}</h1>
-            <p className="mt-2 text-base text-ink-2">{t.scene3dEmpty}</p>
-            <Link href={back.href} className={buttonClass("secondary", "md", "mt-4")}>
+            <h1 className="text-display font-bold text-ink">{t.showroom3dTitle}</h1>
+            <p className="mt-2 text-[17px] text-ink-2">{t.scene3dEmpty}</p>
+            <Link href={back.href} className={buttonClass("secondary", "lg", "mt-5")}>
               {back.label}
             </Link>
           </div>

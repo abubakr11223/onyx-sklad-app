@@ -19,7 +19,11 @@ import { formatLocation } from "@/lib/locations";
 import { qrPrintHref } from "@/lib/qr";
 import { parseShowroomSellParam, pickShowroomSellItem } from "@/lib/showroom-sell-link";
 import NoAccess from "@/components/NoAccess";
-import Card from "@/components/ui/Card";
+import PageHeader from "@/components/ui/PageHeader";
+import { RowChevronIcon, sectionTitleClass } from "@/components/ui/List";
+import { DisclosureChevron, summaryClass } from "@/components/ui/Icons";
+import { PhotoImg } from "@/components/ui/PhotoGrid";
+import { FORM_ROW, ROW_INPUT, ROW_SELECT, ROWS, Section } from "@/app/kamen/_ui/ios-blocks";
 import Badge from "@/components/ui/Badge";
 import { buttonClass } from "@/components/ui/Button";
 import SubmitButton from "@/components/ui/SubmitButton";
@@ -30,6 +34,7 @@ import {
   returnFromShowroomAction,
   sampleFromShowroomAction,
 } from "./actions";
+import PendingSubmit from "@/app/_components/PendingSubmit";
 import ShowroomSellDialog from "./ShowroomSellDialog";
 import SendSourceSwitch from "./SendSourceSwitch";
 import { getLocale } from "@/lib/i18n/server";
@@ -55,7 +60,7 @@ export default async function ShourumPage({
   const caps = await getCapabilities();
   if (!caps.canSeeShowroom) {
     return (
-      <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
+      <main className="mx-auto w-full max-w-[1200px] p-4 pb-12 md:p-6 xl:p-8">
         <NoAccess />
       </main>
     );
@@ -238,18 +243,16 @@ export default async function ShourumPage({
       : "";
 
   return (
-    <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
-      <header className="mb-6">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="text-display font-semibold text-ink">{t.title}</h1>
-          </div>
-          {/* ТЗ №20 J (§11.3) — 3D-режим для планшета в зале (без входа). */}
-          <Link href="/showroom-3d" target="_blank" className={buttonClass("secondary", "sm")}>
+    <main className="mx-auto w-full max-w-[1200px] p-4 pb-12 md:p-6 xl:p-8">
+      <PageHeader
+        title={t.title}
+        actions={
+          /* ТЗ №20 J (§11.3) — 3D-режим для планшета в зале (без входа). */
+          <Link href="/showroom-3d" target="_blank" className={buttonClass("ghost", "md")}>
             {t.mode3d}
           </Link>
-        </div>
-      </header>
+        }
+      />
 
       {ok === "sent" && (
         <Alert variant="success" title={t.done} className="mb-3">
@@ -282,348 +285,294 @@ export default async function ShourumPage({
         </Alert>
       )}
 
-      {caps.canSendToShowroom && (
-        <Card className="mb-6">
-          <h2 className="mb-2 text-base font-semibold text-ink">
-            {t.sendTitle}
-          </h2>
-          {/* ТЗ №16 §4 — «Из партии»: основной путь. На складе поимённых плит
-              почти нет (ADR-004), поэтому раньше в списке была одна плита и
-              отправлять было нечего. Здесь плита выделяется из партии и уходит
-              на витрину одной транзакцией. */}
-
-          {/* ТЗ №16 §4 — «Готовая плита» и «Бой / остаток»: уже выделенные
-              единицы. Раньше здесь стоял select `unitPick`, а действие ждало
-              targetType/unitId, которые никто не заполнял (в подсказке так и
-              было написано: «если форма не разобрала выбор…»). Теперь значение
-              разбирает сервер. */}
-          <SendSourceSwitch
-            initial={preUnit.startsWith("PIECE:") ? "piece" : preUnit ? "slab" : "batch"}
-            batchForm={
-            <form action={sendToShowroomAction} className="flex flex-col gap-3">
-              <input type="hidden" name="source" value="BATCH" />
-              <Field id="batchId" label={t.srcBatch}>
-                <select
-                  name="batchId"
-                  required
-                  className={inputClass}
-                  defaultValue={preBatch}
-                >
-                  <option value="" disabled>
-                    {t.pickBatch}
-                  </option>
-                  {batches.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.label}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field
-                id="qty"
-                name="qty"
-                label={t.qtyLabel}
-                inputMode="numeric"
-                placeholder="1"
-                defaultValue="1"
-                className={inputClass}
-              />
-              <Field
-                id="standNoteBatch"
-                name="standNote"
-                label={t.standLabel}
-                placeholder={t.standPh}
-                className={inputClass}
-              />
-              {batches.length === 0 && (
-                <p className="text-xs text-ink-2">
-                  {t.noBatches}
-                </p>
+      <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_400px] xl:items-start xl:gap-8">
+        {/* ── Сейчас в шоу-руме ── */}
+        <section aria-labelledby="now-title" className="mb-6 min-w-0">
+          <div className={sectionTitleClass + " flex-wrap"}>
+            <h2 id="now-title">
+              {t.nowTitle}
+              {items.length > 0 && (
+                <span className="tnum ms-2 font-normal">
+                  {items.length}
+                  {items.length >= MAX_SHOWROOM_PAGE ? "+" : ""}
+                </span>
               )}
-              <SubmitButton
-                className="w-full sm:w-auto sm:self-start"
-                disabled={batches.length === 0}
+            </h2>
+            {/* ТЗ №20 G (§8.3) — пакетная печать этикеток для витрины. W1-C:
+                лист A4 по 12 шт.; на странице печати — табличка и 60×40. */}
+            {caps.canPrintQr && allShowroomCodes.length > 0 && (
+              <Link
+                href={qrPrintHref(allShowroomCodes, "a4")}
+                target="_blank"
+                className="inline-flex min-h-11 items-center text-[15px] font-normal text-honey-ink"
               >
-                {t.allocateSend}
-              </SubmitButton>
-            </form>
-            }
-            slabForm={
-            <form action={sendToShowroomAction} className="flex flex-col gap-3">
-              <input type="hidden" name="source" value="UNIT" />
-              <Field id="unitPickSlab" label={t.srcSlab}>
-                <select
-                  name="unitPick"
-                  required
-                  className={inputClass}
-                  defaultValue={preUnit.startsWith("SLAB:") ? preUnit : ""}
-                >
-                  <option value="" disabled>
-                    {t.pick}
-                  </option>
-                  {availSlabs.map((s) => (
-                    <option key={s.id} value={`SLAB:${s.id}`}>
-                      {s.stoneType.name} — {s.label} · {loc(s.block, s.landmark)}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field
-                id="standNoteSlab"
-                name="standNote"
-                label={t.standLabel}
-                placeholder={t.standPh}
-                className={inputClass}
-              />
-              {availSlabs.length === 0 && (
-                <p className="text-xs text-ink-2">{t.noSlabs}</p>
-              )}
-              <SubmitButton
-                variant="secondary"
-                className="w-full sm:w-auto sm:self-start"
-                disabled={availSlabs.length === 0}
-              >
-                {t.sendTitle}
-              </SubmitButton>
-            </form>
-            }
-            pieceForm={
-            <form action={sendToShowroomAction} className="flex flex-col gap-3">
-              <input type="hidden" name="source" value="UNIT" />
-              <Field id="unitPickPiece" label={t.pieceLabel}>
-                <select
-                  name="unitPick"
-                  required
-                  className={inputClass}
-                  defaultValue={preUnit.startsWith("PIECE:") ? preUnit : ""}
-                >
-                  <option value="" disabled>
-                    {t.pick}
-                  </option>
-                  {availPieces.map((p) => (
-                    <option key={p.id} value={`PIECE:${p.id}`}>
-                      {p.stoneType.name} — {p.kind === "BROKEN" ? t.broken : t.remainder} ·{" "}
-                      {loc(p.block, p.landmark)}
-                    </option>
-                  ))}
-                </select>
-              </Field>
-              <Field
-                id="standNotePiece"
-                name="standNote"
-                label={t.standLabel}
-                placeholder={t.standPh}
-                className={inputClass}
-              />
-              {availPieces.length === 0 && (
-                <p className="text-xs text-ink-2">{t.noPieces}</p>
-              )}
-              <SubmitButton
-                variant="secondary"
-                className="w-full sm:w-auto sm:self-start"
-                disabled={availPieces.length === 0}
-              >
-                {t.sendTitle}
-              </SubmitButton>
-            </form>
-            }
-          />
-          {/* Explicit per-unit send forms — reliable without client JS. */}
-          <div className="mt-4 border-t border-line pt-3">
-            <p className="mb-2 text-xs font-medium text-ink-2">
-              {t.quickSend}
-            </p>
-            <ul className="flex flex-col gap-2">
-              {availSlabs.slice(0, 20).map((s) => (
-                <li
-                  key={s.id}
-                  className="flex flex-wrap items-end gap-2 rounded-field border border-line p-2 text-sm"
-                >
-                  <span className="flex-1 font-medium text-ink">
-                    {s.stoneType.name} — {s.label}
-                  </span>
-                  <form
-                    action={sendToShowroomAction}
-                    className="flex flex-wrap items-end gap-2"
-                  >
-                    <input type="hidden" name="targetType" value="SLAB" />
-                    <input type="hidden" name="unitId" value={s.id} />
-                    <input
-                      name="standNote"
-                      placeholder={t.standShort}
-                      className={inputClass + " min-w-[8rem]"}
-                    />
-                    <SubmitButton size="sm">
-                      {t.toShowroom}
-                    </SubmitButton>
-                  </form>
-                </li>
-              ))}
-            </ul>
+                {t.printAllQr}
+              </Link>
+            )}
           </div>
-        </Card>
-      )}
 
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold text-ink">
-          {t.nowTitle}
-          {items.length > 0 && (
-            <span className="ml-2 text-sm font-normal text-ink-2">
-              {items.length}
-              {items.length >= MAX_SHOWROOM_PAGE ? "+" : ""}
-            </span>
-          )}
-        </h2>
-        {/* ТЗ №20 G (§8.3) — пакетная печать этикеток для витрины. W1-C:
-            лист A4 по 12 шт.; на странице печати — табличка и 60×40. */}
-        {caps.canPrintQr && allShowroomCodes.length > 0 && (
-          <Link
-            href={qrPrintHref(allShowroomCodes, "a4")}
-            target="_blank"
-            className={buttonClass("secondary", "sm")}
-          >
-            {t.printAllQr}
-          </Link>
-        )}
-      </div>
-
-      {items.length === 0 ? (
-        <EmptyState title={t.empty} />
-      ) : (
-        <ul className="flex flex-col gap-3">
-          {items.map((it) => (
-            <li key={it.placementId}>
-              <Card>
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="flex min-w-0 gap-3">
-                  {/* ТЗ №20 §7.5 — фото 72×72; нет фото — плашка с кодом. */}
-                  {it.photoId ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={"/api/photo/" + it.photoId}
-                      alt={it.stoneLabel}
-                      loading="lazy"
-                      className="h-[72px] w-[72px] shrink-0 rounded-field object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-[72px] w-[72px] shrink-0 items-center justify-center rounded-field bg-stone-100 px-1 text-center font-mono text-xs text-ink-2">
-                      {codeOf(it) ?? t.noPhoto}
+          {items.length === 0 ? (
+            <EmptyState title={t.empty} />
+          ) : (
+            <ul className="flex flex-col gap-4">
+              {items.map((it) => (
+                <li key={it.placementId} className="overflow-hidden rounded-card bg-marble">
+                  <div className="flex min-w-0 gap-3 p-4">
+                    {/* ТЗ №20 §7.5 — фото 72×72; нет фото — плашка с кодом. */}
+                    <div className="h-[72px] w-[72px] shrink-0 overflow-hidden rounded-field bg-stone-100">
+                      <PhotoImg
+                        src={it.photoId ? "/api/photo/" + it.photoId : null}
+                        alt={it.stoneLabel}
+                        code={codeOf(it) ?? t.noPhoto}
+                        small
+                      />
                     </div>
-                  )}
-                  <div className="min-w-0">
-                    <p className="font-semibold text-ink">{it.stoneLabel}</p>
-                    {codeOf(it) && (
-                      <p className="font-mono text-xs text-ink-2">
-                        {codeOf(it)}
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[17px] font-semibold text-ink [overflow-wrap:anywhere]">{it.stoneLabel}</p>
+                      {codeOf(it) && <p className="font-mono text-[13px] text-ink-2">{codeOf(it)}</p>}
+                      <Badge variant="info" className="mt-1">
+                        {t.inShowroom}
+                      </Badge>
+                      {it.standNote && <p className="mt-1 text-[15px] text-ink">{t.stand(it.standNote)}</p>}
+                      <p className="font-mono text-[15px] text-ink">{it.location}</p>
+                      <p className="mt-1 text-[13px] text-ink-2">
+                        {it.sentByName} · {formatTashkentDateTime(it.sentAt)}
                       </p>
-                    )}
-                    <Badge variant="info" className="mt-1">{t.inShowroom}</Badge>
-                    {it.standNote && (
-                      <p className="mt-1 text-sm text-ink">
-                        {t.stand(it.standNote)}
-                      </p>
-                    )}
-                    <p className="font-mono text-sm text-ink">{it.location}</p>
-                    <p className="mt-1 text-xs text-ink-2">
-                      {it.sentByName} · {formatTashkentDateTime(it.sentAt)}
-                    </p>
+                    </div>
                   </div>
-                  </div>
-                  {caps.canPrintQr && codeOf(it) && (
-                    <Link
-                      href={qrPrintHref([codeOf(it)!], "stand")}
-                      target="_blank"
-                      className={buttonClass("secondary", "sm")}
-                    >
-                      {t.qrPlate}
-                    </Link>
-                  )}
-                </div>
 
-                <div className="mt-3 flex flex-col gap-3 border-t border-line pt-3 md:flex-row md:flex-wrap md:items-start">
-                  <form action={returnFromShowroomAction}>
-                    <input
-                      type="hidden"
-                      name="targetType"
-                      value={it.targetType}
-                    />
-                    <input type="hidden" name="unitId" value={it.unitId} />
-                    <SubmitButton variant="secondary" size="sm">
-                      {t.returnToStock}
-                    </SubmitButton>
-                  </form>
-
+                  {/* Действия: «Продать» (диалог) — главное; «Вернуть» и
+                      табличка QR — строками ниже. */}
                   {caps.canSell && (
-                    <>
+                    <div className="px-4 pb-4">
                       {/* W1-T3 — продажа через диалог: цена + валюта + способ
                           оплаты + клиент из справочника; подтверждение — submit
                           диалога. Один клик больше не создаёт SaleRecord без
                           цены (та же валидация, что в /prodazha). */}
-                      <div>
-                        <ShowroomSellDialog
-                          targetType={it.targetType}
-                          unitId={it.unitId}
-                          stoneLabel={it.stoneLabel}
-                          photoId={it.photoId ?? null}
-                          code={codeOf(it)}
-                          standNote={it.standNote}
-                          defaultOpen={it.placementId === sellOpenId}
-                        />
-                      </div>
-
-                      <form
-                        action={sampleFromShowroomAction}
-                        className="flex flex-col gap-2 rounded-field border border-line bg-marble p-3 md:w-72"
+                      <ShowroomSellDialog
+                        targetType={it.targetType}
+                        unitId={it.unitId}
+                        stoneLabel={it.stoneLabel}
+                        photoId={it.photoId ?? null}
+                        code={codeOf(it)}
+                        standNote={it.standNote}
+                        defaultOpen={it.placementId === sellOpenId}
+                        triggerClassName="w-full md:w-auto md:px-8"
+                      />
+                    </div>
+                  )}
+                  <div className={"border-t border-line " + ROWS}>
+                    <form action={returnFromShowroomAction}>
+                      <input type="hidden" name="targetType" value={it.targetType} />
+                      <input type="hidden" name="unitId" value={it.unitId} />
+                      <PendingSubmit className="flex min-h-11 w-full items-center px-4 py-3 text-start text-[17px] text-honey-ink active:bg-ink/[0.06] disabled:opacity-50">
+                        {t.returnToStock}
+                      </PendingSubmit>
+                    </form>
+                    {caps.canPrintQr && codeOf(it) && (
+                      <Link
+                        href={qrPrintHref([codeOf(it)!], "stand")}
+                        target="_blank"
+                        className="flex min-h-11 items-center justify-between gap-3 px-4 py-3 text-[17px] text-honey-ink active:bg-ink/[0.06]"
                       >
-                        <input
-                          type="hidden"
-                          name="targetType"
-                          value={it.targetType}
-                        />
-                        <input type="hidden" name="unitId" value={it.unitId} />
-                        <p className="text-sm font-semibold text-ink">
+                        {t.qrPlate}
+                        <RowChevronIcon className="text-ink-3" />
+                      </Link>
+                    )}
+                    {caps.canSell && (
+                      <details className="group">
+                        <summary
+                          className={summaryClass + " min-h-11 justify-between px-4 py-3 text-[17px] text-honey-ink"}
+                        >
                           {t.sampleTitle}
-                        </p>
-                        <label className="text-xs text-ink-2">
-                          {c.client}
-                          <select
-                            name="clientId"
-                            required
-                            className={inputClass + " mt-0.5"}
-                            defaultValue=""
-                          >
-                            <option value="" disabled>
-                              {t.pick}
-                            </option>
-                            {clients.map((cl) => (
-                              <option key={cl.id} value={cl.id}>
-                                {cl.name}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label className="text-xs text-ink-2">
-                          {t.returnUntil}
-                          <input
-                            type="date"
-                            name="returnDueDate"
-                            required
-                            className={inputClass + " mt-0.5"}
-                          />
-                        </label>
-                        <SubmitButton size="sm" variant="ghost">
-                          {t.issueSample}
+                          <DisclosureChevron />
+                        </summary>
+                        <form action={sampleFromShowroomAction} className="border-t border-line">
+                          <input type="hidden" name="targetType" value={it.targetType} />
+                          <input type="hidden" name="unitId" value={it.unitId} />
+                          <div className={ROWS}>
+                            <label className={FORM_ROW}>
+                              <span className="shrink-0">{c.client}</span>
+                              <select name="clientId" required className={ROW_SELECT} defaultValue="">
+                                <option value="" disabled>
+                                  {t.pick}
+                                </option>
+                                {clients.map((cl) => (
+                                  <option key={cl.id} value={cl.id}>
+                                    {cl.name}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                            <label className={FORM_ROW}>
+                              <span className="shrink-0">{t.returnUntil}</span>
+                              <input type="date" name="returnDueDate" required className={ROW_INPUT} />
+                            </label>
+                          </div>
+                          <div className="p-4 pt-3">
+                            <SubmitButton variant="secondary" className="w-full md:w-auto">
+                              {t.issueSample}
+                            </SubmitButton>
+                          </div>
+                        </form>
+                      </details>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        {/* ── Отправить в шоу-рум ── */}
+        {caps.canSendToShowroom && (
+          <div className="min-w-0 xl:sticky xl:top-6">
+            <Section title={t.sendTitle}>
+              {/* ТЗ №16 §4 — «Из партии»: основной путь. На складе поимённых плит
+                  почти нет (ADR-004), поэтому раньше в списке была одна плита и
+                  отправлять было нечего. Здесь плита выделяется из партии и уходит
+                  на витрину одной транзакцией.
+                  «Готовая плита» и «Бой / остаток» — уже выделенные единицы;
+                  значение unitPick разбирает сервер. */}
+              <SendSourceSwitch
+                initial={preUnit.startsWith("PIECE:") ? "piece" : preUnit ? "slab" : "batch"}
+                batchForm={
+                  <form action={sendToShowroomAction} className="flex flex-col gap-3">
+                    <input type="hidden" name="source" value="BATCH" />
+                    <Field id="batchId" label={t.srcBatch}>
+                      <select name="batchId" required className={inputClass} defaultValue={preBatch}>
+                        <option value="" disabled>
+                          {t.pickBatch}
+                        </option>
+                        {batches.map((b) => (
+                          <option key={b.id} value={b.id}>
+                            {b.label}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field
+                      id="qty"
+                      name="qty"
+                      label={t.qtyLabel}
+                      inputMode="numeric"
+                      placeholder="1"
+                      defaultValue="1"
+                      className={inputClass}
+                    />
+                    <Field
+                      id="standNoteBatch"
+                      name="standNote"
+                      label={t.standLabel}
+                      placeholder={t.standPh}
+                      className={inputClass}
+                    />
+                    {batches.length === 0 && <p className="text-[15px] text-ink-2">{t.noBatches}</p>}
+                    <SubmitButton size="lg" className="w-full" disabled={batches.length === 0}>
+                      {t.allocateSend}
+                    </SubmitButton>
+                  </form>
+                }
+                slabForm={
+                  <form action={sendToShowroomAction} className="flex flex-col gap-3">
+                    <input type="hidden" name="source" value="UNIT" />
+                    <Field id="unitPickSlab" label={t.srcSlab}>
+                      <select
+                        name="unitPick"
+                        required
+                        className={inputClass}
+                        defaultValue={preUnit.startsWith("SLAB:") ? preUnit : ""}
+                      >
+                        <option value="" disabled>
+                          {t.pick}
+                        </option>
+                        {availSlabs.map((s) => (
+                          <option key={s.id} value={`SLAB:${s.id}`}>
+                            {s.stoneType.name} — {s.label} · {loc(s.block, s.landmark)}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field
+                      id="standNoteSlab"
+                      name="standNote"
+                      label={t.standLabel}
+                      placeholder={t.standPh}
+                      className={inputClass}
+                    />
+                    {availSlabs.length === 0 && <p className="text-[15px] text-ink-2">{t.noSlabs}</p>}
+                    <SubmitButton size="lg" className="w-full" disabled={availSlabs.length === 0}>
+                      {t.sendTitle}
+                    </SubmitButton>
+                  </form>
+                }
+                pieceForm={
+                  <form action={sendToShowroomAction} className="flex flex-col gap-3">
+                    <input type="hidden" name="source" value="UNIT" />
+                    <Field id="unitPickPiece" label={t.pieceLabel}>
+                      <select
+                        name="unitPick"
+                        required
+                        className={inputClass}
+                        defaultValue={preUnit.startsWith("PIECE:") ? preUnit : ""}
+                      >
+                        <option value="" disabled>
+                          {t.pick}
+                        </option>
+                        {availPieces.map((p) => (
+                          <option key={p.id} value={`PIECE:${p.id}`}>
+                            {p.stoneType.name} — {p.kind === "BROKEN" ? t.broken : t.remainder} ·{" "}
+                            {loc(p.block, p.landmark)}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field
+                      id="standNotePiece"
+                      name="standNote"
+                      label={t.standLabel}
+                      placeholder={t.standPh}
+                      className={inputClass}
+                    />
+                    {availPieces.length === 0 && <p className="text-[15px] text-ink-2">{t.noPieces}</p>}
+                    <SubmitButton size="lg" className="w-full" disabled={availPieces.length === 0}>
+                      {t.sendTitle}
+                    </SubmitButton>
+                  </form>
+                }
+              />
+            </Section>
+
+            {/* Explicit per-unit send forms — reliable without client JS. */}
+            {availSlabs.length > 0 && (
+              <Section title={t.quickSend} flush>
+                <ul className={ROWS}>
+                  {availSlabs.slice(0, 20).map((s) => (
+                    <li key={s.id} className="px-4 py-3">
+                      <p className="text-[17px] font-medium text-ink">
+                        {s.stoneType.name} — {s.label}
+                      </p>
+                      <form action={sendToShowroomAction} className="mt-2 flex items-center gap-2">
+                        <input type="hidden" name="targetType" value="SLAB" />
+                        <input type="hidden" name="unitId" value={s.id} />
+                        <input
+                          name="standNote"
+                          placeholder={t.standShort}
+                          aria-label={t.standLabel}
+                          className={inputClass + " min-w-0 flex-1"}
+                        />
+                        <SubmitButton size="md" className="shrink-0">
+                          {t.toShowroom}
                         </SubmitButton>
                       </form>
-                    </>
-                  )}
-                </div>
-              </Card>
-            </li>
-          ))}
-        </ul>
-      )}
-
+                    </li>
+                  ))}
+                </ul>
+              </Section>
+            )}
+          </div>
+        )}
+      </div>
     </main>
   );
 }

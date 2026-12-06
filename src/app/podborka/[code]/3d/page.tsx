@@ -49,11 +49,11 @@ export default async function Collection3DPage({ params }: { params: Promise<{ c
   let body: React.ReactNode;
   if (!c || c.closedAt) {
     body = (
-      <div className="rounded-card border border-line bg-paper-2 p-6 text-center">
-        <h1 className="text-xl font-semibold text-ink">
+      <div className="rounded-card bg-marble px-6 py-10 text-center">
+        <h2 className="text-[20px] font-semibold text-ink">
           {!c ? t.collectionNotFoundTitle : t.collectionClosedTitle}
-        </h1>
-        <p className="mt-2 text-sm text-ink-2">
+        </h2>
+        <p className="mt-2 text-[17px] text-ink-2">
           {!c ? t.collectionNotFoundBody : t.collectionClosedBody}
         </p>
       </div>
@@ -65,9 +65,9 @@ export default async function Collection3DPage({ params }: { params: Promise<{ c
     );
     body =
       stones.length === 0 ? (
-        <div className="rounded-card border border-line bg-paper-2 p-6 text-center">
-          <p className="text-sm text-ink-2">{t.scene3dEmpty}</p>
-          <Link href={back} className={buttonClass("secondary", "md", "mt-4")}>
+        <div className="rounded-card bg-marble px-6 py-10 text-center">
+          <p className="text-[17px] text-ink-2">{t.scene3dEmpty}</p>
+          <Link href={back} className={buttonClass("secondary", "lg", "mt-5")}>
             {t.back}
           </Link>
         </div>
@@ -77,11 +77,11 @@ export default async function Collection3DPage({ params }: { params: Promise<{ c
   }
 
   return (
-    <main lang={htmlLangOf(locale)} className="mx-auto max-w-5xl px-4 pb-12 pt-4 sm:p-8">
-      <Link href={back} className="text-sm font-semibold text-gold-deep underline">
-        ← {t.back}
+    <main lang={htmlLangOf(locale)} className="mx-auto w-full max-w-[1200px] px-4 pb-12 pt-4 md:p-6 xl:p-8">
+      <Link href={back} className="inline-flex min-h-11 items-center gap-1 text-[17px] text-honey-ink">
+        ‹ {t.back}
       </Link>
-      <h1 className="mb-4 mt-3 text-display font-semibold text-ink">{t.show3d}</h1>
+      <h1 className="mb-4 mt-2 text-display font-bold text-ink">{t.show3d}</h1>
       {body}
     </main>
   );
