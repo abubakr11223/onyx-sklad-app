@@ -42,6 +42,17 @@ import {
   parseThicknessCm,
   shareAreaM2,
 } from "@/lib/dimensions";
+import {
+  autoAreaFromRowsText,
+  encodeSlabSizesField,
+  growSlabRows,
+  MAX_SLAB_SIZE_ROWS,
+  normalizeSlabSizes,
+  parseSlabSizeRows,
+  slabSizesText,
+  visibleSlabRows,
+  type SlabSizeRaw,
+} from "@/lib/slab-sizes";
 import AreaHint from "./AreaHint";
 import { STICKY_CTA } from "./sticky-cta";
 import { MAX_BATCH_PHOTOS } from "@/lib/photos";
@@ -110,6 +121,13 @@ interface PatValues {
    * ручным считается непустое areaM2.
    */
   areaManual?: string;
+  /**
+   * W11-A — "1" = «Размер у каждой плиты свой»: вместо одного L×W строки
+   * sizes (по одной на плиту). Нет поля (старый черновик) — один размер.
+   */
+  perSlab?: string;
+  /** Строки размеров; лишние (плит стало меньше) хранятся, но не видны. */
+  sizes?: SlabSizeRaw[];
 }
 const emptyPat = (): PatValues => ({
   description: "",
@@ -127,14 +145,35 @@ function patAreaManual(p: PatValues): boolean {
     ? (p.areaM2 ?? "").trim() !== ""
     : p.areaManual === "1";
 }
-function patAreaOf(p: PatValues): string {
-  return patAreaManual(p)
-    ? (p.areaM2 ?? "")
+/** W11-A — у плит узора свои размеры. */
+function patPerSlab(p: PatValues | undefined): boolean {
+  return p?.perSlab === "1";
+}
+/** W11-A — строки размеров, которые видны и уходят на сервер (по числу плит). */
+function patSizeRows(p: PatValues): SlabSizeRaw[] {
+  return visibleSlabRows(p.sizes, p.slabs);
+}
+/** Авто-м² узора: сумма плит (свой размер) или плит × L × W. */
+function patAutoArea(p: PatValues): string {
+  return patPerSlab(p)
+    ? autoAreaFromRowsText(patSizeRows(p))
     : autoAreaM2Text(p.lengthMm, p.widthMm, p.slabs);
 }
+function patAreaOf(p: PatValues): string {
+  return patAreaManual(p) ? (p.areaM2 ?? "") : patAutoArea(p);
+}
 
-/** «280×160» (без единицы) — для заголовка узора и «Что здесь»; "" — не введено. */
+/**
+ * «280×160» (без единицы) — для заголовка узора и «Что здесь»; "" — не
+ * введено. W11-A — у плит свои размеры: «280×160, 278×158».
+ */
 function patSizeText(p: PatValues | undefined): string {
+  if (p && patPerSlab(p)) {
+    const sizes = parseSlabSizeRows(patSizeRows(p));
+    if (sizes === null) return "";
+    const mixed = normalizeSlabSizes(sizes);
+    return mixed ? slabSizesText(mixed) : `${sizes[0].lengthMm}×${sizes[0].widthMm}`;
+  }
   const l = (p?.lengthMm ?? "").trim();
   const w = (p?.widthMm ?? "").trim();
   return /^\d+$/.test(l) && /^\d+$/.test(w) ? `${l}×${w}` : "";
@@ -481,19 +520,102 @@ export default function IntakeForm({
   const resetPatArea = (id: number) =>
     setPats((m) => ({ ...m, [id]: { ...m[id], areaM2: "", areaManual: "" } }));
 
+  // ── W11-A — «Размер у каждой плиты свой» ──
+  /** Плит узора: при своих размерах строк становится столько же. */
+  const setPatSlabs = (id: number) => (ev: React.ChangeEvent<HTMLInputElement>) => {
+    const raw = ev.target.value;
+    setPats((m) => {
+      const p = m[id] ?? emptyPat();
+      const n = /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : 0;
+      const sizes = patPerSlab(p) && n > 0 ? growSlabRows(p.sizes ?? [], n) : p.sizes;
+      return { ...m, [id]: { ...p, slabs: raw, sizes } };
+    });
+  };
+  /**
+   * Включить: один L×W → по строке на плиту (копии размера — правят пару см).
+   * Плит не указано → 2 (пара — самый частый случай). Выключить: размер
+   * узора = первая плита.
+   */
+  const togglePerSlab = (id: number, on: boolean) =>
+    setPats((m) => {
+      const p = m[id] ?? emptyPat();
+      if (!on) {
+        const first = patSizeRows(p)[0];
+        return {
+          ...m,
+          [id]: {
+            ...p,
+            perSlab: "",
+            lengthMm: first?.lengthMm ?? p.lengthMm,
+            widthMm: first?.widthMm ?? p.widthMm,
+          },
+        };
+      }
+      const n0 = /^\d+$/.test(p.slabs.trim()) ? Number(p.slabs.trim()) : 0;
+      const n = n0 > 0 ? n0 : 2;
+      return {
+        ...m,
+        [id]: {
+          ...p,
+          perSlab: "1",
+          slabs: n0 > 0 ? p.slabs : "2",
+          sizes: growSlabRows([{ lengthMm: p.lengthMm, widthMm: p.widthMm }], n),
+        },
+      };
+    });
+  /**
+   * W11-A — однородная партия → один узор со своим размером у каждой плиты:
+   * размер, толщина и плиты переезжают в первый узор (ничего не набирать
+   * заново). Остальные узоры, если уже были, не трогаем.
+   */
+  const startPerSlabFromUniform = () => {
+    const id = patRowIds[0];
+    const p = pats[id] ?? emptyPat();
+    const n0 = /^\d+$/.test(values.slabsTotal.trim()) ? Number(values.slabsTotal.trim()) : 0;
+    const slabs = n0 > 0 ? values.slabsTotal.trim() : p.slabs.trim() || "2";
+    const lengthMm = values.lengthMm || p.lengthMm;
+    const widthMm = values.widthMm || p.widthMm;
+    setPats((m) => ({
+      ...m,
+      [id]: {
+        ...p,
+        lengthMm,
+        widthMm,
+        thicknessMm: values.thicknessMm || p.thicknessMm,
+        slabs,
+        perSlab: "1",
+        sizes: growSlabRows([{ lengthMm, widthMm }], Number(slabs) || 2),
+      },
+    }));
+    setPatternsEnabled(true);
+  };
+  const setPatSize =
+    (id: number, j: number, key: keyof SlabSizeRaw) =>
+    (ev: React.ChangeEvent<HTMLInputElement>) => {
+      const v = ev.target.value;
+      setPats((m) => {
+        const p = m[id] ?? emptyPat();
+        const sizes = [...(p.sizes ?? [])];
+        sizes[j] = { ...(sizes[j] ?? { lengthMm: "", widthMm: "" }), [key]: v };
+        return { ...m, [id]: { ...p, sizes } };
+      });
+    };
+
   // W7-A — «+ Ещё узор» берёт толщину и размер предыдущего узора (чаще всего
   // они те же); плиты, описание и фото — свои у каждого узора.
   const addPat = () => {
     const id = nextPatId.current++;
     const prev = pats[patRowIds[patRowIds.length - 1]];
+    // W11-A — у прошлого узора свои размеры плит → берём размер первой плиты.
+    const prevFirst = prev && patPerSlab(prev) ? patSizeRows(prev)[0] : undefined;
     setPatRowIds((ids) => [...ids, id]);
     setPats((m) => ({
       ...m,
       [id]: {
         ...emptyPat(),
         thicknessMm: prev?.thicknessMm ?? "",
-        lengthMm: prev?.lengthMm ?? "",
-        widthMm: prev?.widthMm ?? "",
+        lengthMm: prevFirst?.lengthMm ?? prev?.lengthMm ?? "",
+        widthMm: prevFirst?.widthMm ?? prev?.widthMm ?? "",
       },
     }));
   };
@@ -628,7 +750,17 @@ export default function IntakeForm({
     patterns: patternsEnabled
       ? patRowIds.map((id) => {
           const p = pats[id] ?? emptyPat();
-          return { ...p, areaM2: patAreaOf(p), areaManual: patAreaManual(p) };
+          // W11-A — свой размер у плит: строки уходят отдельно, размер узора
+          // = первая плита (валидатор берёт его из строк).
+          const rows = patPerSlab(p) ? patSizeRows(p) : undefined;
+          return {
+            ...p,
+            lengthMm: rows ? (rows[0]?.lengthMm ?? "") : p.lengthMm,
+            widthMm: rows ? (rows[0]?.widthMm ?? "") : p.widthMm,
+            areaM2: patAreaOf(p),
+            areaManual: patAreaManual(p),
+            slabSizes: rows,
+          };
         })
       : [],
   });
@@ -658,6 +790,14 @@ export default function IntakeForm({
     for (let i = 0; i < patRowIds.length; i++) {
       for (const [key, dom] of PAT_FIELDS) {
         if (errs[`pattern-${i}-${key}`]) return `${dom}-${i}`;
+        // W11-A — строки «Плита N» идут после плит и м² (их число = плит).
+        if (key === "area") {
+          if (errs[`pattern-${i}-sizes`]) return `patSlabs-${i}`;
+          for (let j = 0; j < MAX_SLAB_SIZE_ROWS; j++) {
+            if (errs[`pattern-${i}-size-${j}-length`]) return `patSizeL-${i}-${j}`;
+            if (errs[`pattern-${i}-size-${j}-width`]) return `patSizeW-${i}-${j}`;
+          }
+        }
       }
     }
     if (errs.locations) return "locBlock-0";
@@ -702,8 +842,10 @@ export default function IntakeForm({
     for (const [k, msg] of Object.entries(errs)) {
       const pm = /^pattern-(\d+)-/.exec(k);
       const lm = /^loc-(\d+)-/.exec(k);
+      // W11-A — строка размера плиты: «Узор 1 · Плита 2: Длина, см — …».
+      const sm = /^pattern-\d+-size-(\d+)-/.exec(k);
       labelled[k] = pm
-        ? `${tr.pattern(Number(pm[1]) + 1)}: ${msg}`
+        ? `${tr.pattern(Number(pm[1]) + 1)}${sm ? ` · ${tr.slabN(Number(sm[1]) + 1)}` : ""}: ${msg}`
         : lm
           ? `${tr.location(Number(lm[1]) + 1)}: ${msg}`
           : msg;
@@ -733,7 +875,16 @@ export default function IntakeForm({
       "patternsSum",
     ];
     for (let i = 0; i < patRowIds.length; i++) {
-      for (const [key] of PAT_FIELDS) order.push(`pattern-${i}-${key}`);
+      for (const [key] of PAT_FIELDS) {
+        order.push(`pattern-${i}-${key}`);
+        if (key === "area") {
+          order.push(`pattern-${i}-sizes`);
+          const rows = patSizeRows(pats[patRowIds[i]] ?? emptyPat());
+          for (let j = 0; j < rows.length; j++) {
+            order.push(`pattern-${i}-size-${j}-length`, `pattern-${i}-size-${j}-width`);
+          }
+        }
+      }
     }
     order.push("locations");
     for (let i = 0; i < rowIds.length; i++) {
@@ -1077,8 +1228,11 @@ export default function IntakeForm({
                 ]
                   .filter(Boolean)
                   .join(" · ");
-                const autoText = autoAreaM2Text(p.lengthMm, p.widthMm, p.slabs);
+                const autoText = patAutoArea(p);
                 const open = photoOpen[id] === true;
+                // W11-A — «Размер у каждой плиты свой».
+                const perSlab = patPerSlab(p);
+                const sizeRows = perSlab ? patSizeRows(p) : [];
                 return (
                   <div key={id} className="rounded-card border border-line bg-marble p-3">
                     <div className="mb-2 flex items-center justify-between gap-2">
@@ -1099,8 +1253,24 @@ export default function IntakeForm({
                       error={e[`pattern-${idx}-description`]}
                     />
                     {/* W7-A — компактно: размер и толщина одной строкой, плиты и
-                        м² — следующей (на ≥sm — всё в одну строку). */}
-                    <div className="mt-3 grid grid-cols-6 gap-3 sm:grid-cols-5">
+                        м² — следующей (на ≥sm — всё в одну строку). W11-A — свой
+                        размер у плит: толщина, плиты, м² одной строкой, ниже —
+                        строка размера на каждую плиту. */}
+                    <div
+                      className={
+                        perSlab
+                          ? "mt-3 grid grid-cols-3 gap-3"
+                          : "mt-3 grid grid-cols-6 gap-3 sm:grid-cols-5"
+                      }
+                    >
+                      {perSlab ? (
+                        <>
+                          {/* Параллельные массивы формы: размер узора = первая плита. */}
+                          <input type="hidden" name="patLength" value={sizeRows[0]?.lengthMm ?? ""} />
+                          <input type="hidden" name="patWidth" value={sizeRows[0]?.widthMm ?? ""} />
+                        </>
+                      ) : (
+                      <>
                       <div className="col-span-2 sm:col-span-1">
                         <Field
                           id={`patLength-${idx}`}
@@ -1123,7 +1293,9 @@ export default function IntakeForm({
                           error={e[`pattern-${idx}-width`]}
                         />
                       </div>
-                      <div className="col-span-2 sm:col-span-1">
+                      </>
+                      )}
+                      <div className={perSlab ? "" : "col-span-2 sm:col-span-1"}>
                         <Field
                           id={`patThickness-${idx}`}
                           name="patThickness"
@@ -1134,7 +1306,7 @@ export default function IntakeForm({
                           error={e[`pattern-${idx}-thickness`]}
                         />
                       </div>
-                      <div className="col-span-3 sm:col-span-1">
+                      <div className={perSlab ? "" : "col-span-3 sm:col-span-1"}>
                         <Field
                           id={`patSlabs-${idx}`}
                           name="patSlabs"
@@ -1142,11 +1314,17 @@ export default function IntakeForm({
                           label={<>{tr.slabsLabel} <Req /></>}
                           placeholder={tr.eg("50")}
                           value={p.slabs}
-                          onChange={setPat(id, "slabs")}
-                          error={e[`pattern-${idx}-slabs`]}
+                          onChange={setPatSlabs(id)}
+                          error={e[`pattern-${idx}-slabs`] ?? e[`pattern-${idx}-sizes`]}
                         />
                       </div>
-                      <div className="col-span-3 flex flex-col gap-1 sm:col-span-1">
+                      <div
+                        className={
+                          perSlab
+                            ? "flex flex-col gap-1"
+                            : "col-span-3 flex flex-col gap-1 sm:col-span-1"
+                        }
+                      >
                         <Field
                           id={`patArea-${idx}`}
                           name="patArea"
@@ -1168,12 +1346,79 @@ export default function IntakeForm({
                           slabs={p.slabs}
                           lengthCm={p.lengthMm}
                           widthCm={p.widthMm}
+                          sizes={perSlab ? sizeRows : undefined}
                           manual={patAreaManual(p)}
                           value={p.areaM2 ?? ""}
                           onRecalc={() => resetPatArea(id)}
                         />
                       </div>
                     </div>
+
+                    {/* W11-A — строка «Плита N: длина × ширина» на каждую плиту.
+                        Новые строки — копия предыдущей: правят пару см. */}
+                    <input
+                      type="hidden"
+                      name="patSizes"
+                      value={perSlab ? encodeSlabSizesField(sizeRows) : ""}
+                    />
+                    {perSlab && sizeRows.length > 0 && (
+                      <div className="mt-3 flex flex-col gap-2" role="group" aria-label={tr.perSlabOn}>
+                        <div className="grid grid-cols-[4.5rem_1fr_1rem_1fr] items-end gap-x-2">
+                          <span />
+                          <span className="text-xs font-medium text-ink-2">
+                            {tr.length}, {co.cm} <Req />
+                          </span>
+                          <span />
+                          <span className="text-xs font-medium text-ink-2">
+                            {tr.width}, {co.cm} <Req />
+                          </span>
+                        </div>
+                        {sizeRows.map((r, j) => {
+                          const errL = e[`pattern-${idx}-size-${j}-length`];
+                          const errW = e[`pattern-${idx}-size-${j}-width`];
+                          const slabName = tr.slabN(j + 1);
+                          return (
+                            <div key={j} className="flex flex-col gap-1">
+                              <div className="grid grid-cols-[4.5rem_1fr_1rem_1fr] items-center gap-x-2">
+                                <span className="text-sm text-ink-2">{slabName}</span>
+                                <input
+                                  id={`patSizeL-${idx}-${j}`}
+                                  inputMode="numeric"
+                                  aria-label={`${slabName}: ${tr.length}, ${co.cm}`}
+                                  aria-invalid={errL ? true : undefined}
+                                  value={r.lengthMm}
+                                  onChange={setPatSize(id, j, "lengthMm")}
+                                  className={inputClass + " tnum"}
+                                />
+                                <span className="text-center text-ink-2" aria-hidden="true">×</span>
+                                <input
+                                  id={`patSizeW-${idx}-${j}`}
+                                  inputMode="numeric"
+                                  aria-label={`${slabName}: ${tr.width}, ${co.cm}`}
+                                  aria-invalid={errW ? true : undefined}
+                                  value={r.widthMm}
+                                  onChange={setPatSize(id, j, "widthMm")}
+                                  className={inputClass + " tnum"}
+                                />
+                              </div>
+                              {(errL || errW) && (
+                                <p className="pl-[5rem] text-xs font-medium text-carnelian">
+                                  {[errL, errW].filter(Boolean).join(" · ")}
+                                </p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="md"
+                      className="mt-2 self-start"
+                      onClick={() => togglePerSlab(id, !perSlab)}
+                    >
+                      {perSlab ? tr.perSlabOff : tr.perSlabOn}
+                    </Button>
 
                     {/* ТЗ №7 §3 (BUG-02) — фото узора прямо в приёмке: менеджер
                         покажет готовое фото B2C-клиенту без нового фотозапроса.
@@ -1264,7 +1509,18 @@ export default function IntakeForm({
                 error={e.thicknessMm}
               />
             </div>
-            <label className="mt-3 flex min-h-11 cursor-pointer items-center gap-3 text-sm font-medium text-ink desk:min-h-9">
+            {/* W11-A — у однородной партии размер один. Плиты с разными
+                размерами — это узор со своим размером у каждой плиты: одна
+                кнопка включает узоры и переносит туда размер, толщину, плиты. */}
+            <Button
+              variant="ghost"
+              size="md"
+              className="mt-2"
+              onClick={startPerSlabFromUniform}
+            >
+              {tr.perSlabOn}
+            </Button>
+            <label className="mt-1 flex min-h-11 cursor-pointer items-center gap-3 text-sm font-medium text-ink desk:min-h-9">
               <input
                 type="checkbox"
                 checked={patternsEnabled}

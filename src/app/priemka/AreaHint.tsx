@@ -7,6 +7,12 @@
 //  • не из чего считать: «Укажите количество и размер — площадь посчитается сама».
 
 import { autoAreaM2Text, sameAreaText } from "@/lib/dimensions";
+import {
+  autoAreaFromRowsText,
+  parseSlabSizeRows,
+  slabSizesText,
+  type SlabSizeRaw,
+} from "@/lib/slab-sizes";
 import { useLocale } from "@/lib/i18n/client";
 import priemka from "@/i18n/priemka";
 import common from "@/i18n/common";
@@ -23,6 +29,7 @@ export default function AreaHint({
   value,
   onRecalc,
   compact = false,
+  sizes,
 }: {
   slabs: string;
   lengthCm: string;
@@ -34,11 +41,16 @@ export default function AreaHint({
   onRecalc: () => void;
   /** Узкое поле м² в строке узора — короткая подпись. */
   compact?: boolean;
+  /** W11-A — у каждой плиты свой размер: м² = сумма плит (вместо плит × L × W). */
+  sizes?: SlabSizeRaw[];
 }) {
   const locale = useLocale();
   const m = priemka[locale];
   const c = common[locale];
-  const auto = autoAreaM2Text(lengthCm, widthCm, slabs);
+  const parsedSizes = sizes ? parseSlabSizeRows(sizes) : null;
+  const auto = sizes
+    ? autoAreaFromRowsText(sizes)
+    : autoAreaM2Text(lengthCm, widthCm, slabs);
   if (auto === "") {
     if (compact || manual) return null;
     return (
@@ -47,7 +59,9 @@ export default function AreaHint({
       </p>
     );
   }
-  const formula = `${slabs.trim()} × ${lengthCm.trim()} × ${widthCm.trim()} ${c.cm} = ${auto} ${c.m2}`;
+  const formula = parsedSizes
+    ? `${slabSizesText(parsedSizes, " + ")} ${c.cm} = ${auto} ${c.m2}`
+    : `${slabs.trim()} × ${lengthCm.trim()} × ${widthCm.trim()} ${c.cm} = ${auto} ${c.m2}`;
   const isAuto = !manual || sameAreaText(value, auto);
 
   if (compact) {

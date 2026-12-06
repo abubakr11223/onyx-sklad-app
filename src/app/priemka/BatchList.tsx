@@ -5,6 +5,7 @@
 import Link from "next/link";
 import { formatTashkentDate } from "@/lib/datetime";
 import { formatGabarit, thicknessUnknownLabel } from "@/lib/dimensions";
+import { formatPatternGabarit, type SlabSize } from "@/lib/slab-sizes";
 import { formatQtyParts, patternSummaryLine } from "@/lib/list-summary";
 import type { Locale } from "@/lib/i18n/locale";
 import priemka from "@/i18n/priemka";
@@ -36,13 +37,18 @@ export type BatchListPattern = {
   thicknessMm: number | null;
   lengthMm: number | null;
   widthMm: number | null;
+  /** W11-A — размеры плит, если разные (null/нет — один размер). */
+  slabSizes?: SlabSize[] | null;
   slabsCount: number;
   areaM2: number;
 };
 
-/** «светлый · 280×160×2 см · 10 пл. · 44,8 м²» — одна строка узора. */
+/**
+ * «светлый · 280×160×2 см · 10 пл. · 44,8 м²» — одна строка узора.
+ * W11-A — плиты разных размеров: «светлый · 280×160, 278×158 см · толщина 2 см · 2 пл. · 8,87 м²».
+ */
 export function patternLine(p: BatchListPattern, locale: Locale = "ru"): string {
-  const gab = formatGabarit(p.lengthMm, p.widthMm, p.thicknessMm, locale);
+  const gab = formatPatternGabarit(p.lengthMm, p.widthMm, p.thicknessMm, p.slabSizes, locale);
   return [
     p.description,
     gab !== "—" ? gab : null,

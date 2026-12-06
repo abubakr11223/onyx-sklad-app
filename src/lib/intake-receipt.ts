@@ -226,6 +226,8 @@ export async function createIntakeWithReceipt(
         slabsCount: p.slabs,
         areaM2: String(p.areaM2),
         areaManual: p.areaManual,
+        // W11-A — размеры плит, если разные (null — один размер на все).
+        ...(p.slabSizes ? { slabSizes: p.slabSizes as unknown as Prisma.InputJsonValue } : {}),
       },
       select: { id: true },
     });
@@ -295,6 +297,7 @@ export async function createIntakeWithReceipt(
           widthMm: p.widthMm,
           slabs: p.slabs,
           areaM2: p.areaM2,
+          ...(p.slabSizes ? { slabSizes: p.slabSizes } : {}),
         })),
       },
     },
