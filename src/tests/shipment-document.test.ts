@@ -250,8 +250,8 @@ describe("Содержимое документа (ТЗ §8.3: что, скол�
     const l = doc!.lines[0];
     expect(l.stoneName).toBe("Оникс");
     expect(l.gabarit).toBeNull();
-    expect(l.qtyOrdered).toBe("5 плит · 10.5 м²");
-    expect(l.qtyShipped).toBe("2 плиты · 4 м²");
+    expect(l.qtyOrdered).toBe("5 плит · 10,50 м²");
+    expect(l.qtyShipped).toBe("2 плиты · 4,00 м²");
     expect(doc?.statusLabel).toBe("Отгружено частично");
   });
 });

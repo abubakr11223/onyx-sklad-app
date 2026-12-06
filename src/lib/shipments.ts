@@ -5,7 +5,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
 import { isWarehouseRole } from "@/lib/permissions";
-import { THICKNESS_UNKNOWN_LABEL, formatGabarit, thicknessToNumber } from "@/lib/dimensions";
+import { THICKNESS_UNKNOWN_LABEL, formatArea2, formatGabarit, thicknessToNumber } from "@/lib/dimensions";
 import {
   parseTashkentDayEnd,
   parseTashkentDayStart,
@@ -1509,7 +1509,7 @@ export async function loadShipmentDocument(
   const qty = (slabs: number | null, area: number | null): string | null => {
     const parts: string[] = [];
     if (slabs != null && slabs > 0) parts.push(countRu(slabs, "плита", "плиты", "плит"));
-    if (area != null && area > 0) parts.push(`${area} м²`);
+    if (area != null && area > 0) parts.push(`${formatArea2(area)} м²`);
     return parts.length > 0 ? parts.join(" · ") : null;
   };
 
