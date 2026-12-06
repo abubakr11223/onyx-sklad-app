@@ -17,7 +17,6 @@
 // Server component; force-dynamic — всегда актуальное состояние журнала.
 
 import type { Metadata } from "next";
-import Link from "next/link";
 import { db } from "@/lib/db";
 import { getCapabilities } from "@/lib/session";
 import { formatTashkentDateTime } from "@/lib/datetime";
@@ -34,7 +33,10 @@ import type { Role } from "@/lib/permissions";
 import NoAccess from "@/components/NoAccess";
 import EmptyState from "@/components/ui/EmptyState";
 import Badge from "@/components/ui/Badge";
-import { buttonClass } from "@/components/ui/Button";
+import PageHeader from "@/components/ui/PageHeader";
+import { ListRow, ListSection } from "@/components/ui/List";
+import { LIST_BLOCK } from "@/components/ui/ios";
+import { LIST_MAIN, RichRow } from "@/app/_ui-office/ios";
 import CollapsibleList from "@/components/ui/CollapsibleList";
 import { getLocale } from "@/lib/i18n/server";
 import type { Locale } from "@/lib/i18n/locale";
@@ -226,7 +228,7 @@ export default async function IstoriyaPage() {
   const m = istoriya[locale];
   if (!caps.canSeeHistory) {
     return (
-      <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
+      <main className={LIST_MAIN}>
         <NoAccess />
       </main>
     );
@@ -250,20 +252,11 @@ export default async function IstoriyaPage() {
   const lookups = await loadHistoryLookups(entries, locale);
 
   return (
-    <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
-      <header className="mb-6">
-        <h1 className="text-display font-semibold text-ink">
-          {m.title}
-        </h1>
-        <p className="mt-1 text-sm text-ink-2">
-          {m.intro(HISTORY_LIMIT)}
-        </p>
-        <p className="mt-3">
-          <Link href="/prodazha?view=history" className={buttonClass("secondary", "sm")}>
-            {m.salesArchive}
-          </Link>
-        </p>
-      </header>
+    <main className={LIST_MAIN}>
+      <PageHeader title={m.title} subtitle={m.intro(HISTORY_LIMIT)} />
+      <ListSection>
+        <ListRow href="/prodazha?view=history" tone="honey" title={m.salesArchive} />
+      </ListSection>
 
       {entries.length === 0 ? (
         <EmptyState title={m.empty} />
@@ -272,27 +265,33 @@ export default async function IstoriyaPage() {
         // действие, объект, было → стало (моно, «было» зачёркнуто ink-3).
         // На телефоне — карточки (§9), таблица прокручивается внутри рамки.
         <>
-        {/* Телефон (<768px): карточки — таблица не помещается по ширине. */}
-        <ul className="flex flex-col gap-2 lg:hidden">
+        {/* До 1280px — список iOS; таблица — только на широком экране. */}
+        <ul className={`${LIST_BLOCK} mb-6 xl:hidden`}>
           {entries.map((e) => {
             const d = describeHistoryEntry(e, lookups, locale);
             const actor = e.user
               ? `${e.user.name} · ${roleLabel(e.user.role as Role, locale)}`
               : m.system;
             return (
-              <li key={e.id} className="rounded-card border border-line bg-marble p-3 text-[13px] leading-[18px]">
-                <div className="flex items-center justify-between gap-2">
-                  <Badge variant={actionVariant(e.action)}>{actionLabelRu(e.action, locale)}</Badge>
-                  <span className="tnum text-ink-2">{formatTashkentDateTime(e.createdAt)}</span>
+              <RichRow
+                key={e.id}
+                header={
+                  <span className="flex items-center justify-between gap-2 text-[13px]">
+                    <Badge variant={actionVariant(e.action)}>{actionLabelRu(e.action, locale)}</Badge>
+                    <span className="tnum">{formatTashkentDateTime(e.createdAt)}</span>
+                  </span>
+                }
+                title={<span className="font-medium">{d.summary}</span>}
+              >
+                <div className="text-[15px] leading-snug">
+                  <Changes changes={d.changes} className="mt-1" locale={locale} />
+                  <p className="mt-1 text-ink-2">{actor}</p>
                 </div>
-                <p className="mt-2 font-medium text-ink">{d.summary}</p>
-                <Changes changes={d.changes} className="mt-1" locale={locale} />
-                <p className="mt-1 text-ink-2">{actor}</p>
-              </li>
+              </RichRow>
             );
           })}
         </ul>
-        <div className="onyx-table-wrap hidden lg:block">
+        <div className="onyx-table-wrap hidden xl:block">
           <table className="onyx-table text-[13px] leading-[18px]">
             <thead>
               <tr>

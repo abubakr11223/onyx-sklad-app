@@ -23,8 +23,11 @@ import obekty from "@/i18n/obekty";
 import NoAccess from "@/components/NoAccess";
 import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
-import Kpi from "@/components/ui/Kpi";
 import Tabs from "@/components/ui/Tabs";
+import PageHeader from "@/components/ui/PageHeader";
+import { ListRow, ListSection, sectionTitleClass } from "@/components/ui/List";
+import { FORM_MAIN, RichRow } from "@/app/_ui-office/ios";
+import office from "@/i18n/office";
 import EmptyState from "@/components/ui/EmptyState";
 import { buttonClass } from "@/components/ui/Button";
 import { setClientLocaleAction } from "../actions";
@@ -55,7 +58,7 @@ export default async function ClientCardPage({
   const caps = await getCapabilities();
   if (!caps.canSeeClients) {
     return (
-      <main className="max-w-5xl p-4 pb-12 md:p-6 xl:p-8">
+      <main className={FORM_MAIN}>
         <NoAccess />
       </main>
     );
@@ -87,7 +90,7 @@ export default async function ClientCardPage({
     const exists = await db.client.findUnique({ where: { id }, select: { id: true } });
     if (!exists) notFound();
     return (
-      <main className="max-w-5xl p-4 pb-12 md:p-6 xl:p-8">
+      <main className={FORM_MAIN}>
         <EmptyState
           title={m.otherManagerTitle}
           action={
@@ -133,94 +136,91 @@ export default async function ClientCardPage({
   const pay = (method: string | null) =>
     method == null ? "—" : (m.paymentMethod[method] ?? method);
 
-  return (
-    <main className="max-w-5xl p-4 pb-12 md:p-6 xl:p-8">
-      <p className="mb-3">
-        <Link href="/klienty" className="text-sm font-medium text-honey-ink hover:underline">
-          {m.back}
-        </Link>
-      </p>
+  const f = office[locale];
+  const activeDebts = card.debts.filter((d) => d.status === "ACTIVE");
 
+  return (
+    <main className={FORM_MAIN}>
       {okCode === "locale" && (
-        <Alert variant="success" className="mb-3">
+        <Alert variant="success" className="mb-4">
           {m.langSaved}
         </Alert>
       )}
       {errText && (
-        <Alert variant="danger" className="mb-3">
+        <Alert variant="danger" className="mb-4">
           {errText}
         </Alert>
       )}
 
-      <header className="mb-4">
-        <h1 className="text-display font-semibold text-ink">{card.name}</h1>
-        <p className="mt-1 text-sm text-ink-2">
-          <Badge variant="neutral">{m.clientType[card.type]}</Badge>
-          <span className="ml-2">{card.phone}</span>
-        </p>
-        {card.extraContacts && (
-          <p className="mt-1 text-sm text-ink-2">{m.extraContacts} {card.extraContacts}</p>
-        )}
+      <PageHeader title={card.name} subtitle={m.clientType[card.type]} />
+
+      <ListSection title={f.contacts}>
+        <ListRow
+          href={`tel:${card.phone.replace(/[^\d+]/g, "")}`}
+          external
+          chevron={false}
+          title={c.phone}
+          after={<span className="text-honey-ink">{card.phone}</span>}
+        />
+        {card.extraContacts && <RichRow header={m.extraContacts} title={card.extraContacts} />}
         {card.comment && (
-          <p className="mt-1 text-sm text-ink-2">{card.comment}</p>
+          <RichRow header={c.comment} title={<span className="whitespace-pre-line">{card.comment}</span>} />
         )}
-        {caps.canSeeAllClients && (
-          <p className="mt-1 text-xs text-ink-2">{c.manager}: {card.managerName}</p>
-        )}
+        {caps.canSeeAllClients && <ListRow title={c.manager} after={card.managerName} />}
         {/* Язык документов: накладная клиенту печатается на нём. Правит тот,
             кто видит карточку (владелец — любую, менеджер — свою). */}
         {canEditLocale && (
-        <form
-          action={setClientLocaleAction}
-          className="mt-2 flex flex-wrap items-center gap-2 text-sm"
-        >
-          <input type="hidden" name="clientId" value={card.id} />
-          {tab !== "prodazhi" && <input type="hidden" name="tab" value={tab} />}
-          <span id="client-doc-lang" className="text-ink-2">
-            {m.docLanguage}:
-          </span>
-          <div
-            role="group"
-            aria-labelledby="client-doc-lang"
-            className="flex gap-0.5 rounded-field bg-stone-100 p-0.5"
-          >
-            {LOCALES.map((l) => {
-              const on = l === card.locale;
-              return (
-                <PendingSubmit
-                  key={l}
-                  name="locale"
-                  value={l}
-                  lang={l}
-                  aria-pressed={on}
-                  className={[
-                    "min-h-11 rounded-badge px-3 text-sm font-medium transition-colors duration-150 desk:min-h-8",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold",
-                    on
-                      ? "bg-marble text-ink shadow-[inset_0_0_0_1px_var(--color-line)]"
-                      : "text-ink-2 hover:text-ink",
-                  ].join(" ")}
-                >
-                  {LOCALE_LABEL[l]}
-                </PendingSubmit>
-              );
-            })}
-          </div>
-        </form>
+          <li>
+            <form
+              action={setClientLocaleAction}
+              className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2"
+            >
+              <input type="hidden" name="clientId" value={card.id} />
+              {tab !== "prodazhi" && <input type="hidden" name="tab" value={tab} />}
+              <span id="client-doc-lang" className="text-[17px] text-ink desk:text-[15px]">
+                {m.docLanguage}
+              </span>
+              <div
+                role="group"
+                aria-labelledby="client-doc-lang"
+                className="flex gap-0.5 rounded-[0.75rem] bg-ink/[0.06] p-0.5"
+              >
+                {LOCALES.map((l) => {
+                  const on = l === card.locale;
+                  return (
+                    <PendingSubmit
+                      key={l}
+                      name="locale"
+                      value={l}
+                      lang={l}
+                      aria-pressed={on}
+                      className={[
+                        "min-h-11 rounded-[0.625rem] px-3 text-[15px] font-medium transition-[background-color,box-shadow] duration-200 desk:min-h-8 desk:text-sm",
+                        "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-honey/40",
+                        on
+                          ? "bg-marble font-semibold text-ink shadow-[0_1px_3px_rgba(0,0,0,0.12),0_1px_1px_rgba(0,0,0,0.04)]"
+                          : "text-ink active:opacity-60",
+                      ].join(" ")}
+                    >
+                      {LOCALE_LABEL[l]}
+                    </PendingSubmit>
+                  );
+                })}
+              </div>
+            </form>
+          </li>
         )}
-      </header>
+      </ListSection>
 
-      <section className="mb-6" aria-label={m.totalsAria}>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Kpi label={m.kpiPurchased} line={purchaseLine} />
-          <Kpi label={m.kpiDebt} line={debtLine} danger />
-          <Kpi label={m.kpiVolume} line={volLine ?? null} />
-          <Kpi label={m.kpiSales} line={card.volume.saleCount} />
-        </div>
-      </section>
+      <ListSection title={f.totals} id="client-totals">
+        <ListRow title={m.kpiPurchased} after={<MoneyStack line={purchaseLine} />} />
+        <ListRow title={m.kpiDebt} after={<MoneyStack line={debtLine} danger />} />
+        <ListRow title={m.kpiVolume} after={volLine ?? "—"} />
+        <ListRow title={m.kpiSales} after={card.volume.saleCount} />
+      </ListSection>
 
       <Tabs
-        className="mb-4"
+        className="mb-5"
         label={m.tabsLabel}
         items={[
           { href: tabHref("prodazhi"), label: m.tabs.prodazhi, active: tab === "prodazhi", count: card.sales.length },
@@ -234,252 +234,232 @@ export default async function ClientCardPage({
         ]}
       />
 
-      {tab === "obekty" && (
-      <section className="mb-4">
-        <h2 className="mb-2 text-base font-semibold text-ink">
-          {m.sitesHeading(card.sites.length)}
-        </h2>
-        {card.sites.length === 0 ? (
-          <p className="text-sm text-ink-2">{m.noSites}</p>
+      {tab === "obekty" &&
+        (card.sites.length === 0 ? (
+          <TabEmpty title={m.sitesHeading(card.sites.length)} text={m.noSites} />
         ) : (
-          <ul className="flex flex-col gap-2">
+          <ListSection title={m.sitesHeading(card.sites.length)}>
             {card.sites.map((s) => {
               const money = formatMoneyLineLoc(s.purchaseTotals, locale);
               const v = formatVolumeLine(s.volume, locale);
               return (
-                <li key={s.id}>
-                  <Link
-                    href={`/obekty/${s.id}`}
-                    className="block rounded-card border border-line bg-marble p-3 hover:border-line-strong"
-                  >
-                    <span className="font-semibold text-ink">{s.name}</span>
-                    <Badge variant="neutral" className="ml-2">
-                      {o.siteType[s.type]}
-                    </Badge>
-                    <Badge
-                      variant={s.status === "ACTIVE" ? "success" : "neutral"}
-                      className="ml-1"
-                    >
+                <RichRow
+                  key={s.id}
+                  href={`/obekty/${s.id}`}
+                  title={<span className="font-semibold">{s.name}</span>}
+                  after={
+                    <Badge variant={s.status === "ACTIVE" ? "success" : "neutral"}>
                       {o.siteStatus[s.status]}
                     </Badge>
-                    <p className="mt-1 text-sm text-ink-2">
-                      {v ?? m.noVolume}
+                  }
+                  subtitle={
+                    <>
+                      {o.siteType[s.type]} · {v ?? m.noVolume}
                       {money && (
                         <>
                           {" · "}
-                          <span className="tnum font-semibold">{money}</span>
+                          <span className="tnum text-ink">{money}</span>
                         </>
                       )}
-                    </p>
-                  </Link>
-                </li>
+                    </>
+                  }
+                />
               );
             })}
-          </ul>
-        )}
-      </section>
-      )}
+          </ListSection>
+        ))}
 
-      {tab === "prodazhi" && (
-      <section className="mb-4">
-        <h2 className="mb-2 text-base font-semibold text-ink">
-          {m.salesHeading(card.sales.length)}
-        </h2>
-        {card.sales.length === 0 ? (
-          <p className="text-sm text-ink-2">{m.noSales}</p>
+      {tab === "prodazhi" &&
+        (card.sales.length === 0 ? (
+          <TabEmpty title={m.salesHeading(card.sales.length)} text={m.noSales} />
         ) : (
-          <ul className="flex flex-col gap-2">
+          <ListSection title={m.salesHeading(card.sales.length)}>
             {card.sales.map((s) => {
               const returned = s.returnedAt != null;
               return (
-                <li
+                <RichRow
                   key={s.id}
-                  className={
-                    "rounded-card border border-line p-3 text-sm " +
-                    (returned ? "bg-marble opacity-70" : "bg-paper")
-                  }
-                >
-                  <div className="flex flex-wrap justify-between gap-2">
-                    <span className="font-semibold text-ink">
+                  className={returned ? "opacity-60" : ""}
+                  title={
+                    <span className="tnum font-semibold">
                       {formatTashkentDate(s.soldAt)}
                       {returned && (
-                        <Badge variant="warning" className="ml-2">
+                        <Badge variant="warning" className="ml-2 align-[2px]">
                           {m.returned}
                         </Badge>
                       )}
                     </span>
-                    <span className="tnum font-semibold">
-                      {s.price != null && s.currency
-                        ? formatMoneyLoc(s.price, s.currency, locale)
-                        : "—"}
+                  }
+                  after={
+                    <span className="font-semibold text-ink">
+                      {s.price != null && s.currency ? formatMoneyLoc(s.price, s.currency, locale) : "—"}
                     </span>
-                  </div>
-                  <p className="mt-1 text-ink-2">
-                    {m.targetType[s.targetType] ?? s.targetType}
-                    {s.qtySlabs != null && s.qtySlabs > 0 && ` · ${m.slabsShort(s.qtySlabs)}`}
-                    {s.qtyAreaM2 && s.qtyAreaM2 !== "0" && ` · ${m2Fmt.format(Number(s.qtyAreaM2))} ${c.m2}`}
-                    {" · "}
-                    {pay(s.paymentMethod)}
-                    {s.siteName ? ` · ${m.siteOf(s.siteName)}` : ` · ${m.noSite}`}
-                  </p>
-                  <p className="text-xs text-ink-2">{c.manager}: {s.managerName}</p>
-                </li>
+                  }
+                  subtitle={
+                    <>
+                      {m.targetType[s.targetType] ?? s.targetType}
+                      {s.qtySlabs != null && s.qtySlabs > 0 && ` · ${m.slabsShort(s.qtySlabs)}`}
+                      {s.qtyAreaM2 && s.qtyAreaM2 !== "0" && ` · ${m2Fmt.format(Number(s.qtyAreaM2))} ${c.m2}`}
+                      {" · "}
+                      {pay(s.paymentMethod)}
+                      {s.siteName ? ` · ${m.siteOf(s.siteName)}` : ` · ${m.noSite}`}
+                      <span className="block text-[13px]">
+                        {c.manager}: {s.managerName}
+                      </span>
+                    </>
+                  }
+                />
               );
             })}
-          </ul>
-        )}
-      </section>
-      )}
+          </ListSection>
+        ))}
 
       {tab === "dolgi" && (
-      <section className="mb-4">
-        <h2 className="mb-2 text-base font-semibold text-ink">
-          {m.debtsHeading(activeDebtCount)}
-        </h2>
-        {/* ТЗ №20 A §2.4 — одна сумма клиента на несколько долгов. */}
-        {(caps.canSeeDebts || caps.canSell) &&
-          (["UZS", "USD"] as const)
-            .filter((cur) => card.debts.some((d) => d.status === "ACTIVE" && d.currency === cur))
-            .map((cur) => (
-              <Link
-                key={cur}
-                href={`/dolzhniki/klient/${card.id}?currency=${cur}`}
-                className="mb-2 mr-3 inline-block text-sm font-semibold text-honey-ink hover:underline"
-              >
-                {m.payDebt(cur === "UZS" ? m.sum : "$")}
-              </Link>
-            ))}
-        {card.debts.filter((d) => d.status === "ACTIVE").length === 0 ? (
-          <p className="text-sm text-ink-2">{m.noDebts}</p>
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {card.debts
-              .filter((d) => d.status === "ACTIVE")
-              .map((d) => (
-                <li
+        <>
+          {/* ТЗ №20 A §2.4 — одна сумма клиента на несколько долгов. */}
+          {(caps.canSeeDebts || caps.canSell) &&
+            (["UZS", "USD"] as const).some((cur) => activeDebts.some((d) => d.currency === cur)) && (
+              <ListSection>
+                {(["UZS", "USD"] as const)
+                  .filter((cur) => activeDebts.some((d) => d.currency === cur))
+                  .map((cur) => (
+                    <ListRow
+                      key={cur}
+                      href={`/dolzhniki/klient/${card.id}?currency=${cur}`}
+                      tone="honey"
+                      title={<span className="font-medium">{m.payDebt(cur === "UZS" ? m.sum : "$")}</span>}
+                    />
+                  ))}
+              </ListSection>
+            )}
+          {activeDebts.length === 0 ? (
+            <TabEmpty title={m.debtsHeading(activeDebtCount)} text={m.noDebts} />
+          ) : (
+            <ListSection title={m.debtsHeading(activeDebtCount)}>
+              {activeDebts.map((d) => (
+                <ListRow
                   key={d.id}
-                  className="rounded-card border border-line bg-marble p-3 text-sm"
-                >
-                  <span className="tnum font-semibold">
-                    {formatMoneyLoc(d.amount, d.currency, locale)}
-                  </span>
-                  {d.dueDate && (
-                    <span className="ml-2 text-ink-2">
-                      {m.dueDate(formatTashkentDate(d.dueDate))}
+                  href={caps.canSeeDebts ? "/dolzhniki" : undefined}
+                  title={
+                    <span className="tnum font-semibold text-carnelian">
+                      {formatMoneyLoc(d.amount, d.currency, locale)}
                     </span>
-                  )}
-                  {caps.canSeeDebts && (
-                    <Link
-                      href="/dolzhniki"
-                      className="ml-2 text-honey-ink hover:underline"
-                    >
-                      {m.toDebtors}
-                    </Link>
-                  )}
-                </li>
+                  }
+                  subtitle={d.dueDate ? m.dueDate(formatTashkentDate(d.dueDate)) : undefined}
+                  after={caps.canSeeDebts ? <span className="text-[15px]">{m.toDebtors}</span> : undefined}
+                />
               ))}
-          </ul>
-        )}
-      </section>
+            </ListSection>
+          )}
+        </>
       )}
 
-      {tab === "broni" && (
-      <section className="mb-4">
-        <h2 className="mb-2 text-base font-semibold text-ink">
-          {m.reservationsHeading(card.reservations.length)}
-        </h2>
-        {card.reservations.length === 0 ? (
-          <p className="text-sm text-ink-2">{m.noReservations}</p>
+      {tab === "broni" &&
+        (card.reservations.length === 0 ? (
+          <TabEmpty title={m.reservationsHeading(card.reservations.length)} text={m.noReservations} />
         ) : (
-          <ul className="flex flex-col gap-2">
+          <ListSection title={m.reservationsHeading(card.reservations.length)}>
             {card.reservations.map((r) => (
-              <li
+              <ListRow
                 key={r.id}
-                className="rounded-card border border-line bg-marble p-3 text-sm"
-              >
-                {m.targetType[r.targetType] ?? r.targetType} · {m.until(formatTashkentDate(r.expiresAt))}
-              </li>
+                title={m.targetType[r.targetType] ?? r.targetType}
+                after={<span className="text-[15px] text-amber">{m.until(formatTashkentDate(r.expiresAt))}</span>}
+              />
             ))}
-          </ul>
-        )}
-      </section>
-      )}
+          </ListSection>
+        ))}
 
       {tab === "obraztsy" && (
-      <section className="mb-4">
-        <h2 className="mb-2 text-base font-semibold text-ink">
-          {m.samplesHeading(samples.length)}
-        </h2>
-        {samples.length === 0 ? (
-          <p className="text-sm text-ink-2">{m.noSamples}</p>
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {samples.map((s) => (
-              <li
-                key={s.id}
-                className={
-                  "rounded-card border p-3 text-sm " +
-                  (s.overdue ? "border-carnelian-line bg-carnelian-bg" : "border-line bg-marble")
-                }
-              >
-                <span className="font-semibold">{s.stoneLabel}</span>
-                {s.overdue && (
-                  <Badge variant="danger" className="ml-2">{m.overdue}</Badge>
-                )}
-                <p className="text-ink-2">
-                  {m.until(formatTashkentDate(s.returnDueDate))}
-                </p>
-              </li>
-            ))}
-          </ul>
-        )}
-        <p className="mt-2 text-sm">
-          <a href="/obraztsy" className="text-honey-ink hover:underline">
-            {m.allSamples}
-          </a>
-        </p>
-      </section>
+        <>
+          {samples.length === 0 ? (
+            <TabEmpty title={m.samplesHeading(samples.length)} text={m.noSamples} />
+          ) : (
+            <ListSection title={m.samplesHeading(samples.length)}>
+              {samples.map((s) => (
+                <RichRow
+                  key={s.id}
+                  title={<span className="font-semibold">{s.stoneLabel}</span>}
+                  after={s.overdue ? <Badge variant="danger">{m.overdue}</Badge> : undefined}
+                  subtitle={
+                    <span className={s.overdue ? "text-carnelian" : ""}>
+                      {m.until(formatTashkentDate(s.returnDueDate))}
+                    </span>
+                  }
+                />
+              ))}
+            </ListSection>
+          )}
+          <ListSection>
+            <ListRow href="/obraztsy" tone="honey" title={m.allSamples} />
+          </ListSection>
+        </>
       )}
 
-      {caps.canManageCollections && tab === "podborki" && (
-        <section className="mb-4">
-          <h2 className="mb-2 text-base font-semibold text-ink">
-            {m.collectionsHeading(collections.length)}
-          </h2>
-          {collections.length === 0 ? (
-            <p className="text-sm text-ink-2">
+      {caps.canManageCollections &&
+        tab === "podborki" &&
+        (collections.length === 0 ? (
+          <section className="mb-6">
+            <h2 className={sectionTitleClass}>{m.collectionsHeading(collections.length)}</h2>
+            <p className="rounded-card bg-marble px-4 py-4 text-[15px] text-ink-2">
               {m.noCollectionsBefore}
-              <Link href="/podborki" className="text-honey-ink hover:underline">
+              <Link href="/podborki" className="font-medium text-honey-ink underline-offset-4 hover:underline">
                 {m.noCollectionsLink}
               </Link>
               {m.noCollectionsAfter}
             </p>
-          ) : (
-            <ul className="flex flex-col gap-2">
-              {collections.map((col) => (
-                <li
-                  key={col.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-line bg-marble p-3 text-sm"
-                >
-                  <span>
-                    <Link href={`/podborki/${col.id}`} className="font-semibold text-ink underline">
-                      {col.title}
-                    </Link>
-                    {col.closedAt && <span className="ml-2 text-ink-2">{m.collectionClosed}</span>}
-                    <span className="block text-ink-2">
-                      {m.stonesCount} <span className="tnum">{col.items}</span> · {m.likesCount}{" "}
-                      <span className="tnum">{col.likes}</span> · {formatTashkentDate(col.createdAt)}
-                    </span>
+          </section>
+        ) : (
+          <ListSection title={m.collectionsHeading(collections.length)}>
+            {collections.map((col) => (
+              <RichRow
+                key={col.id}
+                href={`/podborki/${col.id}`}
+                title={
+                  <span className="font-semibold">
+                    {col.title}
+                    {col.closedAt && <span className="ml-2 font-normal text-ink-2">{m.collectionClosed}</span>}
                   </span>
-                  <Link href={collectionPath(col.code)} className="text-honey-ink hover:underline">
-                    {m.clientLink}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
+                }
+                subtitle={
+                  <>
+                    {m.stonesCount} <span className="tnum">{col.items}</span> · {m.likesCount}{" "}
+                    <span className="tnum">{col.likes}</span> · {formatTashkentDate(col.createdAt)}
+                  </>
+                }
+              >
+                <Link
+                  href={collectionPath(col.code)}
+                  className="mt-1 inline-flex min-h-11 items-center text-[15px] font-medium text-honey-ink desk:min-h-8"
+                >
+                  {m.clientLink}
+                </Link>
+              </RichRow>
+            ))}
+          </ListSection>
+        ))}
     </main>
+  );
+}
+
+/** Деньги по валютам столбиком справа строки (сумы и доллары не складываются). */
+function MoneyStack({ line, danger = false }: { line: string | null; danger?: boolean }) {
+  const parts = line ? line.split("  ·  ") : [];
+  if (parts.length === 0) return <span>—</span>;
+  return (
+    <span className={`flex flex-col items-end font-semibold ${danger ? "text-carnelian" : "text-ink"}`}>
+      {parts.map((p) => (
+        <span key={p}>{p}</span>
+      ))}
+    </span>
+  );
+}
+
+/** Пустая вкладка: заголовок секции + белый блок с текстом. */
+function TabEmpty({ title, text }: { title: string; text: string }) {
+  return (
+    <section className="mb-6">
+      <h2 className={sectionTitleClass}>{title}</h2>
+      <EmptyState title={text} />
+    </section>
   );
 }

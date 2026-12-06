@@ -18,7 +18,10 @@ import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
-import Field, { inputClass } from "@/components/ui/Field";
+import PageHeader from "@/components/ui/PageHeader";
+import { sectionTitleClass } from "@/components/ui/List";
+import { LIST_BLOCK } from "@/components/ui/ios";
+import { FormRow, FormSection, LIST_MAIN, rowInputClass } from "@/app/_ui-office/ios";
 import {
   RATING_PERIODS,
   loadClientRating,
@@ -118,7 +121,7 @@ function SegmentShareBar({
   if (lines.length === 0) return null;
   return (
     <Card className="mb-6">
-      <h2 className="text-base font-semibold text-ink">B2B / B2C</h2>
+      <h2 className="text-[17px] font-semibold text-ink">B2B / B2C</h2>
       <div className="mt-3 flex flex-col gap-4">
         {lines.map((l) => {
           const pa = Math.round((l.a / (l.a + l.c)) * 100);
@@ -271,7 +274,7 @@ function debtText(debt: PerCurrency, locale: Locale): ReactNode {
  * (как «Клиенты» и «Должники»), без прокрутки вбок. Те же данные, что в таблице.
  */
 function PhoneCards({ children }: { children: ReactNode }) {
-  return <ul className="flex flex-col gap-2 md:hidden">{children}</ul>;
+  return <ul className={`${LIST_BLOCK} xl:hidden`}>{children}</ul>;
 }
 
 function PhoneCard({
@@ -284,17 +287,19 @@ function PhoneCard({
   rows: [string, ReactNode][];
 }) {
   return (
-    <li className="rounded-card border border-line bg-marble p-4 text-sm">
-      <div className="font-semibold text-ink">{title}</div>
-      {meta && <div className="mt-0.5 text-xs text-ink-2">{meta}</div>}
-      <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-        {rows.map(([label, value]) => (
-          <div key={label} className="contents">
-            <dt className="text-ink-2">{label}</dt>
-            <dd className="tnum text-right text-ink">{value}</dd>
-          </div>
-        ))}
-      </dl>
+    <li className="group/row ps-4">
+      <div className="relative py-3 pe-4 hairline-b group-last/row:hairline-transparent">
+        <div className="text-[17px] font-semibold leading-snug text-ink">{title}</div>
+        {meta && <div className="mt-0.5 text-[15px] text-ink-2">{meta}</div>}
+        <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[15px]">
+          {rows.map(([label, value]) => (
+            <div key={label} className="contents">
+              <dt className="text-ink-2">{label}</dt>
+              <dd className="tnum text-right text-ink">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
     </li>
   );
 }
@@ -336,9 +341,9 @@ function RatingSection({
   const visible = showAll ? rows : rows.slice(0, RATING_PAGE);
   return (
     <section id="reyting" className="mb-6 scroll-mt-4">
-      <h2 className="mb-2 text-base font-semibold text-ink">
+      <h2 className={sectionTitleClass}>
         {t.ratingTitle}{" "}
-        <Link href="/klienty" className="text-sm font-normal text-honey-ink underline">
+        <Link href="/klienty" className="relative after:absolute after:-inset-y-3 after:inset-x-0 after:content-[''] ml-2 text-[15px] font-normal text-honey-ink">
           {t.directory}
         </Link>
       </h2>
@@ -361,14 +366,14 @@ function RatingSection({
             ) as Record<(typeof RATING_SORT_OPTIONS)[number], string>
           }
         />
-        <p className="text-xs text-ink-2">
+        <p className="text-[13px] text-ink-2">
           {t.period(periodCaption(period, t))}
           {scopeOwn ? t.ownOnly : ""}
           {t.ratingNote}
         </p>
       </Card>
       {rows.length === 0 ? (
-        <p className="text-sm text-ink-2">{t.ratingEmpty}</p>
+        <p className="rounded-card bg-marble px-4 py-4 text-[15px] text-ink-2">{t.ratingEmpty}</p>
       ) : (
         <>
           <PhoneCards>
@@ -378,7 +383,7 @@ function RatingSection({
                 title={
                   <>
                     <span className="tnum mr-1.5 text-ink-2">{r.place}.</span>
-                    <Link href={`/klienty/${r.clientId}`} className="text-honey-ink underline">
+                    <Link href={`/klienty/${r.clientId}`} className="relative after:absolute after:-inset-y-3 after:inset-x-0 after:content-[''] text-honey-ink">
                       {r.name}
                     </Link>
                   </>
@@ -394,7 +399,7 @@ function RatingSection({
               />
             ))}
           </PhoneCards>
-          <div className="onyx-table-wrap hidden md:block">
+          <div className="onyx-table-wrap hidden xl:block">
             <table className="onyx-table">
               <thead>
                 <tr>
@@ -437,12 +442,12 @@ function RatingSection({
               </tbody>
             </table>
           </div>
-          <p className="mt-2 text-sm text-ink-2">
+          <p className="mt-2 px-4 text-[13px] text-ink-2">
             {t.clientsCount(rows.length)}
             {!showAll && rows.length > RATING_PAGE && (
               <>
                 {" · "}
-                <Link href={hrefWith({ all: "1" })} className="text-honey-ink underline">
+                <Link href={hrefWith({ all: "1" })} className="relative after:absolute after:-inset-y-3 after:inset-x-0 after:content-[''] text-honey-ink">
                   {t.showAll}
                 </Link>
               </>
@@ -467,12 +472,12 @@ function ManagersSection({
   const c = common[locale];
   return (
     <section className="mb-6">
-      <h2 className="mb-1 text-base font-semibold text-ink">{t.managersTitle}</h2>
-      <p className="mb-2 text-xs text-ink-2">
+      <h2 className={sectionTitleClass + " pb-1"}>{t.managersTitle}</h2>
+      <p className="mb-2 px-4 text-[13px] text-ink-2">
         {t.period(periodCaption(period, t))} {t.managersNote}
       </p>
       {rows.length === 0 ? (
-        <p className="text-sm text-ink-2">{t.managersEmpty}</p>
+        <p className="rounded-card bg-marble px-4 py-4 text-[15px] text-ink-2">{t.managersEmpty}</p>
       ) : (
         <>
         <PhoneCards>
@@ -493,7 +498,7 @@ function ManagersSection({
             />
           ))}
         </PhoneCards>
-        <div className="onyx-table-wrap hidden md:block">
+        <div className="onyx-table-wrap hidden xl:block">
           <table className="onyx-table">
             <thead>
               <tr>
@@ -559,12 +564,12 @@ function AiQueriesSection({
   const t = svodka[locale];
   return (
     <section className="mb-6">
-      <h2 className="mb-1 text-base font-semibold text-ink">{t.aiTitle}</h2>
-      <p className="mb-2 text-xs text-ink-2">
+      <h2 className={sectionTitleClass + " pb-1"}>{t.aiTitle}</h2>
+      <p className="mb-2 px-4 text-[13px] text-ink-2">
         {t.period(periodCaption(period, t))} {t.aiNote(data.total, data.photoCount)}
       </p>
       {data.rows.length === 0 ? (
-        <p className="text-sm text-ink-2">{t.aiEmpty}</p>
+        <p className="rounded-card bg-marble px-4 py-4 text-[15px] text-ink-2">{t.aiEmpty}</p>
       ) : (
         <>
         <PhoneCards>
@@ -574,7 +579,7 @@ function AiQueriesSection({
               title={
                 <Link
                   href={`/katalog?ai=${encodeURIComponent(r.query)}`}
-                  className="text-ink underline"
+                  className="relative after:absolute after:-inset-y-3 after:inset-x-0 after:content-[''] text-honey-ink"
                 >
                   {r.query}
                 </Link>
@@ -589,7 +594,7 @@ function AiQueriesSection({
             />
           ))}
         </PhoneCards>
-        <div className="onyx-table-wrap hidden md:block">
+        <div className="onyx-table-wrap hidden xl:block">
           <table className="onyx-table">
             <thead>
               <tr>
@@ -648,14 +653,14 @@ function PartnersSection({
       .join(" · ");
   return (
     <section className="mb-6">
-      <h2 className="mb-1 text-base font-semibold text-ink">{t.partnersTitle}</h2>
-      <p className="mb-2 text-xs text-ink-2">
+      <h2 className={sectionTitleClass + " pb-1"}>{t.partnersTitle}</h2>
+      <p className="mb-2 px-4 text-[13px] text-ink-2">
         {t.period(periodCaption(period, t))} {t.partnersNote}
       </p>
       {rows.length === 0 ? (
-        <p className="text-sm text-ink-2">
+        <p className="rounded-card bg-marble px-4 py-4 text-[15px] text-ink-2">
           {t.partnersEmpty}{" "}
-          <Link href="/partnery" className="text-honey-ink underline">
+          <Link href="/partnery" className="relative after:absolute after:-inset-y-3 after:inset-x-0 after:content-[''] text-honey-ink">
             {t.partnersAdd}
           </Link>
           .
@@ -669,7 +674,7 @@ function PartnersSection({
               title={
                 <Link
                   href={`/zayavki?partner=${encodeURIComponent(r.partnerId)}`}
-                  className="text-ink underline"
+                  className="relative after:absolute after:-inset-y-3 after:inset-x-0 after:content-[''] text-honey-ink"
                 >
                   {r.name}
                 </Link>
@@ -685,7 +690,7 @@ function PartnersSection({
             />
           ))}
         </PhoneCards>
-        <div className="onyx-table-wrap hidden md:block">
+        <div className="onyx-table-wrap hidden xl:block">
           <table className="onyx-table">
             <thead>
               <tr>
@@ -745,12 +750,12 @@ function TopScansSection({
   const c = common[locale];
   return (
     <section className="mb-6">
-      <h2 className="mb-1 text-base font-semibold text-ink">{t.scansTitle}</h2>
-      <p className="mb-2 text-xs text-ink-2">
+      <h2 className={sectionTitleClass + " pb-1"}>{t.scansTitle}</h2>
+      <p className="mb-2 px-4 text-[13px] text-ink-2">
         {t.period(periodCaption(period, t))} {t.scansNote}
       </p>
       {rows.length === 0 ? (
-        <p className="text-sm text-ink-2">{t.scansEmpty}</p>
+        <p className="rounded-card bg-marble px-4 py-4 text-[15px] text-ink-2">{t.scansEmpty}</p>
       ) : (
         <>
         <PhoneCards>
@@ -760,7 +765,7 @@ function TopScansSection({
               title={
                 <>
                   <span className="tnum mr-1.5 text-ink-2">{i + 1}.</span>
-                  <Link href={`/kamen/${r.stoneTypeId}`} className="text-honey-ink underline">
+                  <Link href={`/kamen/${r.stoneTypeId}`} className="relative after:absolute after:-inset-y-3 after:inset-x-0 after:content-[''] text-honey-ink">
                     {r.stoneName}
                   </Link>
                 </>
@@ -769,7 +774,7 @@ function TopScansSection({
               rows={[
                 [
                   c.code,
-                  <Link key="c" href={`/k/${r.code}`} className="font-mono text-honey-ink underline">
+                  <Link key="c" href={`/k/${r.code}`} className="relative after:absolute after:-inset-y-3 after:inset-x-0 after:content-[''] font-mono text-honey-ink">
                     {r.code}
                   </Link>,
                 ],
@@ -778,7 +783,7 @@ function TopScansSection({
             />
           ))}
         </PhoneCards>
-        <div className="onyx-table-wrap hidden md:block">
+        <div className="onyx-table-wrap hidden xl:block">
           <table className="onyx-table">
             <thead>
               <tr>
@@ -804,7 +809,7 @@ function TopScansSection({
                     )}
                   </td>
                   <td className="tnum py-2 pl-3">
-                    <Link href={`/k/${r.code}`} className="text-honey-ink underline">
+                    <Link href={`/k/${r.code}`} className="relative after:absolute after:-inset-y-3 after:inset-x-0 after:content-[''] text-honey-ink">
                       {r.code}
                     </Link>
                   </td>
@@ -831,7 +836,7 @@ export default async function SvodkaPage({
   // менеджерам) — только владелец (canSeeHistory).
   if (!caps.canSeeClients) {
     return (
-      <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
+      <main className={LIST_MAIN}>
         <NoAccess />
       </main>
     );
@@ -906,10 +911,8 @@ export default async function SvodkaPage({
 
   if (!isOwner) {
     return (
-      <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
-        <header className="mb-4">
-          <h1 className="text-display font-semibold text-ink">{t.title}</h1>
-        </header>
+      <main className={LIST_MAIN}>
+        <PageHeader title={t.title} />
         <RatingSection {...ratingProps} />
       </main>
     );
@@ -922,81 +925,67 @@ export default async function SvodkaPage({
   const { period, topSites, segments, grandTotals, saleCount } = summary;
 
   return (
-    <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
-      <header className="mb-4">
-        <h1 className="text-display font-semibold text-ink">{t.ownerTitle}</h1>
-      </header>
+    <main className={LIST_MAIN}>
+      <PageHeader title={t.ownerTitle} />
 
-      <Card className="mb-4">
-        <form className="flex flex-wrap items-end gap-3">
-          <Field id="from" label={t.dateFrom}>
-            <input
-              type="date"
-              id="from"
-              name="from"
-              defaultValue={period.fromISO}
-              className={inputClass}
-            />
-          </Field>
-          <Field id="to" label={t.dateTo}>
-            <input
-              type="date"
-              id="to"
-              name="to"
-              defaultValue={period.toISO}
-              className={inputClass}
-            />
-          </Field>
-          {/* Переключатели рейтинга не теряются при смене дат. */}
-          {ratingPeriod.key !== "month" && (
-            <input type="hidden" name="p" value={ratingPeriod.key} />
-          )}
-          {sort !== "amount" && <input type="hidden" name="sort" value={sort} />}
-          {currency !== "UZS" && <input type="hidden" name="cur" value={currency} />}
-          <Button type="submit">{c.show}</Button>
-        </form>
-        <p className="mt-2 text-xs text-ink-2">
-          {t.period(`${ruDate(period.fromISO)} — ${ruDate(period.toISO)}`)}
-        </p>
-      </Card>
+      <form className="mb-6 max-w-[760px]">
+        <FormSection
+          className="mb-3"
+          footer={t.period(`${ruDate(period.fromISO)} — ${ruDate(period.toISO)}`)}
+        >
+          <FormRow label={t.dateFrom} htmlFor="from">
+            <input type="date" id="from" name="from" defaultValue={period.fromISO} className={rowInputClass} />
+          </FormRow>
+          <FormRow label={t.dateTo} htmlFor="to">
+            <input type="date" id="to" name="to" defaultValue={period.toISO} className={rowInputClass} />
+          </FormRow>
+        </FormSection>
+        {/* Переключатели рейтинга не теряются при смене дат. */}
+        {ratingPeriod.key !== "month" && <input type="hidden" name="p" value={ratingPeriod.key} />}
+        {sort !== "amount" && <input type="hidden" name="sort" value={sort} />}
+        {currency !== "UZS" && <input type="hidden" name="cur" value={currency} />}
+        <Button type="submit" variant="secondary" className="w-full desk:w-auto">
+          {c.show}
+        </Button>
+      </form>
 
       {/* ТЗ №20 §7.5 / §8: ряд итоговых карточек — подпись 12px сверху,
           цифра 28px, вторая валюта отдельной строкой 14px. Только то, что
           система уже считает. */}
-      <section className="mb-6 grid gap-3 sm:grid-cols-3">
+      <section className="mb-6 grid gap-3 md:grid-cols-3">
         <Card>
-          <h2 className="text-xs font-medium text-ink-2">{t.revenue}</h2>
+          <h2 className="text-[13px] font-medium text-ink-2">{t.revenue}</h2>
           <KpiMoney rows={grandTotals} locale={locale} />
-          <p className="mt-1 text-sm text-ink-2">{t.salesNoReturns(saleCount)}</p>
+          <p className="mt-1 text-[15px] text-ink-2">{t.salesNoReturns(saleCount)}</p>
         </Card>
           <Card>
-            <h3 className="text-xs font-medium text-ink-2">
+            <h3 className="text-[13px] font-medium text-ink-2">
               B2B{" "}
               <span className="font-normal">
                 {t.b2bHint}
               </span>
             </h3>
             <KpiMoney rows={segments.b2b.totals} locale={locale} />
-            <p className="mt-1 text-sm text-ink-2">
+            <p className="mt-1 text-[15px] text-ink-2">
               {volumeLine(segments.b2b.volume, locale) ?? t.volumeNone} ·{" "}
               {t.salesCount(segments.b2b.volume.saleCount)}
             </p>
           </Card>
           <Card>
-            <h3 className="text-xs font-medium text-ink-2">
+            <h3 className="text-[13px] font-medium text-ink-2">
               B2C{" "}
               <span className="font-normal">
                 {t.b2cHint}
               </span>
             </h3>
             <KpiMoney rows={segments.b2c.totals} locale={locale} />
-            <p className="mt-1 text-sm text-ink-2">
+            <p className="mt-1 text-[15px] text-ink-2">
               {volumeLine(segments.b2c.volume, locale) ?? t.volumeNone} ·{" "}
               {t.salesCount(segments.b2c.volume.saleCount)}
             </p>
           </Card>
         {segments.unlinked.volume.saleCount > 0 && (
-          <p className="text-sm text-ink-2 sm:col-span-3">
+          <p className="px-4 text-[13px] text-ink-2 md:col-span-3">
             {t.unlinked}{" "}
             <MoneyLines rows={segments.unlinked.totals} locale={locale} /> ·{" "}
             {t.salesCount(segments.unlinked.volume.saleCount)} {t.notInSegments}
@@ -1017,16 +1006,14 @@ export default async function SvodkaPage({
       <PartnersSection rows={partnerRows} period={ratingPeriod} locale={locale} />
 
       <section className="mb-6">
-        <h2 className="mb-2 text-base font-semibold text-ink">
+        <h2 className={sectionTitleClass}>
           {t.sitesTitle}{" "}
-          <Link href="/obekty" className="text-sm font-normal text-honey-ink underline">
+          <Link href="/obekty" className="relative after:absolute after:-inset-y-3 after:inset-x-0 after:content-[''] ml-2 text-[15px] font-normal text-honey-ink">
             {t.sitesAll}
           </Link>
         </h2>
         {topSites.length === 0 ? (
-          <p className="text-sm text-ink-2">
-            {t.sitesEmpty}
-          </p>
+          <p className="rounded-card bg-marble px-4 py-4 text-[15px] text-ink-2">{t.sitesEmpty}</p>
         ) : (
           <>
           <PhoneCards>
@@ -1036,7 +1023,7 @@ export default async function SvodkaPage({
                 title={
                   <>
                     <span className="tnum mr-1.5 text-ink-2">{i + 1}.</span>
-                    <Link href={`/obekty/${s.siteId}`} className="text-honey-ink underline">
+                    <Link href={`/obekty/${s.siteId}`} className="relative after:absolute after:-inset-y-3 after:inset-x-0 after:content-[''] text-honey-ink">
                       {s.name}
                     </Link>
                   </>
@@ -1049,7 +1036,7 @@ export default async function SvodkaPage({
               />
             ))}
           </PhoneCards>
-          <div className="onyx-table-wrap hidden md:block">
+          <div className="onyx-table-wrap hidden xl:block">
             <table className="onyx-table">
               <thead>
                 <tr>

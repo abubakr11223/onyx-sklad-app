@@ -10,7 +10,7 @@
 
 import Link from "next/link";
 import type { Metadata } from "next";
-import { PhoneIcon, ChevronDownIcon, DisclosureChevron, summaryClass } from "@/components/ui/Icons";
+import { PhoneIcon, ChevronDownIcon, SendIcon } from "@/components/ui/Icons";
 import { db } from "@/lib/db";
 import { getRealSessionUser } from "@/lib/session";
 import { getLocale } from "@/lib/i18n/server";
@@ -31,12 +31,24 @@ import {
   telegramIdMatchesOwner,
 } from "@/lib/photo-requests";
 import NoAccess from "@/components/NoAccess";
-import Card from "@/components/ui/Card";
-import Field, { inputClass } from "@/components/ui/Field";
+import { inputClass } from "@/components/ui/Field";
 import SubmitButton from "@/components/ui/SubmitButton";
 import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
-import { buttonClass } from "@/components/ui/Button";
+import PageHeader from "@/components/ui/PageHeader";
+import { ListRow, ListSection, RowIcon, sectionTitleClass } from "@/components/ui/List";
+import { LIST_BLOCK } from "@/components/ui/ios";
+import {
+  Avatar,
+  FORM_MAIN,
+  FormRow,
+  FormSection,
+  RichRow,
+  SelectChevrons,
+  rowInputClass,
+  rowInputWideClass,
+  rowSelectClass,
+} from "@/app/_ui-office/ios";
 
 export const dynamic = "force-dynamic";
 
@@ -57,7 +69,7 @@ export default async function AccountsPage({
   const me = await getRealSessionUser();
   if (!me || me.role !== "OWNER") {
     return (
-      <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
+      <main className={FORM_MAIN}>
         <NoAccess />
       </main>
     );
@@ -122,25 +134,8 @@ export default async function AccountsPage({
   });
 
   return (
-    <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
-      <header className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-        <h1 className="text-display font-semibold text-ink">{m.title}</h1>
-        {/* ТЗ №20 L — партнёров (тип, закреплённый менеджер) ведут в «Партнёрах». */}
-        <nav className="flex gap-4 text-sm">
-          <Link
-            href="/partnery"
-            className="flex min-h-11 items-center text-honey-ink hover:underline desk:min-h-9"
-          >
-            {m.linkPartners}
-          </Link>
-          <Link
-            href="/accounts/bot"
-            className="flex min-h-11 items-center text-honey-ink hover:underline desk:min-h-9"
-          >
-            {m.linkBot}
-          </Link>
-        </nav>
-      </header>
+    <main className={FORM_MAIN}>
+      <PageHeader title={m.title} />
 
       {okMsg && (
         <Alert variant="success" className="mb-4">
@@ -153,14 +148,36 @@ export default async function AccountsPage({
         </Alert>
       )}
 
+      {/* ТЗ №20 L — партнёров (тип, закреплённый менеджер) ведут в «Партнёрах». */}
+      <ListSection>
+        <ListRow
+          href="/partnery"
+          media={
+            <RowIcon tone="ink">
+              <PeopleGlyph />
+            </RowIcon>
+          }
+          title={m.linkPartners}
+        />
+        <ListRow
+          href="/accounts/bot"
+          media={
+            <RowIcon>
+              <SendIcon />
+            </RowIcon>
+          }
+          title={m.linkBot}
+        />
+      </ListSection>
+
       {/* W11-A — кто получает фотозапросы в Telegram: одна строка, тревога —
           только когда что-то не так (со ссылками на карточки). */}
       {linkedWarehouse.length === 0 ? (
-        <Alert variant="danger" title={m.tgPanelTitle} className="mb-4">
+        <Alert variant="danger" title={m.tgPanelTitle} className="mb-6">
           {m.tgPanelNobody}
         </Alert>
       ) : fixRows.length > 0 ? (
-        <Alert variant="danger" title={m.tgPanelTitle} className="mb-4">
+        <Alert variant="danger" title={m.tgPanelTitle} className="mb-6">
           <p>
             {ownerChatOnWarehouse.length > 0 ? (
               <>
@@ -184,179 +201,185 @@ export default async function AccountsPage({
             ))}
           </p>
         </Alert>
-      ) : (
-        <p className="mb-4 text-sm text-ink-2">
-          {m.tgPanelSummary(linkedWarehouse.length, activeWarehouse.length)}
-        </p>
-      )}
+      ) : null}
 
       {/* ── Заявки на доступ через Telegram (onboarding) ── */}
       {tgRequests.length > 0 && (
-        <Card className="mb-4 border-honey">
-          <h2 className="mb-1 text-base font-semibold text-ink">
-            {m.tgRequestsTitle}
-          </h2>
-          <p className="mb-4 text-sm text-ink-2">
-            <strong className="text-ink">{m.tgRequestsWarn}</strong>
-          </p>
-          <ul className="space-y-3">
+        <section className="mb-6">
+          <h2 className={sectionTitleClass}>{m.tgRequestsTitle}</h2>
+          <p className="mb-2 px-4 text-[13px] font-medium text-ink">{m.tgRequestsWarn}</p>
+          <ul className={LIST_BLOCK}>
             {tgRequests.map((r) => (
-              <li
+              <RichRow
                 key={r.id}
-                className="rounded-card border border-line bg-marble p-3"
-              >
-                <p className="font-semibold text-ink">
-                  {r.name ?? m.noName}
-                  {r.username && (
-                    <span className="ml-2 text-sm font-normal text-ink-2">
-                      @{r.username}
+                media={<Avatar name={r.name ?? r.username ?? "?"} />}
+                title={
+                  <span className="font-semibold">
+                    {r.name ?? m.noName}
+                    {r.username && <span className="ml-2 text-[15px] font-normal text-ink-2">@{r.username}</span>}
+                  </span>
+                }
+                subtitle={
+                  r.phone ? (
+                    <span className="tnum">
+                      <PhoneIcon className="mr-1 inline align-[-2px]" />
+                      {r.phone}
                     </span>
-                  )}
-                </p>
-                <p className="tnum text-sm text-ink-2">
-                  {r.phone ? <><PhoneIcon className="mr-1 inline align-[-2px]" />{r.phone}</> : m.phoneNotShared}
-                </p>
-                <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
-                  <form
-                    action={approveTelegramRequest}
-                    className="flex flex-wrap items-end gap-2"
-                  >
-                    <input type="hidden" name="requestId" value={r.id} />
-                    <input
-                      name="name"
-                      defaultValue={r.name ?? ""}
-                      placeholder={c.name}
-                      required
-                      aria-label={m.staffNameAria}
-                      className={`${inputClass} sm:max-w-[10rem]`}
-                    />
-                    <select
-                      name="role"
-                      defaultValue="WAREHOUSE"
-                      aria-label={m.roleLabel}
-                      className={inputClass}
-                    >
-                      {CREATABLE_ROLES.map((rr) => (
-                        <option key={rr} value={rr}>
-                          {roleLabel(rr as Role, locale)}
-                        </option>
-                      ))}
-                    </select>
-                    <SubmitButton size="md">
-                      {m.approve}
-                    </SubmitButton>
-                  </form>
-                  <form action={rejectTelegramRequest}>
-                    <input type="hidden" name="requestId" value={r.id} />
-                    <SubmitButton variant="danger" size="md">
-                      {m.reject}
-                    </SubmitButton>
-                  </form>
-                </div>
-              </li>
+                  ) : (
+                    m.phoneNotShared
+                  )
+                }
+              >
+                <form action={approveTelegramRequest} className="mt-3 flex flex-col gap-2">
+                  <input type="hidden" name="requestId" value={r.id} />
+                  <input
+                    name="name"
+                    defaultValue={r.name ?? ""}
+                    placeholder={c.name}
+                    required
+                    aria-label={m.staffNameAria}
+                    className={inputClass}
+                  />
+                  <select name="role" defaultValue="WAREHOUSE" aria-label={m.roleLabel} className={inputClass}>
+                    {CREATABLE_ROLES.map((rr) => (
+                      <option key={rr} value={rr}>
+                        {roleLabel(rr as Role, locale)}
+                      </option>
+                    ))}
+                  </select>
+                  <SubmitButton size="md">{m.approve}</SubmitButton>
+                </form>
+                <form action={rejectTelegramRequest} className="mt-2">
+                  <input type="hidden" name="requestId" value={r.id} />
+                  <SubmitButton variant="danger" size="md" className="w-full">
+                    {m.reject}
+                  </SubmitButton>
+                </form>
+              </RichRow>
             ))}
           </ul>
-        </Card>
+        </section>
       )}
 
       {/* ── Список сотрудников: строка = ссылка на карточку ── */}
-      <ul className="overflow-hidden rounded-card border border-line bg-marble">
-        {users.map((u) => {
-          const isSelf = u.id === me.id;
-          // Предупреждение — только складским ролям: им идут фотозапросы
-          // (без телефона Telegram тоже не привяжется — подробно в карточке).
-          const warn =
-            isWarehouseRole(u.role) && u.isActive && !u.telegramId
-              ? m.tgNotLinkedWarehouse
-              : null;
-          return (
-            <li key={u.id} className="border-b border-line last:border-b-0">
-              <Link
+      <section className="mb-6">
+        <ul className={LIST_BLOCK}>
+          {users.map((u) => {
+            const isSelf = u.id === me.id;
+            // Предупреждение — только складским ролям: им идут фотозапросы
+            // (без телефона Telegram тоже не привяжется — подробно в карточке).
+            const warn =
+              isWarehouseRole(u.role) && u.isActive && !u.telegramId ? m.tgNotLinkedWarehouse : null;
+            return (
+              <RichRow
+                key={u.id}
                 href={`/accounts/${u.id}`}
-                className="flex min-h-16 items-center gap-3 px-4 py-3 transition-colors hover:bg-stone-100 desk:min-h-12"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-semibold text-ink">
+                media={<Avatar name={u.name} />}
+                title={
+                  <span className={`font-semibold ${u.isActive ? "" : "text-ink-2"}`}>
                     {u.name}
-                    {isSelf && (
-                      <span className="ml-2 text-xs font-normal text-ink-2">
-                        {m.thisIsYou}
-                      </span>
-                    )}
-                  </p>
-                  <p className="mt-1 flex flex-wrap items-center gap-1.5">
-                    <Badge variant="neutral">{roleLabel(u.role as Role, locale)}</Badge>
-                    {u.isActive ? (
-                      <Badge variant="success">{m.active}</Badge>
-                    ) : (
-                      <Badge variant="warning">{m.deactivated}</Badge>
-                    )}
-                  </p>
-                  {warn && <p className="mt-1 text-sm text-warning">{warn}</p>}
-                </div>
-                <ChevronDownIcon aria-hidden className="shrink-0 -rotate-90 text-ink-2" />
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
+                    {isSelf && <span className="ml-2 text-[13px] font-normal text-ink-2">{m.thisIsYou}</span>}
+                  </span>
+                }
+                after={!u.isActive ? <Badge variant="warning">{m.deactivated}</Badge> : undefined}
+                subtitle={
+                  <>
+                    {roleLabel(u.role as Role, locale)}
+                    {u.isActive && <> · {m.active}</>}
+                    {warn && <span className="block text-amber">{warn}</span>}
+                  </>
+                }
+              />
+            );
+          })}
+        </ul>
+        {linkedWarehouse.length > 0 && fixRows.length === 0 && (
+          <p className="px-4 pt-2 text-[13px] text-ink-2">
+            {m.tgPanelSummary(linkedWarehouse.length, activeWarehouse.length)}
+          </p>
+        )}
+      </section>
 
-      {/* ── Новый аккаунт: свёрнут, раскрывается по тапу ── */}
-      <details className="mt-6">
-        <summary className={`${summaryClass} ${buttonClass("secondary", "md")} w-fit`}>
-          {m.newAccount}
-          <DisclosureChevron />
+      {/* ── Новый аккаунт: строка-раскрывашка, форма — список iOS ── */}
+      <details className="group/new mb-6">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-card bg-marble px-4 py-3 text-[17px] font-medium text-honey-ink focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-honey/40 active:bg-ink/[0.06] [&::-webkit-details-marker]:hidden">
+          <svg viewBox="0 0 24 24" width={22} height={22} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          <span className="flex-1">{m.newAccount}</span>
+          <ChevronDownIcon className="shrink-0 text-ink-2 transition-transform duration-150 group-open/new:rotate-180" />
         </summary>
-        <Card className="mt-3">
-          <form action={createAccount} className="flex flex-col gap-4">
-            <Field id="name" name="name" label={c.name} placeholder={m.namePlaceholder} required />
-            <Field
-              id="new-email"
-              name="email"
-              type="email"
-              label={m.loginLabel}
-              autoComplete="off"
-              required
-            />
-            <Field
-              id="new-password"
-              name="password"
-              type="password"
+        <form action={createAccount} className="mt-4">
+          <FormSection footer={m.phoneHint}>
+            <FormRow label={c.name} htmlFor="name" required>
+              <input id="name" name="name" placeholder={m.namePlaceholder} required className={rowInputClass} />
+            </FormRow>
+            <FormRow label={m.loginLabel} htmlFor="new-email" stacked required>
+              <input
+                id="new-email"
+                name="email"
+                type="email"
+                autoComplete="off"
+                autoCapitalize="none"
+                required
+                className={rowInputWideClass}
+              />
+            </FormRow>
+            <FormRow
               label={m.passwordLabel}
-              hint={m.passwordPlaceholder(MIN_PASSWORD_LENGTH)}
-              autoComplete="new-password"
-              minLength={MIN_PASSWORD_LENGTH}
+              htmlFor="new-password"
+              stacked
               required
-            />
-            <Field id="new-role" name="role" label={m.roleLabel}>
-              <select
-                id="new-role"
-                name="role"
-                defaultValue="MANAGER"
-                className={inputClass}
-              >
+              hint={m.passwordPlaceholder(MIN_PASSWORD_LENGTH)}
+            >
+              <input
+                id="new-password"
+                name="password"
+                type="password"
+                autoComplete="new-password"
+                minLength={MIN_PASSWORD_LENGTH}
+                required
+                className={rowInputWideClass}
+              />
+            </FormRow>
+            <FormRow label={m.roleLabel} htmlFor="new-role">
+              <select id="new-role" name="role" defaultValue="MANAGER" className={rowSelectClass}>
                 {CREATABLE_ROLES.map((r) => (
                   <option key={r} value={r}>
                     {roleLabel(r as Role, locale)}
                   </option>
                 ))}
               </select>
-            </Field>
-            <Field
-              id="new-phone"
-              name="phone"
-              type="tel"
-              inputMode="tel"
-              label={c.phone}
-              hint={m.phoneHint}
-              autoComplete="off"
-            />
-            <SubmitButton size="lg" className="w-full desk:w-auto desk:self-start">
-              {m.createAccount}
-            </SubmitButton>
-          </form>
-        </Card>
+              <SelectChevrons />
+            </FormRow>
+            <FormRow label={c.phone} htmlFor="new-phone">
+              <input
+                id="new-phone"
+                name="phone"
+                type="tel"
+                inputMode="tel"
+                autoComplete="off"
+                placeholder="+998"
+                className={rowInputClass}
+              />
+            </FormRow>
+          </FormSection>
+          <SubmitButton size="lg" className="-mt-2 w-full">
+            {m.createAccount}
+          </SubmitButton>
+        </form>
       </details>
     </main>
+  );
+}
+
+/** Значок «люди» для строки «Партнёры». */
+function PeopleGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="9" cy="8" r="3.5" />
+      <path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5" />
+      <path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.8c2 .7 3.2 2.5 3.5 5.2" />
+    </svg>
   );
 }

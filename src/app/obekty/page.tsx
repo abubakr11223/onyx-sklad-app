@@ -15,11 +15,12 @@ import common from "@/i18n/common";
 import klienty from "@/i18n/klienty";
 import obekty from "@/i18n/obekty";
 import NoAccess from "@/components/NoAccess";
-import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
 import Badge from "@/components/ui/Badge";
-import Button from "@/components/ui/Button";
-import Field, { inputClass } from "@/components/ui/Field";
+import PageHeader from "@/components/ui/PageHeader";
+import { ListSection } from "@/components/ui/List";
+import { LIST_MAIN, RichRow, SearchBar } from "@/app/_ui-office/ios";
+import FilterSelect from "@/app/_ui-office/FilterSelect";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +41,7 @@ export default async function ObektyPage({
   const caps = await getCapabilities();
   if (!caps.canSeeClients) {
     return (
-      <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
+      <main className={LIST_MAIN}>
         <NoAccess />
       </main>
     );
@@ -86,64 +87,46 @@ export default async function ObektyPage({
   ]);
 
   return (
-    <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
-      <header className="mb-4">
-        <h1 className="text-display font-semibold text-ink">{o.title}</h1>
-      </header>
+    <main className={LIST_MAIN}>
+      <PageHeader title={o.title} />
 
-      <Card className="mb-4">
-        <form className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end">
-          {/* Обёртка растягивает поиск (className у Field уходит не на
-              обёртку): подсказка «Название, адрес, заказчик» видна целиком. */}
-          <div className="sm:min-w-[16rem] sm:flex-1">
-            <Field id="q" label={c.search}>
-              <input
-                id="q"
-                name="q"
-                defaultValue={q}
-                placeholder={o.searchPlaceholder}
-                className={inputClass}
-              />
-            </Field>
-          </div>
-          <Field id="status" label={c.status}>
-            <select
-              id="status"
-              name="status"
-              defaultValue={status}
-              className={inputClass}
-            >
-              <option value="">{c.all}</option>
-              <option value="ACTIVE">{o.siteStatus.ACTIVE}</option>
-              <option value="COMPLETED">{o.siteStatus.COMPLETED}</option>
-            </select>
-          </Field>
-          <Field id="type" label={k.type}>
-            <select id="type" name="type" defaultValue={type} className={inputClass}>
-              <option value="">{c.all}</option>
-              <option value="RESIDENTIAL">{o.siteType.RESIDENTIAL}</option>
-              <option value="COMMERCIAL">{o.siteType.COMMERCIAL}</option>
-              <option value="OTHER">{o.siteType.OTHER}</option>
-            </select>
-          </Field>
-          <Field id="clientId" label={o.customer}>
-            <select
-              id="clientId"
-              name="clientId"
-              defaultValue={clientId}
-              className={inputClass}
-            >
-              <option value="">{c.all}</option>
-              {clients.map((cl) => (
-                <option key={cl.id} value={cl.id}>
-                  {cl.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Button type="submit">{k.find}</Button>
-        </form>
-      </Card>
+      {/* GET-форма фильтров: поиск iOS + чипы-меню (выбор сразу ищет). */}
+      <form role="search" className="mb-5 flex flex-col gap-3">
+        <SearchBar
+          id="q"
+          defaultValue={q}
+          placeholder={o.searchPlaceholder}
+          label={c.search}
+          submitLabel={k.find}
+        />
+        <div className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0">
+          <FilterSelect id="status" name="status" label={c.status} defaultValue={status} active={Boolean(status)}>
+            <option value="">{c.all}</option>
+            <option value="ACTIVE">{o.siteStatus.ACTIVE}</option>
+            <option value="COMPLETED">{o.siteStatus.COMPLETED}</option>
+          </FilterSelect>
+          <FilterSelect id="type" name="type" label={k.type} defaultValue={type} active={Boolean(type)}>
+            <option value="">{c.all}</option>
+            <option value="RESIDENTIAL">{o.siteType.RESIDENTIAL}</option>
+            <option value="COMMERCIAL">{o.siteType.COMMERCIAL}</option>
+            <option value="OTHER">{o.siteType.OTHER}</option>
+          </FilterSelect>
+          <FilterSelect
+            id="clientId"
+            name="clientId"
+            label={o.customer}
+            defaultValue={clientId}
+            active={Boolean(clientId)}
+          >
+            <option value="">{c.all}</option>
+            {clients.map((cl) => (
+              <option key={cl.id} value={cl.id}>
+                {cl.name}
+              </option>
+            ))}
+          </FilterSelect>
+        </div>
+      </form>
 
       {sites.length === 0 ? (
         q || status || type || clientId ? (
@@ -155,8 +138,8 @@ export default async function ObektyPage({
         )
       ) : (
         <>
-          {/* ТЗ №20 §8: список — таблица; на телефоне — карточки (§9). */}
-          <div className="onyx-table-wrap hidden lg:block">
+          {/* ПК (≥1280): таблица; ниже — список iOS. */}
+          <div className="onyx-table-wrap mb-6 hidden xl:block">
             <table className="onyx-table">
               <thead>
                 <tr>
@@ -197,41 +180,38 @@ export default async function ObektyPage({
               </tbody>
             </table>
           </div>
-        <ul className="flex flex-col gap-2 lg:hidden">
+        <ListSection className="xl:hidden">
           {sites.map((s) => {
             const money = formatMoneyLineLoc(s.purchaseTotals, locale);
             const vol = formatVolumeLine(s.volume, locale);
             return (
-              <li key={s.id}>
-                <Link
-                  href={`/obekty/${s.id}`}
-                  className="block rounded-card border border-line bg-marble p-4 transition-colors duration-150 hover:border-line-strong"
-                >
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <span className="text-base font-medium text-ink">{s.name}</span>
-                    <Badge
-                      variant={s.status === "ACTIVE" ? "success" : "neutral"}
-                    >
-                      {o.siteStatus[s.status]}
-                    </Badge>
-                  </div>
-                  <p className="mt-1 text-sm text-ink-2">
+              <RichRow
+                key={s.id}
+                href={`/obekty/${s.id}`}
+                title={<span className="font-semibold">{s.name}</span>}
+                after={
+                  <Badge variant={s.status === "ACTIVE" ? "success" : "neutral"}>
+                    {o.siteStatus[s.status]}
+                  </Badge>
+                }
+                subtitle={
+                  <>
                     {o.siteType[s.type]} · {s.clientName}
-                  </p>
-                  <p className="mt-1 text-sm text-ink-2">
-                    {vol ?? o.volumeDash}
-                    {money && (
-                      <>
-                        {" · "}
-                        <span className="tnum font-medium text-ink">{money}</span>
-                      </>
-                    )}
-                  </p>
-                </Link>
-              </li>
+                    <span className="block">
+                      {vol ?? o.volumeDash}
+                      {money && (
+                        <>
+                          {" · "}
+                          <span className="tnum text-ink">{money}</span>
+                        </>
+                      )}
+                    </span>
+                  </>
+                }
+              />
             );
           })}
-        </ul>
+        </ListSection>
         </>
       )}
     </main>

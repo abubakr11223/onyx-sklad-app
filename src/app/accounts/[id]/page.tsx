@@ -4,10 +4,10 @@
 // `back=/accounts/<id>`, и action возвращает сюда же с ?ok= / ?error=.
 // Своя карточка владельца — «Мой аккаунт» (логин, пароль, Telegram).
 
-import Link from "next/link";
+import type { ReactNode } from "react";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { PhoneIcon, SendIcon, DisclosureChevron, summaryClass } from "@/components/ui/Icons";
+import { ChevronDownIcon, PhoneIcon, SendIcon } from "@/components/ui/Icons";
 import { db } from "@/lib/db";
 import { getRealSessionUser } from "@/lib/session";
 import { getLocale } from "@/lib/i18n/server";
@@ -31,11 +31,23 @@ import {
 import { mapFlashCode, mapOkFlash } from "@/lib/form-errors";
 import { isDemoWarehouseAccount, telegramIdMatchesOwner } from "@/lib/photo-requests";
 import NoAccess from "@/components/NoAccess";
-import Card from "@/components/ui/Card";
-import Field, { inputClass } from "@/components/ui/Field";
 import SubmitButton from "@/components/ui/SubmitButton";
 import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
+import PageHeader from "@/components/ui/PageHeader";
+import BottomActionBar from "@/components/ui/BottomActionBar";
+import { ListRow, ListSection } from "@/components/ui/List";
+import {
+  FORM_MAIN,
+  FormRow,
+  FormSection,
+  RichRow,
+  SelectChevrons,
+  Toggle,
+  rowInputClass,
+  rowInputWideClass,
+  rowSelectClass,
+} from "@/app/_ui-office/ios";
 
 export const dynamic = "force-dynamic";
 
@@ -43,8 +55,6 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: accountsDict[await getLocale()].metaTitle };
 }
 
-/** Поле + кнопка одной формой: кнопка под полем (подсказка поля не сбивает ряд). */
-const ROW = "flex flex-col gap-2";
 
 export default async function AccountCardPage({
   params,
@@ -57,7 +67,7 @@ export default async function AccountCardPage({
   const me = await getRealSessionUser();
   if (!me || me.role !== "OWNER") {
     return (
-      <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
+      <main className={FORM_MAIN}>
         <NoAccess />
       </main>
     );
@@ -117,60 +127,21 @@ export default async function AccountCardPage({
   );
 
   return (
-    <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
-      <Link
-        href="/accounts"
-        className="inline-flex min-h-11 items-center text-sm text-honey-ink hover:underline desk:min-h-9"
-      >
-        {m.backToList}
-      </Link>
-      <header className="mb-4">
-        <h1 className="text-display font-semibold text-ink">
-          {u.name}
-          {isSelf && (
-            <span className="ml-2 text-sm font-normal text-ink-2">{m.thisIsYou}</span>
-          )}
-        </h1>
-        <p className="mt-2 flex flex-wrap items-center gap-1.5">
-          <Badge variant="neutral">{roleLabel(u.role as Role, locale)}</Badge>
-          {u.isActive ? (
-            <Badge variant="success">{m.active}</Badge>
-          ) : (
-            <Badge variant="warning">{m.deactivated}</Badge>
-          )}
-        </p>
-        <div className="mt-2 space-y-0.5 text-sm text-ink-2">
-          <p>{u.email ?? m.noLogin}</p>
-          <p>
-            {u.phone ? (
-              <span className="tnum">
-                <PhoneIcon className="mr-1 inline align-[-2px]" />
-                {u.phone}
-              </span>
-            ) : warehouse ? (
-              <span className="text-warning">{m.noPhoneWarehouse}</span>
+    <main className={FORM_MAIN}>
+      <PageHeader
+        title={u.name}
+        subtitle={
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            <Badge variant="neutral">{roleLabel(u.role as Role, locale)}</Badge>
+            {u.isActive ? (
+              <Badge variant="success">{m.active}</Badge>
             ) : (
-              m.noPhone
+              <Badge variant="warning">{m.deactivated}</Badge>
             )}
-          </p>
-          <p>
-            {u.telegramId ? (
-              <span className="tnum">
-                <SendIcon className="mr-1 inline align-[-2px]" />
-                TG ID: {u.telegramId}
-                {demo && <span className="ml-1 font-semibold text-warning">{m.demoTag}</span>}
-                {isOwnerChat && (
-                  <span className="ml-1 font-semibold text-danger">{m.yourChat}</span>
-                )}
-              </span>
-            ) : warehouse ? (
-              <span className="text-warning">{m.tgNotLinkedWarehouse}</span>
-            ) : (
-              m.tgNotLinkedOther
-            )}
-          </p>
-        </div>
-      </header>
+            {isSelf && <span className="text-[15px] text-ink-2">{m.thisIsYou}</span>}
+          </span>
+        }
+      />
 
       {okMsg && (
         <Alert variant="success" className="mb-4">
@@ -183,232 +154,306 @@ export default async function AccountCardPage({
         </Alert>
       )}
 
+      {/* Сводка: логин, телефон, Telegram. */}
+      <ListSection>
+        <ListRow title={m.loginLabel} after={u.email ?? m.noLogin} />
+        <ListRow
+          title={c.phone}
+          href={u.phone ? `tel:${u.phone.replace(/[^\d+]/g, "")}` : undefined}
+          external
+          chevron={false}
+          after={
+            u.phone ? (
+              <span className="text-honey-ink">
+                <PhoneIcon className="mr-1 inline align-[-2px]" />
+                {u.phone}
+              </span>
+            ) : warehouse ? (
+              <span className="text-[15px] text-amber">{m.noPhoneWarehouse}</span>
+            ) : (
+              m.noPhone
+            )
+          }
+        />
+        <RichRow
+          title="Telegram"
+          after={
+            u.telegramId ? (
+              <span className="text-[15px]">
+                <SendIcon className="mr-1 inline align-[-2px]" />
+                {u.telegramId}
+              </span>
+            ) : undefined
+          }
+          subtitle={
+            u.telegramId ? (
+              demo || isOwnerChat ? (
+                <span className="font-semibold">
+                  {demo && <span className="text-amber">{m.demoTag} </span>}
+                  {isOwnerChat && <span className="text-carnelian">{m.yourChat}</span>}
+                </span>
+              ) : undefined
+            ) : warehouse ? (
+              <span className="text-amber">{m.tgNotLinkedWarehouse}</span>
+            ) : (
+              m.tgNotLinkedOther
+            )
+          }
+        />
+      </ListSection>
+
       {/* ── Мой аккаунт: владелец сам меняет свой логин, пароль и Telegram ── */}
       {isSelf && (
-        <Card className="flex flex-col gap-4">
-          <h2 className="text-base font-semibold text-ink">{m.myAccount}</h2>
-          <form action={changeEmail} className={ROW}>
+        <>
+          <form action={changeEmail}>
             {hidden}
-            <Field
-              id="my-email"
-              name="email"
-              type="email"
-              label={m.loginLabel}
-              defaultValue={u.email ?? ""}
-              autoComplete="off"
-              required
-              className="sm:max-w-xs"
-            />
-            <SubmitButton variant="secondary" className="self-start">{m.saveLogin}</SubmitButton>
+            <FormSection title={m.myAccount}>
+              <FormRow label={m.loginLabel} htmlFor="my-email" stacked required>
+                <input
+                  id="my-email"
+                  name="email"
+                  type="email"
+                  defaultValue={u.email ?? ""}
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  required
+                  className={rowInputWideClass}
+                />
+              </FormRow>
+              <SaveRow>{m.saveLogin}</SaveRow>
+            </FormSection>
           </form>
-          <form action={resetPassword} className={ROW}>
+          <form action={resetPassword}>
             {hidden}
-            <Field
-              id="my-password"
-              name="password"
-              type="password"
-              label={m.newPasswordLabel}
-              hint={m.passwordPlaceholder(MIN_PASSWORD_LENGTH)}
-              autoComplete="new-password"
-              minLength={MIN_PASSWORD_LENGTH}
-              required
-              className="sm:max-w-xs"
-            />
-            <SubmitButton variant="secondary" className="self-start">{m.changePassword}</SubmitButton>
+            <FormSection footer={m.passwordPlaceholder(MIN_PASSWORD_LENGTH)}>
+              <FormRow label={m.newPasswordLabel} htmlFor="my-password" stacked required>
+                <input
+                  id="my-password"
+                  name="password"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={MIN_PASSWORD_LENGTH}
+                  required
+                  className={rowInputWideClass}
+                />
+              </FormRow>
+              <SaveRow>{m.changePassword}</SaveRow>
+            </FormSection>
           </form>
           {/* Мой Telegram ID — если TG был привязан для тестов и фотозапросы
               приходят владельцу: очистить — и они пойдут только складчикам. */}
-          <form action={changeTelegramId} className={ROW}>
+          <form action={changeTelegramId}>
             {hidden}
-            <Field
-              id="my-tg"
-              name="telegramId"
-              label={m.tgIdLabel}
-              hint={m.tgIdHint}
-              inputMode="numeric"
-              pattern="[0-9]*"
-              defaultValue={u.telegramId ?? ""}
-              autoComplete="off"
-              className="sm:max-w-xs"
-            />
-            <SubmitButton variant="secondary" className="self-start">{m.saveTgId}</SubmitButton>
+            <FormSection footer={m.tgIdHint}>
+              <FormRow label={m.tgIdLabel} htmlFor="my-tg">
+                <input
+                  id="my-tg"
+                  name="telegramId"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  defaultValue={u.telegramId ?? ""}
+                  autoComplete="off"
+                  className={rowInputClass}
+                />
+              </FormRow>
+              <SaveRow>{m.saveTgId}</SaveRow>
+            </FormSection>
           </form>
           {u.telegramId && (
             <form action={unlinkTelegram}>
               {hidden}
-              <p className="mb-2 text-xs text-ink-2">{m.myTgLinked(u.telegramId)}</p>
-              <SubmitButton variant="danger" size="md">
-                {m.unlinkMyTg}
-              </SubmitButton>
+              <FormSection footer={m.myTgLinked(u.telegramId)}>
+                <SaveRow danger>{m.unlinkMyTg}</SaveRow>
+              </FormSection>
             </form>
           )}
-        </Card>
+        </>
       )}
 
       {isOwner && !isSelf && (
-        <p className="text-sm text-ink-2">{m.errors.owner_protected}</p>
+        <p className="mb-6 rounded-card bg-marble px-4 py-4 text-[15px] text-ink-2">{m.errors.owner_protected}</p>
       )}
 
       {/* ── Действия над сотрудником (активный не-владелец) ── */}
       {u.isActive && isManageable && (
-        <div className="flex flex-col gap-4">
-          <Card className="flex flex-col gap-4">
-            <h2 className="text-base font-semibold text-ink">{m.sectionRights}</h2>
-            {isRoleToggleable && (
-              <form action={changeRole} className={ROW}>
-                {hidden}
-                <Field id="role" name="role" label={m.roleLabel}>
-                  <select id="role" name="role" defaultValue={u.role} className={inputClass}>
+        <>
+          {isRoleToggleable && (
+            <form action={changeRole}>
+              {hidden}
+              <FormSection title={m.sectionRights}>
+                <FormRow label={m.roleLabel} htmlFor="role">
+                  <select id="role" name="role" defaultValue={u.role} className={rowSelectClass}>
                     {TOGGLEABLE_ROLES.map((r) => (
                       <option key={r} value={r}>
                         {roleLabel(r as Role, locale)}
                       </option>
                     ))}
                   </select>
-                </Field>
-                <SubmitButton variant="secondary" className="self-start">{m.changeRole}</SubmitButton>
-              </form>
-            )}
-            {/* §5.8: canSeePurchasePrice — закупочную/маржу менеджер видит, только
-                если OWNER явно разрешил. Порядок важен: отмечено → первым "true",
-                иначе уходит только скрытое "false". */}
-            <form action={setCanSeePurchasePrice} className={ROW}>
-              {hidden}
-              <label className="flex min-h-11 items-center gap-2 text-sm text-ink desk:min-h-9">
-                <input
-                  type="checkbox"
-                  name="value"
-                  value="true"
-                  defaultChecked={u.canSeePurchasePrice}
-                  className="size-5 accent-gold-deep desk:size-4"
-                />
-                <span>
-                  {m.purchaseLabel}
-                  <span className="ml-1 text-ink-2">
-                    {u.canSeePurchasePrice ? m.purchaseNowYes : m.purchaseNowNo}
+                  <SelectChevrons />
+                </FormRow>
+                <SaveRow>{m.changeRole}</SaveRow>
+              </FormSection>
+            </form>
+          )}
+          {/* §5.8: canSeePurchasePrice — закупочную/маржу менеджер видит, только
+              если OWNER явно разрешил. Порядок важен: отмечено → первым "true",
+              иначе уходит только скрытое "false". */}
+          <form action={setCanSeePurchasePrice}>
+            {hidden}
+            <FormSection
+              title={isRoleToggleable ? undefined : m.sectionRights}
+              footer={u.canSeePurchasePrice ? m.purchaseNowYes : m.purchaseNowNo}
+            >
+              <li className="group/row">
+                <label className="flex min-h-11 cursor-pointer items-center gap-3 ps-4">
+                  <span className="relative flex min-w-0 flex-1 items-center gap-3 py-2 pe-4 hairline-b">
+                    <span className="min-w-0 flex-1 text-[17px] text-ink desk:text-[15px]">{m.purchaseLabel}</span>
+                    <Toggle name="value" value="true" defaultChecked={u.canSeePurchasePrice} />
                   </span>
-                </span>
-              </label>
-              <input type="hidden" name="value" value="false" />
-              <SubmitButton variant="secondary" className="self-start">{c.save}</SubmitButton>
-            </form>
-          </Card>
+                </label>
+                <input type="hidden" name="value" value="false" />
+              </li>
+              <SaveRow>{c.save}</SaveRow>
+            </FormSection>
+          </form>
 
-          <Card className="flex flex-col gap-4">
-            <h2 className="text-base font-semibold text-ink">{m.sectionAccess}</h2>
-            <form action={changeEmail} className={ROW}>
-              {hidden}
-              <Field
-                id="email"
-                name="email"
-                type="email"
-                label={m.loginLabel}
-                defaultValue={u.email ?? ""}
-                autoComplete="off"
-                required
-                className="sm:max-w-xs"
-              />
-              <SubmitButton variant="secondary" className="self-start">{m.saveLogin}</SubmitButton>
-            </form>
-            <form action={resetPassword} className={ROW}>
-              {hidden}
-              <Field
-                id="password"
-                name="password"
-                type="password"
-                label={m.newPasswordLabel}
-                hint={m.passwordPlaceholder(MIN_PASSWORD_LENGTH)}
-                autoComplete="new-password"
-                minLength={MIN_PASSWORD_LENGTH}
-                required
-                className="sm:max-w-xs"
-              />
-              <SubmitButton variant="secondary" className="self-start">{m.setPassword}</SubmitButton>
-            </form>
-          </Card>
+          <form action={changeEmail}>
+            {hidden}
+            <FormSection title={m.sectionAccess}>
+              <FormRow label={m.loginLabel} htmlFor="email" stacked required>
+                <input
+                  id="email"
+                  name="email"
+                  type="email"
+                  defaultValue={u.email ?? ""}
+                  autoComplete="off"
+                  autoCapitalize="none"
+                  required
+                  className={rowInputWideClass}
+                />
+              </FormRow>
+              <SaveRow>{m.saveLogin}</SaveRow>
+            </FormSection>
+          </form>
+          <form action={resetPassword}>
+            {hidden}
+            <FormSection footer={m.passwordPlaceholder(MIN_PASSWORD_LENGTH)}>
+              <FormRow label={m.newPasswordLabel} htmlFor="password" stacked required>
+                <input
+                  id="password"
+                  name="password"
+                  type="password"
+                  autoComplete="new-password"
+                  minLength={MIN_PASSWORD_LENGTH}
+                  required
+                  className={rowInputWideClass}
+                />
+              </FormRow>
+              <SaveRow>{m.setPassword}</SaveRow>
+            </FormSection>
+          </form>
 
-          <Card className="flex flex-col gap-4">
-            <h2 className="text-base font-semibold text-ink">{m.sectionContacts}</h2>
-            {/* Телефон — по нему складчик привязывает Telegram (/start).
-                Пусто + сохранить — телефон очищается. */}
-            <form action={changePhone} className={ROW}>
+          {/* Телефон — по нему складчик привязывает Telegram (/start).
+              Пусто + сохранить — телефон очищается. */}
+          <form action={changePhone}>
+            {hidden}
+            <FormSection title={m.sectionContacts}>
+              <FormRow label={c.phone} htmlFor="phone">
+                <input
+                  id="phone"
+                  name="phone"
+                  type="tel"
+                  inputMode="tel"
+                  defaultValue={u.phone ?? ""}
+                  autoComplete="off"
+                  placeholder="+998"
+                  className={rowInputClass}
+                />
+              </FormRow>
+              <SaveRow>{m.savePhone}</SaveRow>
+            </FormSection>
+          </form>
+          {/* Telegram ID вручную. Пусто + сохранить — отвязать. Занятый ID
+              снимается с другого аккаунта (одна привязка — один аккаунт). */}
+          <form action={changeTelegramId}>
+            {hidden}
+            <FormSection footer={m.tgIdHint}>
+              <FormRow label={m.tgIdLabel} htmlFor="tg">
+                <input
+                  id="tg"
+                  name="telegramId"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  defaultValue={u.telegramId ?? ""}
+                  autoComplete="off"
+                  className={rowInputClass}
+                />
+              </FormRow>
+              <SaveRow>{m.saveTgId}</SaveRow>
+            </FormSection>
+          </form>
+          {/* W11-A — отвязка в один тап. */}
+          {u.telegramId && (
+            <form action={unlinkTelegram}>
               {hidden}
-              <Field
-                id="phone"
-                name="phone"
-                type="tel"
-                inputMode="tel"
-                label={c.phone}
-                defaultValue={u.phone ?? ""}
-                autoComplete="off"
-                className="sm:max-w-xs"
-              />
-              <SubmitButton variant="secondary" className="self-start">{m.savePhone}</SubmitButton>
+              <FormSection>
+                <SaveRow danger>{m.unlinkTg}</SaveRow>
+              </FormSection>
             </form>
-            {/* Telegram ID вручную. Пусто + сохранить — отвязать. Занятый ID
-                снимается с другого аккаунта (одна привязка — один аккаунт). */}
-            <form action={changeTelegramId} className={ROW}>
-              {hidden}
-              <Field
-                id="tg"
-                name="telegramId"
-                label={m.tgIdLabel}
-                hint={m.tgIdHint}
-                inputMode="numeric"
-                pattern="[0-9]*"
-                defaultValue={u.telegramId ?? ""}
-                autoComplete="off"
-                className="sm:max-w-xs"
-              />
-              <SubmitButton variant="secondary" className="self-start">{m.saveTgId}</SubmitButton>
-            </form>
-            {/* W11-A — отвязка в один тап. */}
-            {u.telegramId && (
-              <form action={unlinkTelegram}>
-                {hidden}
-                <SubmitButton variant="danger" size="md">
-                  {m.unlinkTg}
-                </SubmitButton>
-              </form>
-            )}
-          </Card>
+          )}
 
           {/* Деактивация — W3-T3: двухшаговое подтверждение; action без
               confirm=yes всё равно откажет. */}
           {!isSelf && (
-            <details className="rounded-field border border-danger/30 bg-danger/[0.04] p-3">
-              <summary
-                className={`${summaryClass} min-h-11 text-sm font-semibold text-danger desk:min-h-9`}
-              >
-                {m.deactivate}
-                <DisclosureChevron />
+            <details className="group/off mb-6">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-card bg-marble px-4 py-3 text-[17px] font-medium text-carnelian focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-honey/40 active:bg-ink/[0.06] [&::-webkit-details-marker]:hidden">
+                <span className="flex-1">{m.deactivate}</span>
+                <ChevronDownIcon className="shrink-0 text-ink-2 transition-transform duration-150 group-open/off:rotate-180" />
               </summary>
-              <p className="mt-2 text-sm text-ink-2">
-                {m.deactivateBefore}
-                <b>{u.name}</b>
-                {m.deactivateAfter}
-              </p>
-              <form action={deleteAccount} className="mt-2">
-                {hidden}
-                <input type="hidden" name="confirm" value="yes" />
-                <SubmitButton variant="danger" size="md">
-                  {m.deactivateConfirm(u.name)}
-                </SubmitButton>
-              </form>
+              <div className="mt-3 rounded-card bg-marble p-4">
+                <p className="text-[15px] text-ink-2">
+                  {m.deactivateBefore}
+                  <b className="text-ink">{u.name}</b>
+                  {m.deactivateAfter}
+                </p>
+                <form action={deleteAccount} className="mt-3">
+                  {hidden}
+                  <input type="hidden" name="confirm" value="yes" />
+                  <SubmitButton variant="danger" size="lg" className="w-full">
+                    {m.deactivateConfirm(u.name)}
+                  </SubmitButton>
+                </form>
+              </div>
             </details>
           )}
-        </div>
+        </>
       )}
 
       {/* W3-T3 — деактивированный аккаунт можно вернуть (прежний логин и пароль). */}
       {!u.isActive && isManageable && (
-        <form action={reactivateAccount}>
-          {hidden}
-          <SubmitButton size="lg" className="w-full desk:w-auto">
-            {m.activate}
-          </SubmitButton>
-        </form>
+        <BottomActionBar>
+          <form action={reactivateAccount} className="flex flex-1">
+            {hidden}
+            <SubmitButton size="lg" className="flex-1">
+              {m.activate}
+            </SubmitButton>
+          </form>
+        </BottomActionBar>
       )}
     </main>
+  );
+}
+
+/** Кнопка сохранения строкой внизу блока формы (как «Сохранить» в Настройках iOS). */
+function SaveRow({ children, danger = false }: { children: ReactNode; danger?: boolean }) {
+  return (
+    <li>
+      <SubmitButton
+        variant="ghost"
+        className={`w-full rounded-none ${danger ? "text-carnelian active:bg-carnelian/10" : ""}`}
+      >
+        {children}
+      </SubmitButton>
+    </li>
   );
 }

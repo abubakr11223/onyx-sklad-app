@@ -8,6 +8,8 @@ import { getLocale } from "@/lib/i18n/server";
 import importDict from "@/i18n/import";
 import NoAccess from "@/components/NoAccess";
 import ImportForm from "./ImportForm";
+import PageHeader from "@/components/ui/PageHeader";
+import { FORM_MAIN } from "@/app/_ui-office/ios";
 
 export const dynamic = "force-dynamic";
 // Запись большого файла остатков — десятки секунд (server actions страницы).
@@ -21,18 +23,15 @@ export default async function ImportPage() {
   const caps = await getCapabilities();
   if (!caps.canImportData) {
     return (
-      <main className="max-w-5xl p-4 pb-12 md:p-6 xl:p-8">
+      <main className={FORM_MAIN}>
         <NoAccess />
       </main>
     );
   }
   const m = importDict[await getLocale()];
   return (
-    <main className="max-w-5xl p-4 pb-12 md:p-6 xl:p-8">
-      <header className="mb-4">
-        <h1 className="text-display font-semibold text-ink">{m.title}</h1>
-        <p className="mt-1 text-sm text-ink-2">{m.intro}</p>
-      </header>
+    <main className={FORM_MAIN}>
+      <PageHeader title={m.title} subtitle={m.intro} />
       <ImportForm />
     </main>
   );

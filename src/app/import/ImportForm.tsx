@@ -14,10 +14,12 @@ import { useLocale } from "@/lib/i18n/client";
 import importDict from "@/i18n/import";
 import Alert from "@/components/ui/Alert";
 import Badge, { type BadgeVariant } from "@/components/ui/Badge";
-import Button, { buttonClass } from "@/components/ui/Button";
-import Card from "@/components/ui/Card";
+import Button from "@/components/ui/Button";
+import BottomActionBar from "@/components/ui/BottomActionBar";
 import SegmentedControl from "@/components/ui/SegmentedControl";
-import { labelClass, hintClass } from "@/components/ui/Field";
+import { hintClass } from "@/components/ui/Field";
+import { sectionTitleClass } from "@/components/ui/List";
+import { LIST_BLOCK } from "@/components/ui/ios";
 import {
   IMPORT_KINDS,
   MAX_IMPORT_BYTES,
@@ -111,13 +113,13 @@ export default function ImportForm() {
   const canLoad = phase === "checked" && !!report && !report.fileError && (s?.add ?? 0) > 0;
 
   return (
-    <div className="space-y-4">
+    <div>
       {/* Шаг 1 — вид и шаблон */}
-      <Card className="space-y-4">
-        <div>
-          <p className={labelClass}>{m.kindLabel}</p>
+      <section className="mb-6">
+        <h2 className={sectionTitleClass}>{m.step1}</h2>
+        <div className="rounded-card bg-marble p-4">
+          <p className="mb-2 text-[13px] font-medium text-ink-2">{m.kindLabel}</p>
           <SegmentedControl<ImportKind>
-            className="mt-1.5 max-w-md"
             label={m.kindLabel}
             value={kind}
             onChange={(k) => reset(k)}
@@ -125,25 +127,26 @@ export default function ImportForm() {
             hint={m.kindHint[kind]}
           />
         </div>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
-          <p className="text-sm font-medium text-ink">{m.step1}</p>
-          <a
-            href={`/import/template?type=${kind}`}
-            download
-            className={buttonClass("secondary", "md", "sm:ml-auto")}
-          >
-            {m.downloadTemplate}
-          </a>
-        </div>
-      </Card>
+        <ul className={`${LIST_BLOCK} mt-3`}>
+          <li>
+            <a
+              href={`/import/template?type=${kind}`}
+              download
+              className="flex min-h-11 items-center gap-3 px-4 text-[17px] font-medium text-honey-ink active:bg-ink/[0.06] focus-visible:bg-ink/[0.06] focus-visible:outline-none desk:min-h-9 desk:text-[15px]"
+            >
+              <DownloadGlyph />
+              {m.downloadTemplate}
+            </a>
+          </li>
+        </ul>
+      </section>
 
       {/* Шаг 2 — файл и проверка */}
-      <Card className="space-y-3">
-        <p className="text-sm font-medium text-ink">{m.step2}</p>
-        <div className="flex flex-col gap-1">
-          <p className={labelClass}>{m.fileLabel}</p>
-          {/* Свой вид выбора файла: у нативного подпись на языке браузера. */}
-          <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
+      <section className="mb-6">
+        <h2 className={sectionTitleClass}>{m.step2}</h2>
+        <ul className={LIST_BLOCK}>
+          <li>
+            {/* Свой вид выбора файла: у нативного подпись на языке браузера. */}
             <input
               ref={fileInput}
               id="import-file"
@@ -154,34 +157,41 @@ export default function ImportForm() {
             />
             <label
               htmlFor="import-file"
-              className={buttonClass(
-                "secondary",
-                "md",
-                "cursor-pointer peer-focus-visible:border-honey peer-focus-visible:ring-[3px] peer-focus-visible:ring-honey-soft",
-              )}
+              className="flex min-h-11 cursor-pointer items-center gap-3 px-4 py-2 active:bg-ink/[0.06] peer-focus-visible:bg-ink/[0.06] desk:min-h-9"
             >
-              {m.chooseFile}
+              <span className="shrink-0 text-[17px] text-ink desk:text-[15px]">{m.fileLabel}</span>
+              <span
+                className={`min-w-0 flex-1 truncate text-right text-[17px] desk:text-[15px] ${file ? "text-ink" : "text-honey-ink"}`}
+              >
+                {file ? file.name : m.chooseFile}
+              </span>
             </label>
-            <span className={`min-w-0 truncate text-sm ${file ? "text-ink" : "text-ink-3"}`}>
-              {file ? file.name : m.noFileChosen}
-            </span>
-          </div>
-          <p className={hintClass}>{m.fileHint(MAX_IMPORT_ROWS_BY_KIND[kind])}</p>
-        </div>
-        {localError && <Alert variant="danger">{localError}</Alert>}
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          </li>
+        </ul>
+        <p className={`${hintClass} px-4 pt-2`}>
+          {file ? null : <span className="block">{m.noFileChosen}</span>}
+          {m.fileHint(MAX_IMPORT_ROWS_BY_KIND[kind])}
+        </p>
+        {localError && (
+          <Alert variant="danger" className="mt-3">
+            {localError}
+          </Alert>
+        )}
+        <div className="mt-3 flex flex-col gap-2">
           <Button
             type="button"
+            size="lg"
             variant={canLoad ? "secondary" : "primary"}
             disabled={!file || pending}
             pending={pending && action === "check"}
             onClick={() => send("check")}
+            className="w-full desk:w-auto desk:self-start"
           >
             {pending && action === "check" ? m.checking : m.check}
           </Button>
-          <p className={hintClass}>{m.checkNote}</p>
+          <p className={`${hintClass} px-4`}>{m.checkNote}</p>
         </div>
-      </Card>
+      </section>
 
       {/* Итог проверки / загрузки */}
       {report && (
@@ -204,7 +214,7 @@ export default function ImportForm() {
                 </Alert>
               )}
 
-              <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <dl className={`${LIST_BLOCK} grid grid-cols-2 md:grid-cols-4`}>
                 <SummaryTile label={m.sumTotal} value={s!.total} />
                 <SummaryTile
                   label={phase === "done" ? m.sumAdded : m.sumAdd}
@@ -220,19 +230,21 @@ export default function ImportForm() {
               )}
 
               {phase === "checked" && (
-                <div className="flex flex-col gap-2 sm:flex-row">
+                <BottomActionBar className="mt-0">
                   <Button
                     type="button"
+                    size="lg"
+                    className="flex-1 desk:flex-none"
                     disabled={!canLoad || pending}
                     pending={pending && action === "load"}
                     onClick={() => send("load")}
                   >
                     {pending && action === "load" ? m.loading : m.load(s!.add)}
                   </Button>
-                </div>
+                </BottomActionBar>
               )}
               {phase === "done" && (
-                <Button type="button" variant="secondary" onClick={() => reset()}>
+                <Button type="button" variant="secondary" size="lg" className="w-full desk:w-auto" onClick={() => reset()}>
                   {m.again}
                 </Button>
               )}
@@ -263,9 +275,9 @@ function SummaryTile({
 }) {
   const color = tone === "danger" ? "text-carnelian" : tone === "success" ? "text-malachite" : "text-ink";
   return (
-    <div className="rounded-card border border-line bg-marble px-4 py-3">
-      <dt className="text-xs font-medium text-ink-2">{label}</dt>
-      <dd className={`tnum mt-1 text-2xl font-medium ${color}`}>{value}</dd>
+    <div className="px-4 py-3">
+      <dt className="text-[13px] font-medium text-ink-2">{label}</dt>
+      <dd className={`tnum mt-1 text-[28px] font-semibold leading-9 ${color}`}>{value}</dd>
     </div>
   );
 }
@@ -290,7 +302,7 @@ function RowsTable({
   return (
     <div className="space-y-2">
       {phase === "done" ? (
-        rows.length > 0 && <h2 className="text-base font-semibold text-ink">{m.notLoadedTitle}</h2>
+        rows.length > 0 && <h2 className={sectionTitleClass}>{m.notLoadedTitle}</h2>
       ) : (
         hasProblems && (
           <SegmentedControl<"all" | "problems">
@@ -307,13 +319,13 @@ function RowsTable({
       )}
 
       {rows.length === 0 ? (
-        phase === "checked" && problemsOnly && <p className="text-sm text-ink-2">{m.noProblemRows}</p>
+        phase === "checked" && problemsOnly && <p className="rounded-card bg-marble px-4 py-4 text-[15px] text-ink-2">{m.noProblemRows}</p>
       ) : (
         <>
-          {/* Телефон — строки карточками; десктоп — таблица. */}
-          <ul className="divide-y divide-line rounded-card border border-line bg-marble md:hidden">
+          {/* До 1280px — список iOS; шире — таблица. */}
+          <ul className={`${LIST_BLOCK} xl:hidden`}>
             {shown.map((r) => (
-              <li key={r.row} className="px-4 py-3 text-sm">
+              <li key={r.row} className="relative px-4 py-3 text-[15px] hairline-b last:hairline-transparent">
                 <div className="flex items-center gap-2">
                   <span className="tnum font-mono text-xs text-ink-2">
                     {m.colRow} {r.row}
@@ -329,7 +341,7 @@ function RowsTable({
               </li>
             ))}
           </ul>
-          <div className="onyx-table-wrap hidden md:block">
+          <div className="onyx-table-wrap hidden xl:block">
             <table className="onyx-table">
               <thead>
                 <tr>
@@ -361,5 +373,13 @@ function RowsTable({
         </>
       )}
     </div>
+  );
+}
+
+function DownloadGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" width={22} height={22} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
+    </svg>
   );
 }
