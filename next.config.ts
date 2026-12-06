@@ -11,7 +11,17 @@ const nextConfig: NextConfig = {
   output: "standalone",
   // Sirlar va zaxira tarballari build artefaktiga (.next/standalone) tushmasin.
   outputFileTracingExcludes: {
-    "*": ["backups/**", "_to_delete/**", ".env*", "*.tar.gz", "*.tgz"],
+    "*": [
+      "backups/**",
+      "_to_delete/**",
+      ".env*",
+      "*.tar.gz",
+      "*.tgz",
+      // M1 — нативные проекты приложения (и их локальные сборки) серверу не нужны.
+      "android/**",
+      "ios/**",
+      "mobile/**",
+    ],
   },
   // ТЗ №20 J/K — sharp (превью текстуры, фото для ИИ) на Vercel: трассировка
   // не забирает нативную libvips (libvips-cpp.so), и модуль падает с
@@ -58,6 +68,13 @@ const nextConfig: NextConfig = {
       {
         source: "/showroom-3d",
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
+      // M1 — service worker (public/sw.js, рукописный: Turbopack-сборка без
+      // плагина webpack). Браузер всегда сверяет его с сервером — правка SW
+      // доходит до телефонов со следующим открытием, а не через сутки.
+      {
+        source: "/sw.js",
+        headers: [{ key: "Cache-Control", value: "no-cache, max-age=0, must-revalidate" }],
       },
     ];
   },

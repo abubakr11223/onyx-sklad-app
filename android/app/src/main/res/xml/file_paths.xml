@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- M1: снимок камерой из <input type="file" accept="image/*" capture> —
+     Capacitor (BridgeWebChromeClient) создаёт файл в
+     getExternalFilesDir(Pictures) и отдаёт камере через FileProvider. -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <external-files-path name="captured_images" path="Pictures/" />
+    <cache-path name="cache_images" path="." />
+</paths>

@@ -35,3 +35,13 @@ video/.auth.local.json
 video/.photo-store/
 video/captures/
 video/assets/stones/*.placeholder.jpg
+
+# M1 — приложение Android/iOS (docs/mobile-app.md): страницы для приложения
+# создаёт npm run cap:sync; ключи подписи и профили — никогда в git.
+mobile/www/
+*.jks
+*.keystore
+*.p12
+*.p8
+*.mobileprovision
+keystore.properties

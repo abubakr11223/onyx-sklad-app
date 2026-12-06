@@ -10,6 +10,8 @@ import FlashToaster from "@/components/FlashToaster";
 import TelegramBackButton from "@/components/TelegramBackButton";
 import OfflineBanner from "@/components/OfflineBanner";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
+import OfflineSubmitGuard from "@/components/OfflineSubmitGuard";
+import NativeAppBridge from "@/components/NativeAppBridge";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/session";
@@ -123,7 +125,10 @@ export default async function RootLayout({
       className={`${plexSans.variable} ${plexMono.variable}`}
       suppressHydrationWarning
     >
-      <body className="antialiased">
+      {/* data-onyx-uid — чей это HTML: service worker сохраняет страницу только
+          с этой меткой и показывает офлайн только тому же пользователю
+          (public/sw.js). "" — никто не вошёл. */}
+      <body className="antialiased" data-onyx-uid={user?.id ?? ""}>
         {/* Скрипт — вне клиентского LocaleProvider: React не рендерит <script>
             внутри клиентских компонентов при навигации. */}
         <script dangerouslySetInnerHTML={{ __html: NAV_STATE_SCRIPT }} />
@@ -163,8 +168,11 @@ export default async function RootLayout({
             strategy="afterInteractive"
           />
           <TelegramBackButton />
-          {/* §7/§8 — офлайн-загрузка оболочки (безопасный SW). */}
-          <ServiceWorkerRegister />
+          {/* M1 — офлайн-просмотр открытых страниц (public/sw.js), отказ
+              отправки форм без сети, поведение внутри приложения Android/iOS. */}
+          <ServiceWorkerRegister userId={user?.id ?? ""} />
+          <OfflineSubmitGuard />
+          <NativeAppBridge />
         </LocaleProvider>
       </body>
     </html>
