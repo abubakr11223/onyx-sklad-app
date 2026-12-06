@@ -20,7 +20,6 @@
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { submitBatchEdit, type BatchEditFormState } from "./edit-actions";
 import Button, { buttonClass } from "@/components/ui/Button";
-import Card from "@/components/ui/Card";
 import Field, { inputClass } from "@/components/ui/Field";
 import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
@@ -49,6 +48,7 @@ import {
 } from "@/lib/slab-sizes";
 import AreaHint from "./AreaHint";
 import { STICKY_CTA } from "./sticky-cta";
+import { FILE_INPUT, FormGroup, SUBGROUP, SWITCH, TOTAL_PILL } from "@/app/_components/ios-form";
 import { useLocale } from "@/lib/i18n/client";
 import priemka from "@/i18n/priemka";
 import common from "@/i18n/common";
@@ -700,8 +700,7 @@ export default function BatchEditForm(props: EditBatchProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
 
-  const photoInputClass =
-    "block w-full rounded-card border border-dashed border-line-strong bg-marble p-3 text-sm text-ink-2 file:mr-3 file:rounded-field file:border file:border-line-strong file:bg-marble file:px-3 file:py-2 file:text-sm file:font-medium file:text-ink hover:file:bg-stone-100";
+  const photoInputClass = FILE_INPUT;
 
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-6">
@@ -802,8 +801,7 @@ export default function BatchEditForm(props: EditBatchProps) {
           <input type="hidden" name="thicknessMm" value={vals.thicknessMm} />
         </>
       ) : (
-      <Card>
-        <h2 className="mb-3 text-base font-semibold text-ink">{m.slabSize}</h2>
+      <FormGroup title={m.slabSize}>
         <div className="grid grid-cols-3 gap-3">
           <Field
             id="lengthMm"
@@ -844,11 +842,10 @@ export default function BatchEditForm(props: EditBatchProps) {
             error={e.thicknessMm}
           />
         </div>
-      </Card>
+      </FormGroup>
       )}
 
-      <Card>
-        <h2 className="mb-3 text-base font-semibold text-ink">{m.quantity}</h2>
+      <FormGroup title={m.quantity}>
         {hasPatterns && (
           <p className="-mt-2 mb-3 text-sm text-ink-2">
             {m.sumEditHint}
@@ -903,10 +900,9 @@ export default function BatchEditForm(props: EditBatchProps) {
             />
           </>
         )}
-      </Card>
+      </FormGroup>
 
-      <Card>
-        <h2 className="mb-3 text-base font-semibold text-ink">{m.details}</h2>
+      <FormGroup title={m.details}>
         <div className="flex flex-col gap-3">
           <Field
             id="arrivedAt"
@@ -975,11 +971,10 @@ export default function BatchEditForm(props: EditBatchProps) {
             )}
           </div>
         </div>
-      </Card>
+      </FormGroup>
 
       {props.patterns.length > 0 && (
-        <Card>
-          <h2 className="mb-3 text-base font-semibold text-ink">{m.patternsSub}</h2>
+        <FormGroup title={m.patternsSub}>
           {e.patterns && (
             <p className="mb-3 text-sm font-medium text-carnelian">{e.patterns}</p>
           )}
@@ -1000,7 +995,8 @@ export default function BatchEditForm(props: EditBatchProps) {
               return (
                 <div
                   key={r.id}
-                  className="rounded-card border border-line bg-marble p-3"
+                  data-pattern-card=""
+                  className={i > 0 ? SUBGROUP : ""}
                 >
                   <input type="hidden" name="patId" value={r.id} />
                   <div className="mb-2 flex items-start justify-between gap-2">
@@ -1269,12 +1265,12 @@ export default function BatchEditForm(props: EditBatchProps) {
                         </p>
                       )}
                       {p?.photoId && (
-                        <label className="mt-1 flex min-h-11 items-center gap-2 text-sm text-ink">
+                        <label className="mt-1 flex min-h-11 flex-row-reverse items-center justify-between gap-3 text-[15px] text-ink">
                           <input
                             type="checkbox"
                             name={`patPhotoClear-${p.id}`}
                             value="1"
-                            className="h-5 w-5 accent-ink"
+                            className={SWITCH}
                           />
                           {m.removePatternPhoto}
                         </label>
@@ -1305,7 +1301,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                 return (
                   <div
                     key={r.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-card border border-dashed border-carnelian bg-carnelian-bg px-3 py-2"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-field bg-carnelian-bg px-3 py-2"
                   >
                     <input type="hidden" name="patRemove" value={r.id} />
                     <div className="min-w-0 text-sm text-ink">
@@ -1332,24 +1328,23 @@ export default function BatchEditForm(props: EditBatchProps) {
               })}
 
             {canAddRemove && (
-              <Button variant="secondary" size="sm" onClick={addPat} className="self-start">
+              <Button variant="ghost" onClick={addPat} className="-mx-4 justify-start rounded-none border-t border-line px-4">
                 {m.addPattern}
               </Button>
             )}
 
             {/* W7-A — живой итог: сколько всего плит и м² в партии. */}
             <p
-              className="tnum rounded-card border border-line bg-stone-100 px-3 py-2 text-sm font-semibold text-ink"
+              className={TOTAL_PILL}
               aria-live="polite"
             >
               {m.totalLine(patSum.slabs, formatArea2(patSum.area))}
             </p>
           </div>
-        </Card>
+        </FormGroup>
       )}
 
-      <Card>
-        <h2 className="mb-3 text-base font-semibold text-ink">{m.locations}</h2>
+      <FormGroup title={m.locations}>
         {e.locations && (
           <p className="mb-3 text-sm font-medium text-carnelian">{e.locations}</p>
         )}
@@ -1359,7 +1354,7 @@ export default function BatchEditForm(props: EditBatchProps) {
             return (
               <div
                 key={loc.key}
-                className="rounded-card border border-line p-3"
+                className={i > 0 ? SUBGROUP : ""}
               >
                 <div className="mb-2 flex items-center justify-between">
                   <span className="text-base font-semibold text-ink">
@@ -1486,23 +1481,23 @@ export default function BatchEditForm(props: EditBatchProps) {
         )}
         <Button
           type="button"
-          variant="secondary"
-          className="mt-3 w-full border-dashed"
+          variant="ghost"
+          className="-mx-4 mt-3 w-[calc(100%+2rem)] justify-start rounded-none border-t border-line px-4"
           onClick={() =>
             setLocRows((rows) => [...rows, emptyLocRow(nextLocKey.current++)])
           }
         >
           {m.addLocation}
         </Button>
-      </Card>
+      </FormGroup>
 
       {/* U2 — одна главная кнопка (lg), липкая на касании; «Отмена» —
           второстепенная, к списку принятых партий. */}
-      <div className={`${STICKY_CTA} flex items-center gap-2 desk:flex-row-reverse desk:justify-start`}>
-        <Button type="submit" size="lg" pending={pending} className="flex-1 desk:flex-none">
+      <div className={`${STICKY_CTA} flex-row-reverse`}>
+        <Button type="submit" size="lg" pending={pending} className="flex-1">
           {pending ? m.saving : c.save}
         </Button>
-        <a href="/priemka?list=1" className={buttonClass("secondary", "md", "desk:flex-none")}>
+        <a href="/priemka?list=1" className={buttonClass("secondary", "lg", "shrink-0")}>
           {c.cancel}
         </a>
       </div>

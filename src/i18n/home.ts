@@ -29,6 +29,18 @@ const ru = {
   colRemainder: "Остаток",
   colThreshold: "Порог",
   slabsUnit: "пл.",
+  // F2-C — «Сегодня» в виде p3.
+  newSale: "Новая продажа",
+  acceptBatch: "Принять партию",
+  sum: "Сумма",
+  debtsTotal: "Долги клиентов",
+  showAll: (n: number) => `Показать все · ${n}`,
+  until: (d: string) => `до ${d}`,
+  todayAt: (t: string) => `сегодня до ${t}`,
+  overdue: "просрочен",
+  showroom: "Шоу-рум",
+  threshold: (v: string) => `порог ${v}`,
+  allClear: "Остальное",
 };
 
 const uz: typeof ru = {
@@ -55,6 +67,17 @@ const uz: typeof ru = {
   colRemainder: "Qoldiq",
   colThreshold: "Chegara",
   slabsUnit: "plita",
+  newSale: "Yangi sotuv",
+  acceptBatch: "Partiyani qabul qilish",
+  sum: "Summa",
+  debtsTotal: "Mijozlar qarzi",
+  showAll: (n: number) => `Hammasini ko‘rsatish · ${n}`,
+  until: (d: string) => `${d} gacha`,
+  todayAt: (t: string) => `bugun ${t} gacha`,
+  overdue: "muddati o‘tgan",
+  showroom: "Shourum",
+  threshold: (v: string) => `chegara ${v}`,
+  allClear: "Boshqalar",
 };
 
 const home: Record<Locale, typeof ru> = { ru, uz };

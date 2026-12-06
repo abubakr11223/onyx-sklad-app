@@ -90,7 +90,7 @@ describe("W8-A — добавить / убрать узор в форме пра
     );
     expect(queryByText("+ Ещё узор")).toBeNull();
     for (const i of [0, 1, 2]) {
-      const card = container.querySelector(`#patDesc-${i}`)!.closest(".rounded-card") as HTMLElement;
+      const card = container.querySelector(`#patDesc-${i}`)!.closest("[data-pattern-card]") as HTMLElement;
       expect(within(card).queryByText("Убрать")).toBeNull();
     }
     // Причину «нельзя» склад тоже не видит — кнопки у него нет вовсе.
@@ -118,7 +118,7 @@ describe("W8-A — добавить / убрать узор в форме пра
     const { getAllByText, getByText } = render(<BatchEditForm {...props()} />);
     const buttons = getAllByText("Убрать", { selector: "button" });
     // 3 узора + 3 локации; кнопка 3-го узора погашена.
-    const patButtons = buttons.filter((b) => b.closest(".rounded-card")?.querySelector('input[name="patId"]'));
+    const patButtons = buttons.filter((b) => b.closest("[data-pattern-card]")?.querySelector('input[name="patId"]'));
     expect(patButtons).toHaveLength(3);
     expect((patButtons[2] as HTMLButtonElement).disabled).toBe(true);
     expect((patButtons[0] as HTMLButtonElement).disabled).toBe(false);
@@ -128,7 +128,7 @@ describe("W8-A — добавить / убрать узор в форме пра
   it("убрать узор: уходит вместе с локацией, patRemove в форме, «Вернуть» возвращает", () => {
     const { getAllByText, getByText, container, queryByText } = render(<BatchEditForm {...props()} />);
     const form = container.querySelector("form")!;
-    const p2card = container.querySelector("#patDesc-1")!.closest(".rounded-card") as HTMLElement;
+    const p2card = container.querySelector("#patDesc-1")!.closest("[data-pattern-card]") as HTMLElement;
     fireEvent.click(within(p2card).getByText("Убрать"));
 
     expect(values(form, "patId")).toEqual(["p1", "p3"]);
@@ -154,7 +154,7 @@ describe("W8-A — добавить / убрать узор в форме пра
         {...props({ patterns: [pattern("p1")], locations: [location("l1", "p1", "A", 10)] })}
       />,
     );
-    const card = container.querySelector("#patDesc-0")!.closest(".rounded-card") as HTMLElement;
+    const card = container.querySelector("#patDesc-0")!.closest("[data-pattern-card]") as HTMLElement;
     expect(within(card).queryByText("Убрать")).toBeNull();
   });
 
@@ -173,7 +173,7 @@ describe("W8-A — добавить / убрать узор в форме пра
     );
     fireEvent.click(getByText("+ Yana naqsh"));
     expect(getByText("yangi")).toBeTruthy();
-    const p1card = container.querySelector("#patDesc-0")!.closest(".rounded-card") as HTMLElement;
+    const p1card = container.querySelector("#patDesc-0")!.closest("[data-pattern-card]") as HTMLElement;
     fireEvent.click(within(p1card).getByText("Olib tashlash"));
     expect(getByText("Saqlanganda olib tashlanadi")).toBeTruthy();
     expect(getByText("Qaytarish")).toBeTruthy();

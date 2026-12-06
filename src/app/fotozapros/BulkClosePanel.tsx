@@ -40,19 +40,17 @@ export default function BulkClosePanel({
   if (pendingAll === 0) return null;
 
   return (
-    <details className="mb-6 rounded-card border border-warning/40 bg-warning/5 open:bg-warning/[0.07]">
-      <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center px-4 py-3 text-sm font-semibold text-ink marker:content-none [&::-webkit-details-marker]:hidden">
-        <span className="underline decoration-warning/50 underline-offset-2">
-          {m.bulkSummary}
-        </span>
-        <span className="ml-2 font-normal text-ink-2">
+    <details className="group mb-6 max-w-[760px] overflow-hidden rounded-card bg-marble">
+      <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-2 px-4 py-3 text-[17px] text-carnelian marker:content-none focus-visible:outline-none focus-visible:bg-ink/[0.06] desk:text-[15px] [&::-webkit-details-marker]:hidden">
+        <span>{m.bulkSummary}</span>
+        <span className="tnum text-[15px] text-ink-2">
           ({m.bulkOpen(pendingAll)}
           {pendingOlder > 0 ? m.bulkOlderCount(defaultDays, pendingOlder) : ""}
           )
         </span>
       </summary>
 
-      <div className="border-t border-warning/25 px-4 pb-4 pt-3">
+      <div className="border-t border-line px-4 pb-4 pt-3">
         <form action={bulkClosePhotoRequests} className="flex flex-col gap-3">
           <input
             type="hidden"
@@ -66,17 +64,17 @@ export default function BulkClosePanel({
           />
 
           <fieldset className="flex flex-col gap-2">
-            <legend className="text-sm font-semibold text-ink">
+            <legend className="mb-1 text-[15px] font-medium text-ink-2">
               {m.bulkWhat}
             </legend>
-            <label className="flex min-h-11 cursor-pointer items-start gap-2 rounded-field border border-line bg-paper px-3 py-2 text-sm">
+            <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-field bg-ink/[0.04] px-3 py-2.5 text-[15px] has-[:checked]:bg-honey/15">
               <input
                 type="radio"
                 name="scope"
                 value="older"
                 checked={scope === "older"}
                 onChange={() => setScope("older")}
-                className="mt-1"
+                className="mt-1 size-5 shrink-0 accent-honey"
               />
               <span>
                 <span className="font-semibold text-ink">
@@ -87,14 +85,14 @@ export default function BulkClosePanel({
                 </span>
               </span>
             </label>
-            <label className="flex min-h-11 cursor-pointer items-start gap-2 rounded-field border border-line bg-paper px-3 py-2 text-sm">
+            <label className="flex min-h-11 cursor-pointer items-start gap-3 rounded-field bg-ink/[0.04] px-3 py-2.5 text-[15px] has-[:checked]:bg-honey/15">
               <input
                 type="radio"
                 name="scope"
                 value="all"
                 checked={scope === "all"}
                 onChange={() => setScope("all")}
-                className="mt-1"
+                className="mt-1 size-5 shrink-0 accent-honey"
               />
               <span>
                 <span className="font-semibold text-ink">
@@ -107,7 +105,7 @@ export default function BulkClosePanel({
             </label>
           </fieldset>
 
-          <label className="flex min-h-11 cursor-pointer items-start gap-2 text-sm text-ink">
+          <label className="flex min-h-11 cursor-pointer items-start gap-3 text-[15px] text-ink">
             <input
               type="checkbox"
               name="ack"
@@ -115,7 +113,7 @@ export default function BulkClosePanel({
               required
               checked={ack}
               onChange={(e) => setAck(e.target.checked)}
-              className="mt-1"
+              className="mt-0.5 size-5 shrink-0 accent-honey"
             />
             <span>
               {m.bulkAck}
@@ -125,7 +123,8 @@ export default function BulkClosePanel({
           <SubmitButton
             variant="danger"
             disabled={!ack || closeCount === 0}
-            className="min-h-12 w-full font-semibold"
+            size="lg"
+            className="w-full"
           >
             {closeCount === 0
               ? scope === "older"
