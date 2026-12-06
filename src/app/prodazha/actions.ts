@@ -344,6 +344,19 @@ export async function submitSale(
     customer: customerName,
   });
   if (leadClosed) params.set("leadClosed", "1");
+  // F2-B — экран «Продажа оформлена»: крупная сумма, способ, долг. Только
+  // показ (как what/customer); данные продажи уже записаны выше.
+  const paidCents =
+    pay.payments !== null
+      ? pay.payments.reduce((s, r) => s + Math.round(r.amount * 100), 0)
+      : pay.paymentMethod === "CREDIT"
+        ? 0
+        : Math.round(pay.price * 100);
+  params.set("sum", String(pay.price));
+  params.set("cur", pay.currency);
+  params.set("pay", pay.paymentMethod);
+  const debtCents = Math.round(pay.price * 100) - paidCents;
+  if (debtCents > 0) params.set("debt", (debtCents / 100).toFixed(2));
   redirect(`/prodazha?${params.toString()}`);
 }
 

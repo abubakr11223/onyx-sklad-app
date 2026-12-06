@@ -64,9 +64,11 @@ describe("SaleForm — uz", () => {
         <SaleForm stoneTypes={SALE_STONES} />
       </LocaleProvider>,
     );
-    expect(screen.getByText("1. Tosh turi")).toBeTruthy();
+    // F2-B: iOS-флоу — шаги без номеров («Tosh turi», «Nima sotamiz»).
+    expect(screen.getAllByText("Tosh turi").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: /Оникс Белый/ }));
-    expect(screen.getByText("2. Nima sotamiz — Оникс Белый")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Nima sotamiz" })).toBeTruthy();
+    expect(screen.getByText("Оникс Белый")).toBeTruthy();
     expect(screen.getByText("Plitalar")).toBeTruthy();
   });
 
@@ -92,7 +94,7 @@ describe("SaleForm — uz", () => {
 
   it("без провайдера — русский (прежний вид)", () => {
     render(<SaleForm stoneTypes={SALE_STONES} />);
-    expect(screen.queryByText("1. Tosh turi")).toBeNull();
+    expect(screen.queryByText("Tosh turi")).toBeNull();
   });
 });
 

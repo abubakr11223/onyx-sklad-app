@@ -28,7 +28,11 @@ import NoAccess from "@/components/NoAccess";
 import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
 import CancelReservationButton from "./CancelReservationButton";
-import Card from "@/components/ui/Card";
+import PageHeader from "@/components/ui/PageHeader";
+import { ListRow, ListSection } from "@/components/ui/List";
+import SheetRow from "@/app/prodazha/_ui/SheetRow";
+import { BlockRow, FormRow, rowInputClass } from "@/app/prodazha/_ui/rows";
+import salesUi from "@/i18n/sales-ui";
 import SubmitButton from "@/components/ui/SubmitButton";
 import { cancelReservationAction, extendReservationAction } from "./actions";
 import ReserveForm, {
@@ -54,7 +58,6 @@ import {
 import Link from "next/link";
 import Tabs from "@/components/ui/Tabs";
 import { buttonClass } from "@/components/ui/Button";
-import { inputClass } from "@/components/ui/Field";
 import { endOfTomorrowTashkent } from "@/lib/reservation-reminders";
 import { formatLocation } from "@/lib/locations";
 import { getLocale } from "@/lib/i18n/server";
@@ -459,13 +462,11 @@ export default async function BronPage({
   const extended = firstParam(params.extended) === "1";
   const err = firstParam(params.err);
 
+  const ui = salesUi[locale];
+
   return (
-    <main className="max-w-3xl p-4 pb-12 md:p-6 xl:max-w-[1200px] xl:p-8">
-      <header className="mb-4">
-        <h1 className="text-display font-semibold text-ink">
-          {t.title}
-        </h1>
-      </header>
+    <main className="mx-auto w-full max-w-[760px] p-4 pb-12 md:p-6 xl:max-w-[1200px] xl:p-8">
+      <PageHeader title={t.title} />
 
       {ok && (
         <Alert variant="success" className="mb-4">
@@ -491,12 +492,13 @@ export default async function BronPage({
       {/* ТЗ №20 §8 — на широком экране (≥1280px) две колонки: слева форма
           «Новая бронь», справа «Активные брони» и «История». На телефоне и
           планшете порядок прежний: активные → новая → история. */}
-      <div className="xl:grid xl:grid-cols-[minmax(0,680px)_minmax(0,1fr)] xl:items-start xl:gap-x-6 xl:gap-y-8">
+      <div className="xl:grid xl:grid-cols-[minmax(0,680px)_minmax(0,1fr)] xl:grid-rows-[auto_1fr] xl:items-start xl:gap-x-8 xl:gap-y-2">
       {/* ── Faol bronlar (keyset page) ── */}
-      <section className="xl:col-start-2 xl:row-start-1">
-        <h2 className="sr-only">{t.activeTitle}</h2>
+      <section aria-labelledby="bron-active-title" className="mb-2 xl:col-start-2 xl:row-start-1">
+        <h2 id="bron-active-title" className="sr-only">{t.activeTitle}</h2>
         <Tabs
           label={t.activeTitle}
+          className="mb-4"
           items={[
             { href: "/bron", label: t.activeTitle, active: !expiring, count: activeTotal },
             {
@@ -508,16 +510,35 @@ export default async function BronPage({
           ]}
         />
         {afterCursor === "malformed" && (
-          <Alert variant="warning" className="mt-3">
+          <Alert variant="warning" className="mb-4">
             {t.staleLink}<Link href="/bron" className="text-honey-ink underline">{t.staleLinkCta}</Link>.
           </Alert>
         )}
-        {active.length === 0 && afterCursor !== "malformed" ? (
-          <p className="mt-3 text-ink-2">{expiring ? t.noExpiring : t.noActive}</p>
-        ) : active.length === 0 ? (
-          <p className="mt-3 text-ink-2">{t.noRowsOnPage}</p>
+        {active.length === 0 ? (
+          <ListSection as="div">
+            <ListRow
+              title={
+                <span className="text-ink-2">
+                  {afterCursor !== "malformed"
+                    ? expiring
+                      ? t.noExpiring
+                      : t.noActive
+                    : t.noRowsOnPage}
+                </span>
+              }
+            />
+          </ListSection>
         ) : (
-          <ul className="mt-3 space-y-3">
+          <ListSection
+            as="div"
+            footer={
+              activeHasMore && activeNextCursor
+                ? sl.capNotice(active.length, activeTotal, t.capWhatActive)
+                : !activeHasMore && activeTotal > active.length && afterCursor && afterCursor !== "malformed"
+                  ? t.shownOnPage(active.length, activeTotal)
+                  : undefined
+            }
+          >
             {active.map((r) => {
               const soonBadge =
                 r.expiresAt <= endOfToday
@@ -526,65 +547,72 @@ export default async function BronPage({
                     ? t.expiresTomorrow
                     : null;
               const picker = extendDatePicker(r, defaultDays);
+              const label = stoneLabel(r, locale);
               return (
-                <li key={r.id}>
-                  <Card>
-                    <div className="font-medium text-ink">{stoneLabel(r, locale)}</div>
-                    <div className="mt-1 text-sm text-ink-2">
-                      {t.clientLine} {r.customerName}
+                <SheetRow
+                  key={r.id}
+                  anchorId={`res-${r.id}`}
+                  title={<span className="font-medium">{label}</span>}
+                  subtitle={
+                    <>
+                      {r.customerName}
                       {r.customerContact && <> · {r.customerContact}</>}
-                    </div>
-                    <div className="text-sm text-ink-2">
-                      {t.managerLine} {r.manager.name}
-                    </div>
-                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm">
-                      <span className="tnum text-ink-2">
+                      <span className="block tnum text-[13px]">
                         {t.until(formatTashkentDateTime(r.expiresAt))}
                       </span>
-                      {soonBadge && <Badge variant="warning">{soonBadge}</Badge>}
-                    </div>
-                    {/* Продление — как «Продлить срок» у образцов: день по
-                        умолчанию = текущий срок + срок брони из настроек. */}
-                    {picker && (
-                      <form
-                        action={extendReservationAction}
-                        className="mt-3 flex items-end gap-2 border-t border-line pt-3"
-                      >
-                        <input type="hidden" name="reservationId" value={r.id} />
-                        <label className="min-w-0 flex-1 text-xs font-medium text-ink-2 sm:flex-none">
-                          {t.extendTo}
+                    </>
+                  }
+                  after={soonBadge ? <Badge variant="warning">{soonBadge}</Badge> : undefined}
+                  sheetTitle={label}
+                >
+                  <ListSection as="div">
+                    <ListRow header={c.client} title={r.customerName} subtitle={r.customerContact ?? undefined} />
+                    <ListRow header={ui.manager} title={r.manager.name} />
+                    <ListRow
+                      header={ui.dueDate}
+                      title={<span className="tnum">{t.until(formatTashkentDateTime(r.expiresAt))}</span>}
+                      after={soonBadge ? <Badge variant="warning">{soonBadge}</Badge> : undefined}
+                    />
+                  </ListSection>
+                  {/* Продление — как «Продлить срок» у образцов: день по
+                      умолчанию = текущий срок + срок брони из настроек. */}
+                  {picker && (
+                    <form action={extendReservationAction}>
+                      <input type="hidden" name="reservationId" value={r.id} />
+                      <ListSection as="div" title={ui.extendTitle}>
+                        <FormRow label={t.extendTo} htmlFor={`ext-${r.id}`}>
                           <input
+                            id={`ext-${r.id}`}
                             type="date"
                             name="newDate"
                             required
                             min={picker.min}
                             max={picker.max}
                             defaultValue={picker.defaultValue}
-                            className={inputClass + " mt-1"}
+                            className={rowInputClass}
                           />
-                        </label>
-                        <SubmitButton size="md" variant="secondary">
-                          {t.extendBtn}
-                        </SubmitButton>
-                      </form>
-                    )}
-                    {/* Снятие брони — модал-подтверждение (client + toast). */}
-                    <CancelReservationButton
-                      reservationId={r.id}
-                      label={stoneLabel(r, locale)}
-                      action={cancelReservationAction}
-                    />
-                  </Card>
-                </li>
+                        </FormRow>
+                        <BlockRow>
+                          <SubmitButton size="md" variant="secondary" className="w-full">
+                            {t.extendBtn}
+                          </SubmitButton>
+                        </BlockRow>
+                      </ListSection>
+                    </form>
+                  )}
+                  {/* Снятие брони — второй шаг подтверждения в листе. */}
+                  <CancelReservationButton
+                    reservationId={r.id}
+                    label={label}
+                    action={cancelReservationAction}
+                  />
+                </SheetRow>
               );
             })}
-          </ul>
+          </ListSection>
         )}
         {activeHasMore && activeNextCursor && (
-          <div className="mt-3">
-            <p className="mb-2 text-sm text-ink-2">
-              {sl.capNotice(active.length, activeTotal, t.capWhatActive)}
-            </p>
+          <div className="mb-6 flex justify-center">
             <Link
               href={`/bron?${expiring ? "expiring=1&" : ""}after=${encodeURIComponent(activeNextCursor)}`}
               className={buttonClass("secondary", "md")}
@@ -593,21 +621,13 @@ export default async function BronPage({
             </Link>
           </div>
         )}
-        {!activeHasMore &&
-          activeTotal > active.length &&
-          afterCursor &&
-          afterCursor !== "malformed" && (
-            <p className="mt-2 text-sm text-ink-2">
-              {t.shownOnPage(active.length, activeTotal)}
-            </p>
-          )}
       </section>
 
       {/* ── Yangi bron ── */}
-      <section className="mt-8 rounded-card border border-line bg-marble p-4 xl:col-start-1 xl:row-span-2 xl:row-start-1 xl:mt-0 xl:p-5">
-        <h2 className="mb-3 text-base font-semibold text-ink">{t.newTitle}</h2>
+      <section aria-labelledby="bron-new-title" className="mb-2 xl:col-start-1 xl:row-span-2 xl:row-start-1">
+        <h2 id="bron-new-title" className="sr-only">{t.newTitle}</h2>
         {catalogTruncated && (
-          <Alert variant="warning" title={t.catalogLimited} className="mb-3">
+          <Alert variant="warning" title={t.catalogLimited} className="mb-4">
             <p>
               {sl.capNotice(typesCap.shown, stoneTypesTotal, t.capWhatTypes)}
             </p>
@@ -622,19 +642,25 @@ export default async function BronPage({
       </section>
 
       {/* ── Tarix ── */}
-      <section className="mt-8 xl:col-start-2 xl:row-start-2 xl:mt-0">
-        <h2 className="text-base font-semibold text-ink">{t.historyTitle}</h2>
+      <ListSection
+        title={t.historyTitle}
+        id="bron-history"
+        className="mt-6 xl:col-start-2 xl:row-start-2 xl:mt-0"
+      >
         {history.length === 0 ? (
-          <p className="mt-3 text-ink-2">{t.noHistory}</p>
+          <ListRow title={<span className="text-ink-2">{t.noHistory}</span>} />
         ) : (
-          <ul className="mt-3 space-y-2">
-            {history.map((r) => (
-              <li
-                key={r.id}
-                className="rounded-card border border-line bg-marble p-3 text-sm text-ink"
-              >
-                <span className="font-medium text-ink">{stoneLabel(r, locale)}</span> ·
-                {" "}{t.historyClient} {r.customerName} · {t.historyManager} {r.manager.name} ·{" "}
+          history.map((r) => (
+            <ListRow
+              key={r.id}
+              title={stoneLabel(r, locale)}
+              subtitle={
+                <>
+                  {t.historyClient} {r.customerName} · {t.historyManager} {r.manager.name}
+                  {r.resolvedAt && <> · <span className="tnum">{formatTashkentDate(r.resolvedAt)}</span></>}
+                </>
+              }
+              after={
                 <Badge
                   variant={
                     r.status === "COMPLETED"
@@ -646,12 +672,11 @@ export default async function BronPage({
                 >
                   {t.historyStatus[r.status] ?? r.status}
                 </Badge>
-                {r.resolvedAt && <> {formatTashkentDate(r.resolvedAt)}</>}
-              </li>
-            ))}
-          </ul>
+              }
+            />
+          ))
         )}
-      </section>
+      </ListSection>
       </div>
     </main>
   );

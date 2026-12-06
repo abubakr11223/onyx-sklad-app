@@ -24,7 +24,25 @@ import Badge from "@/components/ui/Badge";
 import Tabs from "@/components/ui/Tabs";
 import Button, { buttonClass } from "@/components/ui/Button";
 import SubmitButton from "@/components/ui/SubmitButton";
-import { inputClass } from "@/components/ui/Field";
+import PageHeader from "@/components/ui/PageHeader";
+import BottomActionBar from "@/components/ui/BottomActionBar";
+import { ListRow, ListSection, RowIcon } from "@/components/ui/List";
+import {
+  BigAmount,
+  BlockRow,
+  Cell,
+  FilterDisclosure,
+  FormRow,
+  RowSelect,
+  SearchIconSlot,
+  rowInputClass,
+  rowSelectClass,
+  searchInputClass,
+} from "./_ui/rows";
+import { CheckIcon, ClockIcon, TruckIcon } from "./_ui/icons";
+import { numberLocale } from "@/lib/i18n/locale";
+import { currencyLabel } from "@/lib/validators/sale-payment";
+import salesUi from "@/i18n/sales-ui";
 import SaleForm, { type SaleFormInitialPick } from "./SaleForm";
 import { confirmReturnAction, returnSaleAction } from "./actions";
 import ReturnSaleForm from "./ReturnSaleForm";
@@ -94,30 +112,30 @@ export default async function ProdazhaPage({
   const retErr = first(sp.retErr);
   const actorId = await currentActorId();
 
+  const ui = salesUi[locale];
+
+  // F2-B — iOS: большой заголовок (PageHeader) + сегменты «Продажа | История».
   const top = (
     <>
-      <header className="mb-3">
-        <h1 className="text-display font-semibold text-ink">{t.title}</h1>
-      </header>
-      {/* U2-C — «Продажа» | «История»; образец выдаётся в «Образцах». */}
-      <div className="mb-4 flex flex-wrap items-end justify-between gap-x-6 border-b border-line">
-        <Tabs
-          underline={false}
-          label={c.tabs}
-          items={[
-            { href: "/prodazha", label: t.tabSell, active: view === "sell" },
-            { href: "/prodazha?view=history", label: t.tabHistory, active: view === "history" },
-          ]}
-        />
-        {view === "sell" && (
-          <Link
-            href="/obraztsy/vydat"
-            className="flex min-h-11 items-center text-sm font-medium text-honey-ink hover:underline desk:min-h-10"
-          >
-            {t.issueSampleLink}
-          </Link>
-        )}
-      </div>
+      <PageHeader
+        title={t.title}
+        actions={
+          view === "sell" ? (
+            <Link href="/obraztsy/vydat" className={buttonClass("secondary", "md")}>
+              {t.issueSampleLink}
+            </Link>
+          ) : undefined
+        }
+      />
+      <Tabs
+        underline={false}
+        label={c.tabs}
+        className="mb-5"
+        items={[
+          { href: "/prodazha", label: t.tabSell, active: view === "sell" },
+          { href: "/prodazha?view=history", label: t.tabHistory, active: view === "history" },
+        ]}
+      />
     </>
   );
 
@@ -142,6 +160,13 @@ export default async function ProdazhaPage({
           })
         : { rows: [], hasMore: false, nextCursor: null as string | null };
     const recentSales = salesPage.rows;
+    const fFrom = first(sp.from) ?? "";
+    const fTo = first(sp.to) ?? "";
+    const fQ = first(sp.q) ?? "";
+    const fRet = first(sp.returned) ?? "";
+    const filterCount = [fFrom, fTo, fRet].filter(Boolean).length;
+    const anyFilter = filterCount > 0 || fQ !== "";
+
     const canSeeSalePrice = caps.canSeePrices;
     // Q1 — сумма ВСЕГО отфильтрованного списка (не страницы), валюты раздельно.
     const totalLine =
@@ -150,7 +175,7 @@ export default async function ProdazhaPage({
         : null;
 
     return (
-      <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
+      <main className="mx-auto w-full max-w-[760px] p-4 pb-12 md:p-6 xl:max-w-[1200px] xl:p-8">
         {top}
         {retOk && (
           <Alert variant="success" title={t.retTitle} className="mb-4">
@@ -166,83 +191,73 @@ export default async function ProdazhaPage({
         {/* W8-B — архив продаж: фильтр + keyset (TZ §5.4 «история: что, когда, кому»). */}
         <section id="sales" className="scroll-mt-4">
           <h2 className="sr-only">{t.historyTitle}</h2>
-          {!caps.canSeeHistory && (
-            <p className="mb-2 text-sm text-ink-2">{t.onlyYours}</p>
-          )}
 
-          <form
-            method="get"
-            action="/prodazha"
-            className="space-y-3 rounded-card border border-line bg-marble p-3"
-          >
+          {/* F2-B — поиск iOS сверху, даты и возвраты — в свёрнутых «Фильтрах». */}
+          <form method="get" action="/prodazha" role="search">
             <input type="hidden" name="view" value="history" />
-            <div className="grid grid-cols-2 gap-2">
-              <label className="block text-sm text-ink-2">
-                {t.fromDate}
-                <input
-                  type="date"
-                  name="from"
-                  defaultValue={first(sp.from) ?? ""}
-                  className={inputClass + " mt-1"}
-                />
-              </label>
-              <label className="block text-sm text-ink-2">
-                {t.toDate}
-                <input
-                  type="date"
-                  name="to"
-                  defaultValue={first(sp.to) ?? ""}
-                  className={inputClass + " mt-1"}
-                />
-              </label>
+            <div className="relative mb-2">
+              <SearchIconSlot />
+              <input
+                type="search"
+                name="q"
+                defaultValue={fQ}
+                autoComplete="off"
+                aria-label={c.client}
+                placeholder={ui.searchClientPh}
+                className={searchInputClass}
+              />
             </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <label className="block text-sm text-ink-2">
-                {c.client}
-                <input
-                  type="search"
-                  name="q"
-                  defaultValue={first(sp.q) ?? ""}
-                  autoComplete="off"
-                  className={inputClass + " mt-1"}
-                />
-              </label>
-              <label className="block text-sm text-ink-2">
-                {t.returnFilter}
-                <select
-                  name="returned"
-                  defaultValue={first(sp.returned) ?? ""}
-                  className={inputClass + " mt-1"}
-                >
-                  <option value="">{c.all}</option>
-                  <option value="no">{t.noReturn}</option>
-                  <option value="yes">{t.onlyReturns}</option>
-                </select>
-              </label>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button type="submit" variant="secondary" size="md">
-                {c.show}
-              </Button>
-              <Link href="/prodazha?view=history" className={buttonClass("ghost", "sm")}>
-                {c.reset}
-              </Link>
-            </div>
+            <FilterDisclosure title={ui.filters} open={filterCount > 0} count={filterCount}>
+              <FormRow label={t.fromDate} htmlFor="h-from">
+                <input id="h-from" type="date" name="from" defaultValue={fFrom} className={rowInputClass} />
+              </FormRow>
+              <FormRow label={t.toDate} htmlFor="h-to">
+                <input id="h-to" type="date" name="to" defaultValue={fTo} className={rowInputClass} />
+              </FormRow>
+              <FormRow label={t.returnFilter} htmlFor="h-returned">
+                <RowSelect>
+                  <select id="h-returned" name="returned" defaultValue={fRet} className={rowSelectClass}>
+                    <option value="">{c.all}</option>
+                    <option value="no">{t.noReturn}</option>
+                    <option value="yes">{t.onlyReturns}</option>
+                  </select>
+                </RowSelect>
+              </FormRow>
+              <BlockRow className="flex gap-2">
+                <Button type="submit" variant="primary" size="md" className="flex-1">
+                  {c.show}
+                </Button>
+                <Link href="/prodazha?view=history" className={buttonClass("ghost", "md")}>
+                  {c.reset}
+                </Link>
+              </BlockRow>
+            </FilterDisclosure>
           </form>
 
-          {totalLine && (
-            <p className="mt-3 text-sm text-ink-2">
-              {t.historyTotal}{" "}
-              <span className="tnum font-semibold text-ink">{totalLine}</span>
-            </p>
+          {(totalLine || anyFilter || !caps.canSeeHistory) && (
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-x-4 px-4 text-[15px] text-ink-2">
+              <span>
+                {!caps.canSeeHistory && <>{t.onlyYours} </>}
+                {totalLine && (
+                  <>
+                    {t.historyTotal} <span className="tnum font-semibold text-ink">{totalLine}</span>
+                  </>
+                )}
+              </span>
+              {anyFilter && (
+                <Link href="/prodazha?view=history" className="flex min-h-11 items-center font-medium text-honey-ink desk:min-h-9">
+                  {c.reset}
+                </Link>
+              )}
+            </div>
           )}
 
           {recentSales.length === 0 ? (
-            <p className="mt-3 text-ink-2">
-              {t.noSales}
-            </p>
+            <ListSection as="div">
+              <ListRow title={<span className="text-ink-2">{t.noSales}</span>} />
+            </ListSection>
           ) : (
-            <ul className="mt-3 space-y-2">
+            <ListSection as="div" className="mb-4">
               {recentSales.map((s) => {
                 let title = t.saleFallback;
                 let qty: string | null = null;
@@ -312,53 +327,44 @@ export default async function ProdazhaPage({
                           }
                         : null,
                     );
+                const shipVariant =
+                  shipStatus === "DONE"
+                    ? ("success" as const)
+                    : shipStatus === "CANCELLED"
+                      ? ("neutral" as const)
+                      : ("warning" as const);
                 return (
-                  <li
-                    key={s.id}
-                    className={`rounded-card border p-3 text-sm ${
-                      returned
-                        ? "border-carnelian-line bg-carnelian-bg"
-                        : "border-line bg-marble"
-                    }`}
-                  >
-                    <div className="font-semibold text-ink">
-                      {title}
-                      {qty && (
-                        <span className="font-normal text-ink-2"> · {qty}</span>
-                      )}
-                      {returned && (
-                        <Badge variant="danger" className="ml-2 align-middle">
-                          {t.returnedBadge}
-                        </Badge>
-                      )}
-                      {shipStatus && (
-                        <Badge
-                          variant={
-                            shipStatus === "DONE"
-                              ? "success"
-                              : shipStatus === "PARTIAL"
-                                ? "warning"
-                                : shipStatus === "CANCELLED"
-                                  ? "neutral"
-                                  : "warning"
-                          }
-                          className="ml-2 align-middle"
-                        >
-                          {shipmentStatusLabel(shipStatus, locale)}
-                        </Badge>
+                  <Cell key={s.id} className={returned ? "bg-carnelian-bg/60" : ""}>
+                    {/* F2-B — строка истории iOS: что · сумма справа, ниже клиент и мета. */}
+                    <div className="flex items-start justify-between gap-3">
+                      <p className="min-w-0 text-[17px] font-semibold leading-snug text-ink desk:text-[15px]">
+                        {title}
+                        {qty && <span className="font-normal text-ink-2"> · {qty}</span>}
+                      </p>
+                      {priceStr !== null && (
+                        <p className={"tnum shrink-0 text-[17px] font-semibold desk:text-[15px] " + (returned ? "text-ink-3 line-through" : "text-ink")}>
+                          {priceStr}
+                        </p>
                       )}
                     </div>
-                    <div className="text-ink-2">
-                      {t.clientLine} {s.customerName}
-                      {s.customerContact && <> ({s.customerContact})</>}
-                    </div>
-                    <div className="text-ink-2">
+                    <p className="text-[15px] leading-snug text-ink">
+                      {s.customerName}
+                      {s.customerContact && <span className="text-ink-2"> · {s.customerContact}</span>}
+                    </p>
+                    <p className="text-[13px] text-ink-2">
                       {s.manager.name} · {formatTashkentDateTime(s.soldAt)}
-                      {priceStr !== null && <> · {priceStr}</>}
-                    </div>
+                    </p>
+                    {(returned || shipStatus) && (
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {returned && <Badge variant="danger">{t.returnedBadge}</Badge>}
+                        {shipStatus && (
+                          <Badge variant={shipVariant}>{shipmentStatusLabel(shipStatus, locale)}</Badge>
+                        )}
+                      </div>
+                    )}
                     {/* ТЗ №20 B — «план 05.11, 10:00 · выдано 05.11, 10:40». */}
                     {s.shipment && (s.shipment.plannedAt || s.shipment.deliveryMode) && (
-                      <div className="text-ink-2">
+                      <p className="mt-1 text-[13px] text-ink-2">
                         {t.plan}{" "}
                         {formatShipmentPlan({
                           plannedAt: s.shipment.plannedAt ?? null,
@@ -368,22 +374,20 @@ export default async function ProdazhaPage({
                         {s.shipment.completedAt && (
                           <> · {t.issued} {formatTashkentDateTime(s.shipment.completedAt)}</>
                         )}
-                      </div>
+                      </p>
                     )}
                     {returned && s.returnedAt && (
-                      <div className="mt-1 text-carnelian/80">
-                        {t.returnDone}{" "}
-                        {formatTashkentDateTime(s.returnedAt)}
-                      </div>
+                      <p className="mt-1 text-[13px] text-carnelian">
+                        {t.returnDone} {formatTashkentDateTime(s.returnedAt)}
+                      </p>
                     )}
-
                     {partialLabel && (
-                      <div className="mt-1 font-medium text-amber">{partialLabel}</div>
+                      <p className="mt-1 text-[13px] font-medium text-amber">{partialLabel}</p>
                     )}
                     {pendingText && (
-                      <div className="text-ink-2">
+                      <p className="text-[13px] text-ink-2">
                         {t.pendingAccept} {pendingText}
-                      </div>
+                      </p>
                     )}
 
                     {returnable && isVolume && (
@@ -415,9 +419,9 @@ export default async function ProdazhaPage({
                     )}
 
                     {returnable && !isVolume && (
-                      <form action={returnSaleAction} className="mt-2">
+                      <form action={returnSaleAction} className="mt-1">
                         <input type="hidden" name="saleRecordId" value={s.id} />
-                        <SubmitButton variant="ghost" size="md">
+                        <SubmitButton variant="ghost" size="md" className="-ms-3">
                           {t.returnBtn}
                         </SubmitButton>
                       </form>
@@ -440,14 +444,14 @@ export default async function ProdazhaPage({
                         </SubmitButton>
                       </form>
                     )}
-                  </li>
+                  </Cell>
                 );
               })}
-            </ul>
+            </ListSection>
           )}
 
           {salesPage.nextCursor && (
-            <div className="mt-4">
+            <div className="flex justify-center">
               <Link
                 href={(() => {
                   const p = new URLSearchParams();
@@ -463,7 +467,7 @@ export default async function ProdazhaPage({
                   p.set("view", "history");
                   return `/prodazha?${p.toString()}`;
                 })()}
-                className={buttonClass("secondary", "sm")}
+                className={buttonClass("secondary", "md")}
               >
                 {c.showMore}
               </Link>
@@ -580,17 +584,100 @@ export default async function ProdazhaPage({
     }
   }
 
+  // F2-B — экран «Продажа оформлена» (p3 success): галочка, крупная сумма,
+  // способ оплаты и клиент, куда дальше. Параметры sum/cur/pay/debt — только
+  // показ (их ставит submitSale вместе с what/customer).
+  if (ok && what) {
+    const sumNum = Number(first(sp.sum) ?? "");
+    const cur = first(sp.cur);
+    const curOk = cur === "UZS" || cur === "USD";
+    const payRaw = first(sp.pay) ?? "";
+    const debtNum = Number(first(sp.debt) ?? "");
+    const moneyFmt = new Intl.NumberFormat(numberLocale(locale), { maximumFractionDigits: 2 });
+    const money = (n: number) => `${moneyFmt.format(n)}${curOk ? ` ${currencyLabel(cur, locale)}` : ""}`;
+    const showMoney = caps.canSeePrices && Number.isFinite(sumNum) && sumNum > 0;
+    const payLabel =
+      payRaw in sl.payMethod ? sl.payMethod[payRaw as keyof typeof sl.payMethod] : null;
+    const hasDebt = showMoney && Number.isFinite(debtNum) && debtNum > 0;
+    return (
+      <main className="mx-auto w-full max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
+        <HistoryHashRedirect />
+        <section aria-labelledby="sale-ok-title" className="pt-6 text-center">
+          <span
+            aria-hidden="true"
+            className="mx-auto mb-4 grid size-16 place-items-center rounded-full bg-malachite text-marble"
+          >
+            <CheckIcon width={34} height={34} strokeWidth={2.5} />
+          </span>
+          <h1 id="sale-ok-title" className="mb-2 text-[22px] font-bold text-ink">
+            {t.okTitle}
+          </h1>
+          {showMoney ? (
+            <BigAmount
+              amount={money(sumNum)}
+              sub={[payLabel, customer].filter(Boolean).join(" · ") || undefined}
+            />
+          ) : (
+            customer && <p className="mb-6 text-[17px] text-ink-2">{customer}</p>
+          )}
+        </section>
+
+        {leadClosed && (
+          <Alert variant="success" className="mb-4">
+            {t.leadClosed}
+          </Alert>
+        )}
+
+        <ListSection title={ui.receipt}>
+          <ListRow title={what} />
+          {customer && <ListRow header={c.client} title={customer} />}
+          {payLabel && <ListRow header={ui.successPayment} title={payLabel} />}
+          {hasDebt && (
+            <ListRow
+              header={ui.debtTitle}
+              title={<span className="tnum text-carnelian">{money(debtNum)}</span>}
+            />
+          )}
+        </ListSection>
+
+        <ListSection footer={ui.undoHint}>
+          {caps.canSeeShipments && (
+            <ListRow
+              href="/otgruzki"
+              media={
+                <RowIcon tone="ink">
+                  <TruckIcon />
+                </RowIcon>
+              }
+              title={ui.toShipments}
+              chevron
+            />
+          )}
+          <ListRow
+            href="/prodazha?view=history"
+            media={
+              <RowIcon tone="ink">
+                <ClockIcon />
+              </RowIcon>
+            }
+            title={ui.toHistory}
+            chevron
+          />
+        </ListSection>
+
+        <BottomActionBar>
+          <Link href="/prodazha" className={buttonClass("primary", "lg", "flex-1")}>
+            {ui.newSale}
+          </Link>
+        </BottomActionBar>
+      </main>
+    );
+  }
+
   return (
-    <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:max-w-[1168px] xl:p-8 xl:[&>*]:max-w-[760px]">
+    <main className="mx-auto w-full max-w-[760px] p-4 pb-12 md:p-6 xl:max-w-[1200px] xl:p-8 xl:[&>*]:max-w-[760px]">
       {top}
       <HistoryHashRedirect />
-
-      {ok && what && (
-        <Alert variant="success" title={t.okTitle} className="mb-4">
-          {what}
-          {customer && <> · {customer}</>}
-        </Alert>
-      )}
 
       {preselectBanner && (
         <Alert
