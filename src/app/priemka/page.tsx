@@ -15,6 +15,7 @@ import Link from "next/link";
 import { buttonClass } from "@/components/ui/Button";
 import { ChevronDownIcon } from "@/components/ui/Icons";
 import { formatArea2, thicknessToNumber } from "@/lib/dimensions";
+import { slabSizesFromJson } from "@/lib/slab-sizes";
 import { qrPrintHref } from "@/lib/qr";
 import { getLocale } from "@/lib/i18n/server";
 import priemka from "@/i18n/priemka";
@@ -97,6 +98,8 @@ export default async function PriemkaPage({
             thicknessMm: true,
             lengthMm: true,
             widthMm: true,
+            // W11-A — размеры плит узора, если разные.
+            slabSizes: true,
             slabsCount: true,
             areaM2: true,
           },
@@ -169,6 +172,7 @@ export default async function PriemkaPage({
       thicknessMm: thicknessToNumber(p.thicknessMm),
       lengthMm: p.lengthMm,
       widthMm: p.widthMm,
+      slabSizes: slabSizesFromJson(p.slabSizes),
       slabsCount: p.slabsCount,
       areaM2: Number(p.areaM2),
     })),

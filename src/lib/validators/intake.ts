@@ -14,6 +14,13 @@ import {
 } from "@/lib/dimensions";
 import type { Locale } from "@/lib/i18n/locale";
 import priemka from "@/i18n/priemka";
+import {
+  MAX_SLAB_SIZE_ROWS,
+  normalizeSlabSizes,
+  slabSizesAreaM2,
+  type SlabSize,
+  type SlabSizeRaw,
+} from "@/lib/slab-sizes";
 
 export interface IntakeLocationInput {
   block: string;
@@ -48,6 +55,12 @@ export interface IntakePatternInput {
    * считаются из размера.
    */
   areaManual?: boolean;
+  /**
+   * W11-A — «Размер у каждой плиты свой»: по строке на плиту (сырые строки,
+   * см). Нет поля — один размер (lengthMm/widthMm) на все плиты, как было.
+   * Строк должно быть ровно столько, сколько плит.
+   */
+  slabSizes?: SlabSizeRaw[];
 }
 
 export interface IntakeInput {
@@ -112,6 +125,11 @@ export interface ValidIntakePattern {
   areaM2: number;
   /** ТЗ №22 — м² введены руками (не из размера). */
   areaManual: boolean;
+  /**
+   * W11-A — размеры плит, если они разные (иначе null). lengthMm/widthMm
+   * выше — размер первой плиты.
+   */
+  slabSizes?: SlabSize[] | null;
 }
 
 export interface ValidIntake {
@@ -418,18 +436,54 @@ export function validateIntake(input: IntakeInput, locale: Locale = "ru"): Intak
         errors[`pattern-${i}-thickness`] =
           v.thicknessFormat;
       }
-      const pLen = parsePositiveInt(p.lengthMm ?? "");
-      if (pLen === null || pLen === undefined) {
-        errors[`pattern-${i}-length`] = v.patLength;
-      }
-      const pWid = parsePositiveInt(p.widthMm ?? "");
-      if (pWid === null || pWid === undefined) {
-        errors[`pattern-${i}-width`] = v.patWidth;
+      // W11-A — «Размер у каждой плиты свой»: строка на плиту, каждая
+      // обязательна (как размер узора); строк — сколько плит. Размер узора
+      // (lengthMm/widthMm) = первая плита. Иначе — один размер, как было.
+      let pLen: number | null | undefined;
+      let pWid: number | null | undefined;
+      let sizes: SlabSize[] | null = null;
+      if (p.slabSizes !== undefined) {
+        const rows = p.slabSizes;
+        const parsed: SlabSize[] = [];
+        rows.slice(0, MAX_SLAB_SIZE_ROWS).forEach((r, j) => {
+          const l = parsePositiveInt(r.lengthMm ?? "");
+          const w = parsePositiveInt(r.widthMm ?? "");
+          if (typeof l !== "number") errors[`pattern-${i}-size-${j}-length`] = v.patLength;
+          if (typeof w !== "number") errors[`pattern-${i}-size-${j}-width`] = v.patWidth;
+          if (typeof l === "number" && typeof w === "number") {
+            parsed.push({ lengthMm: l, widthMm: w });
+          }
+        });
+        let countOk = true;
+        if (rows.length > MAX_SLAB_SIZE_ROWS || (typeof slabs === "number" && slabs > MAX_SLAB_SIZE_ROWS)) {
+          errors[`pattern-${i}-sizes`] = v.slabSizesMax(MAX_SLAB_SIZE_ROWS);
+          countOk = false;
+        } else if (rows.length === 0 || (typeof slabs === "number" && rows.length !== slabs)) {
+          errors[`pattern-${i}-sizes`] = v.patSizesCount(typeof slabs === "number" ? slabs : 0);
+          countOk = false;
+        }
+        if (countOk && parsed.length === rows.length && parsed.length > 0) {
+          sizes = parsed;
+          pLen = parsed[0].lengthMm;
+          pWid = parsed[0].widthMm;
+        }
+      } else {
+        pLen = parsePositiveInt(p.lengthMm ?? "");
+        if (pLen === null || pLen === undefined) {
+          errors[`pattern-${i}-length`] = v.patLength;
+        }
+        pWid = parsePositiveInt(p.widthMm ?? "");
+        if (pWid === null || pWid === undefined) {
+          errors[`pattern-${i}-width`] = v.patWidth;
+        }
       }
       // ТЗ №22 B1/B2 — м² необязательны: пусто или «авто» → плит × L × W.
+      // W11-A — у плит со своими размерами — сумма площадей плит.
       const auto =
         typeof slabs === "number" && typeof pLen === "number" && typeof pWid === "number"
-          ? computeAreaM2(pLen, pWid, slabs)
+          ? sizes !== null
+            ? slabSizesAreaM2(sizes)
+            : computeAreaM2(pLen, pWid, slabs)
           : null;
       const rawArea = (p.areaM2 ?? "").trim();
       const useAuto = rawArea === "" || p.areaManual === false;
@@ -464,6 +518,8 @@ export function validateIntake(input: IntakeInput, locale: Locale = "ru"): Intak
           slabs,
           areaM2: area,
           areaManual: !useAuto,
+          // W11-A — только когда размеры разные (иначе поля нет: один размер).
+          ...(normalizeSlabSizes(sizes) ? { slabSizes: normalizeSlabSizes(sizes) } : {}),
         });
       }
     });

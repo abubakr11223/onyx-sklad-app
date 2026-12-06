@@ -9,7 +9,7 @@
 
 import type { Locale } from "@/lib/i18n/locale";
 import priemka from "@/i18n/priemka";
-import type { Prisma, PrismaClient } from "@prisma/client";
+import { Prisma, type PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
 import { lockBatchForUpdate } from "@/lib/batch-lock";
 import {
@@ -45,6 +45,15 @@ import {
 import { normalizeBlockLetter } from "@/lib/block-letter";
 import { formatLocation } from "@/lib/locations";
 import { homogeneousUnitAreaM2 } from "@/lib/sales";
+import {
+  MAX_SLAB_SIZE_ROWS,
+  normalizeSlabSizes,
+  patternAutoAreaM2,
+  sameSlabSizes,
+  slabSizesFromJson,
+  slabSizesText,
+  type SlabSize,
+} from "@/lib/slab-sizes";
 
 // ───────────────────────── errors ─────────────────────────
 
@@ -272,6 +281,11 @@ export type BatchEditInput = {
     areaM2: number;
     /** ТЗ №22 — м² узора ручные / авто. Нет — не меняем. */
     areaManual?: boolean;
+    /**
+     * W11-A — размеры плит (по одной на плиту), null — один размер на все,
+     * нет поля — не меняем. Длина массива = плит узора.
+     */
+    slabSizes?: SlabSize[] | null;
   }[];
   /**
    * ТЗ №14 §3 pattern photo (reuses Photo SAMPLE + batchPatternId).
@@ -302,6 +316,8 @@ export type BatchEditInput = {
     slabsCount: number;
     areaM2: number;
     areaManual?: boolean;
+    /** W11-A — размеры плит (как у patterns). */
+    slabSizes?: SlabSize[] | null;
     /** Фото узора: blob уже загружен (putPhotoBlob), строка Photo — в этой TX. */
     photo?: { storageKey: string; takenAt?: Date };
   }[];
@@ -519,6 +535,7 @@ export async function applyBatchEdit(
             thicknessMm: true,
             lengthMm: true,
             widthMm: true,
+            slabSizes: true,
             slabsCount: true,
             areaM2: true,
             areaManual: true,
@@ -664,6 +681,64 @@ export async function applyBatchEdit(
       }
     }
 
+    // ── W11-A — размеры плит узора: размер — как L×W (правит и склад), но
+    // строк ровно столько, сколько плит (у не-владельца плиты — прежние).
+    // Размер узора (lengthMm/widthMm) = первая плита; все одинаковые → null.
+    const oldSizesById = new Map(
+      batch.patterns.map((p) => [p.id, slabSizesFromJson(p.slabSizes)]),
+    );
+    const checkSizes = (
+      sizes: SlabSize[] | null | undefined,
+      slabs: number,
+      field: string,
+    ): void => {
+      if (!sizes) return;
+      const ok =
+        sizes.length === slabs &&
+        sizes.length <= MAX_SLAB_SIZE_ROWS &&
+        sizes.every(
+          (x) =>
+            Number.isSafeInteger(x.lengthMm) &&
+            x.lengthMm > 0 &&
+            x.lengthMm <= MAX_INT_FIELD &&
+            Number.isSafeInteger(x.widthMm) &&
+            x.widthMm > 0 &&
+            x.widthMm <= MAX_INT_FIELD,
+        );
+      if (!ok) {
+        throw new BatchEditError(
+          "INVALID_INPUT",
+          slabs > MAX_SLAB_SIZE_ROWS ? v.slabSizesMax(MAX_SLAB_SIZE_ROWS) : v.patSizesCount(slabs),
+          field,
+        );
+      }
+    };
+    const withSizes = <T extends { lengthMm: number | null; widthMm: number | null; slabSizes?: SlabSize[] | null }>(
+      p: T,
+    ): T => {
+      if (!p.slabSizes) return p;
+      return {
+        ...p,
+        lengthMm: p.slabSizes[0].lengthMm,
+        widthMm: p.slabSizes[0].widthMm,
+        slabSizes: normalizeSlabSizes(p.slabSizes),
+      };
+    };
+    input = {
+      ...input,
+      patterns: input.patterns.map((p, pi) => {
+        const old = patById.get(p.id);
+        if (!old) return p;
+        // Не владелец плиты не меняет (проверка ниже) — строк = прежние плиты.
+        const slabs = input.canEditQuantity ? p.slabsCount : old.slabsCount;
+        const sizes = p.slabSizes === undefined ? oldSizesById.get(p.id) : p.slabSizes;
+        checkSizes(sizes, slabs, `pat-${pi}-sizes`);
+        return withSizes(p);
+      }),
+    };
+    for (const np of newPats) checkSizes(np.slabSizes, np.slabsCount, "patterns");
+    const newPatsSized = newPats.map((np) => withSizes(np));
+
     // ТЗ №19 §D — у партии с узорами «Плиты / Площадь» ВЫЧИСЛЯЕМЫЕ: = Σ узоров
     // (новые значения узоров поверх текущих). Введённое в форме игнорируется.
     // Кто не может менять количество — оставляем текущий итог партии: узоры он
@@ -696,10 +771,18 @@ export async function applyBatchEdit(
         if (!old || old.areaManual !== false) return p;
         // Владелец сам выбрал «Вручную/Авто» (форма уже посчитала авто).
         if (input.canEditQuantity && p.areaManual !== undefined) return p;
-        const sizeChanged = p.lengthMm !== old.lengthMm || p.widthMm !== old.widthMm;
+        // W11-A — размеры плит — тоже размер: поменяли → м² = сумма плит.
+        const oldSizes = oldSizesById.get(p.id) ?? null;
+        const newSizes = p.slabSizes === undefined ? oldSizes : p.slabSizes;
+        const sizeChanged =
+          p.lengthMm !== old.lengthMm ||
+          p.widthMm !== old.widthMm ||
+          !sameSlabSizes(newSizes, oldSizes);
         if (!sizeChanged) return p;
         const slabs = input.canEditQuantity ? p.slabsCount : old.slabsCount;
-        const a = computeAreaM2(p.lengthMm, p.widthMm, slabs);
+        const a = newSizes
+          ? patternAutoAreaM2(p.lengthMm, p.widthMm, slabs, newSizes)
+          : computeAreaM2(p.lengthMm, p.widthMm, slabs);
         if (a === null) return p;
         const r = roundArea2(a);
         autoPatArea.set(p.id, r);
@@ -717,7 +800,7 @@ export async function applyBatchEdit(
             slabsCount: p.slabsCount,
             areaM2: Number(p.areaM2),
           })),
-        ...newPats.map((np) => ({ id: np.key, slabsCount: np.slabsCount, areaM2: np.areaM2 })),
+        ...newPatsSized.map((np) => ({ id: np.key, slabsCount: np.slabsCount, areaM2: np.areaM2 })),
       ],
       input.patterns,
     );
@@ -874,7 +957,7 @@ export async function applyBatchEdit(
     for (const p of input.patterns) {
       finalPat.set(p.id, { slabs: p.slabsCount, area: p.areaM2 });
     }
-    for (const np of newPats) {
+    for (const np of newPatsSized) {
       finalPat.set(np.key, { slabs: np.slabsCount, area: np.areaM2 });
     }
     input = {
@@ -952,7 +1035,7 @@ export async function applyBatchEdit(
             totalArea: p?.areaM2 ?? Number(old.areaM2),
           });
         }
-        for (const np of newPats) {
+        for (const np of newPatsSized) {
           patRemain.set(np.key, {
             description: np.description,
             slabs: np.slabsCount,
@@ -1108,6 +1191,17 @@ export async function applyBatchEdit(
       );
       push(`pattern.${p.id}.lengthMm`, old.lengthMm, p.lengthMm);
       push(`pattern.${p.id}.widthMm`, old.widthMm, p.widthMm);
+      // W11-A — размеры плит: «280×160, 278×158» / null (один размер).
+      if (p.slabSizes !== undefined) {
+        const oldSizes = oldSizesById.get(p.id) ?? null;
+        if (!sameSlabSizes(oldSizes, p.slabSizes)) {
+          push(
+            `pattern.${p.id}.slabSizes`,
+            oldSizes ? slabSizesText(oldSizes) : null,
+            p.slabSizes ? slabSizesText(p.slabSizes) : null,
+          );
+        }
+      }
       push(`pattern.${p.id}.slabsCount`, old.slabsCount, p.slabsCount);
       push(`pattern.${p.id}.areaM2`, Number(old.areaM2), p.areaM2);
       if (input.canEditQuantity && p.areaManual !== undefined) {
@@ -1146,7 +1240,7 @@ export async function applyBatchEdit(
 
     // W8-A — добавленные / убранные узоры. Новое значение «добавлен» получит
     // код узора после create (код выдаёт БД) — ниже, в записи.
-    const addedChanges: FieldChange[] = newPats.map((np) => {
+    const addedChanges: FieldChange[] = newPatsSized.map((np) => {
       const ch: FieldChange = { field: "patternAdded", old: null, new: np.description };
       changes.push(ch);
       return ch;
@@ -1232,6 +1326,9 @@ export async function applyBatchEdit(
           ...(input.canEditQuantity && p.areaManual !== undefined
             ? { areaManual: p.areaManual }
             : {}),
+          ...(p.slabSizes !== undefined
+            ? { slabSizes: p.slabSizes ?? Prisma.DbNull }
+            : {}),
         },
       });
       if (patUp.count === 0) {
@@ -1246,7 +1343,7 @@ export async function applyBatchEdit(
     // приёмке (intake-receipt). До локаций: строке локации нужен id узора.
     const newIdByKey = new Map<string, string>();
     const patternsAdded: Record<string, string | number | null>[] = [];
-    for (const [k, np] of newPats.entries()) {
+    for (const [k, np] of newPatsSized.entries()) {
       const created = await tx.batchPattern.create({
         data: {
           batchId: batch.id,
@@ -1257,6 +1354,7 @@ export async function applyBatchEdit(
           slabsCount: np.slabsCount,
           areaM2: np.areaM2.toFixed(3),
           areaManual: np.areaManual ?? true,
+          ...(np.slabSizes ? { slabSizes: np.slabSizes } : {}),
         },
         select: { id: true, code: true },
       });
@@ -1279,6 +1377,7 @@ export async function applyBatchEdit(
         thicknessMm: np.thicknessMm,
         slabsCount: np.slabsCount,
         areaM2: np.areaM2,
+        ...(np.slabSizes ? { slabSizes: slabSizesText(np.slabSizes) } : {}),
       });
       if (np.photo) {
         // Фото нового узора — тот же путь, что «set» у существующего узора.

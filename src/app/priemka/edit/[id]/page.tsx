@@ -24,6 +24,7 @@ import NoAccess from "@/components/NoAccess";
 import { ChevronDownIcon } from "@/components/ui/Icons";
 import BatchEditForm from "../../BatchEditForm";
 import { thicknessToNumber } from "@/lib/dimensions";
+import { slabSizesFromJson } from "@/lib/slab-sizes";
 import { loadPatternStock } from "@/lib/pattern-stock";
 import { homogeneousUnitAreaM2 } from "@/lib/sales";
 import { sortBlockOptions, sortLandmarks } from "@/lib/warehouse-grid";
@@ -84,6 +85,8 @@ export default async function PriemkaEditBatchPage({
           thicknessMm: true,
           lengthMm: true,
           widthMm: true,
+          // W11-A — размеры плит узора, если разные.
+          slabSizes: true,
           slabsCount: true,
           areaM2: true,
           areaManual: true,
@@ -231,6 +234,7 @@ export default async function PriemkaEditBatchPage({
           thicknessMm: thicknessToNumber(p.thicknessMm),
           lengthMm: p.lengthMm,
           widthMm: p.widthMm,
+          slabSizes: slabSizesFromJson(p.slabSizes),
           slabsCount: p.slabsCount,
           areaM2: Number(p.areaM2),
           areaManual: p.areaManual,
