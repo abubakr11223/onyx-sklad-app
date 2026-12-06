@@ -12,6 +12,7 @@ import {
   resolveRatingPeriod,
   type SaleGroup,
 } from "@/lib/svodka-ratings";
+import { clientVisibleWhere } from "@/lib/clients";
 
 const sg = (
   key: string | null,
@@ -203,7 +204,8 @@ describe("loaders — фильтры БД", () => {
     expect(rows).toHaveLength(1);
     const where = db.saleRecord.groupBy.mock.calls[0][0].where;
     expect(where.returnedAt).toBeNull();
-    expect(where.client).toEqual({ managerId: "m1" });
+    // Q1 — то же правило видимости, что у «Клиентов» (clientVisibleWhere).
+    expect(where.client).toEqual(clientVisibleWhere({ canSeeAllClients: false, actorId: "m1" }));
     expect(where.soldAt).toEqual({ gte: period.from, lt: period.toExclusive });
     expect(db.debt.groupBy.mock.calls[0][0].where).toEqual({
       status: "ACTIVE",

@@ -5,7 +5,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
 import { isWarehouseRole } from "@/lib/permissions";
-import { THICKNESS_UNKNOWN_LABEL, formatGabarit, thicknessToNumber } from "@/lib/dimensions";
+import { THICKNESS_UNKNOWN_LABEL, formatArea2, formatGabarit, thicknessToNumber } from "@/lib/dimensions";
 import {
   parseTashkentDayEnd,
   parseTashkentDayStart,
@@ -15,6 +15,9 @@ import {
   formatTashkentDateTime,
   todayTashkentISO,
 } from "@/lib/datetime";
+import type { Locale } from "@/lib/i18n/locale";
+import { countRu } from "@/lib/list-summary";
+import otgruzki from "@/i18n/otgruzki";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -131,16 +134,20 @@ export function deriveShipmentStatus(
 }
 
 export function shipmentStatusLabelRu(s: DerivedShipmentStatus): string {
-  switch (s) {
-    case "OPEN":
-      return "К отгрузке";
-    case "PARTIAL":
-      return "Отгружено частично";
-    case "DONE":
-      return "Отгружено";
-    case "CANCELLED":
-      return "Отменено";
-  }
+  return shipmentStatusLabel(s, "ru");
+}
+
+/** Подпись статуса задачи на языке интерфейса (src/i18n/otgruzki.ts). */
+export function shipmentStatusLabel(
+  s: DerivedShipmentStatus,
+  locale: Locale = "ru",
+): string {
+  return otgruzki[locale].status[s];
+}
+
+/** Габарит «120×60×2 см» → «… sm» на узбекском (единица — из dimensions). */
+function gabaritLoc(g: string, locale: Locale): string {
+  return locale === "uz" ? g.replace(/ см$/, " sm") : g;
 }
 
 /**
@@ -645,11 +652,18 @@ export function shipmentsListWhere(args: {
     where.kind = f.kind;
   }
 
-  // ТЗ №20 B — «На сегодня»: задачи с плановой датой сегодня.
+  // ТЗ №20 B — «На сегодня»: всё, что нужно отгрузить к концу сегодняшнего
+  // дня. Q1 — сюда же задачи БЕЗ даты (их можно отгрузить в любой день) и
+  // просроченные: раньше склад видел «Нет задач», хотя работа была.
+  // Задачи на будущие дни — во вкладке «К отгрузке».
   if (f.today) {
     const day = parseTashkentDayStart(todayTashkentISO());
     if (day) {
-      where.plannedAt = { gte: day, lt: new Date(day.getTime() + 24 * 60 * 60 * 1000) };
+      const tomorrow = new Date(day.getTime() + 24 * 60 * 60 * 1000);
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []),
+        { OR: [{ plannedAt: null }, { plannedAt: { lt: tomorrow } }] },
+      ];
     }
   }
 
@@ -839,7 +853,11 @@ type ShipmentListRow = Prisma.ShipmentGetPayload<{
   select: typeof shipmentListSelect;
 }>;
 
-function mapShipmentListRow(r: ShipmentListRow): ShipmentListItem {
+function mapShipmentListRow(
+  r: ShipmentListRow,
+  locale: Locale = "ru",
+): ShipmentListItem {
+  const t = otgruzki[locale];
   const lines = r.lines.map((l) => ({
     targetType: l.targetType,
     qtyOrderedSlabs: l.qtyOrderedSlabs,
@@ -862,7 +880,7 @@ function mapShipmentListRow(r: ShipmentListRow): ShipmentListItem {
   if (sale?.slab) {
     stoneLabel = `${sale.slab.stoneType.name} — ${sale.slab.label}`;
   } else if (sale?.piece) {
-    const k = sale.piece.kind === "BROKEN" ? "бой" : "остаток";
+    const k = sale.piece.kind === "BROKEN" ? t.unitBroken : t.unitRemainder;
     stoneLabel = `${sale.piece.stoneType.name} — ${k}`;
   } else if (sale?.batch) {
     // ТЗ №19 C1 — «Травертин Классик · ТЕСТ светлый 2см», а не «— объём».
@@ -872,18 +890,18 @@ function mapShipmentListRow(r: ShipmentListRow): ShipmentListItem {
     stoneLabel =
       pats.length === 1
         ? `${sale.batch.stoneType.name} · ${pats[0]}`
-        : `${sale.batch.stoneType.name} — объём`;
+        : `${sale.batch.stoneType.name} — ${t.unitVolume}`;
   } else if (sample?.slab) {
     stoneLabel = `${sample.slab.stoneType.name} — ${sample.slab.label}`;
   } else if (sample?.piece) {
-    const k = sample.piece.kind === "BROKEN" ? "бой" : "остаток";
+    const k = sample.piece.kind === "BROKEN" ? t.unitBroken : t.unitRemainder;
     stoneLabel = `${sample.piece.stoneType.name} — ${k}`;
   } else if (sample?.batch) {
-    stoneLabel = `${sample.batch.stoneType.name} — объём (образец)`;
+    stoneLabel = `${sample.batch.stoneType.name} — ${t.unitVolumeSample}`;
   } else if (line0?.slab) {
     stoneLabel = `${line0.slab.stoneType.name} — ${line0.slab.label}`;
   } else if (line0?.piece) {
-    const k = line0.piece.kind === "BROKEN" ? "бой" : "остаток";
+    const k = line0.piece.kind === "BROKEN" ? t.unitBroken : t.unitRemainder;
     stoneLabel = `${line0.piece.stoneType.name} — ${k}`;
   }
   // ТЗ №15 §3.1 «размеры (см)». Берём с СТРОКИ отгрузки — это ровно та
@@ -902,12 +920,12 @@ function mapShipmentListRow(r: ShipmentListRow): ShipmentListItem {
           thicknessToNumber(line0.piece.thicknessMm),
         )
       : line0
-        ? volumeLineGabarit(line0)
+        ? volumeLineGabarit(line0, locale)
         : null;
   return {
     id: r.id,
     status,
-    statusLabel: shipmentStatusLabelRu(status),
+    statusLabel: shipmentStatusLabel(status, locale),
     kind: r.kind,
     isSample: r.kind === "SAMPLE",
     isShowroom: r.kind === "SHOWROOM",
@@ -917,7 +935,7 @@ function mapShipmentListRow(r: ShipmentListRow): ShipmentListItem {
     managerName: r.manager.name,
     clientName:
       r.kind === "SHOWROOM"
-        ? "Шоу-рум"
+        ? t.kindShowroom
         : (r.client?.name ??
           sample?.client?.name ??
           sale?.customerName ??
@@ -930,7 +948,7 @@ function mapShipmentListRow(r: ShipmentListRow): ShipmentListItem {
     stoneLabel,
     // formatGabarit отдаёт «—», когда длина/ширина не заданы: в списке это
     // шум, поэтому приводим к null и не рисуем строку вовсе.
-    gabarit: gabarit && gabarit !== "—" ? gabarit : null,
+    gabarit: gabarit && gabarit !== "—" ? gabaritLoc(gabarit, locale) : null,
     note: r.note ?? null,
     isUrgent: r.isUrgent === true,
     plannedAt: r.plannedAt ?? null,
@@ -955,7 +973,7 @@ function mapShipmentListRow(r: ShipmentListRow): ShipmentListItem {
     lineId: line0?.id ?? "",
     targetType: line0?.targetType ?? "SLAB",
     lines: r.lines.map((l, i) => {
-      const g = volumeLineGabarit(l);
+      const g = volumeLineGabarit(l, locale);
       return {
         id: l.id,
         patternLabel:
@@ -980,15 +998,19 @@ type GabaritSrc = {
 } | null;
 
 /** ТЗ №19 C1 — формат объёмной строки: узора, иначе однородной партии. */
-function volumeLineGabarit(l: { batchPattern: GabaritSrc; batch: GabaritSrc }): string | null {
+function volumeLineGabarit(
+  l: { batchPattern: GabaritSrc; batch: GabaritSrc },
+  locale: Locale = "ru",
+): string | null {
   const src = l.batchPattern?.lengthMm != null ? l.batchPattern : l.batch;
   if (!src || src.lengthMm == null || src.widthMm == null) return null;
   const thick =
     thicknessToNumber(l.batchPattern?.thicknessMm ?? null) ??
     thicknessToNumber(l.batch?.thicknessMm ?? null);
-  const g = formatGabarit(src.lengthMm, src.widthMm, thick);
+  const g = gabaritLoc(formatGabarit(src.lengthMm, src.widthMm, thick), locale);
   // ТЗ №22 B4 — узор приняли без толщины.
-  return thick == null && l.batchPattern ? `${g} · ${THICKNESS_UNKNOWN_LABEL}` : g;
+  const unknown = locale === "ru" ? THICKNESS_UNKNOWN_LABEL : otgruzki[locale].thicknessUnknown;
+  return thick == null && l.batchPattern ? `${g} · ${unknown}` : g;
 }
 
 /**
@@ -1033,11 +1055,14 @@ export function isPlanOverdue(
 }
 
 /** «Заберут: 05.11, 10:00 · самовывоз» (null — даты нет). */
-export function formatShipmentPlan(s: {
-  plannedAt: Date | null;
-  plannedHasTime: boolean;
-  deliveryMode: "PICKUP" | "DELIVERY" | null;
-}): string | null {
+export function formatShipmentPlan(
+  s: {
+    plannedAt: Date | null;
+    plannedHasTime: boolean;
+    deliveryMode: "PICKUP" | "DELIVERY" | null;
+  },
+  locale: Locale = "ru",
+): string | null {
   if (!s.plannedAt && !s.deliveryMode) return null;
   const parts: string[] = [];
   if (s.plannedAt) {
@@ -1047,7 +1072,10 @@ export function formatShipmentPlan(s: {
         : formatTashkentDate(s.plannedAt),
     );
   }
-  if (s.deliveryMode) parts.push(s.deliveryMode === "PICKUP" ? "самовывоз" : "доставка на объект");
+  if (s.deliveryMode) {
+    const t = otgruzki[locale];
+    parts.push(s.deliveryMode === "PICKUP" ? t.modePickup : t.modeDelivery);
+  }
   return parts.join(" · ");
 }
 
@@ -1062,6 +1090,8 @@ export async function listShipments(
     take?: number;
     /** ТЗ №15 §3.2 — поиск/фильтр архива и очереди. */
     filters?: ShipmentFilters;
+    /** Язык подписей (статус, «бой/остаток», способ отгрузки). */
+    locale?: Locale;
   },
 ): Promise<ShipmentListItem[]> {
   const take = Math.min(MAX_SHIPMENTS_PAGE, args.take ?? MAX_SHIPMENTS_PAGE);
@@ -1079,7 +1109,7 @@ export async function listShipments(
     select: shipmentListSelect,
   });
 
-  return rows.map(mapShipmentListRow);
+  return rows.map((r) => mapShipmentListRow(r, args.locale));
 }
 
 // ───────────── W3-T5: keyset-страницы для /otgruzki (очередь + архив) ─────────────
@@ -1173,6 +1203,11 @@ export function shipmentsPageWhere(args: {
 /**
  * Страница списка отгрузок. `nextCursor !== null` ⟺ есть ещё строки
  * (инвариант /poisk): «Показать ещё» рисуется ровно тогда, когда курсор задан.
+ *
+ * L1 — `focusId` («Отгрузить» с карточки камня /k/…): эта отгрузка всегда в
+ * первой странице и первой строкой, даже если по порядку она дальше 50-й или
+ * фильтр её не пропускает. Область видимости и вкладка — те же (чужую
+ * отгрузку менеджер так не увидит). На следующих страницах (курсор) — нет.
  */
 export async function listShipmentsPage(
   database: Db,
@@ -1183,6 +1218,10 @@ export async function listShipmentsPage(
     filters?: ShipmentFilters;
     cursor?: string | null;
     pageSize?: number;
+    /** Язык подписей (статус, «бой/остаток», способ отгрузки). */
+    locale?: Locale;
+    /** Отгрузка, которую показать первой (только первая страница). */
+    focusId?: string | null;
   },
 ): Promise<{ items: ShipmentListItem[]; nextCursor: string | null }> {
   const pageSize = Math.min(
@@ -1218,7 +1257,11 @@ export async function listShipmentsPage(
       take: MAX_SHIPMENTS_PAGE,
       select: shipmentListSelect,
     });
-    return { items: rows.map(mapShipmentListRow), nextCursor: null };
+    const focused = await loadFocusedShipment(database, args);
+    return {
+      items: withFocusFirst(rows, focused).map((r) => mapShipmentListRow(r, args.locale)),
+      nextCursor: null,
+    };
   }
 
   const rows = await database.shipment.findMany({
@@ -1239,7 +1282,60 @@ export async function listShipmentsPage(
         })
       : null;
 
-  return { items: page.map(mapShipmentListRow), nextCursor };
+  const focused = cursor ? null : await loadFocusedShipment(database, args);
+  return {
+    items: withFocusFirst(page, focused).map((r) => mapShipmentListRow(r, args.locale)),
+    nextCursor,
+  };
+}
+
+/** Отгрузка из `focusId` — в той же области видимости и вкладке, без фильтров. */
+async function loadFocusedShipment(
+  database: Db,
+  args: {
+    canSeeAll: boolean;
+    actorId: string | null;
+    tab: "open" | "archive";
+    focusId?: string | null;
+  },
+): Promise<ShipmentListRow | null> {
+  const id = args.focusId?.trim();
+  if (!id) return null;
+  const rows = await database.shipment.findMany({
+    where: {
+      AND: [
+        shipmentsListWhere({ canSeeAll: args.canSeeAll, actorId: args.actorId, tab: args.tab }),
+        { id },
+      ],
+    },
+    take: 1,
+    select: shipmentListSelect,
+  });
+  return rows[0] ?? null;
+}
+
+/** focus первой строкой, без повтора ниже. */
+function withFocusFirst<T extends { id: string }>(rows: readonly T[], focused: T | null): T[] {
+  if (!focused) return [...rows];
+  return [focused, ...rows.filter((r) => r.id !== focused.id)];
+}
+
+/**
+ * Ссылка «Отгрузить» с карточки камня: список сужен по клиенту (у шоу-рума —
+ * по типу), `focus` гарантирует карточку в списке и подсветку, якорь #s-<id>
+ * прокручивает к ней.
+ */
+export function shipmentFocusHref(ship: {
+  id: string;
+  kind: string;
+  clientName: string | null;
+}): string {
+  const p = new URLSearchParams({ today: "0" });
+  const client = (ship.clientName ?? "").trim();
+  if (ship.kind === "SHOWROOM") p.set("kind", "SHOWROOM");
+  else if (client) p.set("client", client);
+  p.set("focus", ship.id);
+  return `/otgruzki?${p.toString()}#s-${ship.id}`;
 }
 
 // ───────────────────── ТЗ №15 §8.3 — накладная отгрузки ─────────────────────
@@ -1253,6 +1349,13 @@ export type ShipmentDocLine = {
   locationSnapshot: string | null;
   /** ТЗ №20 G — постоянный код (плита / бой / узор, иначе партия). */
   code: string | null;
+  /** Числа для колонок «шт» / «м²» накладной (null — не задано). */
+  orderedSlabs: number | null;
+  orderedAreaM2: number | null;
+  shippedSlabs: number;
+  shippedAreaM2: number;
+  /** Строка выдана целиком (для «отгружено частично» в примечании). */
+  fullyShipped: boolean;
 };
 
 export type ShipmentDocument = {
@@ -1267,6 +1370,12 @@ export type ShipmentDocument = {
   completedAt: Date | null;
   clientName: string | null;
   siteName: string | null;
+  /** Адрес объекта (из карточки объекта), если указан. */
+  siteAddress: string | null;
+  /** ТЗ №20 B — как и когда клиент получит камень (null — не указано). */
+  deliveryMode: "PICKUP" | "DELIVERY" | null;
+  plannedAt: Date | null;
+  plannedHasTime: boolean;
   managerName: string;
   /** Кто физически выдал (из Истории). null — ещё не подтверждено. */
   issuedByName: string | null;
@@ -1320,9 +1429,12 @@ export async function loadShipmentDocument(
       createdAt: true,
       completedAt: true,
       cancelledAt: true,
+      plannedAt: true,
+      plannedHasTime: true,
+      deliveryMode: true,
       manager: { select: { name: true } },
       client: { select: { name: true } },
-      site: { select: { name: true } },
+      site: { select: { name: true, address: true } },
       saleRecord: { select: { customerName: true } },
       sample: {
         select: {
@@ -1330,8 +1442,11 @@ export async function loadShipmentDocument(
           client: { select: { name: true } },
         },
       },
+      // Все строки, в порядке оформления: накладная без части строк хуже, чем
+      // никакой (раньше стоял take: 20 — 21-я строка молча пропадала с бумаги).
+      // Строк в одной отгрузке единицы (продажа = 1–2 узора/места).
       lines: {
-        take: 20,
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         select: {
           targetType: true,
           qtyOrderedSlabs: true,
@@ -1400,12 +1515,15 @@ export async function loadShipmentDocument(
 
   const qty = (slabs: number | null, area: number | null): string | null => {
     const parts: string[] = [];
-    if (slabs != null && slabs > 0) parts.push(`${slabs} плит`);
-    if (area != null && area > 0) parts.push(`${area} м²`);
+    if (slabs != null && slabs > 0) parts.push(countRu(slabs, "плита", "плиты", "плит"));
+    if (area != null && area > 0) parts.push(`${formatArea2(area)} м²`);
     return parts.length > 0 ? parts.join(" · ") : null;
   };
 
   const lines: ShipmentDocLine[] = ship.lines.map((l) => {
+    const orderedAreaM2 =
+      l.qtyOrderedAreaM2 == null ? null : Number(l.qtyOrderedAreaM2.toString());
+    const shippedAreaM2 = Number(l.qtyShippedAreaM2.toString());
     let stoneName = "—";
     let what = "";
     let gabarit: string | null = null;
@@ -1448,6 +1566,17 @@ export async function loadShipmentDocument(
       ),
       locationSnapshot: l.locationSnapshot,
       code,
+      orderedSlabs: l.qtyOrderedSlabs,
+      orderedAreaM2,
+      shippedSlabs: l.qtyShippedSlabs,
+      shippedAreaM2,
+      fullyShipped: lineIsFullyShipped({
+        targetType: l.targetType,
+        qtyOrderedSlabs: l.qtyOrderedSlabs,
+        qtyOrderedAreaM2: orderedAreaM2,
+        qtyShippedSlabs: l.qtyShippedSlabs,
+        qtyShippedAreaM2: shippedAreaM2,
+      }),
     };
   });
 
@@ -1468,11 +1597,32 @@ export async function loadShipmentDocument(
           ship.saleRecord?.customerName ??
           null),
     siteName: ship.site?.name ?? null,
+    siteAddress: ship.site?.address?.trim() || null,
+    deliveryMode: ship.deliveryMode ?? null,
+    plannedAt: ship.plannedAt ?? null,
+    plannedHasTime: ship.plannedHasTime === true,
     managerName: ship.manager.name,
     issuedByName: confirm?.user?.name ?? null,
     issuedAt: confirm?.createdAt ?? null,
     note: ship.note,
     returnDueDate: ship.sample?.returnDueDate ?? null,
     lines,
+  };
+}
+
+/** Итог накладной: всего плит/штук и м² по заказанному (нули → null). */
+export function shipmentDocTotals(
+  lines: Array<Pick<ShipmentDocLine, "orderedSlabs" | "orderedAreaM2">>,
+): { slabs: number | null; areaM2: number | null } {
+  let slabs = 0;
+  let area = 0;
+  for (const l of lines) {
+    if (l.orderedSlabs != null && l.orderedSlabs > 0) slabs += l.orderedSlabs;
+    if (l.orderedAreaM2 != null && l.orderedAreaM2 > 0) area += l.orderedAreaM2;
+  }
+  return {
+    slabs: slabs > 0 ? slabs : null,
+    // Копейки float-суммы (0.1 + 0.2) не должны попасть на бумагу.
+    areaM2: area > 0 ? Math.round(area * 1000) / 1000 : null,
   };
 }

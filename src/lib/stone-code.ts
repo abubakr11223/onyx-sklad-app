@@ -11,6 +11,9 @@
 
 import type { PrismaClient } from "@prisma/client";
 import { formatLocation } from "./locations";
+import type { Locale } from "./i18n/locale";
+import { tgLocation, tgLocationsShortUz, tgMessages } from "./telegram-i18n";
+import kamen from "@/i18n/kamen";
 // poisk-query / pattern-stock грузим лениво внутри loadStoneCodeCard: их тянет
 // только бот, а poisk-search сам импортирует normalizeStoneCode отсюда —
 // статический импорт дал бы цикл stone-code → poisk-query → poisk-search.
@@ -50,13 +53,12 @@ export function normalizeStoneCode(
 
 export type StoneCodeKind = "STONE_TYPE" | "BATCH" | "PATTERN" | "SLAB" | "PIECE";
 
-export const STONE_CODE_KIND_RU: Record<StoneCodeKind, string> = {
-  STONE_TYPE: "Вид камня",
-  BATCH: "Партия",
-  PATTERN: "Узор",
-  SLAB: "Плита",
-  PIECE: "Бой / остаток",
-};
+export const STONE_CODE_KIND_RU: Record<StoneCodeKind, string> = kamen.ru.codeKind;
+
+/** «Вид камня» / «Tosh turi» — что нашлось по коду, на языке интерфейса. */
+export function stoneCodeKindLabel(kind: StoneCodeKind, locale: Locale = "ru"): string {
+  return (kamen[locale] ?? kamen.ru).codeKind[kind] ?? kind;
+}
 
 /** Что нашлось по коду. ids — всё, что нужно, чтобы открыть место в карточке. */
 export interface StoneCodeHit {
@@ -206,20 +208,38 @@ export interface StoneCodeCard {
 export async function loadStoneCodeCard(
   database: PrismaClient,
   raw: string,
+  /** Язык сотрудника, приславшего код (бот). Русский — как раньше. */
+  locale: Locale = "ru",
 ): Promise<StoneCodeCard | null> {
   const hit = await findByCode(database, raw);
   if (!hit) return null;
   const [{ loadBatchAvailability }, { formatLocationsShort, loadPatternStock }] =
     await Promise.all([import("./poisk-query"), import("./pattern-stock")]);
+  // Узбекские подписи — src/i18n/telegram.ts (card); русские — как были здесь.
+  const uz = locale === "uz" ? tgMessages("uz").card : null;
+  const statusText = (s: string): string =>
+    (uz ? (uz.status as Record<string, string>)[s] : UNIT_STATUS_RU[s]) ?? s;
+  const where = (block: string, landmark: string | null): string =>
+    uz ? tgLocation(block, landmark, "uz") : formatLocation(block, landmark);
+  const freeQty = (slabs: number | null, area: number | null): string => {
+    if (!uz) return formatFreeQty(slabs, area);
+    const parts: string[] = [];
+    if (slabs !== null && slabs > 0) parts.push(uz.slabs(slabs));
+    if (area !== null && area > 0.001) parts.push(uz.area(m2Fmt.format(area)));
+    return parts.length > 0 ? uz.free(parts.join(" / ")) : uz.none;
+  };
+  const whereShort = (
+    locs: readonly { block: string; landmark: string; slabsHere: number | null }[],
+  ): string => (uz ? tgLocationsShortUz(locs) : formatLocationsShort(locs));
   const st = await database.stoneType.findUnique({
     where: { id: hit.stoneTypeId },
     select: { name: true },
   });
-  const name = st?.name ?? "Камень";
+  const name = st?.name ?? (uz ? uz.stoneFallback : "Камень");
   const base = {
     code: hit.code,
     kind: hit.kind,
-    kindLabel: STONE_CODE_KIND_RU[hit.kind],
+    kindLabel: uz ? uz.kind[hit.kind] : STONE_CODE_KIND_RU[hit.kind],
     stoneTypeId: hit.stoneTypeId,
   };
 
@@ -231,8 +251,8 @@ export async function loadStoneCodeCard(
     return {
       ...base,
       title: s ? `${name} · ${s.label}` : name,
-      availability: s ? (UNIT_STATUS_RU[s.status] ?? s.status) : "—",
-      location: s ? formatLocation(s.block, s.landmark) : "—",
+      availability: s ? statusText(s.status) : "—",
+      location: s ? where(s.block, s.landmark) : "—",
     };
   }
   if (hit.kind === "PIECE" && hit.ids.pieceId) {
@@ -240,12 +260,12 @@ export async function loadStoneCodeCard(
       where: { id: hit.ids.pieceId },
       select: { kind: true, status: true, block: true, landmark: true },
     });
-    const what = p?.kind === "BROKEN" ? "бой" : "остаток";
+    const what = p?.kind === "BROKEN" ? (uz ? uz.broken : "бой") : uz ? uz.offcut : "остаток";
     return {
       ...base,
       title: `${name} · ${what}`,
-      availability: p ? (UNIT_STATUS_RU[p.status] ?? p.status) : "—",
-      location: p ? formatLocation(p.block, p.landmark) : "—",
+      availability: p ? statusText(p.status) : "—",
+      location: p ? where(p.block, p.landmark) : "—",
     };
   }
   if (hit.kind === "PATTERN" && hit.ids.batchId && hit.ids.batchPatternId) {
@@ -254,11 +274,13 @@ export async function loadStoneCodeCard(
     );
     return {
       ...base,
-      title: stock ? `${name} · узор «${stock.description}»` : name,
+      title: stock
+        ? `${name} · ${uz ? uz.pattern(stock.description) : `узор «${stock.description}»`}`
+        : name,
       availability: stock
-        ? formatFreeQty(stock.availableSlabs, stock.availableAreaM2)
+        ? freeQty(stock.availableSlabs, stock.availableAreaM2)
         : "—",
-      location: stock ? formatLocationsShort(stock.locations) : "—",
+      location: stock ? whereShort(stock.locations) : "—",
     };
   }
 
@@ -290,8 +312,8 @@ export async function loadStoneCodeCard(
   const locs = batches.flatMap((b) => b.locations);
   return {
     ...base,
-    title: hit.kind === "BATCH" ? `${name} · партия` : name,
-    availability: formatFreeQty(slabs, area),
-    location: formatLocationsShort(locs),
+    title: hit.kind === "BATCH" ? `${name} · ${uz ? uz.batch : "партия"}` : name,
+    availability: freeQty(slabs, area),
+    location: whereShort(locs),
   };
 }

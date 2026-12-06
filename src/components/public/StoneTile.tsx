@@ -24,6 +24,11 @@ export type StoneTileTexts = Pick<
   | "m2"
   | "noPhotos"
   | "photoAlt"
+  | "staffPieces"
+  | "staffHiddenFlagOff"
+  | "staffHiddenNoPhoto"
+  | "staffHiddenFlagOffHint"
+  | "staffHiddenNoPhotoHint"
 >;
 
 export default function StoneTile({
@@ -104,16 +109,25 @@ export default function StoneTile({
               {item.freeSlabs} {t.slabsShort} · {m2Fmt.format(item.freeAreaM2)} {t.m2}
             </span>
             {item.viewer === "staff" && item.freePieces > 0 && (
-              <span className="tnum"> · бой/остатки: {item.freePieces}</span>
+              <span className="tnum"> · {t.staffPieces}: {item.freePieces}</span>
             )}
           </p>
         )}
         {item.viewer === "staff" && item.hiddenReason && (
+          // Короткая метка в одну строку (Badge — whitespace-nowrap), полное
+          // пояснение — в title. aria-label не нужен: у метки есть свой текст.
           <p>
-            <Badge variant="warning">
+            <Badge
+              variant="warning"
+              title={
+                item.hiddenReason === "flagOff"
+                  ? t.staffHiddenFlagOffHint
+                  : t.staffHiddenNoPhotoHint
+              }
+            >
               {item.hiddenReason === "flagOff"
-                ? "Скрыт из каталога — клиенты не видят"
-                : "Нет фото — клиенты не видят"}
+                ? t.staffHiddenFlagOff
+                : t.staffHiddenNoPhoto}
             </Badge>
           </p>
         )}

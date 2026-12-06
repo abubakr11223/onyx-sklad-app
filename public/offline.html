@@ -1,8 +1,91 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>Нет связи — Onyx</title>
-<style>body{margin:0;font-family:system-ui,sans-serif;background:#f5f3ee;color:#1a1a1a;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center;padding:24px}.b{max-width:360px}h1{font-size:20px;margin:0 0 8px}p{color:#555;line-height:1.5}</style>
-</head><body><div class="b">
-<h1>Нет связи</h1>
-<p>Страница недоступна офлайн. Приёмка сохраняется черновиком — данные не теряются. Как только связь появится, обновите страницу.</p>
-</div></body></html>
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#16130F">
+<title>Нет интернета — Onyx</title>
+<!--
+  M1 — страница «нет интернета». Её отдаёт service worker (public/sw.js), когда
+  нет сети и страница ещё не сохранена; scripts/cap-sync.ts копирует её же в
+  приложение как страницу ошибки загрузки (mobile/www/offline.html, с
+  window.ONYX_APP = { retryUrl }). Без внешних файлов: всё должно работать без сети.
+  Тексты — копия src/i18n/offline.ts (сверяет src/tests/mobile-shell.test.ts).
+-->
+<style>
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: #F4F1EC; color: #1C1915;
+    font-family: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex; flex-direction: column;
+    padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom);
+  }
+  .bar { position: fixed; top: 0; left: 0; right: 0; height: env(safe-area-inset-top); background: #16130F; }
+  main { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px 16px; }
+  .card { width: 100%; max-width: 360px; background: #FFFFFF; border: 1px solid #E2DCD2; border-radius: 10px; padding: 32px 24px; text-align: center; }
+  svg { display: block; margin: 0 auto 16px; }
+  h1 { font-size: 20px; line-height: 28px; font-weight: 600; margin: 0 0 8px; }
+  p { font-size: 14px; line-height: 20px; color: #6B6359; margin: 0 0 24px; }
+  button {
+    min-height: 52px; width: 100%; border: 0; border-radius: 6px;
+    background: #1C1915; color: #FFFFFF; font: inherit; font-size: 16px; font-weight: 600;
+    cursor: pointer; transition: background-color 150ms;
+  }
+  button:hover { background: #2E2822; }
+  button:focus-visible { outline: 2px solid #D4A24C; outline-offset: 2px; }
+  @media (hover: hover) and (pointer: fine) { button { min-height: 44px; } }
+</style>
+</head>
+<body>
+<div class="bar"></div>
+<main>
+  <div class="card">
+    <svg width="56" height="56" viewBox="0 0 512 512" aria-hidden="true">
+      <rect width="512" height="512" rx="96" fill="#16130F"/>
+      <path d="M256 96 L400 256 L256 416 L112 256 Z" fill="none" stroke="#D4A24C" stroke-width="28" stroke-linejoin="round"/>
+      <path d="M256 160 L336 256 L256 352 L176 256 Z" fill="#D4A24C"/>
+    </svg>
+    <h1 id="t">Нет интернета</h1>
+    <p id="b">Эта страница ещё не сохранена на телефоне. Откроется, когда появится связь.</p>
+    <button id="r" type="button">Повторить</button>
+  </div>
+</main>
+<script>
+(function () {
+  var T = {
+    ru: {
+      pageTitle: "Нет интернета",
+      pageBody: "Эта страница ещё не сохранена на телефоне. Откроется, когда появится связь.",
+      retry: "Повторить",
+      appErrorTitle: "Onyx не открылся",
+      appErrorBody: "Проверьте интернет и повторите."
+    },
+    uz: {
+      pageTitle: "Internet yo‘q",
+      pageBody: "Bu sahifa hali telefonda saqlanmagan. Aloqa paydo bo‘lganda ochiladi.",
+      retry: "Qayta urinish",
+      appErrorTitle: "Onyx ochilmadi",
+      appErrorBody: "Internetni tekshiring va qayta urinib ko‘ring."
+    }
+  };
+  var m = /(?:^|;\s*)onyx_lang=(ru|uz)/.exec(document.cookie);
+  var lang = m ? m[1] : (/^uz/i.test(navigator.language || "") ? "uz" : "ru");
+  var t = T[lang];
+  var app = window.ONYX_APP;
+  var title = app ? (navigator.onLine === false ? t.pageTitle : t.appErrorTitle) : t.pageTitle;
+  document.documentElement.lang = lang;
+  document.title = title + " — Onyx";
+  document.getElementById("t").textContent = title;
+  document.getElementById("b").textContent = app ? t.appErrorBody : t.pageBody;
+  var r = document.getElementById("r");
+  r.textContent = t.retry;
+  r.addEventListener("click", function () {
+    if (app && app.retryUrl) location.replace(app.retryUrl);
+    else location.reload();
+  });
+  // Связь вернулась — открыть страницу заново без нажатия.
+  window.addEventListener("online", function () { r.click(); });
+})();
+</script>
+</body>
+</html>

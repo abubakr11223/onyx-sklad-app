@@ -1,24 +1,21 @@
-// «Разбить камень» (TZ §5.6, §6.4) — server component: загружает плиты
+// «Разбить камень» (TZ §5.5, §5.6, §6.4) — server component: загружает плиты
 // (AVAILABLE/RESERVED — переходы 3 и 6, data-model.md §2) и партии для
 // прямого боя, показывает уведомление о результате.
 //
-// W10-A: §6.4 narrates one journey (mark broken → photo → AI outline → measure).
-// Product keeps AI+photo in Telegram (product decision 2026-07-15); this page
-// is the manual/split door. We connect both doors in copy + links — no AI move
-// into web, no changes to breaking.ts arithmetic.
+// Одно место для боя: фото куска, контур от ИИ и замеры — прямо здесь
+// (BreakForm → PiecePhoto). Бывший «Бой по фото» (/singan, вход из Telegram)
+// влит сюда; /singan перенаправляет на эту страницу.
 //
 // Bounds (audit round2): slabs/batches capped with take+1; visible «N of M»
 // notice — never silent truncate. Optional ?q= narrows by stone type name.
 
 import type { Metadata } from "next";
-import Link from "next/link";
 import { db } from "@/lib/db";
 import { getCapabilities } from "@/lib/session";
 import { formatTashkentDate } from "@/lib/datetime";
 import {
   CATALOG_BATCHES_CAP,
   CATALOG_SLABS_CAP,
-  catalogCapNoticeRu,
   isCapNoticeVisible,
   stoneNameContainsFilter,
   takeCapPlusOne,
@@ -26,11 +23,10 @@ import {
 } from "@/lib/catalog-bounds";
 import NoAccess from "@/components/NoAccess";
 import Alert from "@/components/ui/Alert";
-import Card from "@/components/ui/Card";
 import Field from "@/components/ui/Field";
 import Button from "@/components/ui/Button";
 import BreakForm, { type BatchOption, type SlabOption } from "./BreakForm";
-import { thicknessToNumber } from "@/lib/dimensions";
+import { formatArea2, thicknessToNumber } from "@/lib/dimensions";
 import {
   EMPTY_AGGREGATE,
   freeRemainderFromAggregate,
@@ -43,26 +39,34 @@ import {
   patternsOfBatch,
 } from "@/lib/pattern-stock";
 import { sortBlockOptions, sortLandmarks } from "@/lib/warehouse-grid";
-import { DisclosureChevron, summaryClass } from "@/components/ui/Icons";
+import { BREAK_CAUSES, breakCauseLabel } from "@/lib/breaking";
+import { getLocale } from "@/lib/i18n/server";
+import type { Locale } from "@/lib/i18n/locale";
+import razbit from "@/i18n/razbit";
+import common from "@/i18n/common";
 
-export const metadata: Metadata = {
-  title: "Разбить камень — Onyx",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: razbit[await getLocale()].metaTitle };
+}
 
 // Списки плит/партий должны отражать текущее состояние БД.
 export const dynamic = "force-dynamic";
-
-const m2Fmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
+// U2 — server action фото куска ждёт ИИ-контур (до 20 с × 2 попытки,
+// lib/ai-shape.ts) плюс загрузку снимка: дефолтного лимита функции мало.
+export const maxDuration = 60;
 
 function first(v: string | string[] | undefined): string | undefined {
   return Array.isArray(v) ? v[0] : v;
 }
 
-const OK_TEXT: Record<string, string> = {
-  break: "Плита переведена в бой / остаток",
-  split: "Распил записан: плита разделена на части",
-  direct: "Бой записан в партию",
-};
+/**
+ * Причина в URL успеха — русская подпись (URL не меняется); на экране —
+ * подпись на языке интерфейса по коду причины. Неизвестное — как пришло.
+ */
+function causeText(raw: string, locale: Locale): string {
+  const cause = BREAK_CAUSES.find((c) => c.labelRu === raw);
+  return cause ? breakCauseLabel(cause.code, locale) : raw;
+}
 
 export default async function RazbitPage({
   searchParams,
@@ -71,7 +75,8 @@ export default async function RazbitPage({
 }) {
   // R2 — rol gate: разбить/бой делает склад (canManageWarehouse: OWNER/WAREHOUSE).
   // TZ §3: MANAGER складом не управляет — теперь тоже видит <NoAccess/>.
-  const caps = await getCapabilities();
+  const [caps, locale] = await Promise.all([getCapabilities(), getLocale()]);
+  const m = razbit[locale];
   if (!caps.canManageWarehouse) {
     return (
       <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
@@ -193,12 +198,15 @@ export default async function RazbitPage({
       id: b.id,
       stoneName: b.stoneType.name,
       arrived: formatTashkentDate(b.arrivedAt),
-      qty: `свободно ${[
-        free.slabsFree !== null && `${Math.max(0, free.slabsFree)} плит`,
-        free.areaFreeM2 !== null && `${m2Fmt.format(Math.max(0, free.areaFreeM2))} м²`,
-      ]
-        .filter(Boolean)
-        .join(" / ")}`,
+      qty: m.freeQty(
+        [
+          free.slabsFree !== null && m.slabs(Math.max(0, free.slabsFree)),
+          free.areaFreeM2 !== null &&
+            `${formatArea2(Math.max(0, free.areaFreeM2))} ${common[locale].m2}`,
+        ]
+          .filter(Boolean)
+          .join(" / "),
+      ),
       thicknessMm: thicknessToNumber(b.thicknessMm),
       patterns: patternsOfBatch(patternStock, b.id).map((ps) => ({
         id: ps.id,
@@ -209,7 +217,8 @@ export default async function RazbitPage({
           thicknessMm: ps.thicknessMm,
           slabsFree: ps.slabsFree,
           areaFreeM2: ps.areaFreeM2,
-          locationText: formatLocationsShort(ps.locations),
+          locationText: formatLocationsShort(ps.locations, locale),
+          locale,
         }),
         thicknessMm: ps.thicknessMm,
         hasFree: ps.slabsFree > 0,
@@ -218,11 +227,14 @@ export default async function RazbitPage({
   });
 
   const ok = first(sp.ok) === "1";
-  const okText = OK_TEXT[first(sp.action) ?? ""];
+  const okText = m.ok[first(sp.action) ?? ""];
   const pieceCount = first(sp.pieces);
   const label = first(sp.label);
-  const causeLabel = first(sp.cause);
+  const causeRaw = first(sp.cause);
+  const causeLabel = causeRaw ? causeText(causeRaw, locale) : causeRaw;
   const reserveCancelled = first(sp.reserveCancelled) === "1";
+  const photoWarn = first(sp.photoWarn) === "1";
+  const formKey = first(sp.r) ?? "new";
 
   const showSlabNotice = isCapNoticeVisible(
     slabsCap.truncated,
@@ -234,111 +246,55 @@ export default async function RazbitPage({
     batchTotal,
     batchesCap.shown,
   );
-
-  // W10-A — two doors for §6.4 (photo+AI stays in Telegram; form below = manual).
-  // ТЗ №20 §8: на телефоне/планшете — сверху страницы; на широком экране
-  // (≥1280px) — в правой колонке над сводкой формы.
-  const twoWaysTitle = "Два пути";
-  const twoWaysList = (
-        <ol className="mt-3 list-decimal space-y-3 pl-5 text-sm text-ink">
-          <li>
-            <span className="font-semibold text-ink">
-              Бой с фото и чертежом ИИ
-            </span>
-            <p className="mt-1">
-              1) Откройте Telegram-бот Onyx. 2) Отправьте{" "}
-              <strong>фото</strong> битого камня и в подписи (caption) напишите{" "}
-              <strong>«бой»</strong> (или «singan»). 3) Бот пришлёт ссылку — на
-              странице «Бой по фото» введите размеры сторон по чертежу. ИИ только
-              обводит контур; рулеткой измеряете вы.
-            </p>
-            <p className="mt-2">
-              <Link
-                href="/singan"
-                className="font-semibold text-honey-ink underline"
-              >
-                Открыть «Бой по фото»
-              </Link>
-              <span className="text-ink-2">
-                {" "}
-                — без ссылки из бота форма размеров не откроется; страница
-                напомнит шаги.
-              </span>
-            </p>
-          </li>
-          <li>
-            <span className="font-semibold text-ink">
-              Вручную: плита → бой / распил / бой в партию
-            </span>
-            <p className="mt-1">
-              Форма ниже — без ИИ: выбрать плиту или партию, ввести габариты
-              кусков. Подходит, когда фото не нужно или бот недоступен.
-            </p>
-          </li>
-        </ol>
-  );
-  const twoWays = (
-      <Card className="border-honey">
-        <h2 className="text-base font-semibold text-ink">{twoWaysTitle}</h2>
-        {twoWaysList}
-      </Card>
-  );
+  // U2 — список партий/плит и так сгруппирован по виду камня: отдельная
+  // строка поиска нужна, только когда список урезан (или поиск уже задан —
+  // чтобы его можно было поменять или сбросить).
+  const showSearch = q !== "" || showSlabNotice || showBatchNotice;
 
   return (
     <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:max-w-[1104px] xl:p-8">
-      <header className="mb-6">
-        <h1 className="text-display font-semibold text-ink">
-          Разбить камень
-        </h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Бой или распил: система всегда отражает реальное состояние склада.
-        </p>
+      <header className="mb-4">
+        <h1 className="text-display font-semibold text-ink">{m.title}</h1>
       </header>
 
-      {/* Телефон/планшет: подсказка свёрнута — форма видна сразу (ТЗ №20 §9). */}
-      <details className="mb-6 rounded-card border border-honey bg-marble p-4 xl:hidden">
-        <summary className={`${summaryClass} min-h-6 text-base font-semibold text-ink`}>
-          {twoWaysTitle}
-          <DisclosureChevron />
-        </summary>
-        {twoWaysList}
-      </details>
-
       <BreakForm
+        // Новый бой — новая форма (и новый mutationId): ?r= меняется на каждый успех.
+        key={formKey}
         slabs={slabs}
         batches={batches}
         blocks={blocks}
-        aside={twoWays}
         before={
           <>
       {ok && okText && (
-        <Alert variant="success" title={okText} className="mb-6">
+        <Alert
+          variant={photoWarn ? "warning" : "success"}
+          title={okText}
+          className="mb-6"
+        >
           <p>
             {label && `${label} — `}
-            {pieceCount && `кусков: ${pieceCount}`}
+            {pieceCount && m.piecesCount(pieceCount)}
           </p>
           {causeLabel && (
             <p className="mt-1 text-sm text-ink-2">
-              Причина: <span className="font-medium text-ink">{causeLabel}</span>
+              {m.causeLabel} <span className="font-medium text-ink">{causeLabel}</span>
             </p>
           )}
           {reserveCancelled && (
             <p className="mt-1 font-medium text-amber">
-              Бронь на плиту снята — менеджер увидит в журнале.
+              {m.reserveCancelled}
             </p>
           )}
-          <p className="mt-2 text-sm text-ink-2">
-            Нужен чертёж по фото? Отправьте фото куска в бот с подписью «бой» —
-            откроется{" "}
-            <Link href="/singan" className="font-semibold text-honey-ink underline">
-              Бой по фото
-            </Link>
-            .
-          </p>
+          {photoWarn && (
+            <p className="mt-1 font-medium">
+              {m.photoWarn}
+            </p>
+          )}
         </Alert>
       )}
 
       {/* Catalog bound: name filter + explicit cap notice (picker, never silent). */}
+      {showSearch && (
       <form
         method="get"
         action="/razbit"
@@ -348,34 +304,27 @@ export default async function RazbitPage({
           <Field
             id="q"
             name="q"
-            label="Фильтр по виду камня"
+            label={m.searchLabel}
             defaultValue={q}
-            placeholder="например Травертин"
+            placeholder={m.searchPlaceholder}
           />
         </div>
         <Button type="submit" variant="secondary">
-          Найти
+          {m.find}
         </Button>
       </form>
+      )}
 
       {(showSlabNotice || showBatchNotice) && (
-        <Alert variant="warning" title="Список ограничен" className="mb-4">
+        <Alert variant="warning" title={m.capTitle} className="mb-4">
           {showSlabNotice && (
             <p>
-              {catalogCapNoticeRu({
-                what: "плит",
-                shown: slabsCap.shown,
-                total: slabTotal,
-              })}
+              {m.capSlabs(slabsCap.shown, slabTotal)}
             </p>
           )}
           {showBatchNotice && (
             <p className={showSlabNotice ? "mt-1" : undefined}>
-              {catalogCapNoticeRu({
-                what: "партий",
-                shown: batchesCap.shown,
-                total: batchTotal,
-              })}
+              {m.capBatches(batchesCap.shown, batchTotal)}
             </p>
           )}
         </Alert>

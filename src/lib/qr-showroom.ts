@@ -2,6 +2,8 @@
 // warehouse photos when AI interiors are missing, and never invent stock data.
 // Ordering + public payload shape unit-tested in src/tests/qr-showroom.test.ts.
 
+import type { Locale } from "@/lib/i18n/locale";
+
 /** Photo kinds the public /q card is allowed to request from the DB.
  *  Subset of api/photo allowlist — only kinds that are product imagery, not
  *  internal drawings of broken stones (DRAWING) or offcut-only (PIECE). */
@@ -69,6 +71,28 @@ export function photoKindLabelRu(kind: string): string {
     default:
       return "Фото";
   }
+}
+
+const PHOTO_KIND_UZ: Record<string, string> = {
+  INTERIOR_AI: "Interyerda",
+  SAMPLE: "Namuna",
+  SLAB: "Plita",
+};
+
+/** Подпись вида фото на языке интерфейса (ru — photoKindLabelRu). */
+export function photoKindLabel(kind: string, locale: Locale = "ru"): string {
+  if (locale === "ru") return photoKindLabelRu(kind);
+  return PHOTO_KIND_UZ[kind] ?? "Foto";
+}
+
+/** Текст «в наличии / под заказ» на языке интерфейса. Сам view model хранит
+ *  русское значение (контракт /q зафиксирован тестами). */
+export function qrStockLabelText(
+  label: QrPublicViewModel["stockLabel"],
+  locale: Locale = "ru",
+): string {
+  if (locale === "ru") return label;
+  return label === "в наличии" ? "mavjud" : "buyurtma asosida";
 }
 
 /**

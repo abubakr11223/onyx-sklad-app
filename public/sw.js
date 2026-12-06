@@ -1,59 +1,375 @@
-// §7/§8 — минимальный БЕЗОПАСНЫЙ service worker. Не «брикает» приложение:
-//  • навигации → network-first (всегда свежий HTML онлайн), офлайн → /offline.html
-//  • /_next/static/* → cache-first (иммутабельные хешированные ассеты)
-//  • /api, POST и всё остальное → НЕ трогаем (обычная сеть)
-// Версия кэша меняется при апдейте → старый кэш чистится. skipWaiting+claim —
-// апдейт применяется сразу.
-const VERSION = "onyx-v1";
+// M1 — service worker «офлайн-просмотр» (docs/mobile-app.md, раздел «Офлайн»).
+//
+// Рукописный, без сборщика: Next 16 собирает Turbopack'ом, а @serwist/next —
+// плагин webpack. Файл отдаётся как есть из public/, регистрируется
+// src/components/ServiceWorkerRegister.tsx только в production-сборке.
+//
+// Что делает:
+//  • навигации (HTML) — NetworkFirst с таймаутом 3 с → сохранённая копия
+//    страницы этого же пользователя → /offline.html;
+//  • /_next/static/* — CacheFirst (имена с хешем, не меняются);
+//  • картинки — StaleWhileRevalidate, не больше IMAGE_MAX записей;
+//  • страницы, открытые без перезагрузки (клиентская навигация Next), клиент
+//    сообщает сообщением {type:"page"} — SW один раз скачивает их HTML.
+//
+// Чего НЕ делает никогда: не трогает POST и server actions, /api/* (кроме
+// неизменяемых картинок /api/photo и /api/texture-preview), вход/выход
+// (/login, /logout, /tg, ссылки с token), RSC-запросы Next, редиректы и
+// ответы не 200.
+//
+// Страницы — личные. Каждая копия помечена id пользователя, который берётся из
+// самого HTML (<body data-onyx-uid>, ставит layout.tsx). Копия отдаётся только
+// если её id совпадает с текущим пользователем. Сменился пользователь или
+// выход (клиент присылает {type:"session", uid:""}) — кэш страниц удаляется
+// целиком: на общем телефоне чужие данные не показываются.
+
+const VERSION = "v2";
+const STATIC_CACHE = `onyx-static-${VERSION}`;
+const PAGES_CACHE = `onyx-pages-${VERSION}`;
+const IMAGES_CACHE = `onyx-images-${VERSION}`;
+const META_CACHE = `onyx-meta-${VERSION}`;
+const KEEP = [STATIC_CACHE, PAGES_CACHE, IMAGES_CACHE, META_CACHE];
+
 const OFFLINE_URL = "/offline.html";
+const PRECACHE = [OFFLINE_URL, "/icon-192.png"];
+
+const NAV_TIMEOUT_MS = 3000;
+const PAGES_MAX = 60;
+const STATIC_MAX = 400;
+const IMAGE_MAX = 200;
+const IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+/** Повторно качать HTML страницы после клиентской навигации не чаще раза в 2 мин. */
+const WARM_MIN_AGE_MS = 2 * 60 * 1000;
+
+const UID_KEY = "/__onyx/uid";
+const UID_HEADER = "x-onyx-uid";
+const CACHED_AT_HEADER = "x-onyx-cached-at";
+const BLOB_HOST_SUFFIX = ".public.blob.vercel-storage.com";
+
+// ───────────────────────── чистые правила (покрыты тестом) ─────────────────────────
+
+/** Пути, которые нельзя сохранять ни при каких условиях. */
+function isNeverCachePath(pathname) {
+  return (
+    /^\/(login|logout|tg|api)(\/|$)/.test(pathname) ||
+    pathname.startsWith("/_next/") ||
+    pathname === "/sw.js"
+  );
+}
+
+/** Можно ли сохранить HTML этой страницы (по адресу). */
+function isCacheablePageUrl(url) {
+  if (isNeverCachePath(url.pathname)) return false;
+  // Магические ссылки и одноразовые токены.
+  if (/(^|[?&])(token|t|code)=/i.test(url.search)) return false;
+  // RSC-запросы Next (клиентская навигация) — не страница.
+  if (url.searchParams.has("_rsc")) return false;
+  return true;
+}
+
+/** Неизменяемые картинки: статика, /api/photo/<id>, /api/texture-preview/<id>, Vercel Blob. */
+function isCacheableImageUrl(url, selfOrigin, destination) {
+  if (url.origin === selfOrigin) {
+    if (/^\/api\/(photo|texture-preview)\/[^/]+$/.test(url.pathname)) return true;
+    if (url.pathname.startsWith("/api/")) return false;
+    if (url.pathname === "/_next/image") return true;
+    return (
+      destination === "image" ||
+      /\.(png|jpe?g|webp|gif|svg|avif|ico)$/i.test(url.pathname)
+    );
+  }
+  return url.protocol === "https:" && url.hostname.endsWith(BLOB_HOST_SUFFIX);
+}
+
+/** id пользователя из HTML страницы: <body data-onyx-uid="…">. "" — не вошёл. */
+function extractUid(html) {
+  const m = /<body[^>]*\sdata-onyx-uid="([^"]*)"/.exec(html);
+  return m ? m[1] : "";
+}
+
+/** Метка «показано из сохранённого» — её читает OfflineBanner. */
+function markCached(html) {
+  return html.replace(/<html(\s|>)/i, '<html data-onyx-cached="1"$1');
+}
+
+/** Ответ на навигацию, который можно сохранить: 200, свой origin, HTML, без редиректа. */
+function isStorablePageResponse(res) {
+  if (!res || res.status !== 200 || res.type !== "basic" || res.redirected) return false;
+  const ct = res.headers.get("content-type") || "";
+  return ct.includes("text/html");
+}
+
+self.__onyxSw = {
+  isNeverCachePath,
+  isCacheablePageUrl,
+  isCacheableImageUrl,
+  extractUid,
+  markCached,
+  isStorablePageResponse,
+};
+
+// ───────────────────────── текущий пользователь ─────────────────────────
+
+let currentUid = null; // null = ещё не прочитан из META_CACHE
+
+async function getCurrentUid() {
+  if (currentUid !== null) return currentUid;
+  const hit = await (await caches.open(META_CACHE)).match(UID_KEY);
+  currentUid = hit ? await hit.text() : "";
+  return currentUid;
+}
+
+/** Новый пользователь (или выход: uid "") — удалить все сохранённые страницы. */
+async function setCurrentUid(uid) {
+  const prev = await getCurrentUid();
+  if (prev === uid) return;
+  currentUid = uid;
+  await caches.delete(PAGES_CACHE);
+  await (await caches.open(META_CACHE)).put(UID_KEY, new Response(uid));
+}
+
+// ───────────────────────── кэш страниц ─────────────────────────
+
+async function trim(cacheName, max) {
+  const cache = await caches.open(cacheName);
+  const keys = await cache.keys();
+  // keys() — в порядке добавления; put существующего ключа переносит его в конец.
+  for (let i = 0; i < keys.length - max; i++) await cache.delete(keys[i]);
+}
+
+/** Сохранить HTML страницы с меткой владельца. Возвращает true, если сохранено. */
+async function storePage(url, res) {
+  if (!isStorablePageResponse(res)) return false;
+  const html = await res.text();
+  const uid = extractUid(html);
+  if (!uid) return false; // страница без входа (например /login) — не сохраняем
+  await setCurrentUid(uid);
+  // Только свои заголовки: тело уже раскодировано, content-length/encoding
+  // оригинала к нему не относятся.
+  const headers = new Headers({
+    "content-type": res.headers.get("content-type") || "text/html; charset=utf-8",
+    [UID_HEADER]: uid,
+    [CACHED_AT_HEADER]: String(Date.now()),
+  });
+  const cache = await caches.open(PAGES_CACHE);
+  await cache.delete(url);
+  await cache.put(url, new Response(html, { status: 200, headers }));
+  await trim(PAGES_CACHE, PAGES_MAX);
+  return true;
+}
+
+/** Сохранённая копия страницы — только текущего пользователя. */
+async function cachedPage(url) {
+  const uid = await getCurrentUid();
+  if (!uid) return null;
+  const hit = await (await caches.open(PAGES_CACHE)).match(url, { ignoreVary: true });
+  if (!hit || hit.headers.get(UID_HEADER) !== uid) return null;
+  return new Response(markCached(await hit.text()), {
+    status: 200,
+    headers: { "content-type": hit.headers.get("content-type") || "text/html; charset=utf-8" },
+  });
+}
+
+async function offlinePage() {
+  const hit = await caches.match(OFFLINE_URL);
+  if (hit) return hit;
+  return new Response("Offline", {
+    status: 200,
+    headers: { "content-type": "text/plain; charset=utf-8" },
+  });
+}
+
+function pageKey(url) {
+  const u = new URL(url);
+  u.hash = "";
+  return u.toString();
+}
+
+async function handleNavigation(event) {
+  const req = event.request;
+  const url = new URL(req.url);
+  const key = pageKey(req.url);
+  const cacheable = isCacheablePageUrl(url);
+
+  const network = (async () => {
+    const preload = await event.preloadResponse;
+    return preload || fetch(req);
+  })();
+
+  // Ответ сети сохраняется в фоне, даже если пользователь уже видит копию.
+  if (cacheable) {
+    event.waitUntil(
+      network.then((res) => storePage(key, res.clone())).catch(() => false),
+    );
+  }
+
+  if (!cacheable) {
+    return network.catch(() => offlinePage());
+  }
+
+  // Явно офлайн — сразу копия.
+  if (self.navigator && self.navigator.onLine === false) {
+    const hit = await cachedPage(key);
+    if (hit) return hit;
+  }
+
+  let timer;
+  const timeout = new Promise((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), NAV_TIMEOUT_MS);
+  });
+  try {
+    const first = await Promise.race([network, timeout]);
+    if (first !== "timeout") return first;
+    // Сеть медленная: есть копия — показать её, нет — ждать сеть дальше.
+    const hit = await cachedPage(key);
+    return hit || (await network);
+  } catch {
+    return (await cachedPage(key)) || (await offlinePage());
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Клиентская навигация Next не идёт через навигацию SW — докачать HTML один раз. */
+async function warmPage(rawUrl) {
+  let url;
+  try {
+    url = new URL(rawUrl, self.location.origin);
+  } catch {
+    return;
+  }
+  if (url.origin !== self.location.origin || !isCacheablePageUrl(url)) return;
+  const key = pageKey(url.toString());
+  const prev = await (await caches.open(PAGES_CACHE)).match(key, { ignoreVary: true });
+  const at = prev ? Number(prev.headers.get(CACHED_AT_HEADER) || 0) : 0;
+  if (Date.now() - at < WARM_MIN_AGE_MS) return;
+  try {
+    const res = await fetch(key, {
+      credentials: "same-origin",
+      headers: { accept: "text/html" },
+    });
+    await storePage(key, res);
+  } catch {
+    // нет сети — ничего
+  }
+}
+
+// ───────────────────────── статика и картинки ─────────────────────────
+
+function isNoStore(res) {
+  return /no-store/i.test(res.headers.get("cache-control") || "");
+}
+
+async function cacheFirstStatic(req) {
+  const cache = await caches.open(STATIC_CACHE);
+  const hit = await cache.match(req);
+  if (hit) return hit;
+  const res = await fetch(req);
+  if (res.ok && res.type === "basic" && !isNoStore(res)) {
+    await cache.put(req, res.clone());
+    trim(STATIC_CACHE, STATIC_MAX);
+  }
+  return res;
+}
+
+async function fetchImage(req, url) {
+  // Картинки Blob — с CORS, чтобы ответ не был «непрозрачным» (opaque занимает
+  // в квоте ~7 МБ и не даёт проверить статус). Без CORS — обычный запрос без кэша.
+  if (url.origin !== self.location.origin) {
+    try {
+      return await fetch(url.toString(), { mode: "cors", credentials: "omit" });
+    } catch {
+      return fetch(req);
+    }
+  }
+  return fetch(req);
+}
+
+function isStorableImage(res) {
+  if (!res || !res.ok || (res.type !== "basic" && res.type !== "cors")) return false;
+  if (isNoStore(res)) return false;
+  const len = Number(res.headers.get("content-length") || 0);
+  return len <= IMAGE_MAX_BYTES;
+}
+
+async function staleWhileRevalidateImage(event, url) {
+  const req = event.request;
+  const cache = await caches.open(IMAGES_CACHE);
+  const hit = await cache.match(req, { ignoreVary: true });
+  const update = fetchImage(req, url).then(async (res) => {
+    if (isStorableImage(res)) {
+      await cache.put(req, res.clone());
+      await trim(IMAGES_CACHE, IMAGE_MAX);
+    }
+    return res;
+  });
+  if (hit) {
+    event.waitUntil(update.catch(() => null));
+    return hit;
+  }
+  return update;
+}
+
+// ───────────────────────── жизненный цикл ─────────────────────────
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(VERSION).then((c) => c.add(OFFLINE_URL)),
+    caches
+      .open(STATIC_CACHE)
+      .then((c) => c.addAll(PRECACHE.map((u) => new Request(u, { cache: "reload" })))),
   );
   self.skipWaiting();
 });
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((keys) =>
-        Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k))),
-      )
-      .then(() => self.clients.claim()),
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(
+        keys.filter((k) => !KEEP.includes(k)).map((k) => caches.delete(k)),
+      );
+      if (self.registration.navigationPreload) {
+        await self.registration.navigationPreload.enable().catch(() => {});
+      }
+      await self.clients.claim();
+    })(),
   );
+});
+
+self.addEventListener("message", (event) => {
+  const data = event.data || {};
+  if (data.type === "session" && typeof data.uid === "string") {
+    event.waitUntil(setCurrentUid(data.uid));
+  } else if (data.type === "page" && typeof data.url === "string") {
+    event.waitUntil(warmPage(data.url));
+  }
 });
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
-  if (req.method !== "GET") return; // мутации/POST — только сеть
+  if (req.method !== "GET") return; // POST, server actions — только сеть
+  if (req.headers.get("RSC") || req.headers.get("Next-Action")) return;
 
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return; // сторонние — не трогаем
 
-  // Навигации: network-first, офлайн → офлайн-страница.
-  if (req.mode === "navigate") {
-    event.respondWith(
-      fetch(req).catch(() => caches.match(OFFLINE_URL)),
-    );
+  if (req.mode === "navigate" && url.origin === self.location.origin) {
+    event.respondWith(handleNavigation(event));
     return;
   }
 
-  // Иммутабельные статические ассеты Next: cache-first (безопасно — хеш в имени).
-  if (url.pathname.startsWith("/_next/static/")) {
-    event.respondWith(
-      caches.match(req).then(
-        (hit) =>
-          hit ||
-          fetch(req).then((res) => {
-            const copy = res.clone();
-            caches.open(VERSION).then((c) => c.put(req, copy));
-            return res;
-          }),
-      ),
-    );
+  if (url.origin === self.location.origin && url.pathname.startsWith("/_next/static/")) {
+    event.respondWith(cacheFirstStatic(req));
     return;
   }
-  // Остальное — обычная сеть (не вмешиваемся).
+
+  if (url.origin === self.location.origin && url.pathname === OFFLINE_URL) {
+    event.respondWith(fetch(req).catch(() => offlinePage()));
+    return;
+  }
+
+  if (isCacheableImageUrl(url, self.location.origin, req.destination)) {
+    event.respondWith(staleWhileRevalidateImage(event, url));
+    return;
+  }
+  // Остальное (в т.ч. /api/*) — обычная сеть, SW не вмешивается.
 });

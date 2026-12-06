@@ -5,12 +5,15 @@
 // ТЗ №20 §7.7: плашки stone-100 по форме контента, без анимации.
 
 import Skeleton from "@/components/ui/Skeleton";
+import { getLocale } from "@/lib/i18n/server";
+import common from "@/i18n/common";
 
-export default function Loading() {
+export default async function Loading() {
+  const m = common[await getLocale()];
   return (
     <main
       aria-busy="true"
-      aria-label="Загрузка"
+      aria-label={m.loading}
       className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8"
     >
       <div className="mb-8">

@@ -5,7 +5,11 @@
 // открыть подбором. Менеджер обязан видеть только свои отгрузки — так же,
 // как в списке.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { loadShipmentDocument, shipmentDocNumber } from "@/lib/shipments";
+import {
+  loadShipmentDocument,
+  shipmentDocNumber,
+  shipmentDocTotals,
+} from "@/lib/shipments";
 
 const shipmentFindFirst = vi.fn();
 const auditFindFirst = vi.fn();
@@ -142,7 +146,7 @@ describe("Содержимое документа (ТЗ §8.3: что, скол�
     expect(l.stoneName).toBe("Травертин");
     expect(l.what).toBe("Плита №1");
     expect(l.gabarit).toBe("275×185×1,8 см");
-    expect(l.qtyOrdered).toBe("1 плит");
+    expect(l.qtyOrdered).toBe("1 плита");
     expect(l.qtyShipped).toBeNull(); // ещё не выдано
     expect(l.locationSnapshot).toBe("Блок Б, ор. 1–2");
   });
@@ -246,9 +250,107 @@ describe("Содержимое документа (ТЗ §8.3: что, скол�
     const l = doc!.lines[0];
     expect(l.stoneName).toBe("Оникс");
     expect(l.gabarit).toBeNull();
-    expect(l.qtyOrdered).toBe("5 плит · 10.5 м²");
-    expect(l.qtyShipped).toBe("2 плит · 4 м²");
+    expect(l.qtyOrdered).toBe("5 плит · 10,50 м²");
+    expect(l.qtyShipped).toBe("2 плиты · 4,00 м²");
     expect(doc?.statusLabel).toBe("Отгружено частично");
+  });
+});
+
+describe("Накладная для печати: строки, доставка, итог", () => {
+  it("все строки по порядку оформления — без обрезки (раньше take: 20)", async () => {
+    await loadShipmentDocument(db, {
+      shipmentId: "s1",
+      canSeeAll: true,
+      actorId: "owner",
+    });
+
+    const lines = shipmentFindFirst.mock.calls[0][0].select.lines;
+    expect(lines.take).toBeUndefined();
+    expect(lines.orderBy).toEqual([{ createdAt: "asc" }, { id: "asc" }]);
+  });
+
+  it("адрес объекта и способ/дата получения — из отгрузки", async () => {
+    shipmentFindFirst.mockResolvedValue(
+      shipment({
+        site: { name: "Вилла", address: "  Ташкент, ул. Навои 1 " },
+        deliveryMode: "DELIVERY",
+        plannedAt: new Date("2026-08-14T05:00:00Z"),
+        plannedHasTime: true,
+      }),
+    );
+
+    const doc = await loadShipmentDocument(db, {
+      shipmentId: "s1",
+      canSeeAll: true,
+      actorId: "owner",
+    });
+
+    expect(doc?.siteAddress).toBe("Ташкент, ул. Навои 1");
+    expect(doc?.deliveryMode).toBe("DELIVERY");
+    expect(doc?.plannedAt).toEqual(new Date("2026-08-14T05:00:00Z"));
+    expect(doc?.plannedHasTime).toBe(true);
+  });
+
+  it("не указано → пусто, ничего не выдумываем", async () => {
+    const doc = await loadShipmentDocument(db, {
+      shipmentId: "s1",
+      canSeeAll: true,
+      actorId: "owner",
+    });
+
+    expect(doc?.siteAddress).toBeNull();
+    expect(doc?.deliveryMode).toBeNull();
+    expect(doc?.plannedAt).toBeNull();
+    expect(doc?.plannedHasTime).toBe(false);
+  });
+
+  it("числа строки для колонок «Шт» / «м²» и признак полной выдачи", async () => {
+    shipmentFindFirst.mockResolvedValue(
+      shipment({
+        lines: [
+          {
+            targetType: "BATCH_VOLUME",
+            qtyOrderedSlabs: 5,
+            qtyOrderedAreaM2: "10.5",
+            qtyShippedSlabs: 2,
+            qtyShippedAreaM2: "4",
+            locationSnapshot: null,
+            slab: null,
+            piece: null,
+            batch: { stoneType: { name: "Оникс" } },
+          },
+        ],
+      }),
+    );
+
+    const doc = await loadShipmentDocument(db, {
+      shipmentId: "s1",
+      canSeeAll: true,
+      actorId: "owner",
+    });
+
+    expect(doc!.lines[0]).toMatchObject({
+      orderedSlabs: 5,
+      orderedAreaM2: 10.5,
+      shippedSlabs: 2,
+      shippedAreaM2: 4,
+      fullyShipped: false,
+    });
+  });
+
+  it("итог: сумма штук и м², нули и пустые не считаются", () => {
+    expect(
+      shipmentDocTotals([
+        { orderedSlabs: 1, orderedAreaM2: null },
+        { orderedSlabs: 6, orderedAreaM2: 31.92 },
+        { orderedSlabs: null, orderedAreaM2: 0.1 },
+        { orderedSlabs: null, orderedAreaM2: 0.2 },
+      ]),
+    ).toEqual({ slabs: 7, areaM2: 32.22 });
+    expect(shipmentDocTotals([{ orderedSlabs: null, orderedAreaM2: null }])).toEqual({
+      slabs: null,
+      areaM2: null,
+    });
   });
 });
 

@@ -7,6 +7,7 @@
 //   • ранжирование: совпадение признаков → наличие → размер.
 
 import type { StonePattern, StoneTone } from "@prisma/client";
+import type { Locale } from "@/lib/i18n/locale";
 
 export const STONE_TONES: readonly StoneTone[] = ["LIGHT", "MEDIUM", "DARK"] as const;
 export const STONE_PATTERNS: readonly StonePattern[] = [
@@ -66,6 +67,46 @@ export const TRAIT_COLORS = [
   "многоцветный",
 ] as const;
 export type TraitColor = (typeof TRAIT_COLORS)[number];
+
+/**
+ * Подписи цветов по-узбекски. Значение в БД и в фильтре — русское слово из
+ * TRAIT_COLORS (ИИ выбирает из него); переводится только подпись.
+ */
+export const TRAIT_COLOR_UZ: Record<TraitColor, string> = {
+  белый: "oq",
+  кремовый: "krem",
+  бежевый: "bej",
+  серый: "kulrang",
+  чёрный: "qora",
+  коричневый: "jigarrang",
+  медовый: "asal rang",
+  жёлтый: "sariq",
+  золотистый: "tilla rang",
+  зелёный: "yashil",
+  голубой: "havorang",
+  синий: "ko‘k",
+  розовый: "pushti",
+  красный: "qizil",
+  оранжевый: "to‘q sariq",
+  фиолетовый: "binafsha",
+  многоцветный: "ko‘p rangli",
+};
+
+/** Тон на языке интерфейса: «светлый» / «och». */
+export function toneLabel(t: StoneTone, locale: Locale = "ru"): string {
+  return (locale === "uz" ? TONE_UZ : TONE_RU)[t] ?? t;
+}
+
+/** Рисунок на языке интерфейса: «прожилки» / «tomirli». */
+export function patternLabel(p: StonePattern, locale: Locale = "ru"): string {
+  return (locale === "uz" ? PATTERN_UZ : PATTERN_RU)[p] ?? p;
+}
+
+/** Цвет признака на языке интерфейса; незнакомое значение — как есть. */
+export function traitColorLabel(color: string, locale: Locale = "ru"): string {
+  if (locale !== "uz") return color;
+  return isTraitColor(color) ? TRAIT_COLOR_UZ[color] : color;
+}
 
 export function isTone(v: unknown): v is StoneTone {
   return typeof v === "string" && (STONE_TONES as readonly string[]).includes(v);

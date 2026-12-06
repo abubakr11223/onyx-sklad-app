@@ -33,19 +33,29 @@ import {
   type PublicLocale,
 } from "@/lib/public-i18n";
 import { CUTTING_MARGIN_CM, formatThickness } from "@/lib/dimensions";
+import { getLocale } from "@/lib/i18n/server";
+import poisk from "@/i18n/poisk";
 import LocaleSwitch from "@/components/public/LocaleSwitch";
 import StoneTile from "@/components/public/StoneTile";
 import Alert from "@/components/ui/Alert";
 import Button, { buttonClass } from "@/components/ui/Button";
 import { inputClass } from "@/components/ui/Field";
+import { DisclosureChevron, summaryClass } from "@/components/ui/Icons";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Каталог камня — Onyx",
-  // §9.3 — публичные страницы закрыты от поисковиков.
-  robots: { index: false, follow: false },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const [cookieStore, h] = await Promise.all([cookies(), headers()]);
+  const locale = resolvePublicLocale({
+    cookie: cookieStore.get(PUBLIC_LOCALE_COOKIE)?.value,
+    acceptLanguage: h.get("accept-language"),
+  });
+  return {
+    title: `${publicDict(locale).catalogTitle} — Onyx`,
+    // §9.3 — публичные страницы закрыты от поисковиков.
+    robots: { index: false, follow: false },
+  };
+}
 
 const selectClass = inputClass + " pr-8";
 
@@ -64,14 +74,16 @@ export default async function CatalogPage({
   const caps = user
     ? capabilitiesFor(user.role, { canSeePurchasePrice: user.canSeePurchasePrice })
     : DENY_ALL;
+  // Сотрудник — язык интерфейса (cookie → User.locale), как на /poisk.
   const locale: PublicLocale =
     viewer === "staff"
-      ? "ru"
+      ? await getLocale()
       : resolvePublicLocale({
           cookie: cookieStore.get(PUBLIC_LOCALE_COOKIE)?.value,
           acceptLanguage: h.get("accept-language"),
         });
   const t = publicDict(locale);
+  const ps = poisk[locale];
   const filters = parseCatalogFilters(sp);
   // ТЗ №20 K — тон/рисунок/прожилки/цвет по признакам (ИИ-поиск) ранжируют.
   const wanted = parseWantedTraits(sp);
@@ -119,13 +131,15 @@ export default async function CatalogPage({
     <main lang={htmlLangOf(locale)} className="mx-auto max-w-5xl px-4 pb-12 pt-4 sm:p-8">
       <header className="mb-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs font-medium text-ink-2">
-            {viewer === "staff" ? "Onyx · каталог" : t.brand}
-          </p>
+          {viewer === "staff" ? (
+            <span />
+          ) : (
+            <p className="text-xs font-medium text-ink-2">{t.brand}</p>
+          )}
           {viewer !== "staff" && <LocaleSwitch locale={locale} back={back} t={t} />}
           {viewer === "staff" && caps.canManageCollections && (
             <Link href="/podborki" className="text-sm font-semibold text-gold-deep underline">
-              Мои подборки
+              {ps.myCollections}
             </Link>
           )}
         </div>
@@ -134,12 +148,12 @@ export default async function CatalogPage({
         </h1>
         <p className="mt-1 text-sm text-ink-2">
           {viewer === "staff"
-            ? "Так каталог видят клиенты — плюс виды без фото и скрытые (с пометкой). Ссылка для клиента: /katalog."
+            ? ps.staffCatalogSubtitle
             : t.catalogSubtitle}
         </p>
       </header>
 
-      {/* ТЗ №20 K — «Спросить ИИ» / «Найти по фото» → те же фильтры ниже. */}
+      {/* ТЗ №20 K — «Поиск по описанию» / «Найти по фото» → те же фильтры ниже. */}
       <AiSearchBox
         defaultQuery={aiQuery}
         labels={{
@@ -154,8 +168,18 @@ export default async function CatalogPage({
       />
 
       {/* Фильтры: GET-форма — состояние в адресе, кнопка «назад» работает. */}
-      <form method="get" action="/katalog" className="rounded-card border border-line bg-marble p-4">
-        {/* ТЗ №20 K — правка фильтров не теряет признаки ИИ-запроса. */}
+      {/* Клиенту и партнёру (телефон) фильтры свёрнуты, пока не заданы: камни
+          видны сразу (ТЗ §6.8 шаг 1 «сразу видит камни в наличии»). */}
+      <details
+        open={viewer === "staff" || anyFilter || halfSize}
+        className="rounded-card border border-line bg-marble"
+      >
+      <summary className={`${summaryClass} min-h-11 px-4 text-sm font-semibold text-ink`}>
+        {[t.searchLabel, t.rockType, t.color, t.filterSize].join(" · ")}
+        <DisclosureChevron />
+      </summary>
+      <form method="get" action="/katalog" className="border-t border-line p-4">
+        {/* ТЗ №20 K — правка фильтров не теряет признаки из описания. */}
         {["ai", "tone", "pat", "vein", "tcolor"].map((k) =>
           one(k) ? <input key={k} type="hidden" name={k} value={one(k)} /> : null,
         )}
@@ -229,7 +253,7 @@ export default async function CatalogPage({
             </div>
             <p className="text-sm font-normal text-ink-2">
               {viewer === "staff"
-                ? `Как в «Поиске»: запас на рез ${CUTTING_MARGIN_CM} см, поворот заготовки учитывается.`
+                ? ps.marginHint(CUTTING_MARGIN_CM)
                 : t.sizeHint}
             </p>
           </fieldset>
@@ -245,6 +269,7 @@ export default async function CatalogPage({
           </div>
         </div>
       </form>
+      </details>
 
       {halfSize && (
         <Alert variant="info" className="mt-4">
@@ -255,8 +280,8 @@ export default async function CatalogPage({
       {aiMode && (
         <div id="results" className="mt-4 scroll-mt-4 rounded-card border border-line bg-marble p-3">
           <p className="text-sm font-semibold text-ink">
-            {aiPhoto ? t.aiByPhoto : t.aiUnderstood}
-            {aiQuery && <span className="font-normal text-ink-2"> — «{aiQuery}»</span>}
+            {/* U2-C — как на /poisk: «Ищем: «…»» / «Ищем по фото». */}
+            {aiPhoto || !aiQuery ? t.aiByPhoto : `${t.aiSearching}: «${aiQuery}»`}
           </p>
           {(aiPhoto === "0" || aiPhoto === "bad" || aiPhoto === "big") && (
             <p className="mt-1 text-sm text-ink-2">{aiPhoto === "0" ? t.aiPhotoFail : t.aiPhotoBad}</p>
@@ -301,7 +326,9 @@ export default async function CatalogPage({
 
       {result.items.length === 0 ? (
         <div className="mt-4 rounded-card border border-line bg-marble p-6 text-center">
-          <p className="text-sm text-ink-2">{t.catalogEmpty}</p>
+          <p className="text-sm text-ink-2">
+            {viewer === "staff" ? t.catalogEmptyStaff : t.catalogEmpty}
+          </p>
         </div>
       ) : (
         <ul className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -325,7 +352,7 @@ export default async function CatalogPage({
                     href={`/podborki/dobavit?code=${encodeURIComponent(item.code)}`}
                     className={buttonClass("secondary", "sm", "w-full")}
                   >
-                    В подборку
+                    {ps.addToCollection}
                   </Link>
                 )}
               </StoneTile>

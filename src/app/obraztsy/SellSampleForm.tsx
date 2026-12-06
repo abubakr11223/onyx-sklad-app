@@ -9,11 +9,13 @@
 // на сервер уходит нормализованное число (name="price" через hidden input).
 
 import {
+  startTransition,
   useActionState,
   useLayoutEffect,
   useRef,
   useState,
   type ChangeEvent,
+  type FormEvent,
 } from "react";
 import Alert from "@/components/ui/Alert";
 import Button from "@/components/ui/Button";
@@ -22,14 +24,22 @@ import {
   applyMoneyInputChange,
   normalizeMoneyForSubmit,
 } from "@/app/prodazha/money-input";
-import type {
-  PaymentMethod,
-  SaleCurrency,
+import {
+  currencyLabel,
+  paymentMethodLabel,
+  type PaymentMethod,
+  type SaleCurrency,
 } from "@/lib/validators/sale-payment";
+import { useLocale } from "@/lib/i18n/client";
+import obraztsyDict from "@/i18n/obraztsy";
+import common from "@/i18n/common";
+import salesLabels from "@/i18n/sales-labels";
 import { sellSampleAction } from "./actions";
 import { emptySellSampleState } from "./sell-sample-state";
 
 export default function SellSampleForm({ sampleId }: { sampleId: string }) {
+  const locale = useLocale();
+  const t = obraztsyDict[locale];
   const [state, formAction, pending] = useActionState(
     sellSampleAction,
     emptySellSampleState(),
@@ -65,9 +75,21 @@ export default function SellSampleForm({ sampleId }: { sampleId: string }) {
   const e = state.errors;
   const banner = state.conflict ?? e.form;
 
+  // U1-C — не `action={formAction}`: после отказа React 19 сбрасывает форму в
+  // DOM, и управляемые <select> показывали «Сум / Наличные», хотя выбраны
+  // USD / Карта (и повторная отправка уходила с DOM-значениями). Отправляем
+  // сами — паттерн BreakForm: preventDefault + startTransition.
+  const handleSubmit = (ev: FormEvent<HTMLFormElement>) => {
+    ev.preventDefault();
+    if (pending) return;
+    const fd = new FormData(ev.currentTarget);
+    startTransition(() => formAction(fd));
+  };
+
   return (
     <form
-      action={formAction}
+      onSubmit={handleSubmit}
+      noValidate
       className="flex flex-col gap-3 rounded-field border border-line bg-marble p-3"
     >
       <input type="hidden" name="sampleId" value={sampleId} />
@@ -76,27 +98,35 @@ export default function SellSampleForm({ sampleId }: { sampleId: string }) {
         name="price"
         value={priceSubmit || normalizeMoneyForSubmit(priceDisplay)}
       />
-      <p className="text-sm font-semibold text-ink">Оформить продажу</p>
+      <p className="text-sm font-semibold text-ink">{t.sellTitle}</p>
       {banner && (
-        <Alert variant="danger" title="Ошибка">
+        <Alert variant="danger" title={t.saleNotDone}>
           {banner}
         </Alert>
       )}
       <div className="grid gap-3 sm:grid-cols-3">
-        <Field id={`price-${sampleId}`} label="Цена *" error={e.price}>
+        <Field
+          id={`price-${sampleId}`}
+          label={
+            <>
+              {common[locale].price} <span className="text-carnelian">*</span>
+            </>
+          }
+          error={e.price}
+        >
           <input
             ref={priceInputRef}
             id={`price-${sampleId}`}
             inputMode="decimal"
             autoComplete="off"
-            placeholder="1 500"
+            placeholder={salesLabels[locale].eg("1 500")}
             value={priceDisplay}
             onChange={onPriceChange}
             aria-invalid={e.price ? true : undefined}
             className={`${inputClass} tnum`}
           />
         </Field>
-        <Field id={`cur-${sampleId}`} label="Валюта" error={e.currency}>
+        <Field id={`cur-${sampleId}`} label={t.currency} error={e.currency}>
           <select
             id={`cur-${sampleId}`}
             name="currency"
@@ -104,11 +134,11 @@ export default function SellSampleForm({ sampleId }: { sampleId: string }) {
             value={currency}
             onChange={(ev) => setCurrency(ev.target.value as SaleCurrency)}
           >
-            <option value="UZS">сум</option>
-            <option value="USD">$</option>
+            <option value="UZS">{currencyLabel("UZS", locale)}</option>
+            <option value="USD">{currencyLabel("USD", locale)}</option>
           </select>
         </Field>
-        <Field id={`pay-${sampleId}`} label="Оплата" error={e.paymentMethod}>
+        <Field id={`pay-${sampleId}`} label={t.payment} error={e.paymentMethod}>
           <select
             id={`pay-${sampleId}`}
             name="paymentMethod"
@@ -118,14 +148,14 @@ export default function SellSampleForm({ sampleId }: { sampleId: string }) {
               setPaymentMethod(ev.target.value as PaymentMethod)
             }
           >
-            <option value="CASH">Наличные</option>
-            <option value="CARD">Карта</option>
-            <option value="CREDIT">В долг</option>
+            <option value="CASH">{paymentMethodLabel("CASH", locale)}</option>
+            <option value="CARD">{paymentMethodLabel("CARD", locale)}</option>
+            <option value="CREDIT">{paymentMethodLabel("CREDIT", locale)}</option>
           </select>
         </Field>
       </div>
       <Button type="submit" size="sm" pending={pending} className="self-start">
-        {pending ? "Оформляем…" : "Продать"}
+        {pending ? t.processing : t.sell}
       </Button>
     </form>
   );

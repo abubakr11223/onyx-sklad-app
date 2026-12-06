@@ -21,6 +21,9 @@ import {
   validateNewSite,
 } from "@/lib/validators/sale-client";
 import { getCapabilities, currentActorId } from "@/lib/session";
+import { getLocale } from "@/lib/i18n/server";
+import prodazhaDict from "@/i18n/prodazha";
+import salesLabels from "@/i18n/sales-labels";
 
 export type ClientHit = ClientSearchHit;
 
@@ -36,16 +39,14 @@ async function requireSeller(): Promise<
   | { ok: true; managerId: string; canSeeAllClients: boolean }
   | { ok: false; error: string }
 > {
+  const t = prodazhaDict[await getLocale()].act;
   const caps = await getCapabilities();
   if (!caps.canSell) {
-    return { ok: false, error: "Нет доступа: продажа доступна менеджеру" };
+    return { ok: false, error: t.noAccess };
   }
   const managerId = await currentActorId();
   if (!managerId) {
-    return {
-      ok: false,
-      error: "В системе нет активного менеджера — обратитесь к администратору",
-    };
+    return { ok: false, error: t.noManager };
   }
   return {
     ok: true,
@@ -110,10 +111,12 @@ export async function createClientForSale(input: {
 > {
   const auth = await requireSeller();
   if (!auth.ok) return { ok: false, reason: "auth", error: auth.error };
+  const locale = await getLocale();
+  const t = prodazhaDict[locale].act;
 
-  const v = validateNewClient(input);
+  const v = validateNewClient(input, locale);
   if (!v.ok) {
-    const first = Object.values(v.errors)[0] ?? "Проверьте поля клиента";
+    const first = Object.values(v.errors)[0] ?? t.checkClientFields;
     return { ok: false, reason: "validation", error: first, errors: v.errors };
   }
 
@@ -137,7 +140,7 @@ export async function createClientForSale(input: {
       ok: false,
       reason: "duplicate",
       existing: toHit(dup.existing),
-      error: `Клиент с таким телефоном уже есть: ${dup.existing.name}. Выберите его.`,
+      error: t.phoneDup(dup.existing.name),
     };
   }
   if (dup.kind === "name" && !input.allowSameName) {
@@ -145,8 +148,7 @@ export async function createClientForSale(input: {
       ok: false,
       reason: "same_name",
       similar: dup.similar.map(toHit),
-      error:
-        "Есть клиент с таким именем. Если это он — выберите его; если другой человек — создайте нового.",
+      error: t.sameName,
     };
   }
 
@@ -195,12 +197,13 @@ export async function listSitesForClient(
 
   const id = clientId.trim();
   if (!id) return { ok: true, sites: [] };
+  const clientNotFound = salesLabels[await getLocale()].res.clientNotFound;
 
   const client = await db.client.findUnique({
     where: { id },
     select: { id: true },
   });
-  if (!client) return { ok: false, error: "Клиент не найден" };
+  if (!client) return { ok: false, error: clientNotFound };
 
   const sites = await db.site.findMany({
     where: {
@@ -248,6 +251,7 @@ export async function createSiteForSale(input: {
 > {
   const auth = await requireSeller();
   if (!auth.ok) return auth;
+  const locale = await getLocale();
 
   const v = validateNewSite({
     clientId: input.clientId,
@@ -255,9 +259,9 @@ export async function createSiteForSale(input: {
     type: input.type,
     address: input.address ?? "",
     contactPerson: input.contactPerson ?? "",
-  });
+  }, locale);
   if (!v.ok) {
-    const first = Object.values(v.errors)[0] ?? "Проверьте поля объекта";
+    const first = Object.values(v.errors)[0] ?? prodazhaDict[locale].act.checkSiteFields;
     return { ok: false, error: first, errors: v.errors };
   }
 
@@ -265,7 +269,7 @@ export async function createSiteForSale(input: {
     where: { id: v.data.clientId },
     select: { id: true },
   });
-  if (!client) return { ok: false, error: "Клиент не найден" };
+  if (!client) return { ok: false, error: salesLabels[locale].res.clientNotFound };
 
   const created = await db.site.create({
     data: {

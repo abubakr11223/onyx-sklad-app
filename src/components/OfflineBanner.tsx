@@ -1,15 +1,25 @@
 "use client";
 
-// §7/§8 — индикатор офлайна. Склад — большая территория со слабым сигналом;
-// складчику важно ВИДЕТЬ, что связи нет (тогда он знает: приёмка сохранится
-// черновиком, продажа/бронь недоступны до связи). Липкая полоса сверху.
+// Полоса «нет интернета» (M1). Показывается, когда браузер офлайн ИЛИ страница
+// отдана service worker'ом из сохранённых (он ставит <html data-onyx-cached="1">,
+// public/sw.js): человек должен видеть, что данные не свежие. Липкая сверху,
+// под строкой состояния приложения (safe-area-inset-top).
 import { useEffect, useState } from "react";
+import { useLocale } from "@/lib/i18n/client";
+import offline from "@/i18n/offline";
+
+/** Офлайн или страница из сохранённых — чистая функция для теста. */
+export function isOfflineView(onLine: boolean, cachedFlag: string | undefined): boolean {
+  return !onLine || cachedFlag === "1";
+}
 
 export default function OfflineBanner() {
-  const [offline, setOffline] = useState(false);
+  const [show, setShow] = useState(false);
+  const m = offline[useLocale()];
 
   useEffect(() => {
-    const update = () => setOffline(!navigator.onLine);
+    const update = () =>
+      setShow(isOfflineView(navigator.onLine, document.documentElement.dataset.onyxCached));
     update();
     window.addEventListener("online", update);
     window.addEventListener("offline", update);
@@ -19,14 +29,13 @@ export default function OfflineBanner() {
     };
   }, []);
 
-  if (!offline) return null;
+  if (!show) return null;
   return (
     <div
       role="status"
-      className="sticky top-0 z-50 border-b border-amber/25 bg-amber-bg px-4 py-2 text-center text-sm font-medium text-amber"
+      className="sticky top-[env(safe-area-inset-top)] z-50 border-b border-amber/25 bg-amber-bg px-4 py-2 text-center text-sm font-medium text-amber"
     >
-      Нет связи — работаем офлайн. Приёмка сохранится черновиком; продажа и бронь
-      будут доступны после восстановления связи.
+      {m.banner}
     </div>
   );
 }

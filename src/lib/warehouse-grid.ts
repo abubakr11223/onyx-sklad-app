@@ -12,6 +12,8 @@
 
 import { db } from "@/lib/db";
 import { normalizeBlockLetter } from "@/lib/block-letter";
+import type { Locale } from "@/lib/i18n/locale";
+import common from "@/i18n/common";
 
 export interface GridLocationRef {
   block: string;
@@ -77,16 +79,16 @@ export async function findUnknownLocations(
  */
 export async function validateLocationsAgainstGrid(
   locations: GridLocationRef[],
+  locale: Locale = "ru",
 ): Promise<Record<string, string>> {
   const unknown = await findUnknownLocations(locations);
+  const t = common[locale] ?? common.ru;
   const errors: Record<string, string> = {};
   for (const u of unknown) {
     if (u.reason === "block") {
-      errors[`loc-${u.index}-block`] =
-        `Блока «${u.block}» нет в карте склада. Выберите из списка — новый блок заводит владелец или зав. складом.`;
+      errors[`loc-${u.index}-block`] = t.locGridNoBlock(u.block);
     } else {
-      errors[`loc-${u.index}-landmark`] =
-        `В блоке «${u.block}» нет ориентира «${u.landmark}». Выберите из списка.`;
+      errors[`loc-${u.index}-landmark`] = t.locGridNoLandmark(u.block, u.landmark);
     }
   }
   return errors;

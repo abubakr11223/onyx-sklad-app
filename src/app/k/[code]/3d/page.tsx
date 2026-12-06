@@ -6,6 +6,7 @@ import Link from "next/link";
 import { cookies, headers } from "next/headers";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
+import { getLocale } from "@/lib/i18n/server";
 import { findByCode } from "@/lib/stone-code";
 import { viewerForRole } from "@/lib/public-card";
 import { loadSimilarStones } from "@/lib/catalog";
@@ -38,7 +39,7 @@ export default async function Stone3DPage({ params }: { params: Promise<{ code: 
   const viewer = viewerForRole(user?.role);
   const locale =
     viewer === "staff"
-      ? "ru"
+      ? await getLocale()
       : resolvePublicLocale({
           cookie: cookieStore.get(PUBLIC_LOCALE_COOKIE)?.value,
           acceptLanguage: h.get("accept-language"),

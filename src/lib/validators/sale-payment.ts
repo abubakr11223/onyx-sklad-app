@@ -9,6 +9,8 @@ import {
   summaryMethod,
   type PaymentRowInput,
 } from "@/lib/payment-rows";
+import type { Locale } from "@/lib/i18n/locale";
+import salesLabels from "@/i18n/sales-labels";
 
 /**
  * CONTRACT: enum PaymentMethod { CASH CARD CREDIT TRANSFER }. ТЗ №20 A:
@@ -29,17 +31,17 @@ export const PAYMENT_METHODS: readonly PaymentMethod[] = [
 export const SALE_CURRENCIES: readonly SaleCurrency[] = ["UZS", "USD"] as const;
 
 /** Русские подписи для UI (форма / подтверждение). */
-export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = {
-  CASH: "Наличные",
-  CARD: "Карта",
-  CREDIT: "В долг",
-  TRANSFER: "Перечисление",
-};
+export const PAYMENT_METHOD_LABEL: Record<PaymentMethod, string> = salesLabels.ru.payMethod;
 
-export const CURRENCY_LABEL: Record<SaleCurrency, string> = {
-  UZS: "сум",
-  USD: "$",
-};
+export const CURRENCY_LABEL: Record<SaleCurrency, string> = salesLabels.ru.currency;
+
+/** Подпись валюты на языке интерфейса («сум» / «so‘m», «$»). */
+export const currencyLabel = (c: SaleCurrency, locale: Locale = "ru"): string =>
+  salesLabels[locale].currency[c] ?? c;
+
+/** Подпись способа оплаты (вкл. «В долг») на языке интерфейса. */
+export const paymentMethodLabel = (m: PaymentMethod, locale: Locale = "ru"): string =>
+  salesLabels[locale].payMethod[m] ?? m;
 
 export interface SalePaymentInput {
   /** raw form: CASH | CARD | CREDIT | "" */
@@ -102,7 +104,12 @@ function isCurrency(s: string): s is SaleCurrency {
  *  - CREDIT → customerContact обязателен; dueDate/comment опциональны;
  *  - CASH/CARD → contact опционален; dueDate/comment игнорируются (null).
  */
-export function validateSalePayment(input: SalePaymentInput): SalePaymentResult {
+export function validateSalePayment(
+  input: SalePaymentInput,
+  locale: Locale = "ru",
+): SalePaymentResult {
+  const L = salesLabels[locale];
+  const t = L.v;
   const errors: SalePaymentErrors = {};
 
   // ТЗ №20 A — строки оплаты.
@@ -122,7 +129,7 @@ export function validateSalePayment(input: SalePaymentInput): SalePaymentResult 
         return { amount, method };
       });
     } catch {
-      errors.payments = "Проверьте строки оплаты: сумма и способ";
+      errors.payments = t.rowsInvalid;
     }
   }
 
@@ -131,9 +138,9 @@ export function validateSalePayment(input: SalePaymentInput): SalePaymentResult 
   if (paymentsRaw) {
     // способ — сводный, считается ниже по строкам
   } else if (!methodRaw) {
-    errors.paymentMethod = "Выберите способ оплаты";
+    errors.paymentMethod = L.pay.pickMethod;
   } else if (!isPaymentMethod(methodRaw)) {
-    errors.paymentMethod = "Неизвестный способ оплаты — обновите страницу";
+    errors.paymentMethod = t.unknownMethod;
   } else {
     paymentMethod = methodRaw;
   }
@@ -141,9 +148,9 @@ export function validateSalePayment(input: SalePaymentInput): SalePaymentResult 
   const currencyRaw = (input.currency ?? "").trim();
   let currency: SaleCurrency | null = null;
   if (!currencyRaw) {
-    errors.currency = "Выберите валюту";
+    errors.currency = t.pickCurrency;
   } else if (!isCurrency(currencyRaw)) {
-    errors.currency = "Неизвестная валюта — обновите страницу";
+    errors.currency = t.unknownCurrency;
   } else {
     currency = currencyRaw;
   }
@@ -158,14 +165,14 @@ export function validateSalePayment(input: SalePaymentInput): SalePaymentResult 
   let price: number | null = null;
   if (!priceRes.ok) {
     if (priceRes.reason === "overflow") {
-      errors.price = "Слишком большая сумма";
+      errors.price = t.sumTooLarge;
     } else if (priceRes.reason === "zero" || priceRes.reason === "negative") {
-      errors.price = "Цена должна быть больше нуля";
+      errors.price = t.priceGt0;
     } else {
-      errors.price = "Цена — положительное число, например 1500 или 12,5";
+      errors.price = t.priceFormat;
     }
   } else if (priceRes.value === null) {
-    errors.price = "Укажите цену продажи";
+    errors.price = L.sale.priceRequired;
   } else {
     price = priceRes.value;
   }
@@ -179,7 +186,7 @@ export function validateSalePayment(input: SalePaymentInput): SalePaymentResult 
   // ТЗ №20 A — «оплачено больше цены — не даём сохранить»; долг = остаток.
   let debtCents = 0;
   if (payments !== null && price !== null) {
-    const check = checkSalePayments(price, payments);
+    const check = checkSalePayments(price, payments, locale);
     if (!check.ok) {
       errors.payments = check.message;
     } else {
@@ -192,8 +199,7 @@ export function validateSalePayment(input: SalePaymentInput): SalePaymentResult 
 
   if (hasDebt) {
     if (!contact) {
-      errors.customerContact =
-        "Для продажи в долг укажите телефон клиента";
+      errors.customerContact = L.sale.creditPhone;
     } else {
       customerContact = contact;
     }
@@ -204,7 +210,7 @@ export function validateSalePayment(input: SalePaymentInput): SalePaymentResult 
         !DATE_RE.test(rawDate) ||
         Number.isNaN(new Date(`${rawDate}T00:00:00`).getTime())
       ) {
-        errors.debtDueDate = "Неверная дата (нужен формат ГГГГ-ММ-ДД)";
+        errors.debtDueDate = t.badDate;
       } else {
         debtDueDate = new Date(`${rawDate}T00:00:00`);
       }

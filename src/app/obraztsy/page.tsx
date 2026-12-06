@@ -11,14 +11,36 @@ import { formatDebtMoney, formatCurrencySummaryLine } from "@/lib/debts-ui";
 import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
-import Button from "@/components/ui/Button";
+import { buttonClass } from "@/components/ui/Button";
+import SubmitButton from "@/components/ui/SubmitButton";
 import Alert from "@/components/ui/Alert";
 import { inputClass } from "@/components/ui/Field";
+import { DisclosureChevron, summaryClass } from "@/components/ui/Icons";
 import { returnSampleAction, extendSampleAction } from "./actions";
 import SellSampleForm from "./SellSampleForm";
+import { getLocale } from "@/lib/i18n/server";
+import type { Locale } from "@/lib/i18n/locale";
+import obraztsyDict from "@/i18n/obraztsy";
+import common from "@/i18n/common";
+import salesLabels from "@/i18n/sales-labels";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Образцы — Onyx" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: obraztsyDict[await getLocale()].metaTitle };
+}
+
+const UZS_FMT = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 });
+const USD_FMT = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
+
+/** formatDebtMoney (debts-ui, русская «сум») с языком: ru — ровно прежний вывод. */
+function depositMoney(amount: string, currency: "UZS" | "USD", locale: Locale): string {
+  if (locale === "ru") return formatDebtMoney(amount, currency);
+  const n = Number(amount);
+  if (!Number.isFinite(n)) return amount;
+  return currency === "USD"
+    ? `$${USD_FMT.format(n)}`
+    : salesLabels[locale].moneyUzs(UZS_FMT.format(n));
+}
 
 type SP = Record<string, string | string[] | undefined>;
 function first(v: string | string[] | undefined): string {
@@ -39,6 +61,9 @@ export default async function ObraztsyPage({
     );
   }
   const sp = await searchParams;
+  const locale = await getLocale();
+  const t = obraztsyDict[locale];
+  const c = common[locale];
   const tab = first(sp.tab) === "closed" ? "closed" : "active";
   const overdueOnly = first(sp.overdue) === "1";
   const ok = first(sp.ok);
@@ -52,6 +77,7 @@ export default async function ObraztsyPage({
     status: tab === "closed" ? "ALL" : "ACTIVE",
     overdueOnly: tab === "active" && overdueOnly,
     now,
+    locale,
   });
 
   const visible =
@@ -64,16 +90,23 @@ export default async function ObraztsyPage({
     actorId,
     status: "ACTIVE",
     now,
+    locale,
   });
   const overdueCount = activeAll.filter((i) => i.overdue).length;
   const depositSum = sumDepositsByCurrency(activeAll);
-  const depositLine = formatCurrencySummaryLine(
-    depositSum.map((d) => ({
-      currency: d.currency,
-      amount: d.amount,
-      count: d.count,
-    })),
-  );
+  const depositLine =
+    locale === "ru"
+      ? formatCurrencySummaryLine(
+          depositSum.map((d) => ({
+            currency: d.currency,
+            amount: d.amount,
+            count: d.count,
+          })),
+        )
+      : depositSum
+          .filter((d) => d.count > 0)
+          .map((d) => depositMoney(d.amount, d.currency, locale))
+          .join("  ·  ") || null;
 
   // Group by client
   const groups = new Map<string, typeof visible>();
@@ -85,35 +118,28 @@ export default async function ObraztsyPage({
 
   return (
     <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
-      <header className="mb-4">
-        <h1 className="text-display font-semibold text-ink">Образцы</h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Камень на руках у клиента. Не продаётся повторно, пока активен.
-        </p>
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-display font-semibold text-ink">{t.title}</h1>
+        {/* U2-C — выдача образца живёт здесь (раньше — галочка в «Продаже»). */}
+        <Link href="/obraztsy/vydat" className={buttonClass("primary", "md")}>
+          {t.issueCta}
+        </Link>
       </header>
 
       {ok && (
-        <Alert variant="success" title="Готово" className="mb-3">
-          {ok === "issued"
-            ? "Образец выдан — камень списан, запись в «Активные». Склад подтвердит физическую выдачу в «Отгрузки»."
-            : ok === "returned"
-              ? "Образец возвращён на склад."
-              : ok === "sold"
-                ? "Оформлена продажа, образец закрыт."
-                : ok === "extended"
-                  ? "Срок возврата продлён."
-                  : // Unknown ok code — never empty green banner (silent success class)
-                    "Операция выполнена."}
+        <Alert variant="success" title={t.doneTitle} className="mb-3">
+          {/* Unknown ok code — never empty green banner (silent success class). */}
+          {t.ok[ok] ?? t.okUnknown}
         </Alert>
       )}
       {err && (
-        <Alert variant="danger" title="Ошибка" className="mb-3">
+        <Alert variant="danger" title={c.error} className="mb-3">
           {/* Actions send full RU message (encodeURIComponent); never a bare code. */}
           {(() => {
             try {
               return decodeURIComponent(err);
             } catch {
-              return err || "Ошибка.";
+              return err || t.errFallback;
             }
           })()}
         </Alert>
@@ -122,11 +148,11 @@ export default async function ObraztsyPage({
       <Card className="mb-4">
         <dl className="grid grid-cols-3 gap-3">
           <div>
-            <dt className="text-xs font-medium text-ink-2">Активных</dt>
+            <dt className="text-xs font-medium text-ink-2">{t.kpiActive}</dt>
             <dd className="tnum mt-1 text-[28px] font-medium leading-9 text-ink">{activeAll.length}</dd>
           </div>
           <div>
-            <dt className="text-xs font-medium text-ink-2">Просроченных</dt>
+            <dt className="text-xs font-medium text-ink-2">{t.kpiOverdue}</dt>
             <dd
               className={
                 "tnum mt-1 text-[28px] font-medium leading-9 " +
@@ -137,7 +163,7 @@ export default async function ObraztsyPage({
             </dd>
           </div>
           <div>
-            <dt className="text-xs font-medium text-ink-2">Залоги на руках</dt>
+            <dt className="text-xs font-medium text-ink-2">{t.kpiDeposits}</dt>
             <dd className="tnum mt-1 text-sm font-medium text-ink">{depositLine ?? "—"}</dd>
           </div>
         </dl>
@@ -146,23 +172,41 @@ export default async function ObraztsyPage({
       <div className="mb-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-2 border-b border-line">
         <Tabs
           underline={false}
+          label={c.tabs}
           items={[
-            { href: "/obraztsy", label: "Активные", active: tab === "active" },
-            { href: "/obraztsy?tab=closed", label: "Закрытые", active: tab === "closed" },
+            { href: "/obraztsy", label: t.tabActive, active: tab === "active" },
+            { href: "/obraztsy?tab=closed", label: t.tabClosed, active: tab === "closed" },
           ]}
         />
         {tab === "active" && (
           <Link
-            href="/obraztsy?overdue=1"
-            className="flex min-h-10 items-center text-sm text-honey-ink hover:underline"
+            href={overdueOnly ? "/obraztsy" : "/obraztsy?overdue=1"}
+            aria-current={overdueOnly ? "page" : undefined}
+            className={
+              "flex min-h-11 items-center text-sm hover:underline desk:min-h-10 " +
+              (overdueOnly ? "font-semibold text-ink" : "text-honey-ink")
+            }
           >
-            Только просроченные
+            {t.onlyOverdue}
           </Link>
         )}
       </div>
 
       {groups.size === 0 ? (
-        <EmptyState title="Образцов нет.">Выдайте из раздела «Продажа».</EmptyState>
+        tab === "closed" ? (
+          <EmptyState title={t.emptyClosed} />
+        ) : (
+          <EmptyState
+            title={t.emptyActive}
+            action={
+              <Link href="/obraztsy/vydat" className={buttonClass("secondary", "sm")}>
+                {t.issueCta}
+              </Link>
+            }
+          >
+            {t.emptyHint}
+          </EmptyState>
+        )
       ) : (
         <div className="flex flex-col gap-4">
           {[...groups.entries()].map(([clientId, list]) => (
@@ -192,71 +236,93 @@ export default async function ObraztsyPage({
                       <span className="flex flex-wrap gap-1">
                         {s.awaitsWarehouse && s.status === "ACTIVE" && (
                           <Badge variant="warning">
-                            ожидает выдачи со склада
+                            {t.awaitsWarehouse}
                           </Badge>
                         )}
                         {s.overdue && (
-                          <Badge variant="danger">просрочен</Badge>
+                          <Badge variant="danger">{t.overdue}</Badge>
                         )}
                         {s.status !== "ACTIVE" && (
-                          <Badge variant="neutral">{s.status}</Badge>
+                          <Badge variant="neutral">
+                            {s.status === "SOLD" ? t.sold : t.returned}
+                          </Badge>
                         )}
                       </span>
                     </div>
                     <p className="mt-1 text-ink-2">
-                      Выдан {formatTashkentDate(s.issuedAt)} · вернуть до{" "}
+                      {t.issuedLine(formatTashkentDate(s.issuedAt))}{" "}
                       <span className={s.overdue ? "font-medium text-carnelian" : "text-ink"}>
                         {formatTashkentDate(s.returnDueDate)}
                       </span>
                       {s.depositAmount && s.depositCurrency && (
                         <>
-                          {" · залог "}
+                          {t.deposit}
                           <span className="tnum font-medium text-ink">
-                            {formatDebtMoney(s.depositAmount, s.depositCurrency)}
+                            {depositMoney(s.depositAmount, s.depositCurrency, locale)}
                           </span>
                         </>
                       )}
                     </p>
                     {s.locationNote && (
-                      <p className="text-xs text-ink-2">Где: {s.locationNote}</p>
+                      <p className="text-xs text-ink-2">{t.where(s.locationNote)}</p>
                     )}
                     {s.comment && (
                       <p className="text-xs text-ink-2">{s.comment}</p>
                     )}
                     {caps.canSeeAllClients && (
                       <p className="text-xs text-ink-2">
-                        Менеджер: {s.managerName}
+                        {t.manager(s.managerName)}
                       </p>
                     )}
                     {s.status === "ACTIVE" && (
-                      <div className="mt-3 flex flex-col gap-3 border-t border-line pt-3">
-                        <form action={returnSampleAction} className="inline">
+                      <div className="mt-3 flex flex-col gap-2 border-t border-line pt-3">
+                        <form action={returnSampleAction}>
                           <input type="hidden" name="sampleId" value={s.id} />
-                          <Button type="submit" size="sm" variant="secondary">
-                            Вернули
-                          </Button>
+                          <SubmitButton size="md" variant="secondary">
+                            {t.returnedBtn}
+                          </SubmitButton>
                         </form>
-                        <form
-                          action={extendSampleAction}
-                          className="flex flex-wrap items-end gap-2"
-                        >
-                          <input type="hidden" name="sampleId" value={s.id} />
-                          <label className="text-xs text-ink-2">
-                            Продлить до
-                            <input
-                              type="date"
-                              name="returnDueDate"
-                              required
-                              className={inputClass + " mt-0.5 min-h-10"}
-                            />
-                          </label>
-                          <Button type="submit" size="sm" variant="ghost">
-                            Продлить срок
-                          </Button>
-                        </form>
-                        {/* W1-T2: клиентская форма — useActionState, ввод не
-                            теряется при ошибке, цена парсится как в SaleForm. */}
-                        <SellSampleForm sampleId={s.id} />
+                        {/* U2-C — продление и продажа свёрнуты: на телефоне
+                            карточка не тянется на экран, нужное — в один тап. */}
+                        <details className="group">
+                          <summary
+                            className={`${summaryClass} min-h-11 w-fit text-sm font-medium text-honey-ink desk:min-h-9`}
+                          >
+                            {t.extendBtn}
+                            <DisclosureChevron />
+                          </summary>
+                          <form
+                            action={extendSampleAction}
+                            className="mt-2 flex flex-wrap items-end gap-2"
+                          >
+                            <input type="hidden" name="sampleId" value={s.id} />
+                            <label className="min-w-0 flex-1 text-xs font-medium text-ink-2 sm:flex-none">
+                              {t.extendTo}
+                              <input
+                                type="date"
+                                name="returnDueDate"
+                                required
+                                className={inputClass + " mt-1"}
+                              />
+                            </label>
+                            <SubmitButton size="md" variant="secondary">
+                              {t.extendSave}
+                            </SubmitButton>
+                          </form>
+                        </details>
+                        <details className="group">
+                          <summary
+                            className={`${summaryClass} min-h-11 w-fit text-sm font-medium text-honey-ink desk:min-h-9`}
+                          >
+                            {t.sellTitle}
+                            <DisclosureChevron />
+                          </summary>
+                          <div className="mt-2">
+                            {/* W1-T2: клиентская форма — useActionState, ввод не
+                                теряется при ошибке, цена парсится как в SaleForm. */}
+                            <SellSampleForm sampleId={s.id} />
+                          </div>
+                        </details>
                       </div>
                     )}
                   </li>
@@ -267,9 +333,6 @@ export default async function ObraztsyPage({
         </div>
       )}
 
-      <p className="mt-6 text-center text-sm text-ink-2">
-        Выдача образца — в «Продажа» → «Выдать как образец».
-      </p>
     </main>
   );
 }

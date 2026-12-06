@@ -2,7 +2,12 @@
 // в 5 файлах). Server-component-friendly (без "use client"): в клиентских формах
 // принимает onClick, в серверных — работает как submit/ссылка-стиль.
 //
-// Касание: 44px на телефоне, 36px на десктопе (ТЗ №20 §5). Варианты:
+// Размер решает указатель, не ширина (`desk:` = мышь): на касании (телефон и
+// планшет) — крупнее, с мышью — компактно. Размеры:
+//   lg — 52px / 16px semibold, одно главное действие экрана (с мышью 44px)
+//   md — 44px на касании / 36px с мышью (по умолчанию)
+//   sm — действия в строках: 36px на касании / 32px с мышью
+// Варианты:
 //   primary   — чёрная (одно главное действие экрана)
 //   secondary — мрамор + рамка (второстепенное)
 //   ghost     — текстовая ссылка honey-ink (действия в строках)
@@ -30,10 +35,10 @@ export function ButtonSpinner() {
 }
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
-export type ButtonSize = "md" | "sm";
+export type ButtonSize = "lg" | "md" | "sm";
 
 const BASE =
-  "inline-flex items-center justify-center gap-2 rounded-field font-medium " +
+  "inline-flex items-center justify-center gap-2 rounded-field " +
   "transition-[background-color,border-color,color] duration-150 ease-out select-none " +
   "disabled:opacity-40 disabled:cursor-not-allowed " +
   "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-honey-soft " +
@@ -52,10 +57,11 @@ const VARIANTS: Record<ButtonVariant, string> = {
     "border border-carnelian-line bg-marble text-carnelian hover:bg-carnelian-bg",
 };
 
-// 36px на десктопе, 44px на телефоне (касание пальцем).
+// Касание (телефон, планшет) / мышь (`desk:`).
 const SIZES: Record<ButtonSize, string> = {
-  md: "min-h-11 md:min-h-9 px-4 text-sm",
-  sm: "min-h-11 md:min-h-9 px-3 text-sm",
+  lg: "min-h-13 px-5 text-base font-semibold desk:min-h-11",
+  md: "min-h-11 px-4 text-sm font-medium desk:min-h-9",
+  sm: "min-h-9 px-3 text-sm font-medium desk:min-h-8",
 };
 
 /**

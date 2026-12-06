@@ -2,9 +2,11 @@
 // currency (CONTRACT: UZS | USD). Never invent «сум» for USD or legacy rows.
 
 import {
-  CURRENCY_LABEL,
+  currencyLabel,
   type SaleCurrency,
 } from "@/lib/validators/sale-payment";
+import { numberLocale, type Locale } from "@/lib/i18n/locale";
+import salesLabels from "@/i18n/sales-labels";
 
 const SALE_CURRENCIES = new Set<string>(["UZS", "USD"]);
 
@@ -20,11 +22,38 @@ export function formatSaleListPrice(
   price: { toString(): string } | null | undefined,
   currency: string | null | undefined,
   fmt: Intl.NumberFormat,
+  locale: Locale = "ru",
 ): string | null {
   if (price == null) return null;
   const amount = fmt.format(Number(price.toString()));
   if (currency && SALE_CURRENCIES.has(currency)) {
-    return `${amount} ${CURRENCY_LABEL[currency as SaleCurrency]}`;
+    return `${amount} ${currencyLabel(currency as SaleCurrency, locale)}`;
   }
   return amount;
+}
+
+/**
+ * Q1 — итог продаж по валютам тем же видом, что цена строки истории
+ * («12 000 $ · 1 500 000 сум»). Валюты не складываются. Пусто → null.
+ */
+export function formatSaleTotals(
+  totals: ReadonlyArray<{ currency: string; amount: string }>,
+  locale: Locale = "ru",
+): string | null {
+  const fmt = new Intl.NumberFormat(numberLocale(locale), { maximumFractionDigits: 2 });
+  const parts = totals
+    .map((x) => formatSaleListPrice(x.amount, x.currency, fmt, locale))
+    .filter((x): x is string => x !== null);
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+/**
+ * U1-C — площадь продажи для баннера успеха: «5,2 м²», а не «5.2 м²»
+ * (`${Number(x)}` даёт точку). До 3 знаков — как formatReturnQty.
+ */
+export function formatSaleArea(areaM2: number, locale: Locale = "ru"): string {
+  const fmt = new Intl.NumberFormat(numberLocale(locale), {
+    maximumFractionDigits: 3,
+  });
+  return `${fmt.format(areaM2)} ${salesLabels[locale].m2}`;
 }

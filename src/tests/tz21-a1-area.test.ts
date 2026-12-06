@@ -1,5 +1,6 @@
 // ТЗ №21 А1 — продажа плитами списывает и площадь; итог вида в Поиске =
-// сумма узоров (совпадает с разбивкой по размерам).
+// сумма узоров (совпадает с разбивкой по размерам). F1: + «не разнесено по
+// узорам» — см. f1-poisk-unassigned.test.ts.
 import { describe, expect, it } from "vitest";
 import { areaForHomogeneousSlabs } from "@/lib/sales";
 import { reconcileTypeWithPatterns } from "@/lib/poisk-query";
@@ -42,15 +43,17 @@ describe("А1 — Поиск: итог вида = сумма узоров", () =
     reservedSlabsSum: 0,
     reservedAreaSum: 0,
   };
-  it("партия с узорами берёт свободный остаток узоров", () => {
+  it("узоры больше партии (legacy) — итог = сумма узоров, не разнесено 0", () => {
+    const noHold = { slabs: 0, areaM2: 0 };
     const stock = new Map([
-      ["u1", { batchId: "pat", availableSlabs: 12, availableAreaM2: 25.2 }],
-      ["u2", { batchId: "pat", availableSlabs: 8, availableAreaM2: 16.8 }],
+      ["u1", { batchId: "pat", slabsFree: 12, areaFreeM2: 25.2, hold: noHold }],
+      ["u2", { batchId: "pat", slabsFree: 8, areaFreeM2: 16.8, hold: noHold }],
     ]);
     const t = reconcileTypeWithPatterns(base, stock);
     expect(t.slabsFreeSum).toBe(25);
     expect(t.areaFreeSum).toBeCloseTo(52, 3);
-    expect(t.batchStock[0]).toEqual({ batchId: "pat", slabs: 20, areaM2: 42 });
+    expect(t.batchStock[0]).toMatchObject({ batchId: "pat", slabs: 20, areaM2: 42 });
+    expect(t.unassigned).toEqual({ slabs: 0, areaM2: 0 });
   });
   it("без узоров — без изменений", () => {
     expect(reconcileTypeWithPatterns(base, new Map())).toBe(base);

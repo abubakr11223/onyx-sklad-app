@@ -33,6 +33,8 @@ import type { Currency, PrismaClient } from "@prisma/client";
 import { tashkentYmd } from "@/lib/debts";
 import { debtRemainingCents, formatMoneyCents } from "@/lib/payments";
 import type { SendResult } from "@/lib/telegram";
+import { userLocale, type Locale } from "@/lib/i18n/locale";
+import { tgMessages } from "@/lib/telegram-i18n";
 
 // ───────────────────────── Типы ─────────────────────────
 
@@ -41,6 +43,8 @@ export interface ReminderPerson {
   name: string;
   telegramId: string | null;
   isActive?: boolean;
+  /** Язык сотрудника (User.locale) — напоминание приходит на нём. */
+  locale?: Locale | null;
 }
 
 /** Активный долг со всем, что нужно для текста. */
@@ -134,6 +138,18 @@ function ddmm(d: Date): string {
   return `${dd}.${mm}`;
 }
 
+/** «1 200 000 сум» / «1 200 000 so‘m» / «$1 200» — валюта на языке получателя. */
+function money(cents: number, currency: Currency, locale: Locale): string {
+  const s = formatMoneyCents(cents, currency);
+  if (locale === "ru" || currency === "USD") return s;
+  return s.replace(/ сум$/, ` ${tgMessages(locale).currencyUzs}`);
+}
+
+/** «3 дня» / «3 kun». */
+function daysText(n: number, locale: Locale): string {
+  return locale === "ru" ? pluralDays(n) : tgMessages(locale).days(n);
+}
+
 /** 1 день / 2 дня / 5 дней. */
 export function pluralDays(n: number): string {
   const n10 = n % 10;
@@ -161,19 +177,23 @@ export function debtLink(
   return `${baseUrl}/dolzhniki?q=${q}#debt-${d.id}`;
 }
 
-export function tomorrowText(d: ReminderDebt, baseUrl: string): string {
-  const money = formatMoneyCents(debtRemainingCents(d), d.currency);
-  return [
-    `Завтра срок: ${d.customerName}, ${money}, продажа ${ddmm(d.soldAt)}`,
-    debtLink(baseUrl, d),
-  ].join("\n");
+export function tomorrowText(d: ReminderDebt, baseUrl: string, locale: Locale = "ru"): string {
+  const m = tgMessages(locale);
+  const sum = money(debtRemainingCents(d), d.currency, locale);
+  return [m.debtTomorrow(d.customerName, sum, ddmm(d.soldAt)), debtLink(baseUrl, d)].join("\n");
 }
 
-export function overdueText(d: ReminderDebt, days: number, baseUrl: string): string {
-  const money = formatMoneyCents(debtRemainingCents(d), d.currency);
-  const lines = [`Просрочено ${pluralDays(days)}: ${d.customerName}, ${money}`];
-  const extra = [`продажа ${ddmm(d.soldAt)}`];
-  if (d.manager) extra.push(`менеджер ${d.manager.name}`);
+export function overdueText(
+  d: ReminderDebt,
+  days: number,
+  baseUrl: string,
+  locale: Locale = "ru",
+): string {
+  const m = tgMessages(locale);
+  const sum = money(debtRemainingCents(d), d.currency, locale);
+  const lines = [m.debtOverdue(daysText(days, locale), d.customerName, sum)];
+  const extra = [m.debtSale(ddmm(d.soldAt))];
+  if (d.manager) extra.push(m.debtManager(d.manager.name));
   lines.push(extra.join(" · "));
   lines.push(debtLink(baseUrl, d));
   return lines.join("\n");
@@ -200,48 +220,52 @@ function totalsByCurrency(debts: ReminderDebt[]): CurrencyTotal[] {
     .filter((t) => t.count > 0);
 }
 
-function totalsLine(ts: CurrencyTotal[]): string {
-  return ts.map((t) => formatMoneyCents(t.cents, t.currency)).join(" · ");
+function totalsLine(ts: CurrencyTotal[], locale: Locale): string {
+  return ts.map((t) => money(t.cents, t.currency, locale)).join(" · ");
 }
 
 /**
  * Ежедневная сводка владельцу. Топ-5 — внутри каждой валюты (сум и $ нельзя
  * сравнивать без курса). Долги без срока — отдельной строкой «Без срока».
  */
-export function summaryText(debts: ReminderDebt[], now: Date, baseUrl: string): string {
+export function summaryText(
+  debts: ReminderDebt[],
+  now: Date,
+  baseUrl: string,
+  locale: Locale = "ru",
+): string {
+  const m = tgMessages(locale);
   const withRemaining = debts.filter((d) => debtRemainingCents(d) > 0);
   const overdue = withRemaining.filter(
     (d) => d.dueDate != null && daysPastDue(d.dueDate, now) >= 1,
   );
   const noDue = withRemaining.filter((d) => d.dueDate == null);
 
-  const lines: string[] = [`Долги на ${ddmm(now)}`];
+  const lines: string[] = [m.debtSummaryTitle(ddmm(now))];
   if (overdue.length === 0) {
-    lines.push("Просроченных долгов нет.");
+    lines.push(m.debtNoOverdue);
   } else {
     const totals = totalsByCurrency(overdue);
-    lines.push(`Просрочено: ${overdue.length}`);
-    lines.push(`Сумма: ${totalsLine(totals)}`);
+    lines.push(m.debtOverdueCount(overdue.length));
+    lines.push(m.debtSum(totalsLine(totals, locale)));
     for (const t of totals) {
       const top = overdue
         .filter((d) => d.currency === t.currency)
         .sort((a, b) => debtRemainingCents(b) - debtRemainingCents(a))
         .slice(0, TOP_N);
       lines.push("");
-      lines.push(`Топ-${TOP_N} (${t.currency === "USD" ? "$" : "сум"}):`);
+      lines.push(m.debtTop(TOP_N, t.currency === "USD" ? "$" : m.currencyUzs));
       top.forEach((d, i) => {
         const days = daysPastDue(d.dueDate as Date, now);
         lines.push(
-          `${i + 1}. ${d.customerName} — ${formatMoneyCents(debtRemainingCents(d), d.currency)}, ${pluralDays(days)}`,
+          `${i + 1}. ${d.customerName} — ${money(debtRemainingCents(d), d.currency, locale)}, ${daysText(days, locale)}`,
         );
       });
     }
   }
   if (noDue.length > 0) {
     lines.push("");
-    lines.push(
-      `Без срока: ${noDue.length} — ${totalsLine(totalsByCurrency(noDue))} (напоминаний по ним нет)`,
-    );
+    lines.push(m.debtNoDue(noDue.length, totalsLine(totalsByCurrency(noDue), locale)));
   }
   lines.push("");
   lines.push(`${baseUrl}/dolzhniki${overdue.length > 0 ? "?overdue=1" : ""}`);
@@ -259,11 +283,12 @@ interface Delivery {
 /**
  * Шлёт текст списку сотрудников. Дубликаты по telegramId (владелец сам продал)
  * — один раз. Неактивные и непривязанные пропускаются молча. Исключения
- * sendMessage ловятся — один сбой не мешает остальным.
+ * sendMessage ловятся — один сбой не мешает остальным. Текст — на языке
+ * каждого получателя (User.locale).
  */
 async function deliver(
   people: (ReminderPerson | null)[],
-  text: string,
+  textFor: (locale: Locale) => string,
   send: SendFn,
   tag: string,
 ): Promise<Delivery> {
@@ -278,7 +303,7 @@ async function deliver(
     if (seen.has(p.telegramId)) continue;
     seen.add(p.telegramId);
     try {
-      const r = await send(p.telegramId, text);
+      const r = await send(p.telegramId, textFor(userLocale(p)));
       if (r.ok) out.sent += 1;
       else {
         out.failed += 1;
@@ -334,7 +359,7 @@ export async function runDebtReminders(deps: DebtReminderDeps): Promise<DebtRemi
         const already =
           d.remindedDueAt != null && d.remindedDueAt.getTime() === d.dueDate.getTime();
         if (!already && (await store.claimTomorrow(d.id, d.dueDate))) {
-          const r = await deliver([d.manager], tomorrowText(d, baseUrl), send, "завтра");
+          const r = await deliver([d.manager], (l) => tomorrowText(d, baseUrl, l), send, "завтра");
           add(r);
           if (allFailed(r)) await store.releaseTomorrow(d.id, d.dueDate, d.remindedDueAt);
           else stats.tomorrowSent += r.sent;
@@ -348,7 +373,7 @@ export async function runDebtReminders(deps: DebtReminderDeps): Promise<DebtRemi
         if (await store.setOverdueDay(d.id, d.overdueRemindDay, milestone)) {
           const r = await deliver(
             [d.manager, ...owners],
-            overdueText(d, days, baseUrl),
+            (l) => overdueText(d, days, baseUrl, l),
             send,
             "просрочка",
           );
@@ -370,7 +395,7 @@ export async function runDebtReminders(deps: DebtReminderDeps): Promise<DebtRemi
     const ymd = tashkentYmd(now);
     if (owners.some((o) => o.isActive !== false && o.telegramId)) {
       if (await store.claimSummary(ymd)) {
-        const r = await deliver(owners, summaryText(open, now, baseUrl), send, "сводка");
+        const r = await deliver(owners, (l) => summaryText(open, now, baseUrl, l), send, "сводка");
         add(r);
         if (allFailed(r)) await store.releaseSummary(ymd);
         else stats.summarySent = r.sent > 0;
@@ -406,7 +431,9 @@ export function prismaReminderStore(db: PrismaClient): ReminderStore {
             select: {
               customerName: true,
               soldAt: true,
-              manager: { select: { id: true, name: true, telegramId: true, isActive: true } },
+              manager: {
+                select: { id: true, name: true, telegramId: true, isActive: true, locale: true },
+              },
             },
           },
         },
@@ -428,7 +455,7 @@ export function prismaReminderStore(db: PrismaClient): ReminderStore {
     async loadOwners() {
       return db.user.findMany({
         where: { role: "OWNER", isActive: true },
-        select: { id: true, name: true, telegramId: true, isActive: true },
+        select: { id: true, name: true, telegramId: true, isActive: true, locale: true },
       });
     },
     async claimTomorrow(debtId, dueDate) {

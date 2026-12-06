@@ -5,7 +5,7 @@
 // C-pilot: разметка переведена на бренд-дизайн-систему (Button/Field/Alert).
 // Поведение, имена полей и контракт валидации НЕ менялись.
 
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState, type FormEvent } from "react";
 import {
   createReservation,
   type ReserveFormState,
@@ -16,7 +16,9 @@ import {
 } from "./reserve-form-errors";
 import {
   emptyReserveValues,
+  missingReserveFields,
   nextReserveValues,
+  type ReserveMissing,
   type ReserveValues,
 } from "./reserve-form-values";
 import { leftoverErrorMessages } from "@/lib/form-errors";
@@ -24,7 +26,11 @@ import type { ReservationAlternative } from "@/lib/reservations";
 import Button from "@/components/ui/Button";
 import Field, { inputClass } from "@/components/ui/Field";
 import Alert from "@/components/ui/Alert";
-import ClientPicker from "./ClientPicker";
+import ClientPicker from "@/app/prodazha/ClientPicker";
+import { useLocale } from "@/lib/i18n/client";
+import bronDict from "@/i18n/bron";
+import common from "@/i18n/common";
+import salesLabels from "@/i18n/sales-labels";
 import type { ClientHit } from "@/app/prodazha/client-actions";
 
 export interface UnitOption {
@@ -75,6 +81,10 @@ export default function ReserveForm({
   stones: StoneGroup[];
   defaultDays: number;
 }) {
+  const locale = useLocale();
+  const t = bronDict[locale];
+  const c = common[locale];
+  const sl = salesLabels[locale];
   const [state, formAction, pending] = useActionState(
     createReservation,
     initialState,
@@ -95,25 +105,74 @@ export default function ReserveForm({
   }
   const setValue = (key: keyof ReserveValues) => (v: string) =>
     setValues((prev) => ({ ...prev, [key]: v }));
-  const e = state.errors;
-
   const stone = stones.find((s) => s.id === stoneId) ?? null;
   const isBatch = target.startsWith("BATCH:") || target.startsWith("PATTERN:");
+
+  // U1-C — «Забронировать» не бывает молча серой (как «Далее» в продаже):
+  // тап без данных → экшен не зовём, фокус на первом пустом поле.
+  // Q1 — сообщения сразу у ВСЕХ пустых полей (раньше — по одному за тап);
+  // каждое держится, пока его поле не заполнено.
+  const [missingKeys, setMissingKeys] = useState<ReadonlySet<ReserveMissing["key"]>>(
+    () => new Set(),
+  );
+  const liveMissing = missingReserveFields(
+    {
+      stoneId,
+      target,
+      isBatch,
+      qtySlabs: values.qtySlabs,
+      hasClient: Boolean(client),
+    },
+    {
+      stone: t.errStone,
+      target: t.errTarget,
+      qtySlabs: sl.res.slabsHowMany,
+      customerName: t.errClient,
+    },
+  );
+  const shownMissing = liveMissing.filter((x) => missingKeys.has(x.key));
+  const e: Record<string, string | undefined> =
+    shownMissing.length > 0
+      ? Object.fromEntries(shownMissing.map((x) => [x.key, x.message]))
+      : state.errors;
+
+  // U1-C — не `action={formAction}`: после любого вызова экшена (и отказа)
+  // React 19 сбрасывает форму в DOM, и управляемый <select> показывал первый
+  // пункт («Плита №1»), хотя в состоянии — выбранная партия. Отправляем сами
+  // (паттерн BreakForm): preventDefault + startTransition(formAction(fd)).
+  const handleSubmit = (ev: FormEvent<HTMLFormElement>) => {
+    ev.preventDefault();
+    if (pending) return;
+    const miss = liveMissing[0];
+    if (miss) {
+      setMissingKeys(new Set(liveMissing.map((x) => x.key)));
+      // Field не пробрасывает ref — фокус по стабильному id (как в IntakeForm).
+      requestAnimationFrame(() => {
+        const el = document.getElementById(miss.fieldId);
+        if (!el) return;
+        el.scrollIntoView?.({ block: "center" });
+        el.focus({ preventScroll: true });
+      });
+      return;
+    }
+    setMissingKeys(new Set());
+    const fd = new FormData(ev.currentTarget);
+    startTransition(() => formAction(fd));
+  };
   const batchOption = isBatch
     ? (stone?.batches.find((b) => b.value === target) ?? null)
     : null;
 
   const freeParts: string[] = [];
   if (batchOption?.freeSlabs != null)
-    freeParts.push(`плит ~${batchOption.freeSlabs}`);
+    freeParts.push(t.approxSlabs(batchOption.freeSlabs));
   if (batchOption?.freeAreaM2 != null)
-    freeParts.push(`≈${m2Fmt.format(batchOption.freeAreaM2)} м²`);
+    freeParts.push(`≈${m2Fmt.format(batchOption.freeAreaM2)} ${sl.m2}`);
 
   if (stones.length === 0) {
     return (
       <p className="text-ink-2">
-        Нет камня, доступного для брони: все плиты и остатки заняты, свободного
-        объёма в партиях нет.
+        {t.noStock}
       </p>
     );
   }
@@ -123,9 +182,11 @@ export default function ReserveForm({
   // Structural leftover: unmounted target/qty + unknown keys never silent.
   // Preferred list always includes target/qty*; mount-aware leftovers add
   // anything not on a live Field (e.g. target when stone not chosen).
-  const bannerItems = reserveErrorItems(e);
+  // Баннер — только ответ сервера; подсказка «не заполнено» живёт у поля.
+  const serverErrors = shownMissing.length > 0 ? {} : state.errors;
+  const bannerItems = reserveErrorItems(serverErrors);
   const mountLeftovers = leftoverErrorMessages(
-    e,
+    serverErrors,
     reserveRenderedKeys({
       stoneSelected: Boolean(stone),
       isBatch,
@@ -138,9 +199,9 @@ export default function ReserveForm({
   ];
 
   return (
-    <form action={formAction} className="flex flex-col gap-4">
+    <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-4">
       {errorBanner.length > 0 && (
-        <Alert variant="danger" title="Бронь не оформлена">
+        <Alert variant="danger" title={t.errTitle}>
           {errorBanner.length === 1 ? (
             <p className="text-base font-semibold">{errorBanner[0]}</p>
           ) : (
@@ -155,10 +216,9 @@ export default function ReserveForm({
 
       {/* TZ §7: отказ брони не «глухой» — похожие AVAILABLE (не авто-бронь). */}
       {alternatives.length > 0 && (
-        <Alert variant="info" title="Похожие варианты в наличии">
+        <Alert variant="info" title={t.altTitle}>
           <p className="mb-2 text-sm text-ink-2">
-            Выбранный камень недоступен. Можно предложить клиенту другое — нажмите,
-            чтобы подставить в форму (бронь не создаётся сама).
+            {t.altBody}
           </p>
           <ul className="flex flex-col gap-1.5">
             {alternatives.map((a) => (
@@ -187,18 +247,19 @@ export default function ReserveForm({
       )}
 
       {/* ── Вид камня (клиентский фильтр — без name, не уходит на сервер) ── */}
-      <Field id="bron-stone" label={<>Вид камня <Req /></>}>
+      <Field id="bron-stone" label={<>{c.stoneType} <Req /></>} error={e.stone}>
         <select
           id="bron-stone"
           className={inputClass}
           value={stoneId}
+          aria-invalid={e.stone ? true : undefined}
           onChange={(ev) => {
             setStoneId(ev.target.value);
             setTarget("");
           }}
         >
           <option value="" disabled>
-            — выберите вид —
+            {t.pickType}
           </option>
           {stones.map((s) => (
             <option key={s.id} value={s.id}>
@@ -209,7 +270,7 @@ export default function ReserveForm({
       </Field>
 
       {stone && (
-        <Field id="bron-target" label={<>Что бронируем <Req /></>} error={e.target}>
+        <Field id="bron-target" label={<>{t.whatLabel} <Req /></>} error={e.target}>
           <select
             id="bron-target"
             name="target"
@@ -220,10 +281,10 @@ export default function ReserveForm({
             aria-describedby={e.target ? "bron-target-error" : undefined}
           >
             <option value="" disabled>
-              — выберите плиту, остаток или объём —
+              {t.pickTarget}
             </option>
             {stone.slabs.length > 0 && (
-              <optgroup label="Плиты">
+              <optgroup label={t.groupSlabs}>
                 {stone.slabs.map((o) => (
                   <option key={o.value} value={o.value}>
                     {o.label}
@@ -232,7 +293,7 @@ export default function ReserveForm({
               </optgroup>
             )}
             {stone.pieces.length > 0 && (
-              <optgroup label="Бой и остатки">
+              <optgroup label={t.groupPieces}>
                 {stone.pieces.map((o) => (
                   <option key={o.value} value={o.value}>
                     {o.label}
@@ -241,7 +302,7 @@ export default function ReserveForm({
               </optgroup>
             )}
             {stone.batches.length > 0 && (
-              <optgroup label="Объём из партии / узор">
+              <optgroup label={t.groupBatches}>
                 {stone.batches.map((o) => (
                   <option key={o.value} value={o.value} disabled={o.disabled}>
                     {o.label}
@@ -257,17 +318,16 @@ export default function ReserveForm({
       {isBatch && (
         <div className="rounded-card border border-amber/25 bg-amber-bg p-4">
           <p className="mb-3 text-sm text-amber">
-            Свободно под бронь:{" "}
-            {freeParts.length > 0 ? freeParts.join(" · ") : "нет данных"}. Укажите,
-            сколько плит бронируете — «свободно» уменьшится, факт остатка нет.
+            {t.freeForReserve}{" "}
+            {freeParts.length > 0 ? freeParts.join(" · ") : t.noData}
           </p>
           <div className="grid grid-cols-2 gap-3">
             <Field
               id="bron-qty-slabs"
               name="qtySlabs"
               inputMode="numeric"
-              label={<>Сколько плит <Req /></>}
-              placeholder="10"
+              label={<>{t.slabsHowMany} <Req /></>}
+              placeholder={sl.eg("10")}
               value={values.qtySlabs}
               onChange={(ev) => setValue("qtySlabs")(ev.target.value)}
               error={e.qtySlabs}
@@ -276,8 +336,8 @@ export default function ReserveForm({
               id="bron-qty-area"
               name="qtyAreaM2"
               inputMode="decimal"
-              label="м²"
-              placeholder="55 или 12,5"
+              label={sl.m2}
+              placeholder={sl.eg("12,5")}
               value={values.qtyAreaM2}
               onChange={(ev) => setValue("qtyAreaM2")(ev.target.value)}
               error={e.qtyAreaM2}
@@ -288,9 +348,14 @@ export default function ReserveForm({
 
       <div>
         <p className="mb-1 text-xs font-medium text-ink-2">
-          Клиент <Req />
+          {c.client} <Req />
         </p>
-        <ClientPicker value={client} onChange={setClient} error={e.customerName} />
+        <ClientPicker
+          value={client}
+          onChange={setClient}
+          error={e.customerName}
+          inputId="bron-client-search"
+        />
       </div>
 
       <div className="grid grid-cols-2 gap-3">
@@ -298,26 +363,25 @@ export default function ReserveForm({
           id="bron-days"
           name="days"
           inputMode="numeric"
-          label="Срок, дней"
-          placeholder={`по умолчанию ${defaultDays}`}
+          label={t.daysLabel}
+          placeholder={t.daysPlaceholder(defaultDays)}
           value={values.days}
           onChange={(ev) => setValue("days")(ev.target.value)}
           error={e.days}
         />
       </div>
 
-      {/* CTA — в обычном потоке (НЕ sticky): форма «Новая бронь» встроена в
-          середину страницы (над ней Активные брони, под ней История), поэтому
-          липкая панель наезжала бы на Историю при скролле. Реальный submit
-          формы (без JS) сохраняется — устойчивость к слабой сети. */}
-      <div className="mt-2">
+      {/* U2-C — главное действие: большое, липкое внизу на касании (телефон —
+          над нижним меню, планшет — у края), с мышью — в потоке. Липкость
+          ограничена самой формой: на «Историю» под формой панель не наезжает. */}
+      <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 -mx-4 mt-2 border-t border-line bg-marble px-4 py-3 md:bottom-[env(safe-area-inset-bottom)] desk:static desk:mx-0 desk:border-0 desk:bg-transparent desk:p-0">
         <Button
           type="submit"
-          disabled={!target || !client}
+          size="lg"
           pending={pending}
-          className="w-full md:w-auto"
+          className="w-full desk:w-auto"
         >
-          {pending ? "Бронирование…" : "Забронировать"}
+          {pending ? t.reserving : t.reserve}
         </Button>
       </div>
     </form>

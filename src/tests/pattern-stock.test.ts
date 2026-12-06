@@ -146,7 +146,7 @@ describe("места узора и раскладка", () => {
         areaFreeM2: 13.44,
         locationText: "Блок A1",
       }),
-    ).toBe("Травертин Классик · ТЕСТ светлый 2см · 280×160×2 см · свободно 3 пл. / 13,4 м² · Блок A1");
+    ).toBe("Травертин Классик · ТЕСТ светлый 2см · 280×160×2 см · свободно 3 пл. / 13,44 м² · Блок A1");
   });
 });
 
@@ -226,5 +226,31 @@ describe("executeVolumeSale — продажа узора списывает м�
       qtyOrderedAreaM2: "8.960",
       locationSnapshot: "Блок A1",
     });
+  });
+});
+
+describe("L1 — м² в подписях узора: formatArea2 (2 знака, запятая), как /razbit", () => {
+  const base = {
+    stoneName: "Травертин",
+    description: "светлый",
+    lengthMm: 280,
+    widthMm: 160,
+    thicknessMm: 2,
+    slabsFree: 3,
+    locationText: null,
+  };
+  it("строка источника: 13,44 / 5,00 / 0,10 м² — не «13,4», «5», «0,1»", () => {
+    expect(formatSourceLine({ ...base, areaFreeM2: 13.44 })).toContain("свободно 3 пл. / 13,44 м²");
+    expect(formatSourceLine({ ...base, areaFreeM2: 5 })).toContain("/ 5,00 м²");
+    expect(formatSourceLine({ ...base, areaFreeM2: 0.1 })).toContain("/ 0,10 м²");
+    expect(formatSourceLine({ ...base, areaFreeM2: 5, locale: "uz" })).toContain("5,00 m²");
+  });
+  it("охрана узора по м²: «свободно ≈13,44 м²»", () => {
+    const err = checkPatternAvailable(
+      { slabsFree: 3, areaFreeM2: 13.44, hold: { slabs: 0, areaM2: 0 } },
+      null,
+      20,
+    );
+    expect(err).toBe("В узоре столько нет: свободно ≈13,44 м²");
   });
 });

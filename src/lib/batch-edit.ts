@@ -7,14 +7,29 @@
 //  • размеры, детали, локации, описание узоров → WAREHOUSE или OWNER
 // (узкое безопасное чтение; см. docs в result-batchedit.md)
 
-import type { PrismaClient } from "@prisma/client";
+import type { Locale } from "@/lib/i18n/locale";
+import priemka from "@/i18n/priemka";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
 import { lockBatchForUpdate } from "@/lib/batch-lock";
-import { thicknessToNumber } from "@/lib/dimensions";
+import {
+  computeAreaM2,
+  formatArea2,
+  roundArea2,
+  shareAreaM2,
+  thicknessToNumber,
+} from "@/lib/dimensions";
+import {
+  computePatternFree,
+  EMPTY_PATTERN_AGGREGATE,
+  loadPatternStock,
+  type PatternStock,
+} from "@/lib/pattern-stock";
 import {
   EMPTY_AGGREGATE,
   EMPTY_HOLD,
   freeRemainderFromAggregate,
+  physicalSlabsRemaining,
   getBatchRemainders,
   getBatchReservationHolds,
   type BatchRemainderAggregate,
@@ -29,6 +44,7 @@ import {
 } from "@/lib/validators/intake";
 import { normalizeBlockLetter } from "@/lib/block-letter";
 import { formatLocation } from "@/lib/locations";
+import { homogeneousUnitAreaM2 } from "@/lib/sales";
 
 // ───────────────────────── errors ─────────────────────────
 
@@ -117,11 +133,13 @@ export function assertQuantityAboveFloor(
   proposed: BatchTotalsInput,
   agg: BatchRemainderAggregate,
   hold: BatchReservationHold,
+  locale: Locale = "ru",
 ): { ok: true } | { ok: false; message: string; field: "slabsTotal" | "areaTotalM2" } {
+  const b = priemka[locale].be;
   if (proposed.slabsTotal === null && proposed.areaTotalM2 === null) {
     return {
       ok: false,
-      message: "Укажите хотя бы плиты или площадь партии",
+      message: b.qtyRequired,
       field: "slabsTotal",
     };
   }
@@ -133,7 +151,7 @@ export function assertQuantityAboveFloor(
   ) {
     return {
       ok: false,
-      message: "Количество плит — целое неотрицательное",
+      message: b.slabsNonNeg,
       field: "slabsTotal",
     };
   }
@@ -147,7 +165,7 @@ export function assertQuantityAboveFloor(
   ) {
     return {
       ok: false,
-      message: "Площадь — положительное число в допустимых пределах",
+      message: b.areaRange,
       field: "areaTotalM2",
     };
   }
@@ -161,8 +179,8 @@ export function assertQuantityAboveFloor(
       ok: false,
       message:
         floor !== null
-          ? `Нельзя меньше ${floor} плит: уже продано/забронировано/выделено/бой`
-          : "Остаток плит ушёл бы в минус — уменьшите меньше нельзя",
+          ? b.slabsFloor(floor)
+          : b.slabsNegative,
       field: "slabsTotal",
     };
   }
@@ -170,7 +188,7 @@ export function assertQuantityAboveFloor(
     return {
       ok: false,
       message:
-        "Площадь партии меньше уже проданного/забронированного/списанного — увеличьте м²",
+        b.areaFloor,
       field: "areaTotalM2",
     };
   }
@@ -203,6 +221,8 @@ export type FieldChange = {
 
 export type BatchEditInput = {
   batchId: string;
+  /** Язык текстов BatchEditError (экран правки); по умолчанию русский. */
+  locale?: Locale;
   /** Optimistic concurrency pins (from form load). */
   expected: {
     slabsTotal: number | null;
@@ -239,6 +259,8 @@ export type BatchEditInput = {
     areaHereM2: number | null;
     /** ТЗ №18 §3 — «Что здесь»: id узора партии; null = «весь приход». */
     batchPatternId?: string | null;
+    /** W8-A — «Что здесь» = узор, добавленный этой же правкой (key из newPatterns). */
+    newPatternKey?: string | null;
   }[];
   patterns: {
     id: string;
@@ -265,6 +287,29 @@ export type BatchEditInput = {
     storageKey?: string;
     takenAt?: Date;
   }[];
+  /**
+   * W8-A — новые узоры (только владелец, только партия с узорами). Код узора
+   * выдаёт БД (default onx_new_code()) — тот же путь, что в приёмке
+   * (intake-receipt: tx.batchPattern.create без code). `key` — временный id
+   * из формы («new:3»), на него ссылаются строки локаций (newPatternKey).
+   */
+  newPatterns?: {
+    key: string;
+    description: string;
+    thicknessMm: number | null;
+    lengthMm: number | null;
+    widthMm: number | null;
+    slabsCount: number;
+    areaM2: number;
+    areaManual?: boolean;
+    /** Фото узора: blob уже загружен (putPhotoBlob), строка Photo — в этой TX. */
+    photo?: { storageKey: string; takenAt?: Date };
+  }[];
+  /**
+   * W8-A — убрать узоры (только владелец). Только узор без движений и связей
+   * (patternRemovalBlocks); его локации удаляются в этой же транзакции.
+   */
+  removePatternIds?: string[];
   actorId: string;
   /** OWNER → can edit quantity; warehouse → dims/details only. */
   canEditQuantity: boolean;
@@ -296,6 +341,130 @@ export function patternDerivedTotals(
   return { slabsTotal: slabs, areaTotalM2: Math.round(area * 1000) / 1000 };
 }
 
+// ───────────────────────── W8-A: убрать узор ─────────────────────────
+
+/**
+ * Что держит узор (подгруппу) — причины, по которым его нельзя убрать.
+ * Список сверен с prisma/schema.prisma (все модели с batchPatternId):
+ *  • sale        — SaleRecord (Restrict) + счётчики узора slabsSold/areaSoldM2;
+ *                  возвраты (SaleReturn) висят на продаже — их без продажи нет;
+ *  • reservation — Reservation (SetNull — без проверки бронь молча потеряла бы узор);
+ *  • broken      — Piece (Restrict): бой / куски, в т.ч. возврат «в остаток»;
+ *  • slab        — Slab (Restrict): выделенные плиты (и шоу-рум — через плиту);
+ *  • sample      — Sample (SetNull);
+ *  • shipment    — ShipmentLine (SetNull);
+ *  • photoRequest — PhotoRequest (Cascade, но Photo.photoRequestId — Restrict:
+ *                  удаление упало бы; и чужой запрос молча пропал бы);
+ *  • collection  — CollectionItem.stoneCode = код узора (ссылка клиенту /k/<код>).
+ * Не держат (уходят вместе с узором): Photo, StoneTexture, StoneTraits (Cascade),
+ * BatchLocation узора — удаляются в той же транзакции правки.
+ * Корректировки (slabsAdjusted) — только на уровне партии, связи с узором нет.
+ */
+export type PatternLinkKind =
+  | "sale"
+  | "reservation"
+  | "broken"
+  | "slab"
+  | "sample"
+  | "shipment"
+  | "photoRequest"
+  | "collection";
+
+export const PATTERN_LINK_KINDS: readonly PatternLinkKind[] = [
+  "sale",
+  "reservation",
+  "broken",
+  "slab",
+  "sample",
+  "shipment",
+  "photoRequest",
+  "collection",
+];
+
+type RemovalDb = Pick<
+  PrismaClient,
+  | "saleRecord"
+  | "reservation"
+  | "slab"
+  | "piece"
+  | "sample"
+  | "shipmentLine"
+  | "photoRequest"
+  | "collectionItem"
+>;
+
+/**
+ * Для каждого узора — список причин, почему его нельзя убрать (пусто = можно).
+ * Один источник правды для страницы (кнопка гаснет с причиной) и для
+ * applyBatchEdit (сервер отказывает сам, кнопку можно обойти).
+ */
+export async function patternRemovalBlocks(
+  client: RemovalDb,
+  patterns: readonly {
+    id: string;
+    code?: string | null;
+    slabsSold: number;
+    areaSoldM2: number | { toString(): string };
+  }[],
+): Promise<Map<string, PatternLinkKind[]>> {
+  const result = new Map<string, PatternLinkKind[]>();
+  if (patterns.length === 0) return result;
+  const ids = patterns.map((p) => p.id);
+  const codes = patterns.map((p) => p.code).filter((c): c is string => !!c);
+  const where = { batchPatternId: { in: ids } };
+  const sel = { batchPatternId: true } as const;
+  const [sales, res, slabs, pieces, samples, lines, photoReqs, items] = await Promise.all([
+    client.saleRecord.findMany({ where, select: sel, distinct: ["batchPatternId"] }),
+    client.reservation.findMany({ where, select: sel, distinct: ["batchPatternId"] }),
+    client.slab.findMany({ where, select: sel, distinct: ["batchPatternId"] }),
+    client.piece.findMany({ where, select: sel, distinct: ["batchPatternId"] }),
+    client.sample.findMany({ where, select: sel, distinct: ["batchPatternId"] }),
+    client.shipmentLine.findMany({ where, select: sel, distinct: ["batchPatternId"] }),
+    client.photoRequest.findMany({ where, select: sel, distinct: ["batchPatternId"] }),
+    codes.length > 0
+      ? client.collectionItem.findMany({
+          where: { stoneCode: { in: codes } },
+          select: { stoneCode: true },
+          distinct: ["stoneCode"],
+        })
+      : Promise.resolve([] as { stoneCode: string }[]),
+  ]);
+  const has = (rows: readonly { batchPatternId: string | null }[]) =>
+    new Set(rows.map((r) => r.batchPatternId));
+  const sets: Record<Exclude<PatternLinkKind, "collection">, Set<string | null>> = {
+    sale: has(sales),
+    reservation: has(res),
+    broken: has(pieces),
+    slab: has(slabs),
+    sample: has(samples),
+    shipment: has(lines),
+    photoRequest: has(photoReqs),
+  };
+  const inCollections = new Set(items.map((i) => i.stoneCode));
+  for (const p of patterns) {
+    const kinds: PatternLinkKind[] = [];
+    const soldCounter = p.slabsSold > 0 || Number(p.areaSoldM2.toString()) > 1e-9;
+    for (const k of PATTERN_LINK_KINDS) {
+      if (k === "collection") {
+        if (p.code && inCollections.has(p.code)) kinds.push(k);
+      } else if (sets[k].has(p.id) || (k === "sale" && soldCounter)) {
+        kinds.push(k);
+      }
+    }
+    result.set(p.id, kinds);
+  }
+  return result;
+}
+
+/** «продажи, брони» — причины одной строкой на языке интерфейса. */
+export function patternLinkKindsText(
+  kinds: readonly PatternLinkKind[],
+  locale: Locale = "ru",
+): string {
+  const t = priemka[locale].linkKind;
+  return kinds.map((k) => t[k]).join(", ");
+}
+
 function sameNum(a: number | null, b: number | null): boolean {
   if (a === null && b === null) return true;
   if (a === null || b === null) return false;
@@ -318,6 +487,9 @@ export async function applyBatchEdit(
   deps: { db?: PrismaClient } = {},
 ): Promise<{ batchId: string; changes: FieldChange[] }> {
   const client = deps.db ?? db;
+  const locale = input.locale ?? "ru";
+  const b = priemka[locale].be;
+  const v = priemka[locale].val;
 
   return client.$transaction(async (tx) => {
     await lockBatchForUpdate(tx, input.batchId);
@@ -352,6 +524,7 @@ export async function applyBatchEdit(
             areaManual: true,
             slabsSold: true,
             areaSoldM2: true,
+            code: true,
             photos: {
               where: { kind: "SAMPLE" },
               orderBy: { createdAt: "desc" },
@@ -373,7 +546,7 @@ export async function applyBatchEdit(
       },
     });
     if (!batch) {
-      throw new BatchEditError("NOT_FOUND", "Партия не найдена");
+      throw new BatchEditError("NOT_FOUND", b.notFound);
     }
 
     // Concurrency pin: counters or totals already moved → conflict.
@@ -387,7 +560,7 @@ export async function applyBatchEdit(
     ) {
       throw new BatchEditError(
         "CONFLICT",
-        "Партию только что изменили (продажа/правка) — обновите страницу и повторите",
+        b.changed,
       );
     }
 
@@ -400,6 +573,96 @@ export async function applyBatchEdit(
     );
     const agg = remMap.get(batch.id) ?? EMPTY_AGGREGATE;
     const hold = holdMap.get(batch.id) ?? EMPTY_HOLD;
+    // Остатки узоров (pattern-stock) — один раз за правку, под замком партии.
+    let stockCache: Promise<Map<string, PatternStock>> | null = null;
+    const patternStock = () => (stockCache ??= loadPatternStock(tx, [batch.id]));
+
+    // ── W8-A — добавить / убрать узоры. Только владелец (тот же признак, что
+    // и количество), только у партии с узорами (однородную в узоры здесь не
+    // превращаем), минимум один узор остаётся. Всё — в этой же транзакции. ──
+    const removeIds = [...new Set(input.removePatternIds ?? [])];
+    const removed = new Set(removeIds);
+    const newPats = (input.newPatterns ?? []).map((np) => {
+      // ТЗ №22 — м² узора хранятся с 2 знаками (как у правленых узоров).
+      const r = Math.round(np.areaM2 * 100) / 100;
+      return r > 0 ? { ...np, areaM2: r } : np;
+    });
+    const patById = new Map(batch.patterns.map((p) => [p.id, p]));
+    if ((removeIds.length > 0 || newPats.length > 0) && !input.canEditQuantity) {
+      throw new BatchEditError("FORBIDDEN_QTY", b.ownerPatternAddRemove, "patterns");
+    }
+    if (newPats.length > 0 && batch.patterns.length === 0) {
+      throw new BatchEditError("INVALID_INPUT", b.uniformNoPatterns, "patterns");
+    }
+    for (const id of removeIds) {
+      if (!patById.has(id)) {
+        throw new BatchEditError("INVALID_INPUT", b.patternNotInBatch, "patterns");
+      }
+    }
+    if (input.patterns.some((p) => removed.has(p.id))) {
+      throw new BatchEditError("INVALID_INPUT", b.patternNotInBatch, "patterns");
+    }
+    if (
+      batch.patterns.length > 0 &&
+      batch.patterns.length - removeIds.length + newPats.length < 1
+    ) {
+      throw new BatchEditError("INVALID_INPUT", b.lastPattern, "patterns");
+    }
+    const newKeys = new Set<string>();
+    for (const np of newPats) {
+      if (!np.key || newKeys.has(np.key) || patById.has(np.key)) {
+        throw new BatchEditError("INVALID_INPUT", b.patternNotInBatch, "patterns");
+      }
+      newKeys.add(np.key);
+      const ea = priemka[locale].ea;
+      if (!Number.isSafeInteger(np.slabsCount) || np.slabsCount < 1 || np.slabsCount > MAX_INT_FIELD) {
+        throw new BatchEditError("INVALID_INPUT", ea.patSlabs, "patterns");
+      }
+      if (!(Number.isFinite(np.areaM2) && np.areaM2 > 0 && np.areaM2 <= MAX_DECIMAL_FIELD)) {
+        throw new BatchEditError("INVALID_INPUT", ea.patArea, "patterns");
+      }
+      if (
+        (np.lengthMm !== null && !(Number.isSafeInteger(np.lengthMm) && np.lengthMm > 0)) ||
+        (np.widthMm !== null && !(Number.isSafeInteger(np.widthMm) && np.widthMm > 0))
+      ) {
+        throw new BatchEditError("INVALID_INPUT", ea.patLength, "patterns");
+      }
+    }
+    if (removeIds.length > 0) {
+      // Под замком партии: продажа/бронь/бой/образец берут тот же замок, так
+      // что между проверкой и удалением новая связь не появится.
+      const blocks = await patternRemovalBlocks(
+        tx as unknown as RemovalDb,
+        removeIds.map((id) => patById.get(id)!),
+      );
+      for (const id of removeIds) {
+        const kinds = blocks.get(id) ?? [];
+        if (kinds.length > 0) {
+          throw new BatchEditError(
+            "BELOW_FLOOR",
+            b.patRemoveBlocked(patById.get(id)!.description, patternLinkKindsText(kinds, locale)),
+            "patterns",
+          );
+        }
+      }
+    }
+    // Локации убранного узора уходят вместе с ним (форма их уже не шлёт; если
+    // прислала — всё равно не оставляем: иначе FK SetNull молча превратил бы
+    // их в «весь приход»).
+    input = {
+      ...input,
+      locations: input.locations.filter(
+        (l) => !(l.batchPatternId && removed.has(l.batchPatternId)),
+      ),
+    };
+    for (const l of input.locations) {
+      if (
+        (l.newPatternKey && !newKeys.has(l.newPatternKey)) ||
+        (l.newPatternKey && l.batchPatternId)
+      ) {
+        throw new BatchEditError("INVALID_INPUT", b.locPatternNotInBatch, "locations");
+      }
+    }
 
     // ТЗ №19 §D — у партии с узорами «Плиты / Площадь» ВЫЧИСЛЯЕМЫЕ: = Σ узоров
     // (новые значения узоров поверх текущих). Введённое в форме игнорируется.
@@ -419,70 +682,163 @@ export async function applyBatchEdit(
       }),
     };
 
+    // W7-A B3 — авто-узор (areaManual = false): сменили размер → м² узора
+    // пересчитываем здесь же, кто бы ни правил размер (размеры правит и
+    // склад). Плиты — новые у владельца, текущие у остальных (количество
+    // меняет только владелец). Ручные / старые узоры (areaManual ≠ false) —
+    // как были. Пересчитанные id — в autoPatArea (это не «правка количества»).
+    const autoPatArea = new Map<string, number>();
+    const oldPatById = new Map(batch.patterns.map((p) => [p.id, p]));
+    input = {
+      ...input,
+      patterns: input.patterns.map((p) => {
+        const old = oldPatById.get(p.id);
+        if (!old || old.areaManual !== false) return p;
+        // Владелец сам выбрал «Вручную/Авто» (форма уже посчитала авто).
+        if (input.canEditQuantity && p.areaManual !== undefined) return p;
+        const sizeChanged = p.lengthMm !== old.lengthMm || p.widthMm !== old.widthMm;
+        if (!sizeChanged) return p;
+        const slabs = input.canEditQuantity ? p.slabsCount : old.slabsCount;
+        const a = computeAreaM2(p.lengthMm, p.widthMm, slabs);
+        if (a === null) return p;
+        const r = roundArea2(a);
+        autoPatArea.set(p.id, r);
+        return { ...p, areaM2: r };
+      }),
+    };
+
+    // W8-A — итог = Σ оставшихся узоров + новые (убранные не считаются).
     const derived = patternDerivedTotals(
-      batch.patterns.map((p) => ({
-        id: p.id,
-        slabsCount: p.slabsCount,
-        areaM2: Number(p.areaM2),
-      })),
+      [
+        ...batch.patterns
+          .filter((p) => !removed.has(p.id))
+          .map((p) => ({
+            id: p.id,
+            slabsCount: p.slabsCount,
+            areaM2: Number(p.areaM2),
+          })),
+        ...newPats.map((np) => ({ id: np.key, slabsCount: np.slabsCount, areaM2: np.areaM2 })),
+      ],
       input.patterns,
     );
-    const qty: { slabsTotal: number | null; areaTotalM2: number | null } =
+    // Не-владелец: плиты партии те же; м² партии сдвигаются ровно на
+    // пересчёт авто-узоров (итог = Σ узоров сохраняется), остальное — как было.
+    let autoDelta = 0;
+    for (const [id, r] of autoPatArea) {
+      autoDelta += r - Number(oldPatById.get(id)!.areaM2);
+    }
+    let qty: { slabsTotal: number | null; areaTotalM2: number | null } =
       derived === null
         ? { slabsTotal: input.slabsTotal, areaTotalM2: input.areaTotalM2 }
         : input.canEditQuantity
           ? derived
-          : { slabsTotal: batch.slabsTotal, areaTotalM2: curArea };
+          : {
+              slabsTotal: batch.slabsTotal,
+              areaTotalM2:
+                curArea === null
+                  ? null
+                  : Math.round((curArea + autoDelta) * 1000) / 1000,
+            };
+    // Пересчёт м² из-за размера (не ручная правка количества) — разрешён всем,
+    // кто правит размеры.
+    let autoQty = derived !== null && !input.canEditQuantity && autoPatArea.size > 0;
+
+    // W7-A B3 (однородная партия) — то же для площади партии «Авто»: склад
+    // сменил длину/ширину → м² = плит × новый размер. Форма склада показывает
+    // этот пересчёт; прислать можно текущую площадь или пересчитанную.
+    if (
+      derived === null &&
+      !input.canEditQuantity &&
+      batch.areaManual === false &&
+      batch.slabsTotal !== null &&
+      (input.lengthMm !== batch.lengthMm || input.widthMm !== batch.widthMm) &&
+      input.slabsTotal === batch.slabsTotal
+    ) {
+      const a = computeAreaM2(input.lengthMm, input.widthMm, batch.slabsTotal);
+      if (a !== null) {
+        const r = roundArea2(a);
+        if (sameNum(input.areaTotalM2, curArea) || sameNum(input.areaTotalM2, r)) {
+          qty = { slabsTotal: batch.slabsTotal, areaTotalM2: r };
+          autoQty = true;
+        }
+      }
+    }
 
     const qtyChanging =
       batch.slabsTotal !== qty.slabsTotal ||
       !sameNum(curArea, qty.areaTotalM2);
 
-    if (qtyChanging && !input.canEditQuantity) {
+    if (qtyChanging && !input.canEditQuantity && !autoQty) {
       throw new BatchEditError(
         "FORBIDDEN_QTY",
-        "Менять количество партии может только владелец",
+        b.ownerQty,
         "slabsTotal",
       );
     }
 
     // Pattern quantity changes also require owner.
     const existingPat = new Map(batch.patterns.map((p) => [p.id, p]));
-    for (const p of input.patterns) {
+    for (const [pi, p] of input.patterns.entries()) {
       const old = existingPat.get(p.id);
       if (!old) {
         throw new BatchEditError(
           "INVALID_INPUT",
-          "Узор не принадлежит этой партии",
+          b.patternNotInBatch,
           "patterns",
         );
       }
       const oldArea = Number(old.areaM2);
+      const areaChangedByHand =
+        Math.abs(oldArea - p.areaM2) > 1e-9 && !autoPatArea.has(p.id);
       if (
-        (old.slabsCount !== p.slabsCount || Math.abs(oldArea - p.areaM2) > 1e-9) &&
+        (old.slabsCount !== p.slabsCount || areaChangedByHand) &&
         !input.canEditQuantity
       ) {
         throw new BatchEditError(
           "FORBIDDEN_QTY",
-          "Менять количество в узоре может только владелец",
-          "patterns",
+          b.ownerPatternQty,
+          old.slabsCount !== p.slabsCount ? `pat-${pi}-slabs` : `pat-${pi}-area`,
         );
       }
       // Pattern sold floor
       if (p.slabsCount < old.slabsSold) {
         throw new BatchEditError(
           "BELOW_FLOOR",
-          `Узор «${old.description}»: нельзя меньше ${old.slabsSold} плит (уже продано)`,
-          "patterns",
+          b.patSlabsFloor(old.description, old.slabsSold),
+          `pat-${pi}-slabs`,
         );
       }
       const soldArea = Number(old.areaSoldM2);
       if (p.areaM2 + 1e-9 < soldArea) {
         throw new BatchEditError(
           "BELOW_FLOOR",
-          `Узор «${old.description}»: нельзя меньше ${soldArea} м² (уже продано)`,
-          "patterns",
+          b.patAreaFloor(old.description, formatArea2(soldArea)),
+          `pat-${pi}-area`,
         );
+      }
+    }
+
+    // W7-A B3 — м² узора уменьшаются (новый размер или ручная правка): не
+    // ниже уже занятого — продано, выделено/бой и в бронях/образцах этого
+    // узора. Остаток узора — из общего расчёта (pattern-stock), не свой.
+    const shrinking = [...input.patterns.entries()].filter(([, p]) => {
+      const old = existingPat.get(p.id);
+      return old !== undefined && p.areaM2 < Number(old.areaM2) - 1e-9;
+    });
+    if (shrinking.length > 0) {
+      const stock = await patternStock();
+      for (const [pi, p] of shrinking) {
+        const ps = stock.get(p.id);
+        if (!ps) continue;
+        const old = existingPat.get(p.id)!;
+        const used = Number(old.areaM2) - (ps.areaFreeM2 - ps.hold.areaM2);
+        if (p.areaM2 + 1e-9 < used) {
+          throw new BatchEditError(
+            "BELOW_FLOOR",
+            b.patAreaHeld(old.description, formatArea2(p.areaM2), formatArea2(used)),
+            autoPatArea.has(p.id) ? `pat-${pi}-len` : `pat-${pi}-area`,
+          );
+        }
       }
     }
 
@@ -494,7 +850,7 @@ export async function applyBatchEdit(
         if (!existingLocIds.has(l.id) || keptLocIds.has(l.id)) {
           throw new BatchEditError(
             "INVALID_INPUT",
-            "Локация не принадлежит этой партии — обновите страницу",
+            b.locNotInBatch,
             "locations",
           );
         }
@@ -503,64 +859,39 @@ export async function applyBatchEdit(
       if (l.batchPatternId && !existingPat.has(l.batchPatternId)) {
         throw new BatchEditError(
           "INVALID_INPUT",
-          "Узор в строке локации не принадлежит этой партии",
+          b.locPatternNotInBatch,
           "locations",
         );
       }
     }
 
-    // ── ТЗ №18 §4 — сверка раскладки при правке (та же, что в приёмке, но
-    // терпимо к незаполненным строкам: «плит здесь» в правке необязательно,
-    // старые партии заводились без раскладки). Строгая сверка — только когда
-    // раскладка задана полностью. ──
-    if (input.locations.length > 0) {
-      // §4.2 — по узору нельзя разложить больше, чем в узоре (новые значения).
-      for (const p of input.patterns) {
-        const placed = input.locations
-          .filter((l) => (l.batchPatternId ?? null) === p.id)
-          .reduce((s, l) => s + (l.slabsHere ?? 0), 0);
-        if (placed > p.slabsCount) {
-          throw new BatchEditError(
-            "INVALID_INPUT",
-            `Узор «${p.description}»: разложено ${placed} плит, а в узоре только ${p.slabsCount}`,
-            "locations",
-          );
-        }
-      }
-      // §4.3 — суммы сходятся с итогами партии (плиты и м²).
-      if (
-        qty.slabsTotal !== null &&
-        input.locations.every((l) => l.slabsHere !== null)
-      ) {
-        const sumSlabs = input.locations.reduce(
-          (s, l) => s + (l.slabsHere ?? 0),
-          0,
-        );
-        if (sumSlabs !== qty.slabsTotal) {
-          throw new BatchEditError(
-            "INVALID_INPUT",
-            `Разложено ${sumSlabs} из ${qty.slabsTotal} плит — суммы по локациям должны сойтись`,
-            "locations",
-          );
-        }
-      }
-      if (
-        qty.areaTotalM2 !== null &&
-        input.locations.every((l) => l.areaHereM2 !== null)
-      ) {
-        const sumArea = input.locations.reduce(
-          (s, l) => s + (l.areaHereM2 ?? 0),
-          0,
-        );
-        if (Math.abs(sumArea - qty.areaTotalM2) > 0.01) {
-          throw new BatchEditError(
-            "INVALID_INPUT",
-            `По локациям ${sumArea.toFixed(2)} м², а в партии ${qty.areaTotalM2} м² — суммы должны сойтись`,
-            "locations",
-          );
-        }
-      }
+    // ── W7-A B6 — м² в строке локации: пусто → авто, как в приёмке: доля
+    // м² узора (строка с узором) или партии (однородная партия) по плитам.
+    // «Весь приход» в партии с узорами считать не из чего — как ввели.
+    const finalPat = new Map(
+      batch.patterns.map((p) => [p.id, { slabs: p.slabsCount, area: Number(p.areaM2) }]),
+    );
+    for (const p of input.patterns) {
+      finalPat.set(p.id, { slabs: p.slabsCount, area: p.areaM2 });
     }
+    for (const np of newPats) {
+      finalPat.set(np.key, { slabs: np.slabsCount, area: np.areaM2 });
+    }
+    input = {
+      ...input,
+      locations: input.locations.map((l) => {
+        if (l.areaHereM2 !== null || l.slabsHere === null) return l;
+        let a: number | null = null;
+        const pid = l.batchPatternId ?? l.newPatternKey ?? null;
+        if (pid) {
+          const fp = finalPat.get(pid);
+          a = fp ? shareAreaM2(fp.area, fp.slabs, l.slabsHere) : null;
+        } else if (batch.patterns.length === 0) {
+          a = shareAreaM2(qty.areaTotalM2, qty.slabsTotal, l.slabsHere);
+        }
+        return a === null ? l : { ...l, areaHereM2: a };
+      }),
+    };
 
     const proposed: BatchTotalsInput = {
       slabsTotal: qty.slabsTotal,
@@ -571,8 +902,148 @@ export async function applyBatchEdit(
       areaSoldDirectM2: curSoldArea,
     };
 
+    // ── ТЗ №18 §4 — сверка раскладки при правке (та же, что в приёмке, но
+    // терпимо к незаполненным строкам: «плит здесь» в правке необязательно,
+    // старые партии заводились без раскладки). Строгая сверка — только когда
+    // раскладка задана полностью.
+    // W10-A — локации держат то, что ФИЗИЧЕСКИ ещё на складе: продажа, бой и
+    // выделение плиты уменьшают slabsHere/areaHereM2 (takeFromLocationsInTx).
+    // Поэтому сверяем не с итогом приёмки, а с ОСТАТКОМ (до броней/образцов —
+    // они ещё лежат на месте): однородная партия — freeRemainderFromAggregate,
+    // партия с узорами — по каждому узору computePatternFree (pattern-stock).
+    // Новые значения итогов/узоров этой правки учитываются. ──
+    if (input.locations.length > 0) {
+      let remainSlabs: number | null;
+      let remainArea: number | null;
+      /** Итог (без вычета ушедшего) — пока ничего не ушло, текст ошибки прежний. */
+      let totalSlabs: number | null = qty.slabsTotal;
+      let totalArea: number | null = qty.areaTotalM2;
+      /** Остаток каждого узора: id (новый узор — key) → плиты / м²; total — плит в узоре. */
+      const patRemain = new Map<
+        string,
+        { description: string; slabs: number; area: number; total: number; totalArea: number }
+      >();
+      if (batch.patterns.length > 0) {
+        // Плиты/бой узора — это плиты/бой партии: у партии их нет → у узоров
+        // тоже (не читаем лишний раз).
+        const stock =
+          agg.slabCount + agg.pieceCount > 0 ? await patternStock() : null;
+        const proposedPat = new Map(input.patterns.map((p) => [p.id, p]));
+        for (const old of batch.patterns) {
+          if (removed.has(old.id)) continue;
+          const p = proposedPat.get(old.id);
+          const free = computePatternFree(
+            {
+              slabsCount: p?.slabsCount ?? old.slabsCount,
+              areaM2: p?.areaM2 ?? Number(old.areaM2),
+              slabsSold: old.slabsSold,
+              areaSoldM2: Number(old.areaSoldM2),
+              lengthMm: p ? p.lengthMm : old.lengthMm,
+              widthMm: p ? p.widthMm : old.widthMm,
+              areaManual: (input.canEditQuantity ? p?.areaManual : undefined) ?? old.areaManual,
+            },
+            stock?.get(old.id)?.movements ?? EMPTY_PATTERN_AGGREGATE,
+          );
+          patRemain.set(old.id, {
+            description: p?.description ?? old.description,
+            slabs: Math.max(0, free.slabsFree),
+            area: Math.max(0, free.areaFreeM2),
+            total: p?.slabsCount ?? old.slabsCount,
+            totalArea: p?.areaM2 ?? Number(old.areaM2),
+          });
+        }
+        for (const np of newPats) {
+          patRemain.set(np.key, {
+            description: np.description,
+            slabs: np.slabsCount,
+            area: np.areaM2,
+            total: np.slabsCount,
+            totalArea: np.areaM2,
+          });
+        }
+        remainSlabs = 0;
+        remainArea = 0;
+        totalSlabs = 0;
+        totalArea = 0;
+        for (const r of patRemain.values()) {
+          remainSlabs += r.slabs;
+          remainArea += r.area;
+          totalSlabs += r.total;
+          totalArea += r.totalArea;
+        }
+      } else {
+        const free = freeRemainderFromAggregate(proposed, agg);
+        remainSlabs = physicalSlabsRemaining(
+          free,
+          homogeneousUnitAreaM2({
+            lengthMm: input.lengthMm,
+            widthMm: input.widthMm,
+            slabsTotal: qty.slabsTotal,
+            areaTotalM2: qty.areaTotalM2 === null ? null : String(qty.areaTotalM2),
+          }),
+        );
+        remainArea = free.areaFreeM2 === null ? null : Math.max(0, free.areaFreeM2);
+      }
+
+      // §4.2 — по узору нельзя разложить больше, чем в нём осталось.
+      for (const [pid, r] of patRemain) {
+        const rows = input.locations.filter(
+          (l) => (l.batchPatternId ?? l.newPatternKey ?? null) === pid,
+        );
+        const placed = rows.reduce((s, l) => s + (l.slabsHere ?? 0), 0);
+        if (placed > r.slabs) {
+          throw new BatchEditError(
+            "INVALID_INPUT",
+            r.slabs === r.total
+              ? v.patOverPlaced(r.description, placed, r.total)
+              : b.patOverPlacedRemain(r.description, placed, r.slabs),
+            "locations",
+          );
+        }
+      }
+      // §4.3 — суммы по локациям сходятся с остатком партии (плиты и м²).
+      if (
+        qty.slabsTotal !== null &&
+        remainSlabs !== null &&
+        input.locations.every((l) => l.slabsHere !== null)
+      ) {
+        const sumSlabs = input.locations.reduce(
+          (s, l) => s + (l.slabsHere ?? 0),
+          0,
+        );
+        if (sumSlabs !== remainSlabs) {
+          throw new BatchEditError(
+            "INVALID_INPUT",
+            remainSlabs === totalSlabs
+              ? b.slabsSumMismatch(sumSlabs, remainSlabs)
+              : b.slabsRemainMismatch(sumSlabs, remainSlabs),
+            "locations",
+          );
+        }
+      }
+      if (
+        qty.areaTotalM2 !== null &&
+        remainArea !== null &&
+        input.locations.every((l) => l.areaHereM2 !== null)
+      ) {
+        const sumArea = input.locations.reduce(
+          (s, l) => s + (l.areaHereM2 ?? 0),
+          0,
+        );
+        if (Math.abs(sumArea - remainArea) > 0.01) {
+          throw new BatchEditError(
+            "INVALID_INPUT",
+            totalArea !== null && Math.abs(remainArea - totalArea) <= 1e-9
+              ? b.areaSumMismatch(formatArea2(sumArea), formatArea2(remainArea))
+              : b.areaRemainMismatch(formatArea2(sumArea), formatArea2(remainArea)),
+            "locations",
+          );
+        }
+      }
+    }
+
     if (qtyChanging || input.canEditQuantity) {
-      const floor = assertQuantityAboveFloor(proposed, agg, hold);
+      const floor = assertQuantityAboveFloor(proposed, agg, hold, locale);
       if (!floor.ok) {
         throw new BatchEditError("BELOW_FLOOR", floor.message, floor.field);
       }
@@ -586,7 +1057,7 @@ export async function applyBatchEdit(
     ) {
       throw new BatchEditError(
         "INVALID_INPUT",
-        "Длина и ширина — оба пусто или оба целые см > 0",
+        b.lenWidthPair,
         "lengthMm",
       );
     }
@@ -647,17 +1118,17 @@ export async function applyBatchEdit(
     // Pattern photos — audit old photo id → new id | null (unlink).
     const photoOps = input.patternPhotoOps ?? [];
     for (const op of photoOps) {
-      if (!existingPat.has(op.patternId)) {
+      if (!existingPat.has(op.patternId) || removed.has(op.patternId)) {
         throw new BatchEditError(
           "INVALID_INPUT",
-          "Узор не принадлежит этой партии (фото)",
+          b.patternNotInBatchPhoto,
           "patterns",
         );
       }
       if (op.op === "set" && !op.storageKey) {
         throw new BatchEditError(
           "INVALID_INPUT",
-          "Нет файла фото узора",
+          b.noPatternPhotoFile,
           "patterns",
         );
       }
@@ -673,6 +1144,18 @@ export async function applyBatchEdit(
       }
     }
 
+    // W8-A — добавленные / убранные узоры. Новое значение «добавлен» получит
+    // код узора после create (код выдаёт БД) — ниже, в записи.
+    const addedChanges: FieldChange[] = newPats.map((np) => {
+      const ch: FieldChange = { field: "patternAdded", old: null, new: np.description };
+      changes.push(ch);
+      return ch;
+    });
+    for (const id of removeIds) {
+      const p = patById.get(id)!;
+      push("patternRemoved", `${p.description} (${p.code})`, null);
+    }
+
     // Locations: compare serialised (ТЗ №18 §3 — привязка «Что здесь» тоже
     // содержимое строки: правка только узора — это правка локации).
     const oldLoc = batch.locations
@@ -685,7 +1168,7 @@ export async function applyBatchEdit(
     const newLoc = input.locations
       .map(
         (l) =>
-          `${l.block}|${l.landmark}|${l.slabsHere ?? ""}|${l.areaHereM2 ?? ""}|${l.batchPatternId ?? ""}`,
+          `${l.block}|${l.landmark}|${l.slabsHere ?? ""}|${l.areaHereM2 ?? ""}|${l.batchPatternId ?? l.newPatternKey ?? ""}`,
       )
       .sort()
       .join(";");
@@ -694,7 +1177,7 @@ export async function applyBatchEdit(
     }
 
     if (changes.length === 0) {
-      throw new BatchEditError("NO_CHANGES", "Нет изменений для сохранения");
+      throw new BatchEditError("NO_CHANGES", b.noChanges);
     }
 
     // Conditional UPDATE — sold counters + previous totals (sale-path discipline).
@@ -725,7 +1208,7 @@ export async function applyBatchEdit(
     if (updated.count === 0) {
       throw new BatchEditError(
         "CONFLICT",
-        "Партию только что изменили параллельно — обновите страницу и повторите",
+        b.changedParallel,
       );
     }
 
@@ -754,8 +1237,61 @@ export async function applyBatchEdit(
       if (patUp.count === 0) {
         throw new BatchEditError(
           "CONFLICT",
-          "Узор изменили параллельно (продажа) — обновите страницу",
+          b.patternChangedParallel,
         );
+      }
+    }
+
+    // W8-A — новые узоры. Код выдаёт БД (default onx_new_code()), как в
+    // приёмке (intake-receipt). До локаций: строке локации нужен id узора.
+    const newIdByKey = new Map<string, string>();
+    const patternsAdded: Record<string, string | number | null>[] = [];
+    for (const [k, np] of newPats.entries()) {
+      const created = await tx.batchPattern.create({
+        data: {
+          batchId: batch.id,
+          description: np.description,
+          thicknessMm: np.thicknessMm,
+          lengthMm: np.lengthMm,
+          widthMm: np.widthMm,
+          slabsCount: np.slabsCount,
+          areaM2: np.areaM2.toFixed(3),
+          areaManual: np.areaManual ?? true,
+        },
+        select: { id: true, code: true },
+      });
+      newIdByKey.set(np.key, created.id);
+      addedChanges[k].new = `${np.description} (${created.code})`;
+      // В журнале локаций — настоящий id узора, а не временный ключ формы.
+      const locCh = changes.find((c) => c.field === "locations");
+      if (locCh && typeof locCh.new === "string") {
+        locCh.new = locCh.new.split(`|${np.key};`).join(`|${created.id};`);
+        if (locCh.new.endsWith(`|${np.key}`)) {
+          locCh.new = locCh.new.slice(0, -np.key.length) + created.id;
+        }
+      }
+      patternsAdded.push({
+        id: created.id,
+        code: created.code,
+        description: np.description,
+        lengthMm: np.lengthMm,
+        widthMm: np.widthMm,
+        thicknessMm: np.thicknessMm,
+        slabsCount: np.slabsCount,
+        areaM2: np.areaM2,
+      });
+      if (np.photo) {
+        // Фото нового узора — тот же путь, что «set» у существующего узора.
+        await tx.photo.create({
+          data: {
+            storageKey: np.photo.storageKey,
+            kind: "SAMPLE",
+            takenAt: np.photo.takenAt ?? new Date(),
+            takenById: input.actorId,
+            stoneTypeId: batch.stoneTypeId,
+            batchPatternId: created.id,
+          },
+        });
       }
     }
 
@@ -775,7 +1311,9 @@ export async function applyBatchEdit(
           landmark: l.landmark,
           slabsHere: l.slabsHere,
           areaHereM2: l.areaHereM2 === null ? null : l.areaHereM2.toFixed(3),
-          batchPatternId: l.batchPatternId ?? null,
+          batchPatternId:
+            l.batchPatternId ??
+            (l.newPatternKey ? (newIdByKey.get(l.newPatternKey) ?? null) : null),
         };
         if (l.id) {
           await tx.batchLocation.update({ where: { id: l.id }, data });
@@ -809,7 +1347,7 @@ export async function applyBatchEdit(
             if (!survivor) {
               throw new BatchEditError(
                 "INVALID_INPUT",
-                `На локацию «${formatLocation(del.block, del.landmark)}» есть фотозапрос — сначала закройте его или оставьте локацию в списке`,
+                b.locHasPhotoRequest(formatLocation(del.block, del.landmark, locale)),
                 "locations",
               );
             }
@@ -852,6 +1390,43 @@ export async function applyBatchEdit(
       }
     }
 
+    // W8-A — убрать узоры. Его локации уже удалены выше (их нет среди
+    // оставленных строк), фото/текстура/признаки уходят каскадом. Условие на
+    // счётчики продаж — последняя страховка от гонки; связь, которую не
+    // увидела проверка, даст FK-ошибку → понятный отказ, а не 500.
+    const patternsRemoved: Record<string, unknown>[] = [];
+    for (const id of removeIds) {
+      const p = patById.get(id)!;
+      let count = 0;
+      try {
+        const del = await tx.batchPattern.deleteMany({
+          where: { id, batchId: batch.id, slabsSold: 0, areaSoldM2: 0 },
+        });
+        count = del.count;
+      } catch (err) {
+        if ((err as { code?: string })?.code === "P2003") {
+          throw new BatchEditError("CONFLICT", b.patternChangedParallel, "patterns");
+        }
+        throw err;
+      }
+      if (count === 0) {
+        throw new BatchEditError("CONFLICT", b.patternChangedParallel, "patterns");
+      }
+      patternsRemoved.push({
+        id: p.id,
+        code: p.code,
+        description: p.description,
+        lengthMm: p.lengthMm,
+        widthMm: p.widthMm,
+        thicknessMm: thicknessToNumber(p.thicknessMm),
+        slabsCount: p.slabsCount,
+        areaM2: Number(p.areaM2),
+        locations: batch.locations
+          .filter((l) => l.batchPatternId === id && !keptLocIds.has(l.id))
+          .map((l) => ({ block: l.block, landmark: l.landmark, slabsHere: l.slabsHere })),
+      });
+    }
+
     await tx.auditLog.create({
       data: {
         userId: input.actorId,
@@ -863,6 +1438,10 @@ export async function applyBatchEdit(
           stoneName: batch.stoneType.name,
           batchId: batch.id,
           changes,
+          ...(patternsAdded.length > 0 ? { patternsAdded } : {}),
+          ...(patternsRemoved.length > 0
+            ? { patternsRemoved: patternsRemoved as Prisma.InputJsonValue[] }
+            : {}),
           canEditQuantity: input.canEditQuantity,
           hasMovements: batchHasMovements(
             {
@@ -905,27 +1484,31 @@ export function parseDateOnly(raw: string): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
-export function parseLocationRow(raw: {
-  block: string;
-  landmark: string;
-  slabsHere: string;
-  areaHereM2: string;
-}):
+export function parseLocationRow(
+  raw: {
+    block: string;
+    landmark: string;
+    slabsHere: string;
+    areaHereM2: string;
+  },
+  locale: Locale = "ru",
+):
   | { ok: true; data: BatchEditInput["locations"][number] }
-  | { ok: false; message: string } {
+  | { ok: false; message: string; field: "block" | "slabs" | "area" } {
+  const b = priemka[locale].be;
   const block = normalizeBlockLetter(raw.block);
   // ТЗ №18 §2 — ориентир необязателен (пусто = адрес до уровня блока).
   const landmark = raw.landmark.trim();
   if (!block) {
-    return { ok: false, message: "Локация: укажите блок" };
+    return { ok: false, message: b.locBlock, field: "block" };
   }
   const slabsHere = parseQuantityField(raw.slabsHere, "int");
   if (slabsHere === undefined) {
-    return { ok: false, message: "Локация: плиты — целое ≥ 0 или пусто" };
+    return { ok: false, message: b.locSlabs, field: "slabs" };
   }
   const areaHere = parseQuantityField(raw.areaHereM2, "decimal");
   if (areaHere === undefined) {
-    return { ok: false, message: "Локация: м² — число или пусто" };
+    return { ok: false, message: b.locArea, field: "area" };
   }
   return {
     ok: true,

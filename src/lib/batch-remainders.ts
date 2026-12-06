@@ -118,6 +118,23 @@ export function freeRemainderFromAggregate(
 }
 
 /**
+ * Сколько плит однородной партии физически лежит на местах. Продажа «только
+ * м²» снимает с мест floor(м² / S) плит, но счётчик плит партии не трогает;
+ * поэтому остаток плит ограничиваем остатком м²: min(плит, floor(м² / S)).
+ * S — м² одной плиты (homogeneousUnitAreaM2). Нет S или м² — как было.
+ */
+export function physicalSlabsRemaining(
+  free: FreeRemainder,
+  unitAreaM2: number,
+): number | null {
+  if (free.slabsFree === null) return null;
+  const slabs = Math.max(0, free.slabsFree);
+  if (free.areaFreeM2 === null || !(unitAreaM2 > 0)) return slabs;
+  const byArea = Math.floor((Math.max(0, free.areaFreeM2) + 1e-6) / unitAreaM2);
+  return Math.min(slabs, byArea);
+}
+
+/**
  * DB agregati: partiyalar bo'yicha COUNT + SUM(areaM2) ni ikkita groupBy so'rovda
  * oladi (BARCHA plita/boy qatorlarini tortmasdan). Natija — batchId → agregat map.
  * Map'da bo'lmagan partiya = hech nima ajratilmagan (EMPTY_AGGREGATE ishlating).

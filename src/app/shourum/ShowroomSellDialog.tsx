@@ -27,12 +27,13 @@ import {
 } from "@/app/prodazha/client-actions";
 import { applyMoneyInputChange } from "@/app/prodazha/money-input";
 import {
-  CURRENCY_LABEL,
-  PAYMENT_METHOD_LABEL,
   type PaymentMethod,
   type SaleCurrency,
 } from "@/lib/validators/sale-payment";
-import { CLIENT_TYPE_LABELS, type ClientType } from "@/lib/clients";
+import { type ClientType } from "@/lib/clients";
+import { useLocale } from "@/lib/i18n/client";
+import shourum, { shourumMessage } from "@/i18n/shourum";
+import common from "@/i18n/common";
 import { leftoverErrorMessages } from "@/lib/form-errors";
 import Modal from "@/components/ui/Modal";
 import SearchResults, { Highlight } from "@/components/ui/SearchResults";
@@ -65,14 +66,35 @@ export default function ShowroomSellDialog({
   unitId,
   stoneLabel,
   photoId = null,
+  code = null,
+  standNote = null,
+  defaultOpen = false,
 }: {
   targetType: "SLAB" | "PIECE";
   unitId: string;
   stoneLabel: string;
   /** ТЗ №20 §7.5 — миниатюра камня в шапке диалога (если есть фото). */
   photoId?: string | null;
+  /** W1-C — код ONX-… с этикетки: менеджер сверяет, что продаёт тот камень. */
+  code?: string | null;
+  /** W1-C — стенд на витрине (ShowroomPlacement.standNote). */
+  standNote?: string | null;
+  /** W1-C — открыт сразу: пришли по QR («Продать» → /shourum?sell=…). */
+  defaultOpen?: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  const locale = useLocale();
+  const t = shourum[locale];
+  const c = common[locale];
+  const CLIENT_TYPE_LABELS = t.clientType;
+  const [open, setOpen] = useState(defaultOpen);
+  const close = () => {
+    setOpen(false);
+    // Пришли по ссылке ?sell= — убираем её, чтобы обновление страницы не
+    // открывало диалог снова.
+    if (defaultOpen && window.location.search.includes("sell=")) {
+      window.history.replaceState(null, "", "/shourum");
+    }
+  };
   const [state, formAction, pending] = useActionState(
     sellFromShowroomAction,
     initialState,
@@ -163,12 +185,12 @@ export default function ShowroomSellDialog({
     try {
       const res = await searchClientsForSale(q);
       if (!res.ok) {
-        setClientSearchError(res.error);
+        setClientSearchError(shourumMessage(res.error, locale));
         setClientHits([]);
       } else {
         setClientHits(res.clients);
         if (res.clients.length === 0) {
-          setClientSearchError("Никого не найдено — создайте нового клиента");
+          setClientSearchError(t.noneFound);
         }
       }
     } finally {
@@ -216,14 +238,14 @@ export default function ShowroomSellDialog({
       }
       if (res.reason === "duplicate") {
         setDupHint(res.existing);
-        setNewClientError(res.error);
+        setNewClientError(shourumMessage(res.error, locale));
         return;
       }
       if (res.reason === "same_name") {
         setNameHint(res.similar);
         return;
       }
-      setNewClientError(res.error);
+      setNewClientError(shourumMessage(res.error, locale));
     } finally {
       setNewClientBusy(false);
     }
@@ -232,23 +254,31 @@ export default function ShowroomSellDialog({
   return (
     <>
       <Button type="button" size="sm" onClick={() => setOpen(true)}>
-        Продать из шоу-рума
+        {t.sellBtn}
       </Button>
 
       <Modal
         open={open}
-        onClose={() => setOpen(false)}
-        title={`Продажа: ${stoneLabel}`}
+        onClose={close}
+        title={t.sellTitle(stoneLabel)}
         labelledById={`showroom-sell-${unitId}`}
         size="lg"
       >
-        {photoId && (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={"/api/photo/" + photoId}
-            alt={stoneLabel}
-            className="mb-3 h-[72px] w-[72px] rounded-field object-cover"
-          />
+        {(photoId || code || standNote) && (
+          <div className="mb-3 flex items-center gap-3">
+            {photoId && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={"/api/photo/" + photoId}
+                alt={stoneLabel}
+                className="h-[72px] w-[72px] shrink-0 rounded-field object-cover"
+              />
+            )}
+            <div className="min-w-0 text-sm">
+              {code && <p className="font-mono text-ink">{code}</p>}
+              {standNote && <p className="text-ink-2">{t.stand(standNote)}</p>}
+            </div>
+          </div>
         )}
         <form action={formAction} className="flex flex-col gap-3">
           <input type="hidden" name="targetType" value={targetType} />
@@ -266,12 +296,12 @@ export default function ShowroomSellDialog({
           <input type="hidden" name="debtComment" value={isCredit ? debtComment : ""} />
 
           {state.conflict && (
-            <Alert variant="danger" title="Продажа не прошла">
+            <Alert variant="danger" title={t.conflictTitle}>
               {state.conflict}
             </Alert>
           )}
           {bannerMessages.length > 0 && (
-            <Alert variant="danger" title="Проверьте форму">
+            <Alert variant="danger" title={t.failTitle}>
               {bannerMessages.map((msg) => (
                 <p key={msg} className="text-sm">
                   {msg}
@@ -283,7 +313,7 @@ export default function ShowroomSellDialog({
           {/* ── Клиент ── */}
           <div>
             <p className="mb-1.5 text-sm font-semibold text-ink">
-              Клиент <span className="text-carnelian">*</span>
+              {c.client} <span className="text-carnelian">*</span>
             </p>
             {selectedClient ? (
               <div className="rounded-field border border-honey bg-honey-soft p-3">
@@ -305,7 +335,7 @@ export default function ShowroomSellDialog({
                       setNameHint(null);
                     }}
                   >
-                    Сменить
+                    {t.change}
                   </Button>
                 </div>
               </div>
@@ -315,7 +345,7 @@ export default function ShowroomSellDialog({
                   <input
                     id={`sell-client-search-${unitId}`}
                     className={inputClass}
-                    placeholder="Поиск по имени или телефону…"
+                    placeholder={t.searchPh}
                     value={clientQuery}
                     onChange={(ev) => setClientQuery(ev.target.value)}
                     onKeyDown={(ev) => {
@@ -333,7 +363,7 @@ export default function ShowroomSellDialog({
                     onClick={() => void runClientSearch()}
                     className="shrink-0"
                   >
-                    {clientSearchBusy ? "…" : "Найти"}
+                    {clientSearchBusy ? "…" : t.find}
                   </Button>
                 </div>
                 <FieldError msg={e.clientId ?? clientSearchError ?? undefined} />
@@ -366,7 +396,7 @@ export default function ShowroomSellDialog({
                     setNewClientError(null);
                   }}
                 >
-                  {showNewClient ? "Скрыть форму" : "+ Новый клиент"}
+                  {showNewClient ? t.hideForm : t.newClientBtn}
                 </Button>
               </>
             )}
@@ -375,13 +405,13 @@ export default function ShowroomSellDialog({
           {showNewClient && !selectedClient && (
             <div className="rounded-card border border-line bg-marble p-3">
               <p className="mb-2 text-base font-semibold text-ink">
-                Новый клиент
+                {t.newClient}
               </p>
               <div className="flex flex-col gap-2">
                 <Field
                   id={`sell-new-name-${unitId}`}
-                  label="Имя / название"
-                  placeholder="Иван Петров / ООО «Стройка»"
+                  label={t.nameLabel}
+                  placeholder={t.namePh}
                   value={newClientName}
                   onChange={(ev) => {
                     setNewClientName(ev.target.value);
@@ -390,7 +420,7 @@ export default function ShowroomSellDialog({
                   error={e.newClientName}
                 />
                 <div>
-                  <p className="mb-1.5 text-sm font-semibold text-ink">Тип</p>
+                  <p className="mb-1.5 text-sm font-semibold text-ink">{t.type}</p>
                   <div className="grid grid-cols-2 gap-2">
                     {(["B2C", "B2B"] as const).map((tp) => (
                       <label
@@ -416,7 +446,7 @@ export default function ShowroomSellDialog({
                 <Field
                   id={`sell-new-phone-${unitId}`}
                   inputMode="tel"
-                  label="Телефон"
+                  label={c.phone}
                   placeholder="+998 90 …"
                   value={newClientPhone}
                   onChange={(ev) => setNewClientPhone(ev.target.value)}
@@ -424,7 +454,7 @@ export default function ShowroomSellDialog({
                   autoComplete="tel"
                 />
                 {dupHint && (
-                  <Alert variant="warning" title="Такой телефон уже есть" className="mt-1">
+                  <Alert variant="warning" title={t.dupTitle} className="mt-1">
                     <p className="text-sm">
                       {dupHint.name} · {dupHint.phone}
                     </p>
@@ -434,29 +464,28 @@ export default function ShowroomSellDialog({
                       className="mt-2"
                       onClick={() => selectClient(dupHint)}
                     >
-                      Выбрать этого клиента
+                      {t.pickThis}
                     </Button>
                   </Alert>
                 )}
                 {nameHint && nameHint.length > 0 && (
-                  <Alert variant="warning" title="Есть клиент с таким именем" className="mt-1">
+                  <Alert variant="warning" title={t.sameNameTitle} className="mt-1">
                     <p className="text-sm">
-                      Проверьте телефон: если это он — выберите. Если другой человек —
-                      «Всё равно создать».
+                      {t.sameNameHint}
                     </p>
                     <ul className="mt-2 flex flex-col gap-2">
-                      {nameHint.map((c) => (
-                        <li key={c.id} className="flex flex-wrap items-center justify-between gap-2">
+                      {nameHint.map((h) => (
+                        <li key={h.id} className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-sm">
-                            <span className="font-semibold text-ink">{c.name}</span> · {c.phone}
+                            <span className="font-semibold text-ink">{h.name}</span> · {h.phone}
                           </span>
                           <Button
                             type="button"
                             size="sm"
                             variant="secondary"
-                            onClick={() => selectClient(c)}
+                            onClick={() => selectClient(h)}
                           >
-                            Выбрать
+                            {t.pickOne}
                           </Button>
                         </li>
                       ))}
@@ -471,10 +500,10 @@ export default function ShowroomSellDialog({
                   className="mt-1"
                 >
                   {newClientBusy
-                    ? "Сохранение…"
+                    ? t.savingClient
                     : nameHint
-                      ? "Всё равно создать"
-                      : "Сохранить клиента"}
+                      ? t.createAnyway
+                      : t.saveClient}
                 </Button>
               </div>
             </div>
@@ -483,19 +512,19 @@ export default function ShowroomSellDialog({
           {/* ── Оплата (TZ №9) ── */}
           <fieldset className="rounded-card border border-line bg-marble p-3">
             <legend className="px-1 text-base font-semibold text-ink">
-              Оплата
+              {t.payment}
             </legend>
 
             <div className="mt-1">
               <p className="mb-2 text-sm font-semibold text-ink">
-                Способ оплаты <span className="text-carnelian">*</span>
+                {t.payMethod} <span className="text-carnelian">*</span>
               </p>
               <div className="grid grid-cols-3 gap-2">
                 {(
                   [
-                    ["CASH", PAYMENT_METHOD_LABEL.CASH],
-                    ["CARD", PAYMENT_METHOD_LABEL.CARD],
-                    ["CREDIT", PAYMENT_METHOD_LABEL.CREDIT],
+                    ["CASH", t.method.CASH],
+                    ["CARD", t.method.CARD],
+                    ["CREDIT", t.method.CREDIT],
                   ] as const
                 ).map(([value, label]) => {
                   const selected = paymentMethod === value;
@@ -530,7 +559,7 @@ export default function ShowroomSellDialog({
                 id={`sell-price-${unitId}`}
                 label={
                   <>
-                    Цена продажи <span className="text-carnelian">*</span>
+                    {t.price} <span className="text-carnelian">*</span>
                   </>
                 }
                 error={e.price}
@@ -549,13 +578,13 @@ export default function ShowroomSellDialog({
               </Field>
               <div className="flex flex-col gap-1.5">
                 <span className="text-sm font-semibold text-ink">
-                  Валюта <span className="text-carnelian">*</span>
+                  {t.currency} <span className="text-carnelian">*</span>
                 </span>
                 <div className="flex min-h-11 gap-1">
                   {(
                     [
-                      ["UZS", CURRENCY_LABEL.UZS],
-                      ["USD", CURRENCY_LABEL.USD],
+                      ["UZS", t.currencyLabel.UZS],
+                      ["USD", t.currencyLabel.USD],
                     ] as const
                   ).map(([value, label]) => {
                     const selected = currency === value;
@@ -591,16 +620,16 @@ export default function ShowroomSellDialog({
                 <Field
                   id={`sell-debtDue-${unitId}`}
                   type="date"
-                  label="Срок возврата долга"
+                  label={t.debtDue}
                   value={debtDueDate}
                   onChange={(ev) => setDebtDueDate(ev.target.value)}
                   error={e.debtDueDate}
-                  hint="Необязательно, но желательно"
+                  hint={t.optional}
                 />
                 <Field
                   id={`sell-debtComment-${unitId}`}
-                  label="Комментарий к долгу"
-                  placeholder="Например: доставка через неделю"
+                  label={t.debtComment}
+                  placeholder={t.debtCommentPh}
                   value={debtComment}
                   onChange={(ev) => setDebtComment(ev.target.value)}
                   error={e.debtComment}
@@ -614,12 +643,12 @@ export default function ShowroomSellDialog({
             <Button
               type="button"
               variant="secondary"
-              onClick={() => setOpen(false)}
+              onClick={close}
             >
-              Отмена
+              {c.cancel}
             </Button>
             <Button type="submit" pending={pending}>
-              {pending ? "Оформляем…" : "Подтвердить продажу"}
+              {pending ? t.processing : t.confirmSale}
             </Button>
           </div>
         </form>

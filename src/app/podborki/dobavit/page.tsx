@@ -6,24 +6,29 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { getCapabilities, currentActorId } from "@/lib/session";
-import { findByCode, STONE_CODE_KIND_RU } from "@/lib/stone-code";
-import { clientListScope } from "@/lib/clients";
+import { findByCode } from "@/lib/stone-code";
+import { clientVisibleWhere } from "@/lib/clients";
 import {
   COLLECTION_COMMENT_MAX,
   COLLECTION_TITLE_MAX,
   listCollections,
 } from "@/lib/collections";
 import { addToCollectionAction } from "../actions";
-import { COLLECTION_ERROR_RU } from "../messages";
+import { collectionErrorText } from "../messages";
 import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import Alert from "@/components/ui/Alert";
-import Button, { buttonClass } from "@/components/ui/Button";
+import { buttonClass } from "@/components/ui/Button";
+import SubmitButton from "@/components/ui/SubmitButton";
 import { inputClass } from "@/components/ui/Field";
+import { getLocale } from "@/lib/i18n/server";
+import podborki from "@/i18n/podborki";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = { title: "В подборку — Onyx" };
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: podborki[await getLocale()].metaAdd };
+}
 
 export default async function AddToCollectionPage({
   searchParams,
@@ -38,14 +43,15 @@ export default async function AddToCollectionPage({
       </main>
     );
   }
-  const [sp, actorId] = await Promise.all([searchParams, currentActorId()]);
+  const [sp, actorId, locale] = await Promise.all([searchParams, currentActorId(), getLocale()]);
+  const t = podborki[locale];
   const hit = await findByCode(db, sp.code ?? "");
   if (!hit) {
     return (
       <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
-        <Alert variant="danger">Камень с таким кодом не найден.</Alert>
+        <Alert variant="danger">{t.errors.stone}</Alert>
         <Link href="/katalog" className={buttonClass("secondary", "md", "mt-4")}>
-          Открыть каталог
+          {t.openCatalog}
         </Link>
       </main>
     );
@@ -57,35 +63,35 @@ export default async function AddToCollectionPage({
     }),
     listCollections(db, { caps, actorId, onlyOpen: true, take: 50 }),
     db.client.findMany({
-      where: clientListScope({ canSeeAllClients: caps.canSeeAllClients, actorId }),
+      where: clientVisibleWhere({ canSeeAllClients: caps.canSeeAllClients, actorId }),
       orderBy: [{ name: "asc" }],
       take: 500,
       select: { id: true, name: true, phone: true },
     }),
   ]);
-  const kind = hit.kind !== "STONE_TYPE" ? STONE_CODE_KIND_RU[hit.kind] : null;
+  const kind = hit.kind !== "STONE_TYPE" ? t.kind[hit.kind] : null;
 
   return (
     <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
       <header className="mb-4">
         <p className="text-xs font-medium text-ink-2">
-          В подборку
+          {t.addEyebrow}
         </p>
         <h1 className="mt-1 text-display font-semibold text-ink">
-          {stone?.name ?? "Камень"}
+          {stone?.name ?? t.stoneFallback}
         </h1>
         <p className="mt-1 text-sm text-ink-2">
           {[kind, stone?.rockType, stone?.color].filter(Boolean).join(" · ")} ·{" "}
           <span className="tnum tracking-wide">{hit.code}</span> ·{" "}
           <Link href={`/k/${hit.code}`} className="text-gold-deep underline">
-            карточка
+            {t.card}
           </Link>
         </p>
       </header>
 
       {sp.err && (
         <Alert variant="danger" className="mb-4">
-          {COLLECTION_ERROR_RU[sp.err] ?? "Не удалось добавить камень."}
+          {collectionErrorText(sp.err, locale) ?? t.addFailed}
         </Alert>
       )}
 
@@ -93,7 +99,7 @@ export default async function AddToCollectionPage({
         <input type="hidden" name="code" value={hit.code} />
         <Card>
           <fieldset>
-            <legend className="text-base font-semibold text-ink">Подборка</legend>
+            <legend className="text-base font-semibold text-ink">{t.eyebrow}</legend>
             <div className="mt-3 flex flex-col gap-2">
               {open.map((c, i) => (
                 <label
@@ -110,7 +116,7 @@ export default async function AddToCollectionPage({
                   <span>
                     <span className="font-semibold text-ink">{c.title}</span>
                     <span className="block text-ink-2">
-                      {[c.clientName, `камней: ${c.items}`].filter(Boolean).join(" · ")}
+                      {[c.clientName, t.stonesCount(c.items)].filter(Boolean).join(" · ")}
                     </span>
                   </span>
                 </label>
@@ -123,23 +129,23 @@ export default async function AddToCollectionPage({
                   defaultChecked={open.length === 0}
                   className="h-5 w-5 accent-[var(--color-gold)]"
                 />
-                <span className="font-semibold text-ink">Новая подборка</span>
+                <span className="font-semibold text-ink">{t.newOption}</span>
               </label>
             </div>
             <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-                Название новой подборки
+                {t.newName}
                 <input
                   name="title"
                   maxLength={COLLECTION_TITLE_MAX}
-                  placeholder="Кухня для Азиза"
+                  placeholder={t.namePh}
                   className={inputClass}
                 />
               </label>
               <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-                Клиент (необязательно)
+                {t.clientOptional}
                 <select name="clientId" defaultValue="" className={inputClass}>
-                  <option value="">— без клиента —</option>
+                  <option value="">{t.noClient}</option>
                   {clients.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name} · {c.phone}
@@ -149,25 +155,25 @@ export default async function AddToCollectionPage({
               </label>
             </div>
             <p className="mt-1 text-sm text-ink-2">
-              Название и клиент нужны только для новой подборки.
+              {t.newOnlyHint}
             </p>
           </fieldset>
         </Card>
         <Card>
           <label className="flex flex-col gap-1 text-xs font-medium text-ink-2">
-            Комментарий к камню (клиент увидит)
+            {t.commentLabel}
             <textarea
               name="comment"
               rows={3}
               maxLength={COLLECTION_COMMENT_MAX}
-              placeholder="Подойдёт на столешницу: плита 280 × 160, тёплый тон"
+              placeholder={t.commentPh}
               className={inputClass + " py-2"}
             />
           </label>
         </Card>
-        <Button type="submit" className="w-full sm:w-auto">
-          Добавить в подборку
-        </Button>
+        <SubmitButton className="w-full sm:w-auto">
+          {t.addSubmit}
+        </SubmitButton>
       </form>
     </main>
   );

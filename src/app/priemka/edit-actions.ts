@@ -16,7 +16,6 @@ import {
   parseQuantityField,
   parsePositiveInt,
   parsePositiveDecimal,
-  THICKNESS_REQUIRED_MSG,
 } from "@/lib/validators/intake";
 import { getCapabilities, currentActorId } from "@/lib/session";
 import { computeAreaM2, parseThicknessCm, roundArea2 } from "@/lib/dimensions";
@@ -26,10 +25,15 @@ import { ensureFormError } from "@/lib/form-errors";
 import { findUnknownLocations } from "@/lib/warehouse-grid";
 import { putPhotoBlob } from "@/lib/photo-blob";
 import { checkMinStockSafe } from "@/lib/min-stock-hook";
+import { getLocale } from "@/lib/i18n/server";
+import priemka from "@/i18n/priemka";
 
 export type BatchEditFormState = {
   errors: Record<string, string>;
 };
+
+/** W8-A — patId / locPattern нового узора (ещё нет id в БД): «new:<n>». */
+const NEW_PAT_PREFIX = "new:";
 
 /** Same limit as intake pattern photo (priemka/actions). */
 const MAX_PATTERN_PHOTO_BYTES = 15 * 1024 * 1024;
@@ -38,14 +42,16 @@ export async function submitBatchEdit(
   _prev: BatchEditFormState,
   formData: FormData,
 ): Promise<BatchEditFormState> {
-  const caps = await getCapabilities();
+  const [caps, locale] = await Promise.all([getCapabilities(), getLocale()]);
+  const ea = priemka[locale].ea;
+  const v = priemka[locale].val;
   if (!caps.canManageWarehouse) {
-    return { errors: { form: "Нет доступа: править партию может склад или владелец" } };
+    return { errors: { form: ea.denied } };
   }
 
   const actorId = await currentActorId();
   if (!actorId) {
-    return { errors: { form: "Пользователь не найден — войдите снова" } };
+    return { errors: { form: ea.noUser } };
   }
 
   // Access placeholder (ТЗ №14 §3.2): quantity → OWNER only; dims/details → warehouse.
@@ -58,7 +64,7 @@ export async function submitBatchEdit(
   const str = strOf(formData);
   const all = allOf(formData);
   const batchId = str("batchId");
-  if (!batchId) return { errors: { form: "Партия не указана" } };
+  if (!batchId) return { errors: { form: ea.noBatch } };
 
   const errors: Record<string, string> = {};
 
@@ -82,18 +88,18 @@ export async function submitBatchEdit(
   if (!Number.isSafeInteger(expSoldSlabs) || Number.isNaN(expSoldAreaVal)) {
     return {
       errors: {
-        form: "Устаревшая форма — откройте партию заново",
+        form: ea.stale,
       },
     };
   }
 
   const slabsTotal = parseQuantityField(str("slabsTotal"), "int");
   if (slabsTotal === undefined) {
-    errors.slabsTotal = "Плиты — целое число или пусто";
+    errors.slabsTotal = ea.slabs;
   }
   let areaTotalM2 = parseQuantityField(str("areaTotalM2"), "decimal");
   if (areaTotalM2 === undefined) {
-    errors.areaTotalM2 = "Площадь — число или пусто";
+    errors.areaTotalM2 = ea.area;
   }
   // ТЗ №22 — "0" = «Авто» (площадь = плит × размер, пересчитываем здесь),
   // "1" = «Вручную». Нет поля (старая форма) — признак не трогаем.
@@ -102,9 +108,9 @@ export async function submitBatchEdit(
     rawAreaManual === "0" ? false : rawAreaManual === "1" ? true : undefined;
 
   const lengthMm = parseOptionalCm(str("lengthMm"));
-  if (lengthMm === undefined) errors.lengthMm = "Длина, см — целое > 0 или пусто";
+  if (lengthMm === undefined) errors.lengthMm = ea.length;
   const widthMm = parseOptionalCm(str("widthMm"));
-  if (widthMm === undefined) errors.widthMm = "Ширина, см — целое > 0 или пусто";
+  if (widthMm === undefined) errors.widthMm = ea.width;
   // ТЗ №12 + решение владельца 2026-08-10: толщина ДРОБНАЯ (18 мм = 1,8 см).
   // ТЗ №19 A3 — толщина обязательна при сохранении: однородная партия — на
   // уровне партии; партия с узорами — в каждом узоре (ниже), партия может
@@ -112,9 +118,9 @@ export async function submitBatchEdit(
   const hasPatterns = all("patId").some((id) => id.trim() !== "");
   const thicknessMm = parseThicknessCm(str("thicknessMm"));
   if (thicknessMm === undefined) {
-    errors.thicknessMm = "Толщина, см — число > 0, например 2 или 1,8";
+    errors.thicknessMm = v.thicknessRequired;
   } else if (thicknessMm === null && !hasPatterns) {
-    errors.thicknessMm = THICKNESS_REQUIRED_MSG;
+    errors.thicknessMm = v.thicknessRequired;
   }
 
   // ТЗ №22 A — авто или пустая площадь при известных плитах и размере → считаем.
@@ -141,11 +147,11 @@ export async function submitBatchEdit(
     (expArea == null || Math.abs(areaTotalM2 - expArea) > 1e-9)
   ) {
     areaTotalM2 = roundArea2(areaTotalM2);
-    if (areaTotalM2 <= 0) errors.areaTotalM2 = "Площадь — не меньше 0,01 м²";
+    if (areaTotalM2 <= 0) errors.areaTotalM2 = ea.areaMin;
   }
 
   const arrivedAt = parseDateOnly(str("arrivedAt"));
-  if (!arrivedAt) errors.arrivedAt = "Дата прихода — ГГГГ-ММ-ДД";
+  if (!arrivedAt) errors.arrivedAt = ea.arrivedAt;
 
   const supplierNote = str("supplierNote").trim() || null;
 
@@ -159,24 +165,42 @@ export async function submitBatchEdit(
   const locAreas = all("locArea");
   const locPatterns = all("locPattern");
   const locations: BatchEditInput["locations"] = [];
+  // U2 — номер строки формы для каждой принятой локации: пустые и ошибочные
+  // строки пропускаются, и без этого ошибка «блока нет в карте» уходила в
+  // соседнюю строку («Локация 1» вместо «Локация 2»).
+  const locFormIndex: number[] = [];
   for (let i = 0; i < Math.max(locBlocks.length, 1); i++) {
     const block = locBlocks[i] ?? "";
     const landmark = locLms[i] ?? "";
     if (!block.trim() && !landmark.trim()) continue;
-    const parsed = parseLocationRow({
-      block,
-      landmark,
-      slabsHere: locSlabs[i] ?? "",
-      areaHereM2: locAreas[i] ?? "",
-    });
+    const parsed = parseLocationRow(
+      {
+        block,
+        landmark,
+        slabsHere: locSlabs[i] ?? "",
+        areaHereM2: locAreas[i] ?? "",
+      },
+      locale,
+    );
     if (!parsed.ok) {
-      errors[`loc-${i}`] = parsed.message;
+      // W7-A B5 — ошибка у своего поля строки (блок / плиты / м²).
+      const key =
+        parsed.field === "slabs"
+          ? `loc-${i}-slabs`
+          : parsed.field === "area"
+            ? `loc-${i}-area`
+            : `loc-${i}`;
+      errors[key] = parsed.message;
       continue;
     }
+    // W8-A — «Что здесь» = новый узор этой же правки: value «new:…».
+    const pat = (locPatterns[i] ?? "").trim();
+    locFormIndex.push(i);
     locations.push({
       ...parsed.data,
       id: (locIds[i] ?? "").trim() || null,
-      batchPatternId: (locPatterns[i] ?? "").trim() || null,
+      batchPatternId: pat && !pat.startsWith(NEW_PAT_PREFIX) ? pat : null,
+      newPatternKey: pat.startsWith(NEW_PAT_PREFIX) ? pat : null,
     });
   }
 
@@ -191,8 +215,23 @@ export async function submitBatchEdit(
   const pAreaManual = all("patAreaManual");
   const patPhotoFiles = formData.getAll("patPhoto");
   const patterns: BatchEditInput["patterns"] = [];
+  // W8-A — новые узоры (patId «new:…») и убранные (patRemove). Только у
+  // владельца; домен (applyBatchEdit) перепроверяет и отказывает сам.
+  const newPatterns: NonNullable<BatchEditInput["newPatterns"]> = [];
+  const removePatternIds = all("patRemove")
+    .map((x) => x.trim())
+    .filter(Boolean);
   type PhotoOp = NonNullable<BatchEditInput["patternPhotoOps"]>[number];
+  if (
+    !canEditQuantity &&
+    (removePatternIds.length > 0 || pIds.some((x) => x.trim().startsWith(NEW_PAT_PREFIX)))
+  ) {
+    const msg = priemka[locale].be.ownerPatternAddRemove;
+    return { errors: { patterns: msg, form: msg } };
+  }
+
   const photoOps: PhotoOp[] = [];
+  const newPhotoByKey = new Map<string, { storageKey: string; takenAt: Date }>();
 
   for (let i = 0; i < pIds.length; i++) {
     const id = (pIds[i] ?? "").trim();
@@ -202,15 +241,15 @@ export async function submitBatchEdit(
     // Толщина узор-подгруппы — дробная (ТЗ №12); ТЗ №22 B4 — необязательна.
     const th = parseThicknessCm(pTh[i] ?? "");
     if (th === undefined) {
-      errors[`pat-${i}-th`] = "Толщина узора, см — число > 0, например 2 или 1,8";
+      errors[`pat-${i}-th`] = ea.patThickness;
     }
     const len = parseOptionalCm(pLen[i] ?? "");
-    if (len === undefined) errors[`pat-${i}-len`] = "Длина узора — см или пусто";
+    if (len === undefined) errors[`pat-${i}-len`] = ea.patLength;
     const wid = parseOptionalCm(pWid[i] ?? "");
-    if (wid === undefined) errors[`pat-${i}-wid`] = "Ширина узора — см или пусто";
+    if (wid === undefined) errors[`pat-${i}-wid`] = ea.patWidth;
     const sc = parsePositiveInt(pSlabs[i] ?? "");
     if (sc === null || sc === undefined) {
-      errors[`pat-${i}-slabs`] = "Плиты узора — целое > 0";
+      errors[`pat-${i}-slabs`] = ea.patSlabs;
     }
     // ТЗ №22 B2 — м² узора: «Авто» ("0") или пусто → плит × длина × ширина.
     let patManual: boolean | undefined =
@@ -228,10 +267,37 @@ export async function submitBatchEdit(
         patManual = true;
       }
     }
-    if (ar === null || ar === undefined) {
-      errors[`pat-${i}-area`] = "Площадь узора — число > 0";
+    // W7-A B7 — «Авто» не из чего посчитать, потому что ошибка в размере или
+    // плитах: настоящая ошибка — там, вторую строку про м² не показываем.
+    const areaDerived =
+      patManual === false &&
+      (len === undefined || wid === undefined || sc === null || sc === undefined);
+    if ((ar === null || ar === undefined) && !areaDerived) {
+      errors[`pat-${i}-area`] = ea.patArea;
     }
+    const isNew = id.startsWith(NEW_PAT_PREFIX);
     if (
+      description &&
+      th !== undefined &&
+      len !== undefined &&
+      wid !== undefined &&
+      sc !== null &&
+      sc !== undefined &&
+      ar !== null &&
+      ar !== undefined &&
+      isNew
+    ) {
+      newPatterns.push({
+        key: id,
+        description,
+        thicknessMm: th,
+        lengthMm: len,
+        widthMm: wid,
+        slabsCount: sc,
+        areaM2: ar,
+        areaManual: patManual,
+      });
+    } else if (
       description &&
       th !== undefined &&
       len !== undefined &&
@@ -254,7 +320,7 @@ export async function submitBatchEdit(
     }
 
     // Photo: clear checkbox wins over new file if both set (explicit remove).
-    const clear = formData.get(`patPhotoClear-${id}`) === "1";
+    const clear = !isNew && formData.get(`patPhotoClear-${id}`) === "1";
     const file = patPhotoFiles[i];
     const hasFile =
       file instanceof File && file.size > 0 && file.type.startsWith("image/");
@@ -263,27 +329,31 @@ export async function submitBatchEdit(
     } else if (hasFile && file instanceof File) {
       if (file.size > MAX_PATTERN_PHOTO_BYTES) {
         errors[`pat-${i}-photo`] =
-          "Фото узора слишком большое (макс. 15 МБ)";
+          ea.patPhotoSize;
       } else if (!file.type.startsWith("image/")) {
-        errors[`pat-${i}-photo`] = "Фото узора — только изображение";
+        errors[`pat-${i}-photo`] = ea.patPhotoType;
       } else {
         // Blob put BEFORE domain TX (network). DB Photo.create is inside applyBatchEdit.
         try {
           const buf = Buffer.from(await file.arrayBuffer());
           const { storageKey } = await putPhotoBlob({
-            pathPrefix: `patterns/${batchId}/${id}-${Date.now()}`,
+            pathPrefix: `patterns/${batchId}/${isNew ? `new-${Date.now()}-${i}` : `${id}-${Date.now()}`}`,
             bytes: buf,
             mediaType: file.type || "image/jpeg",
           });
-          photoOps.push({
-            patternId: id,
-            op: "set",
-            storageKey,
-            takenAt: new Date(),
-          });
+          if (isNew) {
+            newPhotoByKey.set(id, { storageKey, takenAt: new Date() });
+          } else {
+            photoOps.push({
+              patternId: id,
+              op: "set",
+              storageKey,
+              takenAt: new Date(),
+            });
+          }
         } catch {
           errors[`pat-${i}-photo`] =
-            "Не удалось загрузить фото узора — повторите";
+            ea.patPhotoUpload;
         }
       }
     }
@@ -292,17 +362,17 @@ export async function submitBatchEdit(
   // ТЗ №17 §6 — локация только из карты склада: правка партии не должна
   // заводить блоки в обход «Карты» так же, как и приёмка.
   for (const u of await findUnknownLocations(locations)) {
-    errors[`loc-${u.index}`] =
+    errors[`loc-${locFormIndex[u.index] ?? u.index}`] =
       u.reason === "block"
-        ? `Блока «${u.block}» нет в карте склада. Выберите из списка.`
-        : `В блоке «${u.block}» нет ориентира «${u.landmark}». Выберите из списка.`;
+        ? ea.unknownBlock(u.block)
+        : ea.unknownLandmark(u.block, u.landmark);
   }
 
   if (Object.keys(errors).length > 0) {
-    return { errors: ensureFormError(errors) };
+    return { errors: ensureFormError(errors, undefined, locale) };
   }
   if (slabsTotal === undefined || areaTotalM2 === undefined) {
-    return { errors: { form: "Проверьте количество" } };
+    return { errors: { form: ea.checkQty } };
   }
   if (
     lengthMm === undefined ||
@@ -310,7 +380,7 @@ export async function submitBatchEdit(
     thicknessMm === undefined ||
     !arrivedAt
   ) {
-    return { errors: { form: "Проверьте размеры и дату" } };
+    return { errors: { form: ea.checkDims } };
   }
 
   try {
@@ -338,8 +408,17 @@ export async function submitBatchEdit(
       locations,
       patterns,
       patternPhotoOps: photoOps.length > 0 ? photoOps : undefined,
+      newPatterns:
+        newPatterns.length > 0
+          ? newPatterns.map((np) => {
+              const photo = newPhotoByKey.get(np.key);
+              return photo ? { ...np, photo } : np;
+            })
+          : undefined,
+      removePatternIds: removePatternIds.length > 0 ? removePatternIds : undefined,
       actorId,
       canEditQuantity,
+      locale,
     });
 
     // ТЗ №16 B / §106 — «фото партии должно быть доступно и в редактировании».
@@ -383,7 +462,7 @@ export async function submitBatchEdit(
     scheduleTraitsRefresh([batchId]);
 
     redirect(
-      `/priemka?edited=1&batch=${encodeURIComponent(result.batchId)}&n=${result.changes.length}`,
+      `/priemka?edited=1&list=1&batch=${encodeURIComponent(result.batchId)}&n=${result.changes.length}`,
     );
   } catch (e) {
     if (e instanceof BatchEditError) {

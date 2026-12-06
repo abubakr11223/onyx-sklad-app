@@ -8,8 +8,8 @@
 // Alert/Badge). Поведение, имена полей и контракт валидации НЕ менялись.
 
 import type { LeadSalePrefill } from "@/lib/partners";
-import { PARTNER_TYPE_RU } from "@/lib/partner-labels";
-import { PAY_METHODS, PAY_METHOD_LABEL, type PayMethod } from "@/lib/payment-rows";
+import { partnerTypeLabel } from "@/lib/partner-labels";
+import { PAY_METHODS, payMethodLabel, type PayMethod } from "@/lib/payment-rows";
 import {
   useActionState,
   useEffect,
@@ -27,36 +27,36 @@ import {
 import { issueSampleAction } from "@/app/obraztsy/actions";
 import { emptyIssueSampleState } from "@/app/obraztsy/issue-sample-state";
 import {
-  createClientForSale,
   createSiteForSale,
   listSitesForClient,
-  searchClientsForSale,
   type ClientHit,
   type SiteHit,
 } from "./client-actions";
-import SearchResults, { Highlight } from "@/components/ui/SearchResults";
+import ClientPicker from "./ClientPicker";
+import { matchingReservationId } from "./auto-consume";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import Field, { inputClass } from "@/components/ui/Field";
 import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
+import { ChevronDownIcon } from "@/components/ui/Icons";
 import {
-  CURRENCY_LABEL,
+  currencyLabel,
   type PaymentMethod,
   type SaleCurrency,
 } from "@/lib/validators/sale-payment";
-import {
-  CLIENT_TYPE_LABELS,
-  SITE_TYPE_LABELS,
-  type ClientType,
-  type SiteType,
-} from "@/lib/clients";
+import { siteTypeLabel, type SiteType } from "@/lib/clients";
+import { useLocale } from "@/lib/i18n/client";
+import prodazhaDict from "@/i18n/prodazha";
+import common from "@/i18n/common";
+import salesLabels from "@/i18n/sales-labels";
 import { formatVolumeQtyDisplay } from "@/lib/validators/volume-qty";
 import {
   applyMoneyInputChange,
   formatMoneyGrouped,
   normalizeMoneyForSubmit,
 } from "./money-input";
+import { firstMissingSaleStep, type SaleStepMissing } from "./sale-step-missing";
 
 export interface SlabOption {
   id: string;
@@ -65,6 +65,8 @@ export interface SlabOption {
   needsCheck: boolean;
   /** «280×190 см · 5,3 м²» — готовая строка с сервера. */
   detail: string;
+  /** U2-C — «5,3 м²» отдельной строкой на подтверждении (null — не измерена). */
+  areaText?: string | null;
   place: string;
   /** Имя менеджера активной брони (только для RESERVED). */
   reservedBy: string | null;
@@ -75,6 +77,7 @@ export interface PieceOption {
   kindRu: string;
   needsCheck: boolean;
   detail: string;
+  areaText?: string | null;
   place: string;
   /**
    * W1-T1: имя клиента активной брони — только для кусков под СВОЕЙ бронью
@@ -88,6 +91,9 @@ export interface MyVolumeReservation {
   id: string;
   /** «клиент: Иван, ≈10 м²» — готовая строка с сервера. */
   label: string;
+  /** U2-C — чей это клиент: бронь выбранного клиента отмечается сама. */
+  clientId?: string | null;
+  customerName?: string;
 }
 
 /** ТЗ №19 — место хранения как источник списания («Блок A1 · 3 пл.»). */
@@ -115,6 +121,8 @@ export interface BatchOption {
   title: string;
   /** «свободно: ~12 плит · ≈60 м²» — вычислено на сервере (ADR-005). */
   freeText: string;
+  /** U2-C — «≈60 м²» свободного остатка (подтверждение «целиком»). */
+  freeAreaText?: string | null;
   needsCheck: boolean;
   hasFree: boolean;
   /**
@@ -146,6 +154,8 @@ interface Target {
   id: string;
   title: string;
   subtitle: string;
+  /** U2-C — площадь для строки «Площадь» на подтверждении. */
+  areaText?: string | null;
   /** W1-T1: мои volume-брони на выбранную партию (объёмные режимы). */
   myReservations?: MyVolumeReservation[];
   /** ТЗ №19 — места источника (узора / однородной партии). */
@@ -183,17 +193,19 @@ function FieldError({ msg }: { msg?: string }) {
 
 // «требует проверки» — предупреждение (ЯНТАРНЫЙ), а не ошибка (TZ §7.1, аудит).
 function NeedsCheckBadge() {
+  const t = prodazhaDict[useLocale()].f;
   return (
     <Badge variant="warning" className="ml-2 align-middle">
-      требует проверки
+      {t.needsCheck}
     </Badge>
   );
 }
 
 function BackButton({ onClick, label }: { onClick: () => void; label: string }) {
   return (
-    <Button variant="ghost" size="sm" onClick={onClick} className="mb-3 -ml-1">
-      ← {label}
+    <Button variant="ghost" size="md" onClick={onClick} className="mb-2 -ml-3 gap-1">
+      <ChevronDownIcon aria-hidden className="rotate-90" />
+      {label}
     </Button>
   );
 }
@@ -220,6 +232,10 @@ function initialStoneAndTarget(
       ? st.slabs.some((s) => s.id === initialPick.unitId && !s.needsCheck)
       : st.pieces.some((p) => p.id === initialPick.unitId && !p.needsCheck);
   if (!inList) return { stone: null, target: null };
+  const areaText =
+    initialPick.mode === "SLAB"
+      ? st.slabs.find((s) => s.id === initialPick.unitId)?.areaText
+      : st.pieces.find((p) => p.id === initialPick.unitId)?.areaText;
   return {
     stone: st,
     target: {
@@ -227,6 +243,7 @@ function initialStoneAndTarget(
       id: initialPick.unitId,
       title: initialPick.title,
       subtitle: initialPick.subtitle,
+      areaText: areaText ?? null,
     },
   };
 }
@@ -235,12 +252,23 @@ export default function SaleForm({
   stoneTypes,
   initialPick = null,
   leadPrefill = null,
+  kind = "sale",
+  searchAction = "/prodazha",
+  catalogTruncated = false,
 }: {
   stoneTypes: StoneTypeGroup[];
   /** Server tomonda resolve qilingan preselect; null = oddiy ochilish. */
   initialPick?: SaleFormInitialPick | null;
   /** ТЗ №20 L (§13.3) — продажа из заявки партнёра: камень, объём, объект. */
   leadPrefill?: LeadSalePrefill | null;
+  /**
+   * U2-C — «sample»: те же шаги, но выдача образца (/obraztsy/vydat) — срок
+   * возврата и залог вместо оплаты. В форме продажи галочки «образец» больше нет.
+   */
+  kind?: "sale" | "sample";
+  /** Куда уходит поиск вида по Enter, если каталог обрезан лимитом. */
+  searchAction?: string;
+  catalogTruncated?: boolean;
 }) {
   const boot0 = initialStoneAndTarget(stoneTypes, initialPick);
   // Заявка партнёра: камень выбран сразу (партию/узор менеджер выбирает сам).
@@ -248,28 +276,23 @@ export default function SaleForm({
     !boot0.stone && leadPrefill
       ? { stone: stoneTypes.find((s) => s.id === leadPrefill.stoneTypeId) ?? null, target: null }
       : boot0;
+  const locale = useLocale();
+  const t = prodazhaDict[locale].f;
+  const cm = common[locale];
+  const sl = salesLabels[locale];
   const [state, formAction, pending] = useActionState(submitSale, initialState);
   const [stone, setStone] = useState<StoneTypeGroup | null>(boot.stone);
   const [target, setTarget] = useState<Target | null>(boot.target);
   const [confirming, setConfirming] = useState(false);
+  // U1-C — что показали после тапа «Далее» без данных (поле + сообщение).
+  const [stepMissing, setStepMissing] = useState<SaleStepMissing | null>(null);
   // ТЗ №19 B1 — из какого места брать (узор/партия лежит в нескольких).
   const [batchLocationId, setBatchLocationId] = useState("");
-  // TZ №10+11 §6 — клиент из справочника (не свободный текст).
-  const [clientQuery, setClientQuery] = useState("");
-  const [clientHits, setClientHits] = useState<ClientHit[]>([]);
-  const [clientSearchBusy, setClientSearchBusy] = useState(false);
-  const [clientSearchError, setClientSearchError] = useState<string | null>(null);
+  // TZ №10+11 §6 — клиент из справочника (не свободный текст); поиск и
+  // создание — в общем ClientPicker (тот же, что в брони).
   const [selectedClient, setSelectedClient] = useState<ClientHit | null>(null);
-  const [showNewClient, setShowNewClient] = useState(false);
-  const [newClientName, setNewClientName] = useState("");
-  const [newClientType, setNewClientType] = useState<ClientType>("B2C");
-  const [newClientPhone, setNewClientPhone] = useState("");
-  const [newClientBusy, setNewClientBusy] = useState(false);
-  const [newClientError, setNewClientError] = useState<string | null>(null);
-  const [dupHint, setDupHint] = useState<ClientHit | null>(null);
-  // ТЗ №19 E1 — «есть клиент с таким именем» (телефон другой): создать можно,
-  // но сначала показываем тёзок с телефонами.
-  const [nameHint, setNameHint] = useState<ClientHit[] | null>(null);
+  // U2-C — фильтр списка видов на шаге 1 (вместо отдельной строки «Найти»).
+  const [stoneFilter, setStoneFilter] = useState("");
   // Объект (необязательно)
   const [siteMode, setSiteMode] = useState<"none" | "existing" | "new">("none");
   const [sites, setSites] = useState<SiteHit[]>([]);
@@ -293,7 +316,8 @@ export default function SaleForm({
     { id: 0, amount: "", method: "CASH", auto: true },
   ]);
   const payRowSeq = useRef(1);
-  const [issueAsSample, setIssueAsSample] = useState(false);
+  // U2-C — выдача образца — отдельный экран (/obraztsy/vydat), не галочка.
+  const issueAsSample = kind === "sample";
   const [returnDueDateSample, setReturnDueDateSample] = useState("");
   const [depositAmount, setDepositAmount] = useState("");
   const [sampleComment, setSampleComment] = useState("");
@@ -315,30 +339,37 @@ export default function SaleForm({
   const leadBanner = leadPrefill ? (
     <div className="mb-3 rounded-card border border-honey bg-honey-soft px-3 py-2 text-sm text-ink">
       <p className="font-semibold">
-        Продажа по заявке партнёра: {leadPrefill.partnerName}
-        {leadPrefill.partnerType ? ` (${PARTNER_TYPE_RU[leadPrefill.partnerType].toLowerCase()})` : ""}
+        {t.leadTitle(leadPrefill.partnerName)}
+        {leadPrefill.partnerType
+          ? ` (${partnerTypeLabel(leadPrefill.partnerType, locale).toLowerCase()})`
+          : ""}
       </p>
       <p className="text-ink-2">
         {[
           leadPrefill.stoneName,
-          [leadPrefill.qtySlabs && `${leadPrefill.qtySlabs} плит`, leadPrefill.qtyAreaM2 && `${leadPrefill.qtyAreaM2} м²`]
+          [
+            leadPrefill.qtySlabs && t.leadSlabs(leadPrefill.qtySlabs),
+            leadPrefill.qtyAreaM2 && `${leadPrefill.qtyAreaM2} ${sl.m2}`,
+          ]
             .filter(Boolean)
             .join(" · ") || null,
-          leadPrefill.due ? `срок ${leadPrefill.due}` : null,
+          leadPrefill.due ? t.leadDue(leadPrefill.due) : null,
         ]
           .filter(Boolean)
           .join(" · ")}
       </p>
       {leadPrefill.siteText && (
         <p className="text-ink-2">
-          Объект из заявки: «{leadPrefill.siteText}» — выберите его у клиента в «Объект» или создайте новый.
+          {t.leadSite(leadPrefill.siteText)}
         </p>
       )}
     </div>
   ) : null;
   // W1-T1: id СВОЕЙ брони, которую менеджер ЯВНО закрывает этой продажей.
-  // По умолчанию пусто (галочка снята) — бронь остаётся в силе.
+  // U2-C: пока менеджер галочку не трогал, она отмечена сама, если бронь —
+  // на выбранного клиента (matchingReservationId); иначе снята.
   const [consumeReservationId, setConsumeReservationId] = useState("");
+  const [consumeTouched, setConsumeTouched] = useState(false);
   // ТЗ №20 §8: на широком экране (≥1280px) справа — липкая колонка «Итого».
   // Только отображение уже введённых значений; на отправку не влияет.
   // До монтирования (SSR, тесты в jsdom) — false: колонка не рисуется.
@@ -367,8 +398,6 @@ export default function SaleForm({
   const paymentsJson = JSON.stringify(
     payRowsResolved.filter((r) => r.amount > 0),
   );
-  const customerName = selectedClient?.name ?? "";
-  const customerContact = selectedClient?.phone ?? "";
   const hasSubmitError =
     Boolean(state.conflict) || Object.keys(state.errors).length > 0;
   const hasSampleError =
@@ -431,117 +460,22 @@ export default function SaleForm({
     setTarget(t);
     setConfirming(false);
     // W1-T1: согласие на закрытие брони относится к КОНКРЕТНОЙ партии —
-    // при смене цели сбрасывается (deny-by-default).
+    // при смене цели сбрасывается (снова «как у клиента»).
     setConsumeReservationId("");
+    setConsumeTouched(false);
     setBatchLocationId(t.locations?.[0]?.id ?? "");
   };
 
-  const clearClient = () => {
-    setSelectedClient(null);
+  // Выбор/сброс клиента в ClientPicker: объекты клиента подгружаются сразу.
+  const onClientChange = async (c: ClientHit | null) => {
+    setSelectedClient(c);
     setSites([]);
     setSelectedSiteId("");
     setSiteMode("none");
     setShowNewSite(false);
-    setDupHint(null);
-    setNameHint(null);
-  };
-
-  const selectClient = async (c: ClientHit) => {
-    setSelectedClient(c);
-    setShowNewClient(false);
-    setDupHint(null);
-    setNameHint(null);
-    setClientHits([]);
-    setClientQuery("");
-    setClientSearchError(null);
-    setNewClientError(null);
-    setSiteMode("none");
-    setSelectedSiteId("");
-    setShowNewSite(false);
+    if (!c) return;
     const res = await listSitesForClient(c.id);
     if (res.ok) setSites(res.sites);
-    else setSites([]);
-  };
-
-  const runClientSearch = async (raw?: string) => {
-    const q = (raw ?? clientQuery).trim();
-    if (q.length < 1) {
-      setClientHits([]);
-      setClientSearchError(null);
-      return;
-    }
-    setClientSearchBusy(true);
-    setClientSearchError(null);
-    setDupHint(null);
-    setNameHint(null);
-    try {
-      const res = await searchClientsForSale(q);
-      if (!res.ok) {
-        setClientSearchError(res.error);
-        setClientHits([]);
-      } else {
-        setClientHits(res.clients);
-        if (res.clients.length === 0) {
-          setClientSearchError("Никого не найдено — создайте нового клиента");
-        }
-      }
-    } finally {
-      setClientSearchBusy(false);
-    }
-  };
-
-  // TZ №14 BUG-02: выпадающий список по мере ввода (debounce), bounded take.
-  // set-state-in-effect здесь — синхронизация с внешней системой (сетевой поиск):
-  // очистка подсказок при пустом запросе и есть «отписка» от прошлого результата.
-  useEffect(() => {
-    if (selectedClient) return;
-    const q = clientQuery.trim();
-    if (q.length < 1) {
-      /* eslint-disable react-hooks/set-state-in-effect -- сброс результатов внешнего поиска */
-      setClientHits([]);
-      setClientSearchError(null);
-      /* eslint-enable react-hooks/set-state-in-effect */
-      return;
-    }
-    const t = window.setTimeout(() => {
-      void runClientSearch(q);
-    }, 280);
-    return () => window.clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only re-run on query
-  }, [clientQuery, selectedClient]);
-
-  const submitNewClient = async (allowSameName = false) => {
-    setNewClientBusy(true);
-    setNewClientError(null);
-    setDupHint(null);
-    setNameHint(null);
-    try {
-      const res = await createClientForSale({
-        name: newClientName,
-        type: newClientType,
-        phone: newClientPhone,
-        allowSameName,
-      });
-      if (res.ok) {
-        await selectClient(res.client);
-        setNewClientName("");
-        setNewClientPhone("");
-        setNewClientType("B2C");
-        return;
-      }
-      if (res.reason === "duplicate") {
-        setDupHint(res.existing);
-        setNewClientError(res.error);
-        return;
-      }
-      if (res.reason === "same_name") {
-        setNameHint(res.similar);
-        return;
-      }
-      setNewClientError(res.error);
-    } finally {
-      setNewClientBusy(false);
-    }
   };
 
   const submitNewSite = async () => {
@@ -574,43 +508,46 @@ export default function SaleForm({
 
   // ── Колонка «Итого» (≥1280px) ──
   const summaryRows: { label: string; value: string; strong?: boolean }[] = [];
-  if (stone) summaryRows.push({ label: "Камень", value: stone.name, strong: true });
+  if (stone) summaryRows.push({ label: cm.stone, value: stone.name, strong: true });
   if (target) {
-    summaryRows.push({ label: "Что", value: target.title });
+    summaryRows.push({ label: t.sumWhat, value: target.title });
     const volumeMode =
       target.mode === "BATCH_VOLUME" || target.mode === "PATTERN_VOLUME";
     summaryRows.push({
-      label: "Объём",
+      label: t.sumVolume,
       value: volumeMode
-        ? formatVolumeQtyDisplay(qtySlabs, qtyAreaM2) || "—"
+        ? formatVolumeQtyDisplay(qtySlabs, qtyAreaM2, locale) || "—"
         : target.mode === "WHOLE_BATCH"
-          ? "весь свободный остаток"
+          ? t.wholeRemainder
           : target.subtitle || "—",
     });
-    summaryRows.push({ label: "Клиент", value: selectedClient?.name ?? "—" });
+    summaryRows.push({ label: cm.client, value: selectedClient?.name ?? "—" });
     if (issueAsSample) {
-      summaryRows.push({ label: "Тип", value: "Образец", strong: true });
-      summaryRows.push({ label: "Срок возврата", value: returnDueDateSample || "—" });
+      summaryRows.push({ label: t.sumType, value: t.sample, strong: true });
+      summaryRows.push({ label: t.returnDue, value: returnDueDateSample || "—" });
     } else {
       summaryRows.push({
-        label: "Сумма",
+        label: cm.sum,
         value: priceDisplay.trim()
-          ? `${formatMoneyGrouped(priceDisplay)} ${CURRENCY_LABEL[currency]}`
+          ? `${formatMoneyGrouped(priceDisplay)} ${currencyLabel(currency, locale)}`
           : "—",
         strong: true,
       });
       const paidRows = payRowsResolved.filter((r) => r.amount > 0);
       summaryRows.push({
-        label: "Оплата",
+        label: t.sumPayment,
         value:
           priceNum <= 0
             ? "—"
             : (paidRows.length === 0
-                ? "всё в долг"
+                ? t.allCredit
                 : paidRows
-                    .map((r) => `${formatMoneyGrouped(String(r.amount))} ${PAY_METHOD_LABEL[r.method]}`)
+                    .map(
+                      (r) =>
+                        `${formatMoneyGrouped(String(r.amount))} ${payMethodLabel(r.method, locale)}`,
+                    )
                     .join(" + ")) +
-              (isCredit ? ` · в долг ${formatMoneyGrouped(String(debtLeft))}` : ""),
+              (isCredit ? t.creditPart(formatMoneyGrouped(String(debtLeft))) : ""),
       });
     }
   }
@@ -618,11 +555,11 @@ export default function SaleForm({
     isXl ? (
       <div className="grid !max-w-none grid-cols-[minmax(0,760px)_320px] items-start gap-6">
         <div className="min-w-0">{node}</div>
-        <aside aria-label="Итого" className="sticky top-6 self-start">
+        <aside aria-label={cm.total} className="sticky top-6 self-start">
           <Card>
-            <h2 className="mb-3 text-base font-semibold text-ink">Итого</h2>
+            <h2 className="mb-3 text-base font-semibold text-ink">{cm.total}</h2>
             {summaryRows.length === 0 ? (
-              <p className="text-sm text-ink-2">Выберите камень — здесь появится сводка.</p>
+              <p className="text-sm text-ink-2">{t.noStone}</p>
             ) : (
               <dl className="flex flex-col gap-3">
                 {summaryRows.map((r) => (
@@ -649,18 +586,55 @@ export default function SaleForm({
 
   // ── Шаг 1: вид камня ──
   if (!stone) {
+    // U2-C — фильтр по названию прямо в шаге (живой, без «Найти»). Enter
+    // уходит на сервер (?catalogQ=) только когда список обрезан лимитом —
+    // тогда нужного вида может не быть среди показанных.
+    const fq = stoneFilter.trim().toLocaleLowerCase("ru");
+    const shownTypes = fq
+      ? stoneTypes.filter(
+          (st) =>
+            st.name.toLocaleLowerCase("ru").includes(fq) ||
+            st.rockType.toLocaleLowerCase("ru").includes(fq),
+        )
+      : stoneTypes;
+    const showFilter = stoneTypes.length > 6 || catalogTruncated;
     return withSummary(
       <Card>
-        <h2 className="mb-3 text-base font-semibold text-ink">1. Вид камня</h2>
+        <h2 className="mb-3 text-base font-semibold text-ink">{t.step1}</h2>
+        {showFilter && (
+          <form
+            method="get"
+            action={searchAction}
+            role="search"
+            className="mb-3"
+            onSubmit={(ev) => {
+              if (!catalogTruncated) ev.preventDefault();
+            }}
+          >
+            <input
+              type="search"
+              name="catalogQ"
+              enterKeyHint="search"
+              aria-label={t.stoneFilterAria}
+              placeholder={t.stoneFilterPh}
+              value={stoneFilter}
+              onChange={(ev) => setStoneFilter(ev.target.value)}
+              autoComplete="off"
+              className={inputClass}
+            />
+          </form>
+        )}
         {stoneTypes.length === 0 ? (
-          <p className="text-ink-2">Продавать нечего — нет камня в наличии.</p>
+          <p className="text-ink-2">{t.nothingToSell}</p>
+        ) : shownTypes.length === 0 ? (
+          <p className="text-ink-2">{t.noStoneMatch}</p>
         ) : (
           <ul className="flex flex-col gap-2">
-            {stoneTypes.map((st) => {
+            {shownTypes.map((st) => {
               const parts = [
-                st.slabs.length > 0 && `плит: ${st.slabs.length}`,
-                st.pieces.length > 0 && `боя и остатков: ${st.pieces.length}`,
-                st.batches.length > 0 && `партий: ${st.batches.length}`,
+                st.slabs.length > 0 && t.countSlabs(st.slabs.length),
+                st.pieces.length > 0 && t.countPieces(st.pieces.length),
+                st.batches.length > 0 && t.countBatches(st.batches.length),
               ]
                 .filter(Boolean)
                 .join(" · ");
@@ -679,9 +653,9 @@ export default function SaleForm({
                               {" "}
                               <Badge
                                 variant="warning"
-                                title={`Ниже минимального остатка: ${st.lowStock}`}
+                                title={t.lowTitle(st.lowStock)}
                               >
-                                мало
+                                {t.low}
                               </Badge>
                             </>
                           )}
@@ -704,14 +678,14 @@ export default function SaleForm({
     return withSummary(
       <Card>
         {leadBanner}
-        <BackButton onClick={() => setStone(null)} label="Вид камня" />
+        <BackButton onClick={() => setStone(null)} label={cm.stoneType} />
         <h2 className="mb-3 text-base font-semibold text-ink">
-          2. Что продаём — {stone.name}
+          {issueAsSample ? t.step2Sample(stone.name) : t.step2(stone.name)}
           {stone.lowStock && (
             <>
               {" "}
               <Badge variant="warning" className="align-middle">
-                мало: {stone.lowStock}
+                {t.lowWith(stone.lowStock)}
               </Badge>
             </>
           )}
@@ -719,7 +693,7 @@ export default function SaleForm({
 
         {stone.slabs.length > 0 && (
           <>
-            <h3 className="mb-2 text-base font-semibold text-ink-2">Плиты</h3>
+            <h3 className="mb-2 text-base font-semibold text-ink-2">{t.slabsHeading}</h3>
             <ul className="mb-4 flex flex-col gap-2">
               {stone.slabs.map((s) => (
                 <li key={s.id}>
@@ -733,6 +707,7 @@ export default function SaleForm({
                         id: s.id,
                         title: `${stone.name} — ${s.label}`,
                         subtitle: `${s.detail} · ${s.place}`,
+                        areaText: s.areaText ?? null,
                       })
                     }
                   >
@@ -740,7 +715,7 @@ export default function SaleForm({
                       {s.label}
                       {s.status === "RESERVED" && s.reservedBy && (
                         <Badge variant="warning" className="ml-2 align-middle">
-                          бронь: {s.reservedBy}
+                          {t.reservedBy(s.reservedBy)}
                         </Badge>
                       )}
                       {s.needsCheck && <NeedsCheckBadge />}
@@ -757,7 +732,7 @@ export default function SaleForm({
 
         {stone.pieces.length > 0 && (
           <>
-            <h3 className="mb-2 text-base font-semibold text-ink-2">Бой и остатки</h3>
+            <h3 className="mb-2 text-base font-semibold text-ink-2">{t.piecesHeading}</h3>
             <ul className="mb-4 flex flex-col gap-2">
               {stone.pieces.map((p) => (
                 <li key={p.id}>
@@ -771,6 +746,7 @@ export default function SaleForm({
                         id: p.id,
                         title: `${stone.name} — ${p.kindRu}`,
                         subtitle: `${p.detail} · ${p.place}`,
+                        areaText: p.areaText ?? null,
                       })
                     }
                   >
@@ -778,7 +754,7 @@ export default function SaleForm({
                       {p.kindRu}
                       {p.reservedFor && (
                         <Badge variant="warning" className="ml-2 align-middle">
-                          Забронирован под: {p.reservedFor}
+                          {t.reservedFor(p.reservedFor)}
                         </Badge>
                       )}
                       {p.needsCheck && <NeedsCheckBadge />}
@@ -796,7 +772,7 @@ export default function SaleForm({
         {stone.batches.length > 0 && (
           <>
             <h3 className="mb-2 text-base font-semibold text-ink-2">
-              Объём из партии (B2B, без выделения плит)
+              {t.batchesHeading}
             </h3>
             <ul className="flex flex-col gap-2">
               {stone.batches.map((b) => (
@@ -822,40 +798,44 @@ export default function SaleForm({
                           pickTarget({
                             mode: "BATCH_VOLUME",
                             id: b.id,
-                            title: `${stone.name} — объём из партии`,
+                            title: t.titleVolume(stone.name),
                             subtitle: `${b.title} · ${b.freeText}`,
                             myReservations: b.myReservations,
                             locations: b.locations,
                           })
                         }
                       >
-                        Продать объём
+                        {issueAsSample ? t.pickVolume : t.sellVolume}
                       </Button>
                     )}
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      disabled={b.needsCheck || !b.hasFree}
-                      className="flex-1"
-                      onClick={() =>
-                        pickTarget({
-                          mode: "WHOLE_BATCH",
-                          id: b.id,
-                          title: `${stone.name} — вся партия целиком`,
-                          subtitle: `${b.title} · ${b.freeText}`,
-                          myReservations: b.myReservations,
-                        })
-                      }
-                    >
-                      Выкупить целиком
-                    </Button>
+                    {/* Образец «всей партией» не выдаётся (сервер откажет). */}
+                    {!issueAsSample && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={b.needsCheck || !b.hasFree}
+                        className="flex-1"
+                        onClick={() =>
+                          pickTarget({
+                            mode: "WHOLE_BATCH",
+                            id: b.id,
+                            title: t.titleWhole(stone.name),
+                            subtitle: `${b.title} · ${b.freeText}`,
+                            areaText: b.freeAreaText ?? null,
+                            myReservations: b.myReservations,
+                          })
+                        }
+                      >
+                        {t.buyWhole}
+                      </Button>
+                    )}
                   </div>
 
                   {/* ТЗ №3 — продажа из узора (B2C: клиент выбрал конкретный узор). */}
                   {b.patterns.length > 0 && (
                     <div className="mt-2 border-t border-line pt-2">
                       <p className="mb-1.5 text-xs font-semibold text-honey-ink">
-                        Продать узор
+                        {issueAsSample ? t.patternHeading : t.sellPattern}
                       </p>
                       <ul className="flex flex-col gap-1.5">
                         {b.patterns.map((pat) => (
@@ -872,14 +852,14 @@ export default function SaleForm({
                                 pickTarget({
                                   mode: "PATTERN_VOLUME",
                                   id: pat.id,
-                                  title: `${stone.name} — узор «${pat.description}»`,
+                                  title: t.titlePattern(stone.name, pat.description),
                                   subtitle: `${b.title} · ${pat.remainText}`,
                                   myReservations: b.myReservations,
                                   locations: pat.locations,
                                 })
                               }
                             >
-                              Продать
+                              {issueAsSample ? t.pick : t.sell}
                             </Button>
                           </li>
                         ))}
@@ -893,7 +873,7 @@ export default function SaleForm({
         )}
 
         {stone.slabs.length === 0 && stone.pieces.length === 0 && stone.batches.length === 0 && (
-          <p className="text-ink-2">По этому виду продавать нечего.</p>
+          <p className="text-ink-2">{t.nothingForType}</p>
         )}
       </Card>,
     );
@@ -905,29 +885,76 @@ export default function SaleForm({
   // свою бронь; на единичные SLAB/PIECE чекбокс не распространяется.
   const isBatchSale = isVolume || target.mode === "WHOLE_BATCH";
   const myReservations = isBatchSale ? (target.myReservations ?? []) : [];
+  // U2-C — бронь выбранного клиента закрывается этой продажей по умолчанию
+  // (галочка отмечена сама); тронул галочку — действует выбор менеджера.
+  const autoConsumeId = matchingReservationId(myReservations, selectedClient);
+  const effectiveConsumeId = issueAsSample
+    ? ""
+    : consumeTouched
+      ? consumeReservationId
+      : autoConsumeId;
   const consumedReservation =
-    myReservations.find((r) => r.id === consumeReservationId) ?? null;
+    myReservations.find((r) => r.id === effectiveConsumeId) ?? null;
   // Use " · " not " / " so "12 плит · 55 м²" cannot be misread as one number.
-  const qtyText = formatVolumeQtyDisplay(qtySlabs, qtyAreaM2);
+  const qtyText = formatVolumeQtyDisplay(qtySlabs, qtyAreaM2, locale);
 
   // ── Шаг 3: клиент + оплата (TZ9 §3) ──
   // useEffect forces confirming=true after a failed submit so the user stays on
   // step 4 with the error. «Изменить данные» sets confirming=false freely.
   if (!confirming) {
-    const canProceed =
-      Boolean(selectedClient) &&
-      paymentMethod !== "" &&
-      !overpaid &&
-      priceSubmit.trim() &&
-      (!isCredit || (selectedClient?.phone ?? "").trim()) &&
-      !(isVolume && !qtySlabs.trim() && !qtyAreaM2.trim()) &&
-      !(siteMode === "existing" && !selectedSiteId);
+    // U1-C — кнопка «Далее» всегда активна. Тап без данных: сообщение у
+    // первого пустого поля (по порядку экрана) и фокус на нём — как в брони
+    // и приёмке. Сообщение держится, пока это поле не заполнено.
+    const liveMissing = firstMissingSaleStep(
+      {
+        asSample: issueAsSample,
+        isVolume,
+        qtySlabs,
+        qtyAreaM2,
+        hasClient: Boolean(selectedClient),
+        clientPhone: selectedClient?.phone ?? "",
+        siteModeExisting: siteMode === "existing",
+        siteId: selectedSiteId,
+        price: priceSubmit || normalizeMoneyForSubmit(priceDisplay),
+        priceNum,
+        overpaid,
+        isCredit,
+        sampleDueDate: returnDueDateSample,
+      },
+      locale,
+    );
+    const shownMissing =
+      stepMissing &&
+      liveMissing &&
+      liveMissing.key === stepMissing.key &&
+      liveMissing.fieldId === stepMissing.fieldId
+        ? liveMissing
+        : null;
+    const missMsg = (key: SaleStepMissing["key"]) =>
+      shownMissing?.key === key ? shownMissing.message : undefined;
+    const goNext = () => {
+      if (liveMissing) {
+        setStepMissing(liveMissing);
+        // Field не пробрасывает ref — фокус по стабильному id (как в приёмке).
+        requestAnimationFrame(() => {
+          const el = document.getElementById(liveMissing.fieldId);
+          if (!el) return;
+          el.scrollIntoView?.({ block: "center" });
+          el.focus({ preventScroll: true });
+        });
+        return;
+      }
+      setStepMissing(null);
+      setConfirming(true);
+    };
 
     return withSummary(
       <Card>
         {leadBanner}
-        <BackButton onClick={() => setTarget(null)} label="Выбор камня" />
-        <h2 className="mb-1 text-base font-semibold text-ink">3. Клиент и оплата</h2>
+        <BackButton onClick={() => setTarget(null)} label={t.backTarget} />
+        <h2 className="mb-1 text-base font-semibold text-ink">
+          {issueAsSample ? t.step3Sample : t.step3}
+        </h2>
         <p className="mb-3 text-sm text-ink-2">
           {target.title} · {target.subtitle}
         </p>
@@ -937,21 +964,20 @@ export default function SaleForm({
             <Field
               id="f-qtySlabs"
               inputMode="numeric"
-              label="Плит"
-              placeholder="10"
+              label={t.slabsLabel}
+              placeholder={sl.eg("10")}
               value={qtySlabs}
               onChange={(ev) => setQtySlabs(ev.target.value)}
-              error={e.qtySlabs}
+              error={missMsg("qtySlabs") ?? e.qtySlabs}
             />
             <Field
               id="f-qtyArea"
               inputMode="decimal"
-              label="Площадь" suffix="м²"
-              placeholder="12,5"
+              label={t.areaLabel} suffix={sl.m2}
+              placeholder={sl.eg("12,5")}
               value={qtyAreaM2}
               onChange={(ev) => setQtyAreaM2(ev.target.value)}
               error={e.qtyAreaM2}
-              hint="Одно число, без пробелов (дробь: 12,5)"
             />
             <div className="col-span-2">
               <FieldError msg={e.qty} />
@@ -963,7 +989,7 @@ export default function SaleForm({
         {isVolume && (target.locations?.length ?? 0) > 1 && (
           <div className="mb-3">
             <label htmlFor="f-batchLocation" className="mb-1 block text-xs font-medium text-ink-2">
-              Откуда брать
+              {t.whereFrom}
             </label>
             <select
               id="f-batchLocation"
@@ -978,40 +1004,7 @@ export default function SaleForm({
               ))}
             </select>
             <p className="mt-1 text-xs text-ink-2">
-              Если здесь меньше плит, чем продаёте, остаток возьмётся из других мест узора.
-            </p>
-          </div>
-        )}
-
-        {/* W1-T1: явное закрытие СВОЕЙ volume-брони этой продажей. Без галочки
-            бронь остаётся hold'ом и её объём в продажу не входит. */}
-        {myReservations.length > 0 && (
-          <div className="mb-3 rounded-card border border-honey bg-honey-soft p-3">
-            <p className="mb-1.5 text-sm font-semibold text-ink">
-              У вас есть бронь на эту партию
-            </p>
-            <div className="flex flex-col gap-1">
-              {myReservations.map((r) => (
-                <label
-                  key={r.id}
-                  className="flex min-h-11 cursor-pointer items-center gap-2"
-                >
-                  <input
-                    type="checkbox"
-                    checked={consumeReservationId === r.id}
-                    onChange={(ev) =>
-                      setConsumeReservationId(ev.target.checked ? r.id : "")
-                    }
-                  />
-                  <span className="text-sm text-ink">
-                    Закрыть мою бронь ({r.label}) этой продажей
-                  </span>
-                </label>
-              ))}
-            </div>
-            <p className="mt-1 text-xs text-ink-2">
-              Без галочки бронь остаётся в силе, и её объём не участвует в этой
-              продаже.
+              {t.whereFromHint}
             </p>
           </div>
         )}
@@ -1020,203 +1013,61 @@ export default function SaleForm({
         <div className="flex flex-col gap-3">
           <div>
             <p className="mb-1 text-xs font-medium text-ink-2">
-              Клиент <span className="text-carnelian">*</span>
+              {cm.client} <span className="text-carnelian">*</span>
             </p>
-            {selectedClient ? (
-              <div className="rounded-field border border-honey bg-honey-soft p-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="font-semibold text-ink">{selectedClient.name}</p>
-                    <p className="text-sm text-ink-2">
-                      {CLIENT_TYPE_LABELS[selectedClient.type]} · {selectedClient.phone}
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={clearClient}
-                  >
-                    Сменить
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <>
-                <div className="flex gap-2">
-                  <input
-                    id="f-client-search"
-                    className={inputClass}
-                    placeholder="Поиск по имени или телефону…"
-                    value={clientQuery}
-                    onChange={(ev) => setClientQuery(ev.target.value)}
-                    onKeyDown={(ev) => {
-                      if (ev.key === "Enter") {
-                        ev.preventDefault();
-                        void runClientSearch();
-                      }
-                    }}
-                    autoComplete="off"
-                  />
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    disabled={clientSearchBusy || !clientQuery.trim()}
-                    onClick={() => void runClientSearch()}
-                    className="shrink-0"
-                  >
-                    {clientSearchBusy ? "…" : "Найти"}
-                  </Button>
-                </div>
-                <FieldError msg={e.clientId ?? clientSearchError ?? undefined} />
-                {clientHits.length > 0 && (
-                  <SearchResults
-                    className="mt-2"
-                    items={clientHits.map((c) => ({
-                      key: c.id,
-                      onSelect: () => void selectClient(c),
-                      content: (
-                        <span className="min-w-0 truncate">
-                          <span className="font-normal"><Highlight text={c.name} query={clientQuery} /></span>
-                          <span className="tnum text-ink-2">
-                            {" · "}{CLIENT_TYPE_LABELS[c.type]} · <Highlight text={c.phone} query={clientQuery} />
-                          </span>
-                        </span>
-                      ),
-                    }))}
-                  />
-                )}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="mt-2"
-                  onClick={() => {
-                    setShowNewClient((v) => !v);
-                    setDupHint(null);
-                    setNameHint(null);
-                    setNewClientError(null);
-                  }}
-                >
-                  {showNewClient ? "Скрыть форму" : "+ Новый клиент"}
-                </Button>
-              </>
-            )}
-            <FieldError msg={e.customerName} />
+            <ClientPicker
+              value={selectedClient}
+              onChange={(c) => void onClientChange(c)}
+              inputId="f-client-search"
+              boxId="f-client-box"
+              error={
+                missMsg("clientId") ??
+                e.clientId ??
+                missMsg("clientPhone") ??
+                e.customerName ??
+                (issueAsSample ? sampleState.errors.clientId : undefined)
+              }
+            />
           </div>
 
-          {showNewClient && !selectedClient && (
-            <div className="rounded-card border border-line bg-marble p-3">
-              <p className="mb-2 text-base font-semibold text-ink">
-                Новый клиент
+          {/* W1-T1: явное закрытие СВОЕЙ volume-брони этой продажей. Без галочки
+              бронь остаётся hold'ом и её объём в продажу не входит. U2-C: бронь
+              выбранного клиента отмечена сама. */}
+          {!issueAsSample && myReservations.length > 0 && (
+            <div className="rounded-card border border-honey bg-honey-soft p-3">
+              <p className="mb-1.5 text-sm font-semibold text-ink">
+                {t.myResTitle}
               </p>
-              <div className="flex flex-col gap-2">
-                <Field
-                  id="f-new-name"
-                  label="Имя / название"
-                  placeholder="Иван Петров / ООО «Стройка»"
-                  value={newClientName}
-                  onChange={(ev) => {
-                    setNewClientName(ev.target.value);
-                    setNameHint(null);
-                  }}
-                  error={e.newClientName}
-                />
-                <div>
-                  <p className="mb-1 text-xs font-medium text-ink-2">Тип</p>
-                  <div className="grid grid-cols-2 gap-2">
-                    {(["B2C", "B2B"] as const).map((tp) => (
-                      <label
-                        key={tp}
-                        className={
-                          "flex min-h-11 cursor-pointer items-center justify-center rounded-field border text-sm font-semibold " +
-                          (newClientType === tp
-                            ? "border-honey bg-honey-soft"
-                            : "border-line bg-marble")
-                        }
-                      >
-                        <input
-                          type="radio"
-                          className="sr-only"
-                          checked={newClientType === tp}
-                          onChange={() => setNewClientType(tp)}
-                        />
-                        {CLIENT_TYPE_LABELS[tp]}
-                      </label>
-                    ))}
-                  </div>
-                </div>
-                <Field
-                  id="f-new-phone"
-                  inputMode="tel"
-                  label="Телефон"
-                  placeholder="+998 90 …"
-                  value={newClientPhone}
-                  onChange={(ev) => setNewClientPhone(ev.target.value)}
-                  error={e.newClientPhone}
-                  autoComplete="tel"
-                />
-                {dupHint && (
-                  <Alert variant="warning" title="Такой телефон уже есть" className="mt-1">
-                    <p className="text-sm">
-                      {dupHint.name} · {dupHint.phone}
-                    </p>
-                    <Button
-                      type="button"
-                      size="sm"
-                      className="mt-2"
-                      onClick={() => void selectClient(dupHint)}
-                    >
-                      Выбрать этого клиента
-                    </Button>
-                  </Alert>
-                )}
-                {nameHint && nameHint.length > 0 && (
-                  <Alert variant="warning" title="Есть клиент с таким именем" className="mt-1">
-                    <p className="text-sm">
-                      Проверьте телефон: если это он — выберите. Если другой человек —
-                      «Всё равно создать».
-                    </p>
-                    <ul className="mt-2 flex flex-col gap-2">
-                      {nameHint.map((c) => (
-                        <li key={c.id} className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-sm">
-                            <span className="font-semibold text-ink">{c.name}</span> · {c.phone}
-                          </span>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => void selectClient(c)}
-                          >
-                            Выбрать
-                          </Button>
-                        </li>
-                      ))}
-                    </ul>
-                  </Alert>
-                )}
-                <FieldError msg={newClientError ?? undefined} />
-                <Button
-                  type="button"
-                  disabled={newClientBusy}
-                  onClick={() => void submitNewClient(nameHint !== null)}
-                  className="mt-1"
-                >
-                  {newClientBusy
-                    ? "Сохранение…"
-                    : nameHint
-                      ? "Всё равно создать"
-                      : "Сохранить клиента"}
-                </Button>
+              <div className="flex flex-col gap-1">
+                {myReservations.map((r) => (
+                  <label
+                    key={r.id}
+                    className="flex min-h-11 cursor-pointer items-center gap-2"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={effectiveConsumeId === r.id}
+                      onChange={(ev) => {
+                        setConsumeTouched(true);
+                        setConsumeReservationId(ev.target.checked ? r.id : "");
+                      }}
+                    />
+                    <span className="text-sm text-ink">
+                      {t.closeMyRes(r.label)}
+                    </span>
+                  </label>
+                ))}
               </div>
+              <p className="mt-1 text-xs text-ink-2">
+                {t.noTickKeeps}
+              </p>
             </div>
           )}
 
-          {selectedClient && (
+          {selectedClient && !issueAsSample && (
             <div className="rounded-card border border-line bg-marble p-3">
               <p className="mb-2 text-base font-semibold text-ink">
-                Объект <span className="font-normal normal-case tracking-normal text-ink-2">(необязательно)</span>
+                {t.siteTitle} <span className="font-normal normal-case tracking-normal text-ink-2">{t.optional}</span>
               </p>
               <div className="flex flex-col gap-2">
                 <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-field border border-line px-3">
@@ -1230,7 +1081,7 @@ export default function SaleForm({
                       setShowNewSite(false);
                     }}
                   />
-                  <span className="text-sm font-semibold">Без объекта (частная продажа)</span>
+                  <span className="text-sm font-semibold">{t.noSite}</span>
                 </label>
                 <label className="flex min-h-11 cursor-pointer items-center gap-2 rounded-field border border-line px-3">
                   <input
@@ -1242,26 +1093,26 @@ export default function SaleForm({
                       setShowNewSite(false);
                     }}
                   />
-                  <span className="text-sm font-semibold">Выбрать объект клиента</span>
+                  <span className="text-sm font-semibold">{t.pickSite}</span>
                 </label>
                 {siteMode === "existing" && (
                   <Field
                     id="f-site"
-                    label="Объект"
-                    error={e.siteId}
+                    label={t.siteTitle}
+                    error={missMsg("siteId") ?? e.siteId}
                   >
                     <select
                       id="f-site"
                       className={inputClass}
                       value={selectedSiteId}
                       onChange={(ev) => setSelectedSiteId(ev.target.value)}
-                      aria-invalid={e.siteId ? true : undefined}
+                      aria-invalid={missMsg("siteId") ?? e.siteId ? true : undefined}
                     >
-                      <option value="">— выберите —</option>
+                      <option value="">{t.pickDash}</option>
                       {sites.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.name}
-                          {s.status === "COMPLETED" ? " (завершён)" : ""}
+                          {s.status === "COMPLETED" ? t.completed : ""}
                         </option>
                       ))}
                     </select>
@@ -1276,26 +1127,26 @@ export default function SaleForm({
                     if (!showNewSite) setSiteMode("new");
                   }}
                 >
-                  {showNewSite ? "Скрыть" : "+ Новый объект"}
+                  {showNewSite ? t.hide : t.newSite}
                 </Button>
                 {showNewSite && (
                   <div className="flex flex-col gap-2 border-t border-line pt-2">
                     <Field
                       id="f-new-site-name"
-                      label="Название объекта"
-                      placeholder="ЖК Ривьера"
+                      label={t.siteName}
+                      placeholder={t.siteNamePh}
                       value={newSiteName}
                       onChange={(ev) => setNewSiteName(ev.target.value)}
                       error={e.newSiteName}
                     />
                     <div>
-                      <p className="mb-1 text-xs font-medium text-ink-2">Тип</p>
+                      <p className="mb-1 text-xs font-medium text-ink-2">{t.sumType}</p>
                       <div className="grid grid-cols-3 gap-1">
                         {(
                           [
-                            ["RESIDENTIAL", SITE_TYPE_LABELS.RESIDENTIAL],
-                            ["COMMERCIAL", SITE_TYPE_LABELS.COMMERCIAL],
-                            ["OTHER", SITE_TYPE_LABELS.OTHER],
+                            ["RESIDENTIAL", siteTypeLabel("RESIDENTIAL", locale)],
+                            ["COMMERCIAL", siteTypeLabel("COMMERCIAL", locale)],
+                            ["OTHER", siteTypeLabel("OTHER", locale)],
                           ] as const
                         ).map(([tp, label]) => (
                           <label
@@ -1320,15 +1171,15 @@ export default function SaleForm({
                     </div>
                     <Field
                       id="f-new-site-addr"
-                      label="Адрес"
-                      placeholder="необязательно"
+                      label={t.address}
+                      placeholder={t.optionalPh}
                       value={newSiteAddress}
                       onChange={(ev) => setNewSiteAddress(ev.target.value)}
                     />
                     <Field
                       id="f-new-site-contact"
-                      label="Контакт на объекте (прораб)"
-                      placeholder="необязательно"
+                      label={t.siteContact}
+                      placeholder={t.optionalPh}
                       value={newSiteContact}
                       onChange={(ev) => setNewSiteContact(ev.target.value)}
                     />
@@ -1338,7 +1189,7 @@ export default function SaleForm({
                       disabled={newSiteBusy || !newSiteName.trim()}
                       onClick={() => void submitNewSite()}
                     >
-                      {newSiteBusy ? "Сохранение…" : "Сохранить объект"}
+                      {newSiteBusy ? t.savingShort : t.saveSite}
                     </Button>
                   </div>
                 )}
@@ -1352,22 +1203,22 @@ export default function SaleForm({
         {!issueAsSample && (
           <fieldset className="mt-4 rounded-card border border-line bg-marble p-3">
             <legend className="px-1 text-base font-semibold text-ink">
-              Отгрузка
+              {t.shipment}
             </legend>
             <div className="grid grid-cols-2 gap-2">
               <Field
                 id="f-plannedDate"
                 type="date"
-                label="Когда заберут"
+                label={t.whenPickup}
                 value={plannedDate}
                 onChange={(ev) => setPlannedDate(ev.target.value)}
                 error={e.plannedDate}
-                hint="Необязательно"
+                hint={t.optionalHint}
               />
               <Field
                 id="f-plannedTime"
                 type="time"
-                label="Время"
+                label={t.time}
                 value={plannedTime}
                 onChange={(ev) => setPlannedTime(ev.target.value)}
                 disabled={!plannedDate}
@@ -1376,8 +1227,8 @@ export default function SaleForm({
             <div className="mt-2 flex flex-wrap gap-4 text-sm">
               {(
                 [
-                  ["PICKUP", "Самовывоз"],
-                  ["DELIVERY", "Доставка на объект"],
+                  ["PICKUP", t.pickup],
+                  ["DELIVERY", t.delivery],
                 ] as const
               ).map(([v, label]) => (
                 <label key={v} className="flex min-h-11 cursor-pointer items-center gap-2">
@@ -1395,9 +1246,10 @@ export default function SaleForm({
         )}
 
         {/* TZ9-A — блок «Оплата»: способ + цена + валюта; долг → срок/коммент. */}
+        {!issueAsSample && (
         <fieldset className="mt-4 rounded-card border border-line bg-marble p-3">
           <legend className="px-1 text-base font-semibold text-ink">
-            Оплата
+            {t.payment}
           </legend>
 
           <div className="mt-3 grid grid-cols-[1fr_auto] gap-2">
@@ -1405,33 +1257,32 @@ export default function SaleForm({
               id="f-price"
               label={
                 <>
-                  Цена продажи <span className="text-carnelian">*</span>
+                  {t.salePrice} <span className="text-carnelian">*</span>
                 </>
               }
-              error={e.price}
-              hint="Пробелы — только для чтения; отправляется число без них"
+              error={missMsg("price") ?? e.price}
             >
               <input
                 ref={priceInputRef}
                 id="f-price"
                 inputMode="decimal"
                 autoComplete="off"
-                placeholder="200 000"
+                placeholder={sl.eg("200 000")}
                 value={priceDisplay}
                 onChange={onPriceChange}
-                aria-invalid={e.price ? true : undefined}
+                aria-invalid={missMsg("price") ?? e.price ? true : undefined}
                 className={`${inputClass} tnum`}
               />
             </Field>
             <div className="flex flex-col gap-1.5">
               <span className="text-xs font-medium text-ink-2">
-                Валюта <span className="text-carnelian">*</span>
+                {t.currency} <span className="text-carnelian">*</span>
               </span>
               <div className="flex min-h-11 gap-1">
                 {(
                   [
-                    ["UZS", "сум"],
-                    ["USD", "$"],
+                    ["UZS", currencyLabel("UZS", locale)],
+                    ["USD", currencyLabel("USD", locale)],
                   ] as const
                 ).map(([value, label]) => {
                   const selected = currency === value;
@@ -1465,7 +1316,7 @@ export default function SaleForm({
               менеджер вводит сам, ориентир — только подсказка. */}
           {stone?.priceHint && (
             <p className="mt-2 text-sm text-ink-2">
-              Ориентир цены: <span className="tnum font-semibold text-ink">{stone.priceHint}</span>
+              {t.priceHint} <span className="tnum font-semibold text-ink">{stone.priceHint}</span>
             </p>
           )}
 
@@ -1473,16 +1324,16 @@ export default function SaleForm({
               меньше цены → остаток уходит в долг, 0 → вся продажа в долг. */}
           <div className="mt-3 border-t border-line pt-3">
             <p className="mb-2 text-xs font-semibold text-honey-ink">
-              Оплата сейчас
+              {t.payNow}
             </p>
             <div className="flex flex-col gap-2">
               {payRows.map((r, i) => (
                 <div key={r.id} className="grid grid-cols-[1fr_auto_auto] items-center gap-2">
                   <input
-                    aria-label={`Сумма оплаты ${i + 1}`}
+                    id={`f-pay-amount-${i}`}
+                    aria-label={t.payAmountAria(i + 1)}
                     inputMode="decimal"
                     className={`${inputClass} tnum`}
-                    placeholder="0"
                     value={r.auto ? (priceDisplay ? formatMoneyGrouped(priceDisplay) : "") : r.amount}
                     onChange={(ev) =>
                       setPayRows((rows) =>
@@ -1495,7 +1346,7 @@ export default function SaleForm({
                     }
                   />
                   <select
-                    aria-label={`Способ оплаты ${i + 1}`}
+                    aria-label={t.payMethodAria(i + 1)}
                     className={inputClass}
                     value={r.method}
                     onChange={(ev) =>
@@ -1508,13 +1359,13 @@ export default function SaleForm({
                   >
                     {PAY_METHODS.map((m) => (
                       <option key={m} value={m}>
-                        {PAY_METHOD_LABEL[m]}
+                        {payMethodLabel(m, locale)}
                       </option>
                     ))}
                   </select>
                   <button
                     type="button"
-                    aria-label="Убрать строку оплаты"
+                    aria-label={t.removeRow}
                     className="min-h-11 min-w-11 rounded-field text-ink-2 hover:text-carnelian"
                     onClick={() =>
                       setPayRows((rows) =>
@@ -1531,7 +1382,7 @@ export default function SaleForm({
             </div>
             <button
               type="button"
-              className="mt-2 text-sm font-semibold text-honey-ink hover:underline"
+              className="mt-1 inline-flex min-h-11 items-center text-sm font-semibold text-honey-ink hover:underline"
               onClick={() =>
                 setPayRows((rows) => [
                   // первая строка перестаёт «следовать за ценой» — дальше суммы ручные
@@ -1540,15 +1391,15 @@ export default function SaleForm({
                 ])
               }
             >
-              + Добавить способ оплаты
+              {t.addMethod}
             </button>
             <p className={`tnum mt-2 text-sm ${overpaid ? "text-carnelian" : "text-ink"}`}>
-              Оплачено: {formatMoneyGrouped(String(paidTotal))} {CURRENCY_LABEL[currency]} ·{" "}
+              {t.paid} {formatMoneyGrouped(String(paidTotal))} {currencyLabel(currency, locale)} ·{" "}
               {overpaid
-                ? "оплачено больше цены — исправьте суммы"
-                : `Остаток в долг: ${formatMoneyGrouped(String(Math.max(0, debtLeft)))}`}
+                ? t.overpaid
+                : t.inDebt(formatMoneyGrouped(String(Math.max(0, debtLeft))))}
             </p>
-            <FieldError msg={e.payments ?? e.paymentMethod} />
+            <FieldError msg={missMsg("payments") ?? e.payments ?? e.paymentMethod} />
           </div>
 
           {isCredit && (
@@ -1556,16 +1407,16 @@ export default function SaleForm({
               <Field
                 id="f-debtDue"
                 type="date"
-                label="Срок возврата долга"
+                label={t.debtDue}
                 value={debtDueDate}
                 onChange={(ev) => setDebtDueDate(ev.target.value)}
                 error={e.debtDueDate}
-                hint="Необязательно, но желательно"
+                hint={t.optionalHint}
               />
               <Field
                 id="f-debtComment"
-                label="Комментарий к долгу"
-                placeholder="Например: доставка через неделю"
+                label={t.debtComment}
+                placeholder={t.debtCommentPh}
                 value={debtComment}
                 onChange={(ev) => setDebtComment(ev.target.value)}
                 error={e.debtComment}
@@ -1573,69 +1424,83 @@ export default function SaleForm({
             </div>
           )}
         </fieldset>
+        )}
 
-        <div className="mt-4 rounded-card border border-line bg-marble p-3">
-          <label className="flex min-h-11 cursor-pointer items-center gap-2">
-            <input
-              type="checkbox"
-              checked={issueAsSample}
-              onChange={(ev) => setIssueAsSample(ev.target.checked)}
+        {/* U2-C — выдача образца (/obraztsy/vydat): срок возврата и залог. */}
+        {issueAsSample && (
+          <fieldset className="mt-4 flex flex-col gap-3 rounded-card border border-line bg-marble p-3">
+            <legend className="px-1 text-base font-semibold text-ink">
+              {t.sample}
+            </legend>
+            <Field
+              id="f-sample-due"
+              type="date"
+              label={
+                <>
+                  {t.sampleDue} <span className="text-carnelian">*</span>
+                </>
+              }
+              value={returnDueDateSample}
+              onChange={(ev) => setReturnDueDateSample(ev.target.value)}
+              error={missMsg("returnDueDate") ?? sampleState.errors.returnDueDate}
             />
-            <span className="text-sm font-semibold text-ink">
-              Выдать как образец (не продажа)
-            </span>
-          </label>
-          {issueAsSample && (
-            <div className="mt-2 flex flex-col gap-2 border-t border-line pt-2">
-              <Field
-                id="f-sample-due"
-                type="date"
-                label={
-                  <>
-                    Срок возврата образца <span className="text-carnelian">*</span>
-                  </>
-                }
-                value={returnDueDateSample}
-                onChange={(ev) => setReturnDueDateSample(ev.target.value)}
-                error={sampleState.errors.returnDueDate}
-              />
+            <div className="grid grid-cols-[1fr_auto] gap-2">
               <Field
                 id="f-deposit"
                 inputMode="decimal"
-                label="Залог (необязательно)"
+                label={t.deposit}
                 value={depositAmount}
                 onChange={(ev) => setDepositAmount(ev.target.value)}
-                placeholder="0"
+                error={sampleState.errors.depositAmount}
               />
-              <Field
-                id="f-sample-comment"
-                label="Комментарий"
-                value={sampleComment}
-                onChange={(ev) => setSampleComment(ev.target.value)}
-              />
-              <p className="text-xs text-ink-2">
-                Камень спишется со склада как «образец» и исчезнет из поиска.
-              </p>
+              <div className="flex flex-col gap-1.5">
+                <span className="text-xs font-medium text-ink-2">{t.currency}</span>
+                <div className="flex min-h-11 gap-1">
+                  {(["UZS", "USD"] as const).map((value) => {
+                    const selected = currency === value;
+                    return (
+                      <label
+                        key={value}
+                        className={
+                          "flex min-h-11 min-w-12 cursor-pointer items-center justify-center rounded-field border px-2 text-sm font-semibold transition-colors duration-150 " +
+                          (selected
+                            ? "border-honey bg-honey-soft text-ink"
+                            : "border-line bg-marble text-ink-2")
+                        }
+                      >
+                        <input
+                          type="radio"
+                          name="depositCurrencyUi"
+                          value={value}
+                          checked={selected}
+                          onChange={() => setCurrency(value)}
+                          className="sr-only"
+                        />
+                        {currencyLabel(value, locale)}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
-          )}
-        </div>
+            <Field
+              id="f-sample-comment"
+              label={cm.comment}
+              value={sampleComment}
+              onChange={(ev) => setSampleComment(ev.target.value)}
+            />
+            <p className="text-xs text-ink-2">{t.sampleNote}</p>
+          </fieldset>
+        )}
 
-        <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 -mx-5 mt-4 border-t border-line bg-marble px-5 py-3 md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
+        <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 -mx-5 mt-4 border-t border-line bg-marble px-5 py-3 md:bottom-[env(safe-area-inset-bottom)] desk:static desk:mx-0 desk:border-0 desk:bg-transparent desk:p-0">
         <Button
           type="button"
-          onClick={() => setConfirming(true)}
-          disabled={
-            issueAsSample
-              ? !(
-                  selectedClient &&
-                  returnDueDateSample.trim() &&
-                  !(isVolume && !qtySlabs.trim() && !qtyAreaM2.trim())
-                )
-              : !canProceed
-          }
-          className="w-full md:w-auto"
+          size="lg"
+          onClick={goNext}
+          className="w-full desk:w-auto"
         >
-          {issueAsSample ? "Далее — выдача образца" : "Далее — подтверждение"}
+          {issueAsSample ? t.nextSample : t.nextConfirm}
         </Button>
         </div>
       </Card>,
@@ -1649,17 +1514,17 @@ export default function SaleForm({
     <Card>
       <BackButton
         onClick={() => setConfirming(false)}
-        label="Изменить данные"
+        label={t.editData}
       />
       <h2 className="mb-3 text-base font-semibold text-ink">
         {issueAsSample
-          ? "4. Подтверждение выдачи образца"
-          : "4. Подтверждение продажи"}
+          ? t.step4Sample
+          : t.step4Sale}
       </h2>
 
       {/* TZ14 BUG-01 + round2 leftover — sample failures never silent on step 4. */}
       {sampleErrorListUnique.length > 0 && (
-        <Alert variant="danger" title="Образец не выдан" className="mb-4">
+        <Alert variant="danger" title={t.sampleFailTitle} className="mb-4">
           {sampleErrorListUnique.length === 1 ? (
             <p className="text-base font-semibold">{sampleErrorListUnique[0]}</p>
           ) : (
@@ -1670,55 +1535,68 @@ export default function SaleForm({
             </ul>
           )}
           <p className="mt-2 text-sm">
-            Нажмите «Изменить данные», исправьте поля и подтвердите снова.
+            {t.fixAndRetry}
           </p>
         </Alert>
       )}
 
       {/* Domain conflict (INSUFFICIENT_REMAINDER, ALREADY_SOLD, …) — large, top. */}
       {!issueAsSample && state.conflict && (
-        <Alert variant="danger" title="Продажа не прошла" className="mb-4">
+        <Alert variant="danger" title={t.saleFailTitle} className="mb-4">
           <p className="text-base font-semibold">{state.conflict}</p>
           <p className="mt-2 text-sm">
-            Данные формы сохранены. Исправьте объём или наличие («Изменить
-            данные») и подтвердите снова. При сомнении обновите страницу.
+            {t.fixAndRetry}
           </p>
         </Alert>
       )}
 
       {/* Field / form validation — MUST include qty* (salebug: silent reject). */}
       {!issueAsSample && fieldErrorItems.length > 0 && (
-        <Alert variant="danger" title="Продажа не оформлена" className="mb-4">
+        <Alert variant="danger" title={t.saleNotDoneTitle} className="mb-4">
           <ul className="list-disc space-y-1 pl-4 text-sm">
             {fieldErrorItems.map((msg) => (
               <li key={msg}>{msg}</li>
             ))}
           </ul>
           <p className="mt-2 text-sm">
-            Нажмите «Изменить данные», исправьте поля — введённые значения не
-            сбрасываются.
+            {t.fixAndRetry}
           </p>
         </Alert>
       )}
 
       <dl className="rounded-card border border-line bg-marble p-4 text-base">
         <div className="flex justify-between gap-3 py-1">
-          <dt className="text-ink-2">Что</dt>
+          <dt className="text-ink-2">{t.sumWhat}</dt>
           <dd className="text-right font-semibold text-ink">{target.title}</dd>
         </div>
         <div className="flex justify-between gap-3 py-1">
-          <dt className="text-ink-2">Детали</dt>
+          <dt className="text-ink-2">{t.details}</dt>
           <dd className="text-right text-sm text-ink-2">{target.subtitle}</dd>
         </div>
+        {/* U2-C — площадь отдельной строкой: плита/кусок — своя, объём —
+            введённые м², «целиком» — свободный остаток. */}
+        {(() => {
+          const area = isVolume
+            ? qtyAreaM2.trim()
+              ? `${qtyAreaM2.trim()} ${sl.m2}`
+              : null
+            : (target.areaText ?? null);
+          return area ? (
+            <div className="flex justify-between gap-3 py-1">
+              <dt className="text-ink-2">{t.areaLabel}</dt>
+              <dd className="tnum text-right font-semibold text-ink">{area}</dd>
+            </div>
+          ) : null;
+        })()}
         {isVolume && qtyText && (
           <div className="flex justify-between gap-3 py-1">
-            <dt className="text-ink-2">Объём</dt>
+            <dt className="text-ink-2">{t.sumVolume}</dt>
             <dd className="text-right font-semibold text-ink">{qtyText}</dd>
           </div>
         )}
         {isVolume && (target.locations?.length ?? 0) > 0 && (
           <div className="flex justify-between gap-3 py-1">
-            <dt className="text-ink-2">Откуда</dt>
+            <dt className="text-ink-2">{t.from}</dt>
             <dd className="text-right text-sm text-ink">
               {(target.locations!.find((l) => l.id === batchLocationId) ??
                 target.locations![0]).label}
@@ -1727,67 +1605,70 @@ export default function SaleForm({
         )}
         {target.mode === "WHOLE_BATCH" && (
           <div className="flex justify-between gap-3 py-1">
-            <dt className="text-ink-2">Объём</dt>
-            <dd className="text-right font-semibold text-ink">весь свободный остаток</dd>
+            <dt className="text-ink-2">{t.sumVolume}</dt>
+            <dd className="text-right font-semibold text-ink">{t.wholeRemainder}</dd>
           </div>
         )}
         {consumedReservation && !issueAsSample && (
           <div className="flex justify-between gap-3 py-1">
-            <dt className="text-ink-2">Закрыть бронь</dt>
+            <dt className="text-ink-2">{t.closeRes}</dt>
             <dd className="text-right font-semibold text-ink">
               {consumedReservation.label}
             </dd>
           </div>
         )}
         <div className="flex justify-between gap-3 py-1">
-          <dt className="text-ink-2">Клиент</dt>
+          <dt className="text-ink-2">{cm.client}</dt>
           <dd className="text-right font-semibold text-ink">
             {selectedClient ? selectedClient.name : "—"}
           </dd>
         </div>
         {selectedClient && (
           <div className="flex justify-between gap-3 py-1">
-            <dt className="text-ink-2">Телефон</dt>
+            <dt className="text-ink-2">{cm.phone}</dt>
             <dd className="text-right text-ink">{selectedClient.phone}</dd>
           </div>
         )}
         <div className="flex justify-between gap-3 py-1">
-          <dt className="text-ink-2">Объект</dt>
+          <dt className="text-ink-2">{t.siteTitle}</dt>
           <dd className="text-right text-ink">
             {siteMode === "existing" && selectedSiteId
               ? (sites.find((s) => s.id === selectedSiteId)?.name ?? "—")
-              : "Без объекта"}
+              : t.noSiteShort}
           </dd>
         </div>
         <div className="flex justify-between gap-3 py-1">
-          <dt className="text-ink-2">Оплата</dt>
+          <dt className="text-ink-2">{t.sumPayment}</dt>
           <dd className="text-right font-semibold text-ink">
             {payRowsResolved.filter((r) => r.amount > 0).length === 0
-              ? "всё в долг"
+              ? t.allCredit
               : payRowsResolved
                   .filter((r) => r.amount > 0)
-                  .map((r) => `${formatMoneyGrouped(String(r.amount))} ${PAY_METHOD_LABEL[r.method]}`)
+                  .map(
+                    (r) =>
+                      `${formatMoneyGrouped(String(r.amount))} ${payMethodLabel(r.method, locale)}`,
+                  )
                   .join(" + ")}
-            {isCredit && ` · в долг ${formatMoneyGrouped(String(debtLeft))}`}
+            {isCredit && t.creditPart(formatMoneyGrouped(String(debtLeft)))}
           </dd>
         </div>
         <div className="flex justify-between gap-3 py-1">
-          <dt className="text-ink-2">Цена</dt>
+          <dt className="text-ink-2">{cm.price}</dt>
           <dd className="tnum text-right font-semibold text-ink">
             {priceDisplay.trim()
               ? formatMoneyGrouped(priceDisplay)
               : "—"}{" "}
-            {CURRENCY_LABEL[currency]}
+            {currencyLabel(currency, locale)}
           </dd>
         </div>
         {(plannedDate || deliveryMode) && (
           <div className="flex justify-between gap-3 py-1">
-            <dt className="text-ink-2">Заберут</dt>
+            <dt className="text-ink-2">{t.pickupWhen}</dt>
             <dd className="text-right text-ink">
               {[
                 plannedDate && `${plannedDate}${plannedTime ? `, ${plannedTime}` : ""}`,
-                deliveryMode === "PICKUP" && "самовывоз",
-                deliveryMode === "DELIVERY" && "доставка на объект",
+                deliveryMode === "PICKUP" && t.pickupLower,
+                deliveryMode === "DELIVERY" && t.deliveryLower,
               ]
                 .filter(Boolean)
                 .join(" · ")}
@@ -1796,24 +1677,24 @@ export default function SaleForm({
         )}
         {isCredit && debtDueDate.trim() && (
           <div className="flex justify-between gap-3 py-1">
-            <dt className="text-ink-2">Срок долга</dt>
+            <dt className="text-ink-2">{t.debtTerm}</dt>
             <dd className="text-right text-ink">{debtDueDate}</dd>
           </div>
         )}
         {isCredit && debtComment.trim() && (
           <div className="flex justify-between gap-3 py-1">
-            <dt className="text-ink-2">Коммент. к долгу</dt>
+            <dt className="text-ink-2">{t.debtComment}</dt>
             <dd className="text-right text-sm text-ink">{debtComment}</dd>
           </div>
         )}
         {issueAsSample && (
           <>
             <div className="flex justify-between gap-3 py-1">
-              <dt className="text-ink-2">Тип</dt>
-              <dd className="text-right font-semibold text-ink">Образец</dd>
+              <dt className="text-ink-2">{t.sumType}</dt>
+              <dd className="text-right font-semibold text-ink">{t.sample}</dd>
             </div>
             <div className="flex justify-between gap-3 py-1">
-              <dt className="text-ink-2">Срок возврата</dt>
+              <dt className="text-ink-2">{t.returnDue}</dt>
               <dd className="text-right text-ink">
                 {returnDueDateSample || "—"}
               </dd>
@@ -1878,33 +1759,34 @@ export default function SaleForm({
               <input
                 type="hidden"
                 name="consumeReservationId"
-                value={consumeReservationId}
+                value={effectiveConsumeId}
               />
             )}
           </>
         )}
         {isVolume && <input type="hidden" name="qtySlabs" value={qtySlabs} />}
         {isVolume && <input type="hidden" name="qtyAreaM2" value={qtyAreaM2} />}
-        <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 -mx-5 mt-4 border-t border-line bg-marble px-5 py-3 md:static md:mx-0 md:border-0 md:bg-transparent md:p-0">
+        <div className="sticky bottom-[calc(56px+env(safe-area-inset-bottom))] z-30 -mx-5 mt-4 border-t border-line bg-marble px-5 py-3 md:bottom-[env(safe-area-inset-bottom)] desk:static desk:mx-0 desk:border-0 desk:bg-transparent desk:p-0">
         <Button
           type="submit"
+          size="lg"
           pending={issueAsSample ? samplePending : pending}
-          className="w-full md:w-auto"
+          className="w-full desk:w-auto"
         >
           {issueAsSample
             ? samplePending
-              ? "Выдача…"
-              : "Подтвердить выдачу образца"
+              ? t.issuing
+              : t.confirmSample
             : pending
-              ? "Оформление…"
-              : "Подтвердить продажу"}
+              ? t.processing
+              : t.confirmSale}
         </Button>
         </div>
       </form>
       <p className="mt-2 text-sm text-ink-2">
         {issueAsSample
-          ? "После подтверждения образец появится в разделе «Образцы» (активные)."
-          : "Камень списывается из наличия сразу в момент продажи. Способ оплаты на списание не влияет."}
+          ? t.sampleAfter
+          : t.saleAfter}
       </p>
     </Card>,
   );

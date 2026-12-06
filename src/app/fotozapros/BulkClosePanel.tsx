@@ -13,8 +13,9 @@ import {
   BULK_CLOSE_DEFAULT_DAYS,
   type BulkCloseScope,
 } from "./bulk-close";
-import Button from "@/components/ui/Button";
-import Alert from "@/components/ui/Alert";
+import SubmitButton from "@/components/ui/SubmitButton";
+import { useLocale } from "@/lib/i18n/client";
+import fotozapros from "@/i18n/fotozapros";
 
 export default function BulkClosePanel({
   pendingAll,
@@ -27,6 +28,7 @@ export default function BulkClosePanel({
   pendingOlder: number;
   defaultDays?: number;
 }) {
+  const m = fotozapros[useLocale()];
   const [scope, setScope] = useState<BulkCloseScope>("older");
   const [ack, setAck] = useState(false);
 
@@ -41,24 +43,16 @@ export default function BulkClosePanel({
     <details className="mb-6 rounded-card border border-warning/40 bg-warning/5 open:bg-warning/[0.07]">
       <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center px-4 py-3 text-sm font-semibold text-ink marker:content-none [&::-webkit-details-marker]:hidden">
         <span className="underline decoration-warning/50 underline-offset-2">
-          Закрыть зависшие запросы…
+          {m.bulkSummary}
         </span>
         <span className="ml-2 font-normal text-ink-2">
-          (открыто: {pendingAll}
-          {pendingOlder > 0
-            ? `, старше ${defaultDays} дн.: ${pendingOlder}`
-            : ""}
+          ({m.bulkOpen(pendingAll)}
+          {pendingOlder > 0 ? m.bulkOlderCount(defaultDays, pendingOlder) : ""}
           )
         </span>
       </summary>
 
       <div className="border-t border-warning/25 px-4 pb-4 pt-3">
-        <Alert variant="warning" className="mb-3">
-          Закрытие ставит статус «готово» — склад больше не сможет прикрепить
-          фото к этим запросам. Удаления нет, но ждать фото по ним уже нельзя.
-          Автоматического сгорания нет — только эта кнопка.
-        </Alert>
-
         <form action={bulkClosePhotoRequests} className="flex flex-col gap-3">
           <input
             type="hidden"
@@ -73,7 +67,7 @@ export default function BulkClosePanel({
 
           <fieldset className="flex flex-col gap-2">
             <legend className="text-sm font-semibold text-ink">
-              Что закрыть
+              {m.bulkWhat}
             </legend>
             <label className="flex min-h-11 cursor-pointer items-start gap-2 rounded-field border border-line bg-paper px-3 py-2 text-sm">
               <input
@@ -86,10 +80,10 @@ export default function BulkClosePanel({
               />
               <span>
                 <span className="font-semibold text-ink">
-                  Только старше {defaultDays} дней
+                  {m.bulkOnlyOlder(defaultDays)}
                 </span>
                 <span className="block text-ink-2">
-                  Безопаснее: свежие задачи не трогаем ({pendingOlder} шт.)
+                  {m.bulkFreshKept(pendingOlder)}
                 </span>
               </span>
             </label>
@@ -104,10 +98,10 @@ export default function BulkClosePanel({
               />
               <span>
                 <span className="font-semibold text-ink">
-                  Все открытые ({pendingAll})
+                  {m.bulkAllOpen(pendingAll)}
                 </span>
                 <span className="block text-ink-2">
-                  В том числе сегодняшние — только если очередь точно мусор
+                  {m.bulkInclToday}
                 </span>
               </span>
             </label>
@@ -124,25 +118,21 @@ export default function BulkClosePanel({
               className="mt-1"
             />
             <span>
-              Понимаю: закрою{" "}
-              <strong className="tnum">{closeCount}</strong>{" "}
-              {closeCount === 1 ? "запрос" : "запросов"} — фото к ним больше не
-              привяжутся.
+              {m.bulkAck}
             </span>
           </label>
 
-          <Button
-            type="submit"
+          <SubmitButton
             variant="danger"
             disabled={!ack || closeCount === 0}
             className="min-h-12 w-full font-semibold"
           >
             {closeCount === 0
               ? scope === "older"
-                ? `Нет запросов старше ${defaultDays} дн.`
-                : "Нет открытых запросов"
-              : `Закрыть ${closeCount} ${closeCount === 1 ? "запрос" : "запросов"}`}
-          </Button>
+                ? m.bulkNoneOlder(defaultDays)
+                : m.bulkNoneOpen
+              : m.bulkCloseN(closeCount)}
+          </SubmitButton>
         </form>
       </div>
     </details>

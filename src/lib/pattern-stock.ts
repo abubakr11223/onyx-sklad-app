@@ -20,18 +20,19 @@
 // Пока каждое движение несёт batchPatternId, Σ узоров = остаток партии (§D).
 // Расхождение (legacy-движения до ТЗ №19) показываем как «не разнесено по
 // узорам» — guard партии (sales.ts) при этом продолжает охранять деньги.
+// Раскладка «узоры + не разнесено» — splitBatchByPatterns (одна на всех).
 //
 // Локации: BatchLocation.slabsHere — ФИЗИЧЕСКОЕ распределение (его же правит
 // перенос в карточке камня). Списание уменьшает slabsHere той локации, откуда
 // взяли плиту, возврат — увеличивает обратно (карта и карточка сходятся сами).
 
 import type { Prisma, PrismaClient } from "@prisma/client";
-import { THICKNESS_UNKNOWN_LABEL, formatGabarit, thicknessToNumber } from "./dimensions";
+import { formatArea2, formatGabarit, thicknessToNumber } from "./dimensions";
+import type { Locale } from "@/lib/i18n/locale";
+import stockLabels from "@/i18n/stock-labels";
 import { formatLocation } from "./locations";
 
 const AREA_EPS = 0.001;
-
-const m2Fmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
 
 /** Prisma Decimal | null → number | null. */
 function toNum(d: { toString(): string } | number | null | undefined): number | null {
@@ -48,6 +49,11 @@ export interface PatternCountersInput {
   /** Габарит плиты узора, см (null — не указан, берём среднюю площадь). */
   lengthMm: number | null;
   widthMm: number | null;
+  /**
+   * ТЗ №22 — м² узора введены руками (true) или посчитаны из размера (false).
+   * Нет поля — решает сверка площади с габаритом (см. patternUnitAreaM2).
+   */
+  areaManual?: boolean;
 }
 
 /** Агрегат движений узора (как BatchRemainderAggregate, но по batchPatternId). */
@@ -70,14 +76,26 @@ export const EMPTY_PATTERN_AGGREGATE: PatternMovementAggregate = {
 };
 
 /**
- * Площадь одной плиты узора S, м². По габариту (длина × ширина), иначе
- * средняя по приёмке (areaM2 / slabsCount). 0 — посчитать нельзя.
+ * Площадь одной плиты узора S, м².
+ *
+ * W7-A B2 — по габариту (длина × ширина) только у авто-узора, чья площадь и
+ * есть плит × габарит. Если м² узора введены руками (areaManual) или
+ * areaM2 / slabsCount не совпадает с габаритом (обмер меньше номинала,
+ * округление до 0,01), S = areaM2 / slabsCount: иначе узор «5 плит, 21 м²»
+ * при габарите 4,48 м² терял свободную плиту (floor(21 / 4,48) = 4), а
+ * авто-узор 275×185×3 = 15,26 м² — тоже (floor(15,26 / 5,0875) = 2).
+ * Без габарита — та же средняя по приёмке. 0 — посчитать нельзя.
  */
 export function patternUnitAreaM2(p: PatternCountersInput): number {
-  if (p.lengthMm && p.widthMm && p.lengthMm > 0 && p.widthMm > 0) {
-    return (p.lengthMm * p.widthMm) / 10_000;
-  }
-  return p.slabsCount > 0 ? p.areaM2 / p.slabsCount : 0;
+  const avg = p.slabsCount > 0 && p.areaM2 > 0 ? p.areaM2 / p.slabsCount : 0;
+  const nominal =
+    p.lengthMm && p.widthMm && p.lengthMm > 0 && p.widthMm > 0
+      ? (p.lengthMm * p.widthMm) / 10_000
+      : 0;
+  if (nominal <= 0) return avg;
+  if (avg <= 0) return nominal;
+  if (p.areaManual === true || Math.abs(avg - nominal) > 1e-9) return avg;
+  return nominal;
 }
 
 /** Свободный (до броней/образцов) остаток узора. */
@@ -224,16 +242,19 @@ export function locationsForPattern<
 /** «Блок A1» / «Блок A1 · ориентир 2» / «Блок A1, A2» — для строки источника. */
 export function formatLocationsShort(
   locations: readonly { block: string; landmark: string; slabsHere: number | null }[],
+  locale: Locale = "ru",
 ): string {
+  const t = stockLabels[locale];
   const live = locations.filter((l) => l.slabsHere === null || l.slabsHere > 0);
-  if (live.length === 0) return "локация не указана";
-  if (live.length === 1) return formatLocation(live[0].block, live[0].landmark);
-  return `Блок ${live.map((l) => (l.landmark ? `${l.block}·${l.landmark}` : l.block)).join(", ")}`;
+  if (live.length === 0) return t.noLocation;
+  if (live.length === 1) return formatLocation(live[0].block, live[0].landmark, locale);
+  return t.block(live.map((l) => (l.landmark ? `${l.block}·${l.landmark}` : l.block)).join(", "));
 }
 
 /**
  * Единая строка источника (§B):
- *   «Травертин Классик · ТЕСТ светлый 2см · 280×160×2 см · свободно 3 пл. / 13,4 м² · Блок A1»
+ *   «Травертин Классик · ТЕСТ светлый 2см · 280×160×2 см · свободно 3 пл. / 13,44 м² · Блок A1»
+ * м² — formatArea2 (2 знака, запятая), как в /razbit.
  * Однородная партия — без описания узора (description = null).
  */
 export function formatSourceLine(args: {
@@ -245,19 +266,23 @@ export function formatSourceLine(args: {
   slabsFree: number | null;
   areaFreeM2: number | null;
   locationText?: string | null;
+  /** Язык подписей («свободно», «пл.», «см»); по умолчанию русский. */
+  locale?: Locale;
 }): string {
+  const locale = args.locale ?? "ru";
+  const t = stockLabels[locale];
   const parts: string[] = [];
   if (args.stoneName) parts.push(args.stoneName);
   if (args.description) parts.push(args.description);
   if (args.lengthMm != null && args.widthMm != null) {
-    parts.push(formatGabarit(args.lengthMm, args.widthMm, args.thicknessMm));
+    parts.push(formatGabarit(args.lengthMm, args.widthMm, args.thicknessMm, locale));
   }
   // ТЗ №22 B4 — узор приняли без толщины: говорим прямо, а не молчим.
-  if (args.description && args.thicknessMm == null) parts.push(THICKNESS_UNKNOWN_LABEL);
+  if (args.description && args.thicknessMm == null) parts.push(t.thicknessUnknown);
   const qty: string[] = [];
-  if (args.slabsFree !== null) qty.push(`${Math.max(0, args.slabsFree)} пл.`);
-  if (args.areaFreeM2 !== null) qty.push(`${m2Fmt.format(Math.max(0, args.areaFreeM2))} м²`);
-  if (qty.length > 0) parts.push(`свободно ${qty.join(" / ")}`);
+  if (args.slabsFree !== null) qty.push(t.slabsShort(Math.max(0, args.slabsFree)));
+  if (args.areaFreeM2 !== null) qty.push(`${formatArea2(Math.max(0, args.areaFreeM2))} ${t.m2}`);
+  if (qty.length > 0) parts.push(`${t.free} ${qty.join(" / ")}`);
   if (args.locationText) parts.push(args.locationText);
   return parts.join(" · ");
 }
@@ -279,6 +304,8 @@ export interface PatternStock {
   slabsFree: number;
   areaFreeM2: number;
   hold: PatternHold;
+  /** Движения узора (выделенные плиты, бой) — для пересчёта остатка при новых счётчиках. */
+  movements: PatternMovementAggregate;
   /** Можно продать/забронировать/выделить: free − hold, не меньше 0. */
   availableSlabs: number;
   availableAreaM2: number;
@@ -318,6 +345,7 @@ export async function loadPatternStock(
       thicknessMm: true,
       slabsCount: true,
       areaM2: true,
+      areaManual: true,
       slabsSold: true,
       areaSoldM2: true,
     },
@@ -428,8 +456,10 @@ export async function loadPatternStock(
       areaSoldM2: toNum(p.areaSoldM2) ?? 0,
       lengthMm: p.lengthMm,
       widthMm: p.widthMm,
+      areaManual: p.areaManual,
     };
-    const free = computePatternFree(counters, aggs.get(p.id) ?? EMPTY_PATTERN_AGGREGATE);
+    const movements = aggs.get(p.id) ?? { ...EMPTY_PATTERN_AGGREGATE };
+    const free = computePatternFree(counters, movements);
     const hold = holds.get(p.id) ?? { slabs: 0, areaM2: 0 };
     const locs = locationsForPattern(locByBatch.get(p.batchId) ?? [], p.id).map(
       (l) => ({
@@ -451,12 +481,105 @@ export async function loadPatternStock(
       slabsFree: free.slabsFree,
       areaFreeM2: free.areaFreeM2,
       hold,
+      movements,
       availableSlabs: Math.max(0, free.slabsFree - hold.slabs),
       availableAreaM2: Math.max(0, free.areaFreeM2 - hold.areaM2),
       locations: locs,
     });
   }
   return out;
+}
+
+// ───────────── F1 — партия с узорами: узоры + «не разнесено по узорам» ─────────────
+
+/** Плиты и м² одной величиной (свободно / занято / доступно). */
+export interface SlabsArea {
+  slabs: number;
+  areaM2: number;
+}
+
+/** Вход для splitBatchByPatterns. */
+export interface BatchPatternSplitInput {
+  /**
+   * Свободно партии по формуле §3 ДО броней (freeRemainderFromAggregate —
+   * то же число, что у каталога). null — величина у партии не ведётся.
+   */
+  batchFree: { slabs: number | null; areaM2: number | null };
+  /** Все брони/образцы BATCH_VOLUME партии (с узором и без) — getBatchReservationHolds. */
+  batchHold: SlabsArea;
+  /** Узоры этой партии (loadPatternStock). */
+  patterns: readonly Pick<PatternStock, "slabsFree" | "areaFreeM2" | "hold">[];
+}
+
+/** Остаток партии с узорами, разложенный на узоры и «не разнесено». */
+export interface BatchPatternSplit {
+  /** До броней: Σ свободного по узорам (каждый узор не ниже 0). */
+  patternFree: SlabsArea;
+  /**
+   * До броней: max(0, партия − Σ узоров). Плиты партии, не попавшие ни в
+   * один узор (партии до ТЗ №19, движения без batchPatternId). Продаются
+   * только «Выкупить целиком».
+   */
+  unassignedFree: SlabsArea;
+  /** До броней: узоры + не разнесено (= свободно партии, пока Σ узоров ≤ партии). */
+  totalFree: SlabsArea;
+  /** После броней: Σ доступного по узорам (free − hold узора, не ниже 0). */
+  patternAvailable: SlabsArea;
+  /** После броней: не разнесено минус брони без узора, не ниже 0. */
+  unassignedAvailable: SlabsArea;
+  /** После броней по партии: max(0, totalFree − брони партии). */
+  available: SlabsArea;
+}
+
+/**
+ * Единый расчёт остатка смешанной партии (F1): свободно узоров + остаток,
+ * не разнесённый по узорам. Раньше «Поиск» брал только Σ узоров и терял
+ * плиты вне узоров (Травертин: 6 вместо 38), а каталог — партию целиком;
+ * теперь итог = узоры + не разнесено = свободно партии (как в каталоге).
+ * Если узоры показывают БОЛЬШЕ партии (рассинхрон legacy-данных), итог —
+ * Σ узоров (ТЗ №21 А1: итог = разбивка), не разнесено = 0.
+ * Брони: партийные (все BATCH_VOLUME) снимаются с итога; с «не разнесено» —
+ * только брони без узора (партийные − узоровые).
+ */
+export function splitBatchByPatterns(input: BatchPatternSplitInput): BatchPatternSplit {
+  const patternFree: SlabsArea = { slabs: 0, areaM2: 0 };
+  const patternHold: SlabsArea = { slabs: 0, areaM2: 0 };
+  const patternAvailable: SlabsArea = { slabs: 0, areaM2: 0 };
+  for (const p of input.patterns) {
+    patternFree.slabs += Math.max(0, p.slabsFree);
+    patternFree.areaM2 += Math.max(0, p.areaFreeM2);
+    patternHold.slabs += p.hold.slabs;
+    patternHold.areaM2 += p.hold.areaM2;
+    patternAvailable.slabs += Math.max(0, p.slabsFree - p.hold.slabs);
+    patternAvailable.areaM2 += Math.max(0, p.areaFreeM2 - p.hold.areaM2);
+  }
+  const { slabs: bSlabs, areaM2: bArea } = input.batchFree;
+  const unSlabs = bSlabs === null ? 0 : Math.max(0, bSlabs - patternFree.slabs);
+  const unAreaRaw = bArea === null ? 0 : Math.max(0, bArea - patternFree.areaM2);
+  // Дробный «шум» сложения м² (< 0,001) — не остаток.
+  const unArea = unAreaRaw < AREA_EPS ? 0 : unAreaRaw;
+  const unassignedFree: SlabsArea = { slabs: unSlabs, areaM2: unArea };
+  const totalFree: SlabsArea = {
+    slabs: patternFree.slabs + unSlabs,
+    areaM2: patternFree.areaM2 + unArea,
+  };
+  const looseHoldSlabs = Math.max(0, input.batchHold.slabs - patternHold.slabs);
+  const looseHoldArea = Math.max(0, input.batchHold.areaM2 - patternHold.areaM2);
+  const unAvailArea = Math.max(0, unArea - looseHoldArea);
+  return {
+    patternFree,
+    unassignedFree,
+    totalFree,
+    patternAvailable,
+    unassignedAvailable: {
+      slabs: Math.max(0, unSlabs - looseHoldSlabs),
+      areaM2: unAvailArea < AREA_EPS ? 0 : unAvailArea,
+    },
+    available: {
+      slabs: Math.max(0, totalFree.slabs - input.batchHold.slabs),
+      areaM2: Math.max(0, totalFree.areaM2 - input.batchHold.areaM2),
+    },
+  };
 }
 
 /** Узоры одной партии в порядке приёмки. */
@@ -477,22 +600,27 @@ export function checkPatternAvailable(
   qtySlabs: number | null,
   qtyAreaM2: number | null,
   released: PatternHold = { slabs: 0, areaM2: 0 },
+  locale: Locale = "ru",
 ): string | null {
+  const t = stockLabels[locale];
   const slabsAvail = p.slabsFree - (p.hold.slabs - released.slabs);
   const areaAvail = p.areaFreeM2 - (p.hold.areaM2 - released.areaM2);
   if (qtySlabs !== null && qtySlabs > slabsAvail) {
-    return `В узоре столько нет: свободно ${Math.max(0, slabsAvail)} плит`;
+    return t.patternShortSlabs(Math.max(0, slabsAvail));
   }
   if (qtyAreaM2 !== null && qtyAreaM2 > areaAvail + AREA_EPS) {
-    return `В узоре столько нет: свободно ≈${m2Fmt.format(Math.max(0, areaAvail))} м²`;
+    return t.patternShortArea(formatArea2(Math.max(0, areaAvail)));
   }
   return null;
 }
 
 /** Текст места для задачи складчику / накладной («Блок A1 · ориентир —» если неизвестно). */
-export function allocationLocationText(a: LocationAllocation): string {
-  if (!a.block) return "локация не указана";
-  return formatLocation(a.block, a.landmark);
+export function allocationLocationText(
+  a: LocationAllocation,
+  locale: Locale = "ru",
+): string {
+  if (!a.block) return stockLabels[locale].noLocation;
+  return formatLocation(a.block, a.landmark, locale);
 }
 
 /**

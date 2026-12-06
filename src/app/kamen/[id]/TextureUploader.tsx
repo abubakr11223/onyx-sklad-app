@@ -7,6 +7,8 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { upload } from "@vercel/blob/client";
 import Button from "@/components/ui/Button";
+import { useLocale } from "@/lib/i18n/client";
+import kamen from "@/i18n/kamen";
 import {
   saveUploadedTexture,
   uploadTextureFile,
@@ -22,6 +24,7 @@ export default function TextureUploader({
   mode: "direct" | "form";
   hasTexture: boolean;
 }) {
+  const m = kamen[useLocale()];
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -30,7 +33,7 @@ export default function TextureUploader({
   async function onFile(file: File) {
     setMsg(null);
     if (file.type !== "image/jpeg") {
-      setMsg({ kind: "err", text: "Нужен файл JPG." });
+      setMsg({ kind: "err", text: m.upNeedJpg });
       return;
     }
     setBusy(true);
@@ -56,14 +59,14 @@ export default function TextureUploader({
         const size = `${res.widthPx} × ${res.heightPx} px`;
         setMsg(
           res.warning
-            ? { kind: "warn", text: `Сохранено (${size}). ${res.warning}` }
-            : { kind: "ok", text: `Сохранено: ${size}.` },
+            ? { kind: "warn", text: m.upSavedWarn(size, res.warning) }
+            : { kind: "ok", text: m.upSaved(size) },
         );
         router.refresh();
       }
     } catch (err) {
       console.error(err);
-      setMsg({ kind: "err", text: "Не удалось загрузить файл — проверьте связь и попробуйте ещё раз." });
+      setMsg({ kind: "err", text: m.upFailed });
     } finally {
       setBusy(false);
       if (input.current) input.current.value = "";
@@ -89,7 +92,7 @@ export default function TextureUploader({
         disabled={busy}
         onClick={() => input.current?.click()}
       >
-        {busy ? "Загрузка…" : hasTexture ? "Заменить текстуру" : "Загрузить текстуру"}
+        {busy ? m.uploading : hasTexture ? m.texReplace : m.texUpload}
       </Button>
       {msg && (
         <p

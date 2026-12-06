@@ -14,6 +14,7 @@ import {
   DEFAULT_RESERVATION_DAYS,
   RESERVATION_DAYS_KEY,
   expireOverdueReservations,
+  extendDatePicker,
   parseReservationDaysConfig,
   reservationListScope,
 } from "@/lib/reservations";
@@ -28,7 +29,8 @@ import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
 import CancelReservationButton from "./CancelReservationButton";
 import Card from "@/components/ui/Card";
-import { cancelReservationAction } from "./actions";
+import SubmitButton from "@/components/ui/SubmitButton";
+import { cancelReservationAction, extendReservationAction } from "./actions";
 import ReserveForm, {
   type BatchVolumeOption,
   type StoneGroup,
@@ -41,7 +43,6 @@ import {
   CATALOG_SLABS_CAP,
   CATALOG_STONE_TYPES_CAP,
   afterExpiresIdKeyset,
-  catalogCapNoticeRu,
   encodeExpiresIdCursor,
   isCapNoticeVisible,
   parseExpiresIdCursor,
@@ -51,9 +52,16 @@ import {
   type ExpiresIdCursor,
 } from "@/lib/catalog-bounds";
 import Link from "next/link";
+import Tabs from "@/components/ui/Tabs";
 import { buttonClass } from "@/components/ui/Button";
 import { inputClass } from "@/components/ui/Field";
+import { endOfTomorrowTashkent } from "@/lib/reservation-reminders";
 import { formatLocation } from "@/lib/locations";
+import { getLocale } from "@/lib/i18n/server";
+import type { Locale } from "@/lib/i18n/locale";
+import bronDict from "@/i18n/bron";
+import common from "@/i18n/common";
+import salesLabels from "@/i18n/sales-labels";
 import {
   formatLocationsShort,
   formatSourceLine,
@@ -61,25 +69,14 @@ import {
   patternsOfBatch,
 } from "@/lib/pattern-stock";
 
-export const metadata: Metadata = {
-  title: "Брони — Onyx",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: bronDict[await getLocale()].metaTitle };
+}
 
 // Har doim joriy DB holati (lazy sweep ham shu renderda ishlaydi).
 export const dynamic = "force-dynamic";
 
 const m2Fmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
-
-const PIECE_KIND_RU: Record<string, string> = {
-  BROKEN: "бой",
-  OFFCUT: "остаток",
-};
-
-const HISTORY_STATUS_RU: Record<string, string> = {
-  COMPLETED: "продан",
-  CANCELLED: "снята",
-  EXPIRED: "истекла",
-};
 
 type ParamValue = string | string[] | undefined;
 
@@ -110,18 +107,25 @@ type ReservationRow = {
 };
 
 /** «Травертин Classic — Плита №2» / «… — бой» / «… — партия от 10.06, 10 плит». */
-function stoneLabel(r: ReservationRow): string {
+function stoneLabel(r: ReservationRow, locale: Locale): string {
+  const sl = salesLabels[locale];
+  const t = bronDict[locale];
   if (r.slab) return `${r.slab.stoneType.name} — ${r.slab.label}`;
   if (r.piece)
-    return `${r.piece.stoneType.name} — ${PIECE_KIND_RU[r.piece.kind] ?? r.piece.kind}`;
+    return `${r.piece.stoneType.name} — ${sl.pieceKind[r.piece.kind] ?? r.piece.kind}`;
   if (r.batch) {
     const qty: string[] = [];
-    if (r.qtySlabs !== null) qty.push(`${r.qtySlabs} плит`);
+    if (r.qtySlabs !== null) qty.push(sl.slabsShort(r.qtySlabs));
     const area = toNum(r.qtyAreaM2);
-    if (area !== null) qty.push(`${m2Fmt.format(area)} м²`);
+    if (area !== null) qty.push(`${m2Fmt.format(area)} ${sl.m2}`);
     // ТЗ №19 B2 — бронь из узора: узор виден в списке.
-    const pat = r.batchPattern ? ` · узор «${r.batchPattern.description}»` : "";
-    return `${r.batch.stoneType.name} — партия от ${formatTashkentDate(r.batch.arrivedAt)}${pat}, объём: ${qty.join(" + ")}`;
+    const pat = r.batchPattern ? t.patternSuffix(r.batchPattern.description) : "";
+    return t.batchLabel(
+      r.batch.stoneType.name,
+      formatTashkentDate(r.batch.arrivedAt),
+      pat,
+      qty.join(" + "),
+    );
   }
   return "—";
 }
@@ -132,6 +136,10 @@ export default async function BronPage({
   searchParams: Promise<Record<string, ParamValue>>;
 }) {
   const params = await searchParams;
+  const locale = await getLocale();
+  const t = bronDict[locale];
+  const c = common[locale];
+  const sl = salesLabels[locale];
 
   // R2 — rol gate: бронь доступна OWNER/MANAGER (canReserve). Складчик — <NoAccess/>.
   const [caps, actor] = await Promise.all([
@@ -172,6 +180,14 @@ export default async function BronPage({
   const afterCursor: ExpiresIdCursor | "malformed" | null = afterRaw
     ? parsedAfter ?? "malformed"
     : null;
+  // U2-C — фильтр «Истекают» (?expiring=1): срок ещё не прошёл и наступит до
+  // конца завтра по Ташкенту — ровно как плитка «Брони истекают» на главной
+  // (home-tasks.expiringReservationsWhere).
+  const expiring = firstParam(params.expiring) === "1";
+  const nowForList = new Date();
+  const expiringWindow = {
+    expiresAt: { gt: nowForList, lte: endOfTomorrowTashkent(nowForList) },
+  };
   // Malformed after → empty list (not silent page 1 restart).
   const activeWhere =
     afterCursor === "malformed"
@@ -179,6 +195,7 @@ export default async function BronPage({
       : {
           status: "ACTIVE" as const,
           ...listScope,
+          ...(expiring ? expiringWindow : {}),
           ...(afterCursor ? afterExpiresIdKeyset(afterCursor) : {}),
         };
 
@@ -191,7 +208,7 @@ export default async function BronPage({
 
   // BATCH-B (perf): данные брони и каталог для формы — одним параллельным
   // Promise.all (мигрируем разрозненный await в общую группу, как в /kamen).
-  const [activeRaw, activeTotal, history, cfg, stoneTypesAll, stoneTypesTotal] =
+  const [activeRaw, activeTotal, expiringTotal, history, cfg, stoneTypesAll, stoneTypesTotal] =
     await Promise.all([
       activeWhere === null
         ? Promise.resolve([])
@@ -203,6 +220,9 @@ export default async function BronPage({
           }),
       db.reservation.count({
         where: { status: "ACTIVE", ...listScope },
+      }),
+      db.reservation.count({
+        where: { status: "ACTIVE", ...listScope, ...expiringWindow },
       }),
       db.reservation.findMany({
         where: {
@@ -337,17 +357,17 @@ export default async function BronPage({
         value: `SLAB:${s.id}`,
         label: `${s.label}${
           s.lengthMm !== null && s.widthMm !== null
-            ? ` · ${s.lengthMm}×${s.widthMm} см`
+            ? ` · ${sl.dims(s.lengthMm, s.widthMm)}`
             : ""
-        } · ${formatLocation(s.block, s.landmark)}`,
+        } · ${formatLocation(s.block, s.landmark, locale)}`,
       }));
       const pieces: UnitOption[] = st.pieces.map((p) => ({
         value: `PIECE:${p.id}`,
-        label: `${PIECE_KIND_RU[p.kind] ?? p.kind} · ${p.boundingLengthMm}×${p.boundingWidthMm} см · ${formatLocation(p.block, p.landmark)}`,
+        label: `${sl.pieceKind[p.kind] ?? p.kind} · ${sl.dims(p.boundingLengthMm, p.boundingWidthMm)} · ${formatLocation(p.block, p.landmark, locale)}`,
       }));
       const batches: BatchVolumeOption[] = st.batches
         .flatMap((b): BatchVolumeOption[] => {
-          const dateTxt = `Партия от ${formatTashkentDate(b.arrivedAt)}`;
+          const dateTxt = t.batchFrom(formatTashkentDate(b.arrivedAt));
           // ТЗ №19 B2 — смешанная партия бронируется узором (одна строка на узор).
           const pats = patternsOfBatch(patternStock, b.id);
           if (pats.length > 0) {
@@ -360,8 +380,8 @@ export default async function BronPage({
                 thicknessMm: ps.thicknessMm,
                 slabsFree: ps.availableSlabs,
                 areaFreeM2: ps.availableAreaM2,
-                locationText: formatLocationsShort(ps.locations),
-              })}${b.needsCheck ? " · партия «проверить»" : ""}`,
+                locationText: formatLocationsShort(ps.locations, locale),
+              })}${b.needsCheck ? t.batchCheck : ""}`,
               freeSlabs: ps.availableSlabs,
               freeAreaM2: ps.availableAreaM2,
               disabled: b.needsCheck,
@@ -396,14 +416,14 @@ export default async function BronPage({
             now,
           });
           const freeParts: string[] = [];
-          if (freeSlabs !== null) freeParts.push(`~${freeSlabs} плит`);
+          if (freeSlabs !== null) freeParts.push(t.approxSlabs(freeSlabs));
           if (freeAreaM2 !== null)
-            freeParts.push(`≈${m2Fmt.format(freeAreaM2)} м²`);
+            freeParts.push(`≈${m2Fmt.format(freeAreaM2)} ${sl.m2}`);
           return [
             {
               value: `BATCH:${b.id}`,
-              label: `${dateTxt} · свободно: ${freeParts.join(" · ")}${
-                b.needsCheck ? " · партия «проверить» — бронь закрыта" : ""
+              label: `${dateTxt} · ${t.freeList(freeParts.join(" · "))}${
+                b.needsCheck ? t.batchCheckClosed : ""
               }`,
               freeSlabs,
               freeAreaM2,
@@ -428,34 +448,38 @@ export default async function BronPage({
     })
     .filter((g) => g.slabs.length + g.pieces.length + g.batches.length > 0);
 
-  // «истекает сегодня»: expiresAt до конца ТАШКЕНТСКОГО дня (UTC+5), а не
+  // «Сегодня истекает»: expiresAt до конца ТАШКЕНТСКОГО дня (UTC+5), а не
   // UTC-дня сервера — иначе около полуночи бронь помечается неверно (BUG-05).
-  const endOfToday = endOfTashkentDay();
+  // «Истекает завтра»: в ближайшие 24 часа, но уже не сегодня.
+  const endOfToday = endOfTashkentDay(now);
+  const in24h = new Date(now.getTime() + 24 * 60 * 60 * 1000);
 
   const ok = firstParam(params.ok) === "1";
   const cancelled = firstParam(params.cancelled) === "1";
+  const extended = firstParam(params.extended) === "1";
   const err = firstParam(params.err);
 
   return (
     <main className="max-w-3xl p-4 pb-12 md:p-6 xl:max-w-[1200px] xl:p-8">
-      <header className="mb-6">
+      <header className="mb-4">
         <h1 className="text-display font-semibold text-ink">
-          Брони
+          {t.title}
         </h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Срок брони по умолчанию — {defaultDays} дн.; по истечении камень
-          автоматически возвращается «В наличии».
-        </p>
       </header>
 
       {ok && (
         <Alert variant="success" className="mb-4">
-          Бронь оформлена.
+          {t.okCreated}
         </Alert>
       )}
       {cancelled && (
         <Alert variant="success" className="mb-4">
-          Бронь снята — камень снова «В наличии».
+          {t.okCancelled}
+        </Alert>
+      )}
+      {extended && (
+        <Alert variant="success" className="mb-4">
+          {t.okExtended}
         </Alert>
       )}
       {err && (
@@ -469,48 +493,85 @@ export default async function BronPage({
           планшете порядок прежний: активные → новая → история. */}
       <div className="xl:grid xl:grid-cols-[minmax(0,680px)_minmax(0,1fr)] xl:items-start xl:gap-x-6 xl:gap-y-8">
       {/* ── Faol bronlar (keyset page) ── */}
-      <section className="mt-6 xl:col-start-2 xl:row-start-1 xl:mt-0">
-        <h2 className="text-base font-semibold text-ink">Активные брони</h2>
+      <section className="xl:col-start-2 xl:row-start-1">
+        <h2 className="sr-only">{t.activeTitle}</h2>
+        <Tabs
+          label={t.activeTitle}
+          items={[
+            { href: "/bron", label: t.activeTitle, active: !expiring, count: activeTotal },
+            {
+              href: "/bron?expiring=1",
+              label: t.filterExpiring,
+              active: expiring,
+              count: expiringTotal,
+            },
+          ]}
+        />
         {afterCursor === "malformed" && (
           <Alert variant="warning" className="mt-3">
-            Ссылка на страницу броней устарела или повреждена. Показан пустой
-            список — откройте «Активные брони» с начала.
+            {t.staleLink}<Link href="/bron" className="text-honey-ink underline">{t.staleLinkCta}</Link>.
           </Alert>
         )}
         {active.length === 0 && afterCursor !== "malformed" ? (
-          <p className="mt-3 text-ink-2">Активных броней нет.</p>
+          <p className="mt-3 text-ink-2">{expiring ? t.noExpiring : t.noActive}</p>
         ) : active.length === 0 ? (
-          <p className="mt-3 text-ink-2">Нет записей на этой странице.</p>
+          <p className="mt-3 text-ink-2">{t.noRowsOnPage}</p>
         ) : (
           <ul className="mt-3 space-y-3">
             {active.map((r) => {
-              const expiresToday = r.expiresAt <= endOfToday;
+              const soonBadge =
+                r.expiresAt <= endOfToday
+                  ? t.expiresToday
+                  : r.expiresAt <= in24h
+                    ? t.expiresTomorrow
+                    : null;
+              const picker = extendDatePicker(r, defaultDays);
               return (
                 <li key={r.id}>
                   <Card>
-                    <div className="font-medium text-ink">{stoneLabel(r)}</div>
+                    <div className="font-medium text-ink">{stoneLabel(r, locale)}</div>
                     <div className="mt-1 text-sm text-ink-2">
-                      Клиент: {r.customerName}
+                      {t.clientLine} {r.customerName}
                       {r.customerContact && <> · {r.customerContact}</>}
                     </div>
                     <div className="text-sm text-ink-2">
-                      Менеджер: {r.manager.name}
+                      {t.managerLine} {r.manager.name}
                     </div>
-                    <div className="mt-1.5 text-sm">
-                      {expiresToday ? (
-                        <Badge variant="warning">
-                          до {formatTashkentDateTime(r.expiresAt)} — истекает сегодня
-                        </Badge>
-                      ) : (
-                        <span className="text-ink-2">
-                          до {formatTashkentDateTime(r.expiresAt)}
-                        </span>
-                      )}
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-sm">
+                      <span className="tnum text-ink-2">
+                        {t.until(formatTashkentDateTime(r.expiresAt))}
+                      </span>
+                      {soonBadge && <Badge variant="warning">{soonBadge}</Badge>}
                     </div>
+                    {/* Продление — как «Продлить срок» у образцов: день по
+                        умолчанию = текущий срок + срок брони из настроек. */}
+                    {picker && (
+                      <form
+                        action={extendReservationAction}
+                        className="mt-3 flex items-end gap-2 border-t border-line pt-3"
+                      >
+                        <input type="hidden" name="reservationId" value={r.id} />
+                        <label className="min-w-0 flex-1 text-xs font-medium text-ink-2 sm:flex-none">
+                          {t.extendTo}
+                          <input
+                            type="date"
+                            name="newDate"
+                            required
+                            min={picker.min}
+                            max={picker.max}
+                            defaultValue={picker.defaultValue}
+                            className={inputClass + " mt-1"}
+                          />
+                        </label>
+                        <SubmitButton size="md" variant="secondary">
+                          {t.extendBtn}
+                        </SubmitButton>
+                      </form>
+                    )}
                     {/* Снятие брони — модал-подтверждение (client + toast). */}
                     <CancelReservationButton
                       reservationId={r.id}
-                      label={stoneLabel(r)}
+                      label={stoneLabel(r, locale)}
                       action={cancelReservationAction}
                     />
                   </Card>
@@ -522,17 +583,13 @@ export default async function BronPage({
         {activeHasMore && activeNextCursor && (
           <div className="mt-3">
             <p className="mb-2 text-sm text-ink-2">
-              {catalogCapNoticeRu({
-                what: "активных броней (на странице)",
-                shown: active.length,
-                total: activeTotal,
-              })}
+              {sl.capNotice(active.length, activeTotal, t.capWhatActive)}
             </p>
             <Link
-              href={`/bron?after=${encodeURIComponent(activeNextCursor)}`}
+              href={`/bron?${expiring ? "expiring=1&" : ""}after=${encodeURIComponent(activeNextCursor)}`}
               className={buttonClass("secondary", "md")}
             >
-              Ещё брони
+              {c.showMore}
             </Link>
           </div>
         )}
@@ -541,46 +598,22 @@ export default async function BronPage({
           afterCursor &&
           afterCursor !== "malformed" && (
             <p className="mt-2 text-sm text-ink-2">
-              Показано {active.length} на этой странице (всего активных:{" "}
-              {activeTotal}).
+              {t.shownOnPage(active.length, activeTotal)}
             </p>
           )}
       </section>
 
       {/* ── Yangi bron ── */}
       <section className="mt-8 rounded-card border border-line bg-marble p-4 xl:col-start-1 xl:row-span-2 xl:row-start-1 xl:mt-0 xl:p-5">
-        <h2 className="mb-3 text-base font-semibold text-ink">Новая бронь</h2>
-        <form
-          method="get"
-          action="/bron"
-          className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-end"
-        >
-          <label className="min-w-0 flex-1 text-sm text-ink-2">
-            Фильтр каталога (вид)
-            <input
-              name="catalogQ"
-              defaultValue={catalogQ}
-              placeholder="например Травертин"
-              className={inputClass + " mt-1"}
-            />
-          </label>
-          <button type="submit" className={buttonClass("secondary", "md")}>
-            Найти
-          </button>
-        </form>
+        <h2 className="mb-3 text-base font-semibold text-ink">{t.newTitle}</h2>
         {catalogTruncated && (
-          <Alert variant="warning" title="Каталог ограничен" className="mb-3">
+          <Alert variant="warning" title={t.catalogLimited} className="mb-3">
             <p>
-              {catalogCapNoticeRu({
-                what: "видов камня",
-                shown: typesCap.shown,
-                total: stoneTypesTotal,
-              })}
+              {sl.capNotice(typesCap.shown, stoneTypesTotal, t.capWhatTypes)}
             </p>
             {nestedTruncated && (
               <p className="mt-1 text-sm">
-                У части видов плиты/куски/партии обрезаны по пределу — сузьте
-                фильтр по названию.
+                {t.nestedTruncated}
               </p>
             )}
           </Alert>
@@ -590,9 +623,9 @@ export default async function BronPage({
 
       {/* ── Tarix ── */}
       <section className="mt-8 xl:col-start-2 xl:row-start-2 xl:mt-0">
-        <h2 className="text-base font-semibold text-ink">История (последние 20)</h2>
+        <h2 className="text-base font-semibold text-ink">{t.historyTitle}</h2>
         {history.length === 0 ? (
-          <p className="mt-3 text-ink-2">Пока пусто.</p>
+          <p className="mt-3 text-ink-2">{t.noHistory}</p>
         ) : (
           <ul className="mt-3 space-y-2">
             {history.map((r) => (
@@ -600,8 +633,8 @@ export default async function BronPage({
                 key={r.id}
                 className="rounded-card border border-line bg-marble p-3 text-sm text-ink"
               >
-                <span className="font-medium text-ink">{stoneLabel(r)}</span> ·
-                клиент {r.customerName} · менеджер {r.manager.name} ·{" "}
+                <span className="font-medium text-ink">{stoneLabel(r, locale)}</span> ·
+                {" "}{t.historyClient} {r.customerName} · {t.historyManager} {r.manager.name} ·{" "}
                 <Badge
                   variant={
                     r.status === "COMPLETED"
@@ -611,7 +644,7 @@ export default async function BronPage({
                         : "neutral"
                   }
                 >
-                  {HISTORY_STATUS_RU[r.status] ?? r.status}
+                  {t.historyStatus[r.status] ?? r.status}
                 </Badge>
                 {r.resolvedAt && <> {formatTashkentDate(r.resolvedAt)}</>}
               </li>

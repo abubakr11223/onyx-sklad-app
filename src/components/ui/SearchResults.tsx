@@ -1,5 +1,5 @@
 // Onyx UI — список результатов выпадающего поиска (ТЗ №20 §7.2): блок,
-// клиент, партия — один общий вид. Строки 36px (44px на телефоне), совпадение
+// клиент, партия — один общий вид. Строки 44px на касании (36px с мышью), совпадение
 // с запросом — полужирным. Сам поиск (запрос к серверу, задержка) остаётся у
 // формы — компонент только рисует результаты.
 
@@ -48,7 +48,7 @@ export default function SearchResults({
           <button
             type="button"
             onClick={it.onSelect}
-            className="flex min-h-11 w-full items-center gap-1 px-3 text-left text-sm text-ink transition-colors duration-150 hover:bg-stone-100 focus-visible:bg-stone-100 focus-visible:outline-none md:min-h-9"
+            className="flex min-h-11 w-full items-center gap-1 px-3 text-left text-sm text-ink transition-colors duration-150 hover:bg-stone-100 focus-visible:bg-stone-100 focus-visible:outline-none desk:min-h-9"
           >
             {it.content}
           </button>

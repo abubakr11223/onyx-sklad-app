@@ -9,16 +9,20 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import EmptyState from "@/components/ui/EmptyState";
 import { db } from "@/lib/db";
+import { clientVisibleWhere } from "@/lib/clients";
 import { getCapabilities, currentActorId } from "@/lib/session";
 import { formatTashkentDateTime } from "@/lib/datetime";
 import { listShowroom, MAX_SHOWROOM_PAGE } from "@/lib/showroom";
 import { computeFreeRemainder } from "@/lib/inventory";
 import { formatGabarit } from "@/lib/dimensions";
+import { formatLocation } from "@/lib/locations";
 import { qrPrintHref } from "@/lib/qr";
+import { parseShowroomSellParam, pickShowroomSellItem } from "@/lib/showroom-sell-link";
 import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
-import Button, { buttonClass } from "@/components/ui/Button";
+import { buttonClass } from "@/components/ui/Button";
+import SubmitButton from "@/components/ui/SubmitButton";
 import Alert from "@/components/ui/Alert";
 import Field, { inputClass } from "@/components/ui/Field";
 import {
@@ -28,9 +32,15 @@ import {
 } from "./actions";
 import ShowroomSellDialog from "./ShowroomSellDialog";
 import SendSourceSwitch from "./SendSourceSwitch";
+import { getLocale } from "@/lib/i18n/server";
+import shourum, { shourumMessage } from "@/i18n/shourum";
+import common from "@/i18n/common";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Шоу-рум — Onyx" };
+
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: shourum[await getLocale()].metaTitle };
+}
 
 type SP = Record<string, string | string[] | undefined>;
 function first(v: string | string[] | undefined): string {
@@ -51,12 +61,16 @@ export default async function ShourumPage({
     );
   }
 
+  const locale = await getLocale();
+  const t = shourum[locale];
+  const c = common[locale];
+  const loc = (block: string, landmark: string | null) => formatLocation(block, landmark, locale);
   const sp = await searchParams;
   const ok = first(sp.ok);
   const err = first(sp.err);
   const actorId = await currentActorId();
 
-  const items = await listShowroom(db, { take: MAX_SHOWROOM_PAGE });
+  const items = await listShowroom(db, { take: MAX_SHOWROOM_PAGE, locale });
 
   // ТЗ №20 G — коды ONX-… единиц на витрине (для показа и печати QR).
   // Отдельным запросом по id, чтобы не трогать общий listShowroom.
@@ -77,6 +91,12 @@ export default async function ShourumPage({
   const codeOf = (it: { targetType: string; unitId: string }) =>
     unitCode.get(`${it.targetType}:${it.unitId}`) ?? null;
   const allShowroomCodes = items.map(codeOf).filter((c): c is string => c !== null);
+
+  // W1-C — продажа по QR: карточка /k/<код> камня на витрине ведёт сюда с
+  // ?sell=SLAB:<id> — диалог продажи этого камня открывается сразу. Открываем,
+  // только если камень реально на витрине и роль продаёт (deny by default).
+  const sellPick = pickShowroomSellItem(items, parseShowroomSellParam(sp.sell), caps.canSell);
+  const sellOpenId = sellPick.state === "open" ? sellPick.item.placementId : null;
 
   // Bounded picker: AVAILABLE units for «Отправить в шоу-рум».
   // ТЗ №16 §4 — плюс партии: основной источник, поимённых плит на складе почти
@@ -112,11 +132,8 @@ export default async function ShourumPage({
       : Promise.resolve([]),
     caps.canSell
       ? db.client.findMany({
-          where: caps.canSeeAllClients
-            ? {}
-            : actorId
-              ? { managerId: actorId }
-              : { managerId: "__none__" },
+          // Q1 — то же правило видимости, что у «Клиентов».
+          where: clientVisibleWhere({ canSeeAllClients: caps.canSeeAllClients, actorId }),
           orderBy: { name: "asc" },
           take: 100,
           select: { id: true, name: true },
@@ -173,7 +190,8 @@ export default async function ShourumPage({
             thicknessMm: ps.thicknessMm,
             slabsFree: ps.availableSlabs,
             areaFreeM2: null,
-            locationText: formatLocationsShort(ps.locations),
+            locationText: formatLocationsShort(ps.locations, locale),
+            locale,
           }),
         }));
       }
@@ -189,14 +207,14 @@ export default async function ShourumPage({
         b.slabs.map((s) => ({ areaM2: s.areaM2 == null ? null : Number(s.areaM2) })),
         b.pieces.map((p) => ({ areaM2: p.areaM2 == null ? null : Number(p.areaM2) })),
       );
-      const gabarit = formatGabarit(b.lengthMm, b.widthMm);
+      const gabarit = formatGabarit(b.lengthMm, b.widthMm, undefined, locale);
       return [
         {
           id: b.id,
           stoneName: b.stoneType.name,
           slabsFree: free.slabsFree,
-          label: `${b.stoneType.name}${gabarit !== "—" ? ` · ${gabarit}` : ""} · свободно ${
-            free.slabsFree === null ? "—" : `${free.slabsFree} плит`
+          label: `${b.stoneType.name}${gabarit !== "—" ? ` · ${gabarit}` : ""} · ${
+            free.slabsFree === null ? t.freeUnknown : t.freeSlabs(free.slabsFree)
           }`,
         },
       ];
@@ -224,49 +242,50 @@ export default async function ShourumPage({
       <header className="mb-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-display font-semibold text-ink">Шоу-рум</h1>
-            <p className="mt-1 text-sm text-ink-2">
-              Камень на витрине — не обычное наличие. Статус меняется при отправке;
-              склад подтверждает физический перенос в «Отгрузках».
-            </p>
+            <h1 className="text-display font-semibold text-ink">{t.title}</h1>
           </div>
           {/* ТЗ №20 J (§11.3) — 3D-режим для планшета в зале (без входа). */}
           <Link href="/showroom-3d" target="_blank" className={buttonClass("secondary", "sm")}>
-            3D-режим для планшета
+            {t.mode3d}
           </Link>
         </div>
       </header>
 
       {ok === "sent" && (
-        <Alert variant="success" title="Готово" className="mb-3">
-          Камень в статусе «шоу-рум». Задача на перенос — в «Отгрузки».
+        <Alert variant="success" title={t.done} className="mb-3">
+          {t.okSent}
         </Alert>
       )}
       {ok === "returned" && (
-        <Alert variant="success" title="Готово" className="mb-3">
-          Камень возвращён на склад (AVAILABLE).
+        <Alert variant="success" title={t.done} className="mb-3">
+          {t.okReturned}
         </Alert>
       )}
       {ok === "sold" && (
-        <Alert variant="success" title="Готово" className="mb-3">
-          Продажа из шоу-рума оформлена.
+        <Alert variant="success" title={t.done} className="mb-3">
+          {t.okSold}
         </Alert>
       )}
       {ok === "sampled" && (
-        <Alert variant="success" title="Готово" className="mb-3">
-          Выдан как образец — см. «Образцы».
+        <Alert variant="success" title={t.done} className="mb-3">
+          {t.okSampled}
+        </Alert>
+      )}
+      {sellPick.state === "missing" && (
+        <Alert variant="warning" title={t.sellNotOpened} className="mb-3">
+          {caps.canSell ? t.sellGone : t.sellRole}
         </Alert>
       )}
       {err && (
-        <Alert variant="danger" title="Не удалось" className="mb-3">
-          {err}
+        <Alert variant="danger" title={t.failed} className="mb-3">
+          {shourumMessage(err, locale)}
         </Alert>
       )}
 
       {caps.canSendToShowroom && (
         <Card className="mb-6">
           <h2 className="mb-2 text-base font-semibold text-ink">
-            Отправить в шоу-рум
+            {t.sendTitle}
           </h2>
           {/* ТЗ №16 §4 — «Из партии»: основной путь. На складе поимённых плит
               почти нет (ADR-004), поэтому раньше в списке была одна плита и
@@ -283,7 +302,7 @@ export default async function ShourumPage({
             batchForm={
             <form action={sendToShowroomAction} className="flex flex-col gap-3">
               <input type="hidden" name="source" value="BATCH" />
-              <Field id="batchId" label="Из партии">
+              <Field id="batchId" label={t.srcBatch}>
                 <select
                   name="batchId"
                   required
@@ -291,7 +310,7 @@ export default async function ShourumPage({
                   defaultValue={preBatch}
                 >
                   <option value="" disabled>
-                    Выберите партию…
+                    {t.pickBatch}
                   </option>
                   {batches.map((b) => (
                     <option key={b.id} value={b.id}>
@@ -303,7 +322,7 @@ export default async function ShourumPage({
               <Field
                 id="qty"
                 name="qty"
-                label="Сколько плит"
+                label={t.qtyLabel}
                 inputMode="numeric"
                 placeholder="1"
                 defaultValue="1"
@@ -312,28 +331,27 @@ export default async function ShourumPage({
               <Field
                 id="standNoteBatch"
                 name="standNote"
-                label="Стенд / комментарий"
-                placeholder="Витрина у входа"
+                label={t.standLabel}
+                placeholder={t.standPh}
                 className={inputClass}
               />
               {batches.length === 0 && (
                 <p className="text-xs text-ink-2">
-                  Партий со свободными плитами нет.
+                  {t.noBatches}
                 </p>
               )}
-              <Button
-                type="submit"
+              <SubmitButton
                 className="w-full sm:w-auto sm:self-start"
                 disabled={batches.length === 0}
               >
-                Выделить и отправить
-              </Button>
+                {t.allocateSend}
+              </SubmitButton>
             </form>
             }
             slabForm={
             <form action={sendToShowroomAction} className="flex flex-col gap-3">
               <input type="hidden" name="source" value="UNIT" />
-              <Field id="unitPickSlab" label="Готовая плита">
+              <Field id="unitPickSlab" label={t.srcSlab}>
                 <select
                   name="unitPick"
                   required
@@ -341,12 +359,11 @@ export default async function ShourumPage({
                   defaultValue={preUnit.startsWith("SLAB:") ? preUnit : ""}
                 >
                   <option value="" disabled>
-                    Выберите…
+                    {t.pick}
                   </option>
                   {availSlabs.map((s) => (
                     <option key={s.id} value={`SLAB:${s.id}`}>
-                      [Плита] {s.stoneType.name} — {s.label} (Бл. {s.block}/
-                      {s.landmark})
+                      {s.stoneType.name} — {s.label} · {loc(s.block, s.landmark)}
                     </option>
                   ))}
                 </select>
@@ -354,27 +371,26 @@ export default async function ShourumPage({
               <Field
                 id="standNoteSlab"
                 name="standNote"
-                label="Стенд / комментарий"
-                placeholder="Витрина у входа"
+                label={t.standLabel}
+                placeholder={t.standPh}
                 className={inputClass}
               />
               {availSlabs.length === 0 && (
-                <p className="text-xs text-ink-2">Готовых плит на складе нет.</p>
+                <p className="text-xs text-ink-2">{t.noSlabs}</p>
               )}
-              <Button
-                type="submit"
+              <SubmitButton
                 variant="secondary"
                 className="w-full sm:w-auto sm:self-start"
                 disabled={availSlabs.length === 0}
               >
-                Отправить в шоу-рум
-              </Button>
+                {t.sendTitle}
+              </SubmitButton>
             </form>
             }
             pieceForm={
             <form action={sendToShowroomAction} className="flex flex-col gap-3">
               <input type="hidden" name="source" value="UNIT" />
-              <Field id="unitPickPiece" label="Бой / остаток">
+              <Field id="unitPickPiece" label={t.pieceLabel}>
                 <select
                   name="unitPick"
                   required
@@ -382,12 +398,12 @@ export default async function ShourumPage({
                   defaultValue={preUnit.startsWith("PIECE:") ? preUnit : ""}
                 >
                   <option value="" disabled>
-                    Выберите…
+                    {t.pick}
                   </option>
                   {availPieces.map((p) => (
                     <option key={p.id} value={`PIECE:${p.id}`}>
-                      [{p.kind === "BROKEN" ? "бой" : "ост."}]{" "}
-                      {p.stoneType.name} (Бл. {p.block}/{p.landmark})
+                      {p.stoneType.name} — {p.kind === "BROKEN" ? t.broken : t.remainder} ·{" "}
+                      {loc(p.block, p.landmark)}
                     </option>
                   ))}
                 </select>
@@ -395,28 +411,27 @@ export default async function ShourumPage({
               <Field
                 id="standNotePiece"
                 name="standNote"
-                label="Стенд / комментарий"
-                placeholder="Витрина у входа"
+                label={t.standLabel}
+                placeholder={t.standPh}
                 className={inputClass}
               />
               {availPieces.length === 0 && (
-                <p className="text-xs text-ink-2">Боя и остатков на складе нет.</p>
+                <p className="text-xs text-ink-2">{t.noPieces}</p>
               )}
-              <Button
-                type="submit"
+              <SubmitButton
                 variant="secondary"
                 className="w-full sm:w-auto sm:self-start"
                 disabled={availPieces.length === 0}
               >
-                Отправить в шоу-рум
-              </Button>
+                {t.sendTitle}
+              </SubmitButton>
             </form>
             }
           />
           {/* Explicit per-unit send forms — reliable without client JS. */}
           <div className="mt-4 border-t border-line pt-3">
             <p className="mb-2 text-xs font-medium text-ink-2">
-              Быстрая отправка (плиты, до 20)
+              {t.quickSend}
             </p>
             <ul className="flex flex-col gap-2">
               {availSlabs.slice(0, 20).map((s) => (
@@ -435,12 +450,12 @@ export default async function ShourumPage({
                     <input type="hidden" name="unitId" value={s.id} />
                     <input
                       name="standNote"
-                      placeholder="Стенд"
+                      placeholder={t.standShort}
                       className={inputClass + " min-w-[8rem]"}
                     />
-                    <Button type="submit" size="sm">
-                      В шоу-рум
-                    </Button>
+                    <SubmitButton size="sm">
+                      {t.toShowroom}
+                    </SubmitButton>
                   </form>
                 </li>
               ))}
@@ -451,7 +466,7 @@ export default async function ShourumPage({
 
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-semibold text-ink">
-          Сейчас в шоу-руме
+          {t.nowTitle}
           {items.length > 0 && (
             <span className="ml-2 text-sm font-normal text-ink-2">
               {items.length}
@@ -459,20 +474,21 @@ export default async function ShourumPage({
             </span>
           )}
         </h2>
-        {/* ТЗ №20 G (§8.3) — пакетная печать этикеток для витрины. */}
+        {/* ТЗ №20 G (§8.3) — пакетная печать этикеток для витрины. W1-C:
+            лист A4 по 12 шт.; на странице печати — табличка и 60×40. */}
         {caps.canPrintQr && allShowroomCodes.length > 0 && (
           <Link
             href={qrPrintHref(allShowroomCodes, "a4")}
             target="_blank"
             className={buttonClass("secondary", "sm")}
           >
-            QR для всех на витрине
+            {t.printAllQr}
           </Link>
         )}
       </div>
 
       {items.length === 0 ? (
-        <EmptyState title="Пусто — отправьте камень на витрину." />
+        <EmptyState title={t.empty} />
       ) : (
         <ul className="flex flex-col gap-3">
           {items.map((it) => (
@@ -491,7 +507,7 @@ export default async function ShourumPage({
                     />
                   ) : (
                     <div className="flex h-[72px] w-[72px] shrink-0 items-center justify-center rounded-field bg-stone-100 px-1 text-center font-mono text-xs text-ink-2">
-                      {codeOf(it) ?? "нет фото"}
+                      {codeOf(it) ?? t.noPhoto}
                     </div>
                   )}
                   <div className="min-w-0">
@@ -501,10 +517,10 @@ export default async function ShourumPage({
                         {codeOf(it)}
                       </p>
                     )}
-                    <Badge variant="info" className="mt-1">в шоу-руме</Badge>
+                    <Badge variant="info" className="mt-1">{t.inShowroom}</Badge>
                     {it.standNote && (
                       <p className="mt-1 text-sm text-ink">
-                        Стенд: {it.standNote}
+                        {t.stand(it.standNote)}
                       </p>
                     )}
                     <p className="font-mono text-sm text-ink">{it.location}</p>
@@ -515,11 +531,11 @@ export default async function ShourumPage({
                   </div>
                   {caps.canPrintQr && codeOf(it) && (
                     <Link
-                      href={qrPrintHref([codeOf(it)!])}
+                      href={qrPrintHref([codeOf(it)!], "stand")}
                       target="_blank"
                       className={buttonClass("secondary", "sm")}
                     >
-                      QR
+                      {t.qrPlate}
                     </Link>
                   )}
                 </div>
@@ -532,9 +548,9 @@ export default async function ShourumPage({
                       value={it.targetType}
                     />
                     <input type="hidden" name="unitId" value={it.unitId} />
-                    <Button type="submit" variant="secondary" size="sm">
-                      Вернуть на склад
-                    </Button>
+                    <SubmitButton variant="secondary" size="sm">
+                      {t.returnToStock}
+                    </SubmitButton>
                   </form>
 
                   {caps.canSell && (
@@ -549,6 +565,9 @@ export default async function ShourumPage({
                           unitId={it.unitId}
                           stoneLabel={it.stoneLabel}
                           photoId={it.photoId ?? null}
+                          code={codeOf(it)}
+                          standNote={it.standNote}
+                          defaultOpen={it.placementId === sellOpenId}
                         />
                       </div>
 
@@ -563,10 +582,10 @@ export default async function ShourumPage({
                         />
                         <input type="hidden" name="unitId" value={it.unitId} />
                         <p className="text-sm font-semibold text-ink">
-                          Выдать как образец
+                          {t.sampleTitle}
                         </p>
                         <label className="text-xs text-ink-2">
-                          Клиент
+                          {c.client}
                           <select
                             name="clientId"
                             required
@@ -574,17 +593,17 @@ export default async function ShourumPage({
                             defaultValue=""
                           >
                             <option value="" disabled>
-                              Выберите…
+                              {t.pick}
                             </option>
-                            {clients.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                {c.name}
+                            {clients.map((cl) => (
+                              <option key={cl.id} value={cl.id}>
+                                {cl.name}
                               </option>
                             ))}
                           </select>
                         </label>
                         <label className="text-xs text-ink-2">
-                          Вернуть до
+                          {t.returnUntil}
                           <input
                             type="date"
                             name="returnDueDate"
@@ -592,9 +611,9 @@ export default async function ShourumPage({
                             className={inputClass + " mt-0.5"}
                           />
                         </label>
-                        <Button type="submit" size="sm" variant="ghost">
-                          Выдать образец
-                        </Button>
+                        <SubmitButton size="sm" variant="ghost">
+                          {t.issueSample}
+                        </SubmitButton>
                       </form>
                     </>
                   )}
@@ -605,15 +624,6 @@ export default async function ShourumPage({
         </ul>
       )}
 
-      <p className="mt-6 text-sm text-ink-2">
-        <Link href="/otgruzki" className="text-honey-ink hover:underline">
-          Отгрузки
-        </Link>
-        {" · "}
-        <Link href="/poisk" className="text-honey-ink hover:underline">
-          Поиск
-        </Link>
-      </p>
     </main>
   );
 }

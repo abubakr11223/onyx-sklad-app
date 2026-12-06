@@ -3,7 +3,8 @@
 // менеджерам» (только владелец). UZS/USD никогда не смешиваются.
 
 import { loadTopAiQueries, type TopAiQueryRow } from "@/lib/ai-search";
-import { loadPartnerSummary, PARTNER_TYPE_RU, type PartnerSummaryRow } from "@/lib/partners";
+import { loadPartnerSummary, type PartnerSummaryRow } from "@/lib/partners";
+import { partnerTypeLabel } from "@/lib/partner-labels";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import Link from "next/link";
@@ -11,10 +12,8 @@ import { getCapabilities, currentActorId } from "@/lib/session";
 import { loadOwnerSummary } from "@/lib/owner-summary";
 import { formatCurrencySummaryLine, formatDebtMoney } from "@/lib/debts-ui";
 import { formatVolumeLine } from "@/lib/clients-directory";
-import { CLIENT_TYPE_LABELS } from "@/lib/clients";
 import { db } from "@/lib/db";
 import { loadTopScans, type TopScanRow } from "@/lib/stone-scans";
-import { STONE_CODE_KIND_RU } from "@/lib/stone-code";
 import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
@@ -32,15 +31,40 @@ import {
   type ManagerSalesRow,
   type PerCurrency,
   type RatingPeriod,
+  type RatingPeriodKey,
   type RatingSort,
 } from "@/lib/svodka-ratings";
 import type { MoneyCurrency } from "@/lib/clients";
+import type { Locale } from "@/lib/i18n/locale";
+import { getLocale } from "@/lib/i18n/server";
+import RatingControls from "./RatingControls";
+import { RATING_SORT_OPTIONS, ratingSortOption, ratingSortParams } from "./rating-sort";
+import svodka from "@/i18n/svodka";
+import common from "@/i18n/common";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "Сводка — Onyx",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: svodka[await getLocale()].metaTitle };
+}
+
+type SvodkaT = (typeof svodka)["ru"];
+
+/** «N плит · X м²» на языке интерфейса (ru — formatVolumeLine как раньше). */
+function volumeLine(
+  v: { qtySlabs: number; qtyAreaM2: string },
+  locale: Locale,
+): string | null {
+  if (locale === "ru") return formatVolumeLine(v);
+  const t = svodka[locale];
+  const parts: string[] = [];
+  if (v.qtySlabs > 0) parts.push(t.slabsCount(v.qtySlabs));
+  const areaNum = Number((v.qtyAreaM2 ?? "").trim().replace(",", "."));
+  if (Number.isFinite(areaNum) && areaNum > 0) {
+    parts.push(t.area(areaNum.toFixed(3).replace(/\.?0+$/, "").replace(".", ",")));
+  }
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
 
 type SP = Record<string, string | string[] | undefined>;
 function first(v: string | string[] | undefined): string {
@@ -49,8 +73,10 @@ function first(v: string | string[] | undefined): string {
 
 function MoneyLines({
   rows,
+  locale,
 }: {
   rows: ReadonlyArray<{ currency: "UZS" | "USD"; amount: string; count: number }>;
+  locale: Locale;
 }) {
   if (rows.length === 0) return <span className="text-ink-2">—</span>;
   return (
@@ -58,7 +84,7 @@ function MoneyLines({
       {rows.map((r, i) => (
         <span key={r.currency}>
           {i > 0 && " · "}
-          {formatDebtMoney(r.amount, r.currency)}
+          {formatDebtMoney(r.amount, r.currency, locale)}
         </span>
       ))}
     </span>
@@ -75,9 +101,11 @@ function MoneyLines({
 function SegmentShareBar({
   b2b,
   b2c,
+  t,
 }: {
   b2b: ReadonlyArray<{ currency: "UZS" | "USD"; amount: string }>;
   b2c: ReadonlyArray<{ currency: "UZS" | "USD"; amount: string }>;
+  t: SvodkaT;
 }) {
   const num = (rows: typeof b2b, cur: "UZS" | "USD") => {
     const r = rows.find((x) => x.currency === cur);
@@ -101,7 +129,7 @@ function SegmentShareBar({
                 <span>
                   B2B <span className="tnum text-ink">{pa}%</span>
                 </span>
-                <span>{l.cur === "UZS" ? "сум" : "$"}</span>
+                <span>{l.cur === "UZS" ? t.som : "$"}</span>
                 <span>
                   B2C <span className="tnum text-ink">{pc}%</span>
                 </span>
@@ -120,8 +148,10 @@ function SegmentShareBar({
 
 function KpiMoney({
   rows,
+  locale,
 }: {
   rows: ReadonlyArray<{ currency: "UZS" | "USD"; amount: string; count: number }>;
+  locale: Locale;
 }) {
   if (rows.length === 0) {
     return <p className="mt-1 text-[28px] font-medium leading-9 text-ink-2">—</p>;
@@ -131,11 +161,11 @@ function KpiMoney({
       {rows.map((r, i) =>
         i === 0 ? (
           <p key={r.currency} className="tnum text-[28px] font-medium leading-9 text-ink">
-            {formatDebtMoney(r.amount, r.currency)}
+            {formatDebtMoney(r.amount, r.currency, locale)}
           </p>
         ) : (
           <p key={r.currency} className="tnum text-sm text-ink">
-            {formatDebtMoney(r.amount, r.currency)}
+            {formatDebtMoney(r.amount, r.currency, locale)}
           </p>
         ),
       )}
@@ -146,11 +176,25 @@ function KpiMoney({
 const RATING_PAGE = 50;
 
 /** Одна валюта — одна ячейка; ноль показываем прочерком. */
-function MoneyCell({ amount, currency }: { amount: string; currency: MoneyCurrency }) {
+function MoneyCell({
+  amount,
+  currency,
+  locale,
+  negativeNote,
+}: {
+  amount: string;
+  currency: MoneyCurrency;
+  locale: Locale;
+  /** Q1 — подпись под отрицательной суммой («Собрано» с возвратами). */
+  negativeNote?: string;
+}) {
   const zero = Number(amount) === 0;
   return (
     <td className="tnum whitespace-nowrap py-2 pl-3 text-right">
-      {zero ? <span className="text-ink-2">—</span> : formatDebtMoney(amount, currency)}
+      {zero ? <span className="text-ink-2">—</span> : formatDebtMoney(amount, currency, locale)}
+      {negativeNote && Number(amount) < 0 && (
+        <span className="block text-xs text-ink-2">{negativeNote}</span>
+      )}
     </td>
   );
 }
@@ -169,7 +213,7 @@ function AreaCell({ areaM2 }: { areaM2: string }) {
 }
 
 /** Долг — текущий, по валютам раздельно (строка на валюту). */
-function DebtCell({ debt }: { debt: PerCurrency }) {
+function DebtCell({ debt, locale }: { debt: PerCurrency; locale: Locale }) {
   const parts = (["UZS", "USD"] as const).filter((c) => Number(debt[c]) > 0);
   return (
     <td className="tnum whitespace-nowrap py-2 pl-3 text-right">
@@ -178,7 +222,7 @@ function DebtCell({ debt }: { debt: PerCurrency }) {
       ) : (
         parts.map((c) => (
           <span key={c} className="block font-semibold text-carnelian">
-            {formatDebtMoney(debt[c], c)}
+            {formatDebtMoney(debt[c], c, locale)}
           </span>
         ))
       )}
@@ -187,8 +231,24 @@ function DebtCell({ debt }: { debt: PerCurrency }) {
 }
 
 /** Деньги одной валюты для карточки телефона; ноль — прочерк. */
-function moneyText(amount: string, currency: MoneyCurrency): string {
-  return Number(amount) === 0 ? "—" : formatDebtMoney(amount, currency);
+function moneyText(amount: string, currency: MoneyCurrency, locale: Locale): string {
+  return Number(amount) === 0 ? "—" : formatDebtMoney(amount, currency, locale);
+}
+
+/**
+ * Q1 — «Собрано» = оплаты периода минус возвраты денег периода. Возврат по
+ * продаже, оплаченной раньше, делает сумму отрицательной — тогда под ней
+ * короткая подпись, почему.
+ */
+function collectedText(amount: string, currency: MoneyCurrency, locale: Locale): ReactNode {
+  const text = moneyText(amount, currency, locale);
+  if (!(Number(amount) < 0)) return text;
+  return (
+    <>
+      {text}
+      <span className="block text-xs text-ink-2">{svodka[locale].collectedNegative}</span>
+    </>
+  );
 }
 
 function areaText(areaM2: string): string {
@@ -196,12 +256,12 @@ function areaText(areaM2: string): string {
   return n > 0 ? n.toFixed(3).replace(/\.?0+$/, "").replace(".", ",") : "—";
 }
 
-function debtText(debt: PerCurrency): ReactNode {
+function debtText(debt: PerCurrency, locale: Locale): ReactNode {
   const parts = (["UZS", "USD"] as const).filter((c) => Number(debt[c]) > 0);
   if (parts.length === 0) return "—";
   return (
     <span className="font-semibold text-carnelian">
-      {parts.map((c) => formatDebtMoney(debt[c], c)).join(" · ")}
+      {parts.map((c) => formatDebtMoney(debt[c], c, locale)).join(" · ")}
     </span>
   );
 }
@@ -245,55 +305,12 @@ function ruDate(iso: string): string {
   return m ? `${m[3]}.${m[2]}.${m[1]}` : iso;
 }
 
-function periodCaption(p: RatingPeriod): string {
-  if (!p.fromISO || !p.toISO) return "за всё время";
+function periodCaption(p: RatingPeriod, t: SvodkaT): string {
+  if (!p.fromISO || !p.toISO) return t.periodAll;
   return `${ruDate(p.fromISO)} — ${ruDate(p.toISO)}`;
 }
 
-/** Переключатель периода/сортировки — дорожка stone-100, выбранный сегмент
- *  marble с рамкой line (ТЗ №20 §7.2), а не ряд чёрных кнопок. */
-const SWITCH_TRACK = "flex w-fit max-w-full flex-wrap gap-1 rounded-field bg-stone-100 p-1";
-
 type HrefWith = (over: Record<string, string | null>) => string;
-
-function Chip({ href, active, children }: { href: string; active: boolean; children: ReactNode }) {
-  return (
-    <Link
-      href={href}
-      aria-current={active ? "page" : undefined}
-      className={[
-        "flex min-h-10 items-center rounded-[0.3125rem] border px-3 text-sm font-medium transition-colors duration-150 md:min-h-8",
-        active
-          ? "border-line bg-marble text-ink"
-          : "border-transparent text-ink-2 hover:text-ink",
-      ].join(" ")}
-    >
-      {children}
-    </Link>
-  );
-}
-
-function PeriodSwitch({ period, hrefWith }: { period: RatingPeriod; hrefWith: HrefWith }) {
-  return (
-    <div className={SWITCH_TRACK} role="group" aria-label="Период">
-      {RATING_PERIODS.map((p) => (
-        <Chip
-          key={p.key}
-          href={hrefWith({ p: p.key === "month" ? null : p.key, all: null })}
-          active={period.key === p.key}
-        >
-          {p.label}
-        </Chip>
-      ))}
-    </div>
-  );
-}
-
-const SORT_LABELS: Record<RatingSort, string> = {
-  amount: "По сумме",
-  area: "По м²",
-  count: "По числу продаж",
-};
 
 function RatingSection({
   rows,
@@ -303,6 +320,7 @@ function RatingSection({
   showAll,
   scopeOwn,
   hrefWith,
+  locale,
 }: {
   rows: ClientRatingRow[];
   period: RatingPeriod;
@@ -311,45 +329,46 @@ function RatingSection({
   showAll: boolean;
   scopeOwn: boolean;
   hrefWith: HrefWith;
+  locale: Locale;
 }) {
+  const t = svodka[locale];
+  const c = common[locale];
   const visible = showAll ? rows : rows.slice(0, RATING_PAGE);
   return (
     <section id="reyting" className="mb-6 scroll-mt-4">
       <h2 className="mb-2 text-base font-semibold text-ink">
-        Рейтинг клиентов{" "}
+        {t.ratingTitle}{" "}
         <Link href="/klienty" className="text-sm font-normal text-honey-ink underline">
-          справочник →
+          {t.directory}
         </Link>
       </h2>
       <Card className="mb-3 flex flex-col gap-3">
-        <PeriodSwitch period={period} hrefWith={hrefWith} />
-        <div className={SWITCH_TRACK} role="group" aria-label="Сортировка">
-          {(Object.keys(SORT_LABELS) as RatingSort[]).map((k) => (
-            <Chip key={k} href={hrefWith({ sort: k === "amount" ? null : k })} active={sort === k}>
-              {SORT_LABELS[k]}
-            </Chip>
-          ))}
-        </div>
-        {sort === "amount" && (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm text-ink-2">Сортировать по сумме в:</span>
-            <div className={SWITCH_TRACK} role="group" aria-label="Валюта">
-            <Chip href={hrefWith({ cur: null })} active={currency === "UZS"}>
-              сум
-            </Chip>
-            <Chip href={hrefWith({ cur: "USD" })} active={currency === "USD"}>
-              $
-            </Chip>
-            </div>
-          </div>
-        )}
+        {/* U2-C — период (сегмент) + сортировка (список) вместо 11 чипов. */}
+        <RatingControls
+          period={period.key}
+          sortValue={ratingSortOption(sort, currency)}
+          periodHrefs={
+            Object.fromEntries(
+              RATING_PERIODS.map((p) => [
+                p.key,
+                hrefWith({ p: p.key === "month" ? null : p.key, all: null }),
+              ]),
+            ) as Record<RatingPeriodKey, string>
+          }
+          sortHrefs={
+            Object.fromEntries(
+              RATING_SORT_OPTIONS.map((o) => [o, hrefWith(ratingSortParams(o))]),
+            ) as Record<(typeof RATING_SORT_OPTIONS)[number], string>
+          }
+        />
         <p className="text-xs text-ink-2">
-          Период: {periodCaption(period)}.{scopeOwn ? " Только ваши клиенты." : ""} Возвраты
-          не входят; сум и $ не складываются. Долг — текущий остаток.
+          {t.period(periodCaption(period, t))}
+          {scopeOwn ? t.ownOnly : ""}
+          {t.ratingNote}
         </p>
       </Card>
       {rows.length === 0 ? (
-        <p className="text-sm text-ink-2">Нет продаж клиентам за период.</p>
+        <p className="text-sm text-ink-2">{t.ratingEmpty}</p>
       ) : (
         <>
           <PhoneCards>
@@ -364,13 +383,13 @@ function RatingSection({
                     </Link>
                   </>
                 }
-                meta={r.type ? CLIENT_TYPE_LABELS[r.type] : undefined}
+                meta={r.type ? t.clientType[r.type] : undefined}
                 rows={[
-                  ["Сумма, сум", moneyText(r.sold.UZS, "UZS")],
-                  ["Сумма, $", moneyText(r.sold.USD, "USD")],
-                  ["м²", areaText(r.areaM2)],
-                  ["Продаж", r.saleCount],
-                  ["Долг", debtText(r.debt)],
+                  [t.colSumUzs, moneyText(r.sold.UZS, "UZS", locale)],
+                  [t.colSumUsd, moneyText(r.sold.USD, "USD", locale)],
+                  [t.colM2, areaText(r.areaM2)],
+                  [t.colSales, r.saleCount],
+                  [t.colDebt, debtText(r.debt, locale)],
                 ]}
               />
             ))}
@@ -380,13 +399,13 @@ function RatingSection({
               <thead>
                 <tr>
                   <th className="py-2 pl-3 text-right font-medium">#</th>
-                  <th className="py-2 pl-3 font-medium">Клиент</th>
-                  <th className="py-2 pl-3 font-medium">Тип</th>
-                  <th className="py-2 pl-3 text-right font-medium">Сумма, сум</th>
-                  <th className="py-2 pl-3 text-right font-medium">Сумма, $</th>
-                  <th className="py-2 pl-3 text-right font-medium">м²</th>
-                  <th className="py-2 pl-3 text-right font-medium">Продаж</th>
-                  <th className="py-2 px-3 text-right font-medium">Долг</th>
+                  <th className="py-2 pl-3 font-medium">{c.client}</th>
+                  <th className="py-2 pl-3 font-medium">{t.colType}</th>
+                  <th className="py-2 pl-3 text-right font-medium">{t.colSumUzs}</th>
+                  <th className="py-2 pl-3 text-right font-medium">{t.colSumUsd}</th>
+                  <th className="py-2 pl-3 text-right font-medium">{t.colM2}</th>
+                  <th className="py-2 pl-3 text-right font-medium">{t.colSales}</th>
+                  <th className="py-2 px-3 text-right font-medium">{t.colDebt}</th>
                 </tr>
               </thead>
               <tbody>
@@ -403,28 +422,28 @@ function RatingSection({
                     </td>
                     <td className="py-2 pl-3">
                       {r.type ? (
-                        <Badge variant="neutral">{CLIENT_TYPE_LABELS[r.type]}</Badge>
+                        <Badge variant="neutral">{t.clientType[r.type]}</Badge>
                       ) : (
                         "—"
                       )}
                     </td>
-                    <MoneyCell amount={r.sold.UZS} currency="UZS" />
-                    <MoneyCell amount={r.sold.USD} currency="USD" />
+                    <MoneyCell amount={r.sold.UZS} currency="UZS" locale={locale} />
+                    <MoneyCell amount={r.sold.USD} currency="USD" locale={locale} />
                     <AreaCell areaM2={r.areaM2} />
                     <td className="tnum py-2 pl-3 text-right">{r.saleCount}</td>
-                    <DebtCell debt={r.debt} />
+                    <DebtCell debt={r.debt} locale={locale} />
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
           <p className="mt-2 text-sm text-ink-2">
-            Клиентов: {rows.length}
+            {t.clientsCount(rows.length)}
             {!showAll && rows.length > RATING_PAGE && (
               <>
                 {" · "}
                 <Link href={hrefWith({ all: "1" })} className="text-honey-ink underline">
-                  показать всех
+                  {t.showAll}
                 </Link>
               </>
             )}
@@ -435,17 +454,25 @@ function RatingSection({
   );
 }
 
-function ManagersSection({ rows, period }: { rows: ManagerSalesRow[]; period: RatingPeriod }) {
+function ManagersSection({
+  rows,
+  period,
+  locale,
+}: {
+  rows: ManagerSalesRow[];
+  period: RatingPeriod;
+  locale: Locale;
+}) {
+  const t = svodka[locale];
+  const c = common[locale];
   return (
     <section className="mb-6">
-      <h2 className="mb-1 text-base font-semibold text-ink">Продажи по менеджерам</h2>
+      <h2 className="mb-1 text-base font-semibold text-ink">{t.managersTitle}</h2>
       <p className="mb-2 text-xs text-ink-2">
-        Период: {periodCaption(period)} (переключатель — в рейтинге выше). «Сумма» — продажи
-        периода без возвратов; «Собрано» — платежи за период минус возвраты денег, по продажам
-        менеджера; продажа в долг попадает в «собрано» по мере оплаты.
+        {t.period(periodCaption(period, t))} {t.managersNote}
       </p>
       {rows.length === 0 ? (
-        <p className="text-sm text-ink-2">Нет продаж и платежей за период.</p>
+        <p className="text-sm text-ink-2">{t.managersEmpty}</p>
       ) : (
         <>
         <PhoneCards>
@@ -453,15 +480,15 @@ function ManagersSection({ rows, period }: { rows: ManagerSalesRow[]; period: Ra
             <PhoneCard
               key={r.managerId}
               title={r.name}
-              meta={r.isActive ? undefined : "неактивен"}
+              meta={r.isActive ? undefined : t.inactive}
               rows={[
-                ["Продаж", r.saleCount],
-                ["Сумма, сум", moneyText(r.sold.UZS, "UZS")],
-                ["Сумма, $", moneyText(r.sold.USD, "USD")],
-                ["Собрано, сум", moneyText(r.collected.UZS, "UZS")],
-                ["Собрано, $", moneyText(r.collected.USD, "USD")],
-                ["м²", areaText(r.areaM2)],
-                ["Долг клиентов", debtText(r.debt)],
+                [t.colSales, r.saleCount],
+                [t.colSumUzs, moneyText(r.sold.UZS, "UZS", locale)],
+                [t.colSumUsd, moneyText(r.sold.USD, "USD", locale)],
+                [t.colCollectedUzs, collectedText(r.collected.UZS, "UZS", locale)],
+                [t.colCollectedUsd, collectedText(r.collected.USD, "USD", locale)],
+                [t.colM2, areaText(r.areaM2)],
+                [t.colClientDebt, debtText(r.debt, locale)],
               ]}
             />
           ))}
@@ -470,14 +497,14 @@ function ManagersSection({ rows, period }: { rows: ManagerSalesRow[]; period: Ra
           <table className="onyx-table">
             <thead>
               <tr>
-                <th className="py-2 pl-3 font-medium">Менеджер</th>
-                <th className="py-2 pl-3 text-right font-medium">Продаж</th>
-                <th className="py-2 pl-3 text-right font-medium">Сумма, сум</th>
-                <th className="py-2 pl-3 text-right font-medium">Сумма, $</th>
-                <th className="py-2 pl-3 text-right font-medium">Собрано, сум</th>
-                <th className="py-2 pl-3 text-right font-medium">Собрано, $</th>
-                <th className="py-2 pl-3 text-right font-medium">м²</th>
-                <th className="py-2 px-3 text-right font-medium">Долг клиентов</th>
+                <th className="py-2 pl-3 font-medium">{c.manager}</th>
+                <th className="py-2 pl-3 text-right font-medium">{t.colSales}</th>
+                <th className="py-2 pl-3 text-right font-medium">{t.colSumUzs}</th>
+                <th className="py-2 pl-3 text-right font-medium">{t.colSumUsd}</th>
+                <th className="py-2 pl-3 text-right font-medium">{t.colCollectedUzs}</th>
+                <th className="py-2 pl-3 text-right font-medium">{t.colCollectedUsd}</th>
+                <th className="py-2 pl-3 text-right font-medium">{t.colM2}</th>
+                <th className="py-2 px-3 text-right font-medium">{t.colClientDebt}</th>
               </tr>
             </thead>
             <tbody>
@@ -487,17 +514,27 @@ function ManagersSection({ rows, period }: { rows: ManagerSalesRow[]; period: Ra
                     {r.name}
                     {!r.isActive && (
                       <Badge variant="neutral" className="ml-2">
-                        неактивен
+                        {t.inactive}
                       </Badge>
                     )}
                   </td>
                   <td className="tnum py-2 pl-3 text-right">{r.saleCount}</td>
-                  <MoneyCell amount={r.sold.UZS} currency="UZS" />
-                  <MoneyCell amount={r.sold.USD} currency="USD" />
-                  <MoneyCell amount={r.collected.UZS} currency="UZS" />
-                  <MoneyCell amount={r.collected.USD} currency="USD" />
+                  <MoneyCell amount={r.sold.UZS} currency="UZS" locale={locale} />
+                  <MoneyCell amount={r.sold.USD} currency="USD" locale={locale} />
+                  <MoneyCell
+                    amount={r.collected.UZS}
+                    currency="UZS"
+                    locale={locale}
+                    negativeNote={t.collectedNegative}
+                  />
+                  <MoneyCell
+                    amount={r.collected.USD}
+                    currency="USD"
+                    locale={locale}
+                    negativeNote={t.collectedNegative}
+                  />
                   <AreaCell areaM2={r.areaM2} />
-                  <DebtCell debt={r.debt} />
+                  <DebtCell debt={r.debt} locale={locale} />
                 </tr>
               ))}
             </tbody>
@@ -513,20 +550,21 @@ function ManagersSection({ rows, period }: { rows: ManagerSalesRow[]; period: Ra
 function AiQueriesSection({
   data,
   period,
+  locale,
 }: {
   data: { rows: TopAiQueryRow[]; photoCount: number; total: number };
   period: RatingPeriod;
+  locale: Locale;
 }) {
+  const t = svodka[locale];
   return (
     <section className="mb-6">
-      <h2 className="mb-1 text-base font-semibold text-ink">ИИ-поиск: что ищут</h2>
+      <h2 className="mb-1 text-base font-semibold text-ink">{t.aiTitle}</h2>
       <p className="mb-2 text-xs text-ink-2">
-        Период: {periodCaption(period)} (переключатель — в рейтинге выше). Запросов: {data.total}, из
-        них по фото: {data.photoCount}. «Нет на складе» — в последний раз по запросу не нашлось
-        камня в наличии.
+        {t.period(periodCaption(period, t))} {t.aiNote(data.total, data.photoCount)}
       </p>
       {data.rows.length === 0 ? (
-        <p className="text-sm text-ink-2">За период текстовых ИИ-запросов не было.</p>
+        <p className="text-sm text-ink-2">{t.aiEmpty}</p>
       ) : (
         <>
         <PhoneCards>
@@ -542,10 +580,10 @@ function AiQueriesSection({
                 </Link>
               }
               rows={[
-                ["Раз", r.count],
+                [t.colTimes, r.count],
                 [
-                  "В наличии",
-                  r.lastInStock > 0 ? r.lastInStock : <Badge variant="warning">нет на складе</Badge>,
+                  t.colInStock,
+                  r.lastInStock > 0 ? r.lastInStock : <Badge variant="warning">{t.notInStock}</Badge>,
                 ],
               ]}
             />
@@ -555,9 +593,9 @@ function AiQueriesSection({
           <table className="onyx-table">
             <thead>
               <tr>
-                <th className="py-2 pl-3 font-medium">Запрос</th>
-                <th className="py-2 pl-3 text-right font-medium">Раз</th>
-                <th className="py-2 px-3 text-right font-medium">В наличии</th>
+                <th className="py-2 pl-3 font-medium">{t.colQuery}</th>
+                <th className="py-2 pl-3 text-right font-medium">{t.colTimes}</th>
+                <th className="py-2 px-3 text-right font-medium">{t.colInStock}</th>
               </tr>
             </thead>
             <tbody>
@@ -576,7 +614,7 @@ function AiQueriesSection({
                     {r.lastInStock > 0 ? (
                       <span className="tnum">{r.lastInStock}</span>
                     ) : (
-                      <Badge variant="warning">нет на складе</Badge>
+                      <Badge variant="warning">{t.notInStock}</Badge>
                     )}
                   </td>
                 </tr>
@@ -591,20 +629,34 @@ function AiQueriesSection({
 }
 
 /** ТЗ №20 L (§13.3) — «Партнёры»: заявки, интересы, продажи по заявкам. */
-function PartnersSection({ rows, period }: { rows: PartnerSummaryRow[]; period: RatingPeriod }) {
+function PartnersSection({
+  rows,
+  period,
+  locale,
+}: {
+  rows: PartnerSummaryRow[];
+  period: RatingPeriod;
+  locale: Locale;
+}) {
+  const t = svodka[locale];
+  const meta = (r: PartnerSummaryRow) =>
+    [
+      r.type ? partnerTypeLabel(r.type, locale) : null,
+      r.managerName ? t.managerOf(r.managerName) : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
   return (
     <section className="mb-6">
-      <h2 className="mb-1 text-base font-semibold text-ink">Партнёры</h2>
+      <h2 className="mb-1 text-base font-semibold text-ink">{t.partnersTitle}</h2>
       <p className="mb-2 text-xs text-ink-2">
-        Период: {periodCaption(period)} (переключатель — в рейтинге выше). «Заявки» — заявки на
-        объём; «Интересы» — просмотры карточек и скачанные текстуры; «Продажи» — оформленные из
-        заявок партнёра (сумма без возвратов, сум и $ отдельно).
+        {t.period(periodCaption(period, t))} {t.partnersNote}
       </p>
       {rows.length === 0 ? (
         <p className="text-sm text-ink-2">
-          Партнёров пока нет —{" "}
+          {t.partnersEmpty}{" "}
           <Link href="/partnery" className="text-honey-ink underline">
-            завести
+            {t.partnersAdd}
           </Link>
           .
         </p>
@@ -622,17 +674,13 @@ function PartnersSection({ rows, period }: { rows: PartnerSummaryRow[]; period: 
                   {r.name}
                 </Link>
               }
-              meta={
-                [r.type ? PARTNER_TYPE_RU[r.type] : null, r.managerName ? `менеджер: ${r.managerName}` : null]
-                  .filter(Boolean)
-                  .join(" · ") || undefined
-              }
+              meta={meta(r) || undefined}
               rows={[
-                ["Заявки", r.requests],
-                ["Интересы", r.interests],
-                ["Продажи", r.sales],
-                ["Сумма, сум", moneyText(r.amountUzs.toFixed(2), "UZS")],
-                ["Сумма, $", moneyText(r.amountUsd.toFixed(2), "USD")],
+                [t.colRequests, r.requests],
+                [t.colInterests, r.interests],
+                [t.colPartnerSales, r.sales],
+                [t.colSumUzs, moneyText(r.amountUzs.toFixed(2), "UZS", locale)],
+                [t.colSumUsd, moneyText(r.amountUsd.toFixed(2), "USD", locale)],
               ]}
             />
           ))}
@@ -641,12 +689,12 @@ function PartnersSection({ rows, period }: { rows: PartnerSummaryRow[]; period: 
           <table className="onyx-table">
             <thead>
               <tr>
-                <th className="py-2 pl-3 font-medium">Партнёр</th>
-                <th className="py-2 pl-3 text-right font-medium">Заявки</th>
-                <th className="py-2 pl-3 text-right font-medium">Интересы</th>
-                <th className="py-2 pl-3 text-right font-medium">Продажи</th>
-                <th className="py-2 pl-3 text-right font-medium">Сумма, сум</th>
-                <th className="py-2 px-3 text-right font-medium">Сумма, $</th>
+                <th className="py-2 pl-3 font-medium">{t.colPartner}</th>
+                <th className="py-2 pl-3 text-right font-medium">{t.colRequests}</th>
+                <th className="py-2 pl-3 text-right font-medium">{t.colInterests}</th>
+                <th className="py-2 pl-3 text-right font-medium">{t.colPartnerSales}</th>
+                <th className="py-2 pl-3 text-right font-medium">{t.colSumUzs}</th>
+                <th className="py-2 px-3 text-right font-medium">{t.colSumUsd}</th>
               </tr>
             </thead>
             <tbody>
@@ -659,21 +707,17 @@ function PartnersSection({ rows, period }: { rows: PartnerSummaryRow[]; period: 
                     >
                       {r.name}
                     </Link>
-                    <span className="block text-xs text-ink-2">
-                      {[r.type ? PARTNER_TYPE_RU[r.type] : null, r.managerName ? `менеджер: ${r.managerName}` : null]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </span>
+                    <span className="block text-xs text-ink-2">{meta(r)}</span>
                   </td>
                   <td className="tnum py-2 pl-3 text-right">{r.requests}</td>
                   <td className="tnum py-2 pl-3 text-right">{r.interests}</td>
                   <td className="tnum py-2 pl-3 text-right">{r.sales}</td>
-                  <MoneyCell amount={r.amountUzs.toFixed(2)} currency="UZS" />
+                  <MoneyCell amount={r.amountUzs.toFixed(2)} currency="UZS" locale={locale} />
                   <td className="tnum whitespace-nowrap py-2 px-3 text-right">
                     {r.amountUsd === 0 ? (
                       <span className="text-ink-2">—</span>
                     ) : (
-                      formatDebtMoney(r.amountUsd.toFixed(2), "USD")
+                      formatDebtMoney(r.amountUsd.toFixed(2), "USD", locale)
                     )}
                   </td>
                 </tr>
@@ -688,16 +732,25 @@ function PartnersSection({ rows, period }: { rows: PartnerSummaryRow[]; period: 
 }
 
 /** ТЗ №20 H (§9.3) — «Чаще всего сканируют»: топ-10 кодов за период. */
-function TopScansSection({ rows, period }: { rows: TopScanRow[]; period: RatingPeriod }) {
+function TopScansSection({
+  rows,
+  period,
+  locale,
+}: {
+  rows: TopScanRow[];
+  period: RatingPeriod;
+  locale: Locale;
+}) {
+  const t = svodka[locale];
+  const c = common[locale];
   return (
     <section className="mb-6">
-      <h2 className="mb-1 text-base font-semibold text-ink">Чаще всего сканируют</h2>
+      <h2 className="mb-1 text-base font-semibold text-ink">{t.scansTitle}</h2>
       <p className="mb-2 text-xs text-ink-2">
-        Период: {periodCaption(period)} (переключатель — в рейтинге выше). Открытия
-        карточки по QR клиентами и партнёрами; сотрудники не считаются.
+        {t.period(periodCaption(period, t))} {t.scansNote}
       </p>
       {rows.length === 0 ? (
-        <p className="text-sm text-ink-2">За период карточки по QR не открывали.</p>
+        <p className="text-sm text-ink-2">{t.scansEmpty}</p>
       ) : (
         <>
         <PhoneCards>
@@ -712,15 +765,15 @@ function TopScansSection({ rows, period }: { rows: TopScanRow[]; period: RatingP
                   </Link>
                 </>
               }
-              meta={r.kind && r.kind !== "STONE_TYPE" ? STONE_CODE_KIND_RU[r.kind] : undefined}
+              meta={r.kind && r.kind !== "STONE_TYPE" ? t.codeKind[r.kind] : undefined}
               rows={[
                 [
-                  "Код",
+                  c.code,
                   <Link key="c" href={`/k/${r.code}`} className="font-mono text-honey-ink underline">
                     {r.code}
                   </Link>,
                 ],
-                ["Открытий", <span key="s" className="font-semibold">{r.scans}</span>],
+                [t.colOpens, <span key="s" className="font-semibold">{r.scans}</span>],
               ]}
             />
           ))}
@@ -730,9 +783,9 @@ function TopScansSection({ rows, period }: { rows: TopScanRow[]; period: RatingP
             <thead>
               <tr>
                 <th className="py-2 pl-3 font-medium">#</th>
-                <th className="py-2 pl-3 font-medium">Камень</th>
-                <th className="py-2 pl-3 font-medium">Код</th>
-                <th className="py-2 px-3 text-right font-medium">Открытий</th>
+                <th className="py-2 pl-3 font-medium">{c.stone}</th>
+                <th className="py-2 pl-3 font-medium">{c.code}</th>
+                <th className="py-2 px-3 text-right font-medium">{t.colOpens}</th>
               </tr>
             </thead>
             <tbody>
@@ -747,7 +800,7 @@ function TopScansSection({ rows, period }: { rows: TopScanRow[]; period: RatingP
                       {r.stoneName}
                     </Link>
                     {r.kind && r.kind !== "STONE_TYPE" && (
-                      <span className="ml-2 text-ink-2">{STONE_CODE_KIND_RU[r.kind]}</span>
+                      <span className="ml-2 text-ink-2">{t.codeKind[r.kind]}</span>
                     )}
                   </td>
                   <td className="tnum py-2 pl-3">
@@ -785,6 +838,9 @@ export default async function SvodkaPage({
   }
   const isOwner = caps.canSeeHistory;
 
+  const locale = await getLocale();
+  const t = svodka[locale];
+  const c = common[locale];
   const sp = await searchParams;
   const fromQ = first(sp.from);
   const toQ = first(sp.to);
@@ -811,7 +867,7 @@ export default async function SvodkaPage({
     isOwner ? loadTopScans(db, ratingPeriod) : Promise.resolve([] as TopScanRow[]),
     // ТЗ №20 L (§13.3) — «Партнёры» — только владелец.
     isOwner
-      ? loadPartnerSummary(db, { from: ratingPeriod.from, to: ratingPeriod.toExclusive })
+      ? loadPartnerSummary(db, { from: ratingPeriod.from, to: ratingPeriod.toExclusive }, locale)
       : Promise.resolve([] as PartnerSummaryRow[]),
     // ТЗ №20 K (§12.4, §15) — топ ИИ-запросов — только владелец.
     isOwner
@@ -845,16 +901,14 @@ export default async function SvodkaPage({
     showAll,
     scopeOwn: !caps.canSeeAllClients,
     hrefWith,
+    locale,
   };
 
   if (!isOwner) {
     return (
       <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
         <header className="mb-4">
-          <h1 className="text-display font-semibold text-ink">Сводка</h1>
-          <p className="mt-1 text-sm text-ink-2">
-            Рейтинг ваших клиентов. Возвраты не входят. UZS и USD — отдельно.
-          </p>
+          <h1 className="text-display font-semibold text-ink">{t.title}</h1>
         </header>
         <RatingSection {...ratingProps} />
       </main>
@@ -870,15 +924,12 @@ export default async function SvodkaPage({
   return (
     <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
       <header className="mb-4">
-        <h1 className="text-display font-semibold text-ink">Сводка владельца</h1>
-        <p className="mt-1 text-sm text-ink-2">
-          Топы и B2B/B2C за период. Возвраты не входят. UZS и USD — отдельно.
-        </p>
+        <h1 className="text-display font-semibold text-ink">{t.ownerTitle}</h1>
       </header>
 
       <Card className="mb-4">
         <form className="flex flex-wrap items-end gap-3">
-          <Field id="from" label="С">
+          <Field id="from" label={t.dateFrom}>
             <input
               type="date"
               id="from"
@@ -887,7 +938,7 @@ export default async function SvodkaPage({
               className={inputClass}
             />
           </Field>
-          <Field id="to" label="По">
+          <Field id="to" label={t.dateTo}>
             <input
               type="date"
               id="to"
@@ -902,11 +953,10 @@ export default async function SvodkaPage({
           )}
           {sort !== "amount" && <input type="hidden" name="sort" value={sort} />}
           {currency !== "UZS" && <input type="hidden" name="cur" value={currency} />}
-          <Button type="submit">Показать</Button>
+          <Button type="submit">{c.show}</Button>
         </form>
         <p className="mt-2 text-xs text-ink-2">
-          Период: {ruDate(period.fromISO)} — {ruDate(period.toISO)}. По
-          умолчанию — текущий месяц.
+          {t.period(`${ruDate(period.fromISO)} — ${ruDate(period.toISO)}`)}
         </p>
       </Card>
 
@@ -915,67 +965,67 @@ export default async function SvodkaPage({
           система уже считает. */}
       <section className="mb-6 grid gap-3 sm:grid-cols-3">
         <Card>
-          <h2 className="text-xs font-medium text-ink-2">Выручка периода</h2>
-          <KpiMoney rows={grandTotals} />
-          <p className="mt-1 text-sm text-ink-2">Продаж (без возвратов): {saleCount}</p>
+          <h2 className="text-xs font-medium text-ink-2">{t.revenue}</h2>
+          <KpiMoney rows={grandTotals} locale={locale} />
+          <p className="mt-1 text-sm text-ink-2">{t.salesNoReturns(saleCount)}</p>
         </Card>
           <Card>
             <h3 className="text-xs font-medium text-ink-2">
               B2B{" "}
               <span className="font-normal">
-                (компания или объект)
+                {t.b2bHint}
               </span>
             </h3>
-            <KpiMoney rows={segments.b2b.totals} />
+            <KpiMoney rows={segments.b2b.totals} locale={locale} />
             <p className="mt-1 text-sm text-ink-2">
-              {formatVolumeLine(segments.b2b.volume) ?? "объём: —"} ·{" "}
-              {segments.b2b.volume.saleCount} продаж
+              {volumeLine(segments.b2b.volume, locale) ?? t.volumeNone} ·{" "}
+              {t.salesCount(segments.b2b.volume.saleCount)}
             </p>
           </Card>
           <Card>
             <h3 className="text-xs font-medium text-ink-2">
               B2C{" "}
               <span className="font-normal">
-                (частные без объекта)
+                {t.b2cHint}
               </span>
             </h3>
-            <KpiMoney rows={segments.b2c.totals} />
+            <KpiMoney rows={segments.b2c.totals} locale={locale} />
             <p className="mt-1 text-sm text-ink-2">
-              {formatVolumeLine(segments.b2c.volume) ?? "объём: —"} ·{" "}
-              {segments.b2c.volume.saleCount} продаж
+              {volumeLine(segments.b2c.volume, locale) ?? t.volumeNone} ·{" "}
+              {t.salesCount(segments.b2c.volume.saleCount)}
             </p>
           </Card>
         {segments.unlinked.volume.saleCount > 0 && (
           <p className="text-sm text-ink-2 sm:col-span-3">
-            Без карточки клиента:{" "}
-            <MoneyLines rows={segments.unlinked.totals} /> ·{" "}
-            {segments.unlinked.volume.saleCount} продаж (не в B2B/B2C)
+            {t.unlinked}{" "}
+            <MoneyLines rows={segments.unlinked.totals} locale={locale} /> ·{" "}
+            {t.salesCount(segments.unlinked.volume.saleCount)} {t.notInSegments}
           </p>
         )}
       </section>
 
-      <SegmentShareBar b2b={segments.b2b.totals} b2c={segments.b2c.totals} />
+      <SegmentShareBar b2b={segments.b2b.totals} b2c={segments.b2c.totals} t={t} />
 
       <RatingSection {...ratingProps} />
 
-      <ManagersSection rows={managerRows} period={ratingPeriod} />
+      <ManagersSection rows={managerRows} period={ratingPeriod} locale={locale} />
 
-      <TopScansSection rows={topScans} period={ratingPeriod} />
+      <TopScansSection rows={topScans} period={ratingPeriod} locale={locale} />
 
-      <AiQueriesSection data={aiQueries} period={ratingPeriod} />
+      <AiQueriesSection data={aiQueries} period={ratingPeriod} locale={locale} />
 
-      <PartnersSection rows={partnerRows} period={ratingPeriod} />
+      <PartnersSection rows={partnerRows} period={ratingPeriod} locale={locale} />
 
       <section className="mb-6">
         <h2 className="mb-2 text-base font-semibold text-ink">
-          Топ объектов{" "}
+          {t.sitesTitle}{" "}
           <Link href="/obekty" className="text-sm font-normal text-honey-ink underline">
-            все →
+            {t.sitesAll}
           </Link>
         </h2>
         {topSites.length === 0 ? (
           <p className="text-sm text-ink-2">
-            Нет продаж с привязкой к объекту за период.
+            {t.sitesEmpty}
           </p>
         ) : (
           <>
@@ -991,10 +1041,10 @@ export default async function SvodkaPage({
                     </Link>
                   </>
                 }
-                meta={[s.clientName, formatVolumeLine(s.volume)].filter(Boolean).join(" · ") || undefined}
+                meta={[s.clientName, volumeLine(s.volume, locale)].filter(Boolean).join(" · ") || undefined}
                 rows={[
-                  ["Сумма", <MoneyLines key="m" rows={s.totals} />],
-                  ["Продаж", s.saleCount],
+                  [t.colSum, <MoneyLines key="m" rows={s.totals} locale={locale} />],
+                  [t.colSales, s.saleCount],
                 ]}
               />
             ))}
@@ -1004,10 +1054,10 @@ export default async function SvodkaPage({
               <thead>
                 <tr>
                   <th className="py-2 pl-3 text-right">#</th>
-                  <th className="py-2 pl-3">Объект</th>
-                  <th className="hidden py-2 pl-3 sm:table-cell">Клиент</th>
-                  <th className="py-2 pl-3 text-right">Сумма</th>
-                  <th className="py-2 px-3 text-right">Продаж</th>
+                  <th className="py-2 pl-3">{t.colSite}</th>
+                  <th className="hidden py-2 pl-3 sm:table-cell">{c.client}</th>
+                  <th className="py-2 pl-3 text-right">{t.colSum}</th>
+                  <th className="py-2 px-3 text-right">{t.colSales}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1021,15 +1071,15 @@ export default async function SvodkaPage({
                       >
                         {s.name}
                       </Link>
-                      {formatVolumeLine(s.volume) && (
-                        <span className="tnum block text-ink-2">{formatVolumeLine(s.volume)}</span>
+                      {volumeLine(s.volume, locale) && (
+                        <span className="tnum block text-ink-2">{volumeLine(s.volume, locale)}</span>
                       )}
                     </td>
                     <td className="hidden py-2 pl-3 text-ink-2 sm:table-cell">
                       {s.clientName ?? "—"}
                     </td>
                     <td className="py-2 pl-3 text-right">
-                      <MoneyLines rows={s.totals} />
+                      <MoneyLines rows={s.totals} locale={locale} />
                     </td>
                     <td className="tnum py-2 px-3 text-right">{s.saleCount}</td>
                   </tr>
@@ -1041,11 +1091,9 @@ export default async function SvodkaPage({
         )}
       </section>
 
-      <p className="text-center text-xs text-ink-2">
-        {formatCurrencySummaryLine(grandTotals)
-          ? "Суммы пересчитываются из продаж; возврат уменьшает итоги."
-          : "Нет данных за выбранный период."}
-      </p>
+      {!formatCurrencySummaryLine(grandTotals, locale) && (
+        <p className="text-center text-xs text-ink-2">{t.noData}</p>
+      )}
     </main>
   );
 }

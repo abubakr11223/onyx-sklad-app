@@ -23,21 +23,21 @@ import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import Badge, { type BadgeVariant } from "@/components/ui/Badge";
 import Alert from "@/components/ui/Alert";
-import Button from "@/components/ui/Button";
+import SubmitButton from "@/components/ui/SubmitButton";
+import EmptyState from "@/components/ui/EmptyState";
+import CollapsibleList from "@/components/ui/CollapsibleList";
 import { formatTashkentDateTime } from "@/lib/datetime";
 import { formatLocation } from "@/lib/locations";
+import { getLocale } from "@/lib/i18n/server";
+import type { Locale } from "@/lib/i18n/locale";
+import fotozapros from "@/i18n/fotozapros";
+import PendingSubmit from "@/app/_components/PendingSubmit";
 
-export const metadata: Metadata = {
-  title: "Запросы на фото — Onyx",
-};
+export async function generateMetadata(): Promise<Metadata> {
+  return { title: fotozapros[await getLocale()].metaTitle };
+}
 
 export const dynamic = "force-dynamic";
-
-const STATUS_RU: Record<string, string> = {
-  PENDING: "ожидает",
-  DONE: "готово",
-  CANCELLED: "отменён",
-};
 
 const STATUS_VARIANT: Record<string, BadgeVariant> = {
   PENDING: "warning",
@@ -57,11 +57,46 @@ function deliveryOf(
   return "waiting";
 }
 
-const DELIVERY_RU: Record<DeliveryState, string> = {
-  delivered: "доставлено",
-  failed: "ошибка доставки",
-  waiting: "не доставлено",
-};
+/** Статус отправки одному складчику: «доставлено» / «ошибка: бот не настроен». */
+function dispatchStatusRu(
+  status: string,
+  lastError: string | null,
+  locale: Locale = "ru",
+): string {
+  const m = fotozapros[locale];
+  if (status === "SENT") return m.dispatchSent;
+  if (status !== "FAILED") return m.dispatchPending;
+  const e = lastError ?? "";
+  const why = e === "no_token"
+    ? m.whyNoToken
+    : e.startsWith("network")
+      ? m.whyNetwork
+      : e.startsWith("http_403")
+        ? m.whyBlocked
+        : e
+          ? m.whyRejected
+          : "";
+  return why ? m.dispatchErrorWhy(why) : m.dispatchError;
+}
+
+/** «Telegram: 3 получателя · доставлено 2 · ошибка 1». */
+function dispatchSummary(
+  dispatches: { status: string }[],
+  locale: Locale = "ru",
+): string {
+  const m = fotozapros[locale];
+  const sent = dispatches.filter((d) => d.status === "SENT").length;
+  const failed = dispatches.filter((d) => d.status === "FAILED").length;
+  const rest = dispatches.length - sent - failed;
+  return [
+    m.recipients(dispatches.length),
+    sent > 0 ? m.sentN(sent) : null,
+    failed > 0 ? m.failedN(failed) : null,
+    rest > 0 ? m.waitingN(rest) : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 const DELIVERY_VARIANT: Record<DeliveryState, BadgeVariant> = {
   delivered: "success",
@@ -90,10 +125,12 @@ export default async function FotozaprosPage({
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
   // READ: canViewPhotoTasks (OWNER/MANAGER/WAREHOUSE). CREATE/close: canRequestPhoto.
-  const [caps, actor] = await Promise.all([
+  const [caps, actor, locale] = await Promise.all([
     getCapabilities(),
     getCurrentUser(),
+    getLocale(),
   ]);
+  const m = fotozapros[locale];
   if (!caps.canViewPhotoTasks) {
     return (
       <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
@@ -228,30 +265,28 @@ export default async function FotozaprosPage({
     <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
       <header className="mb-6">
         <h1 className="text-display font-semibold text-ink">
-          {canManageRequests ? "Запросы на фото" : "Задачи на фото"}
+          {canManageRequests ? m.titleManage : m.titleTasks}
         </h1>
         <p className="mt-1 text-sm text-ink-2">
-          {canManageRequests
-            ? "Задачи уходят всем активным складчикам с привязанным Telegram (общая очередь). Фото приходят в бот."
-            : "Ваши открытые задачи. Сфотографируйте камень и отправьте фото в Telegram-бот — на сайте загрузка не нужна."}
+          {canManageRequests ? m.introManage : m.introTasks}
         </p>
       </header>
 
       {sp.closed === "ok" && (
         <Alert variant="success" className="mb-4">
-          Запрос закрыт.
+          {m.closedOne}
         </Alert>
       )}
       {sp.closed === "bulk" && (
         <Alert variant="success" className="mb-4">
-          Закрыто запросов:{" "}
+          {m.closedBulk}{" "}
           <strong className="tnum">{sp.n ?? "0"}</strong>
           {sp.scope === "older"
-            ? ` (старше ${BULK_CLOSE_DEFAULT_DAYS} дн.)`
+            ? m.closedOlder(BULK_CLOSE_DEFAULT_DAYS)
             : sp.scope === "all"
-              ? " (все открытые)"
+              ? m.closedAll
               : ""}
-          . Статус «готово», записи не удалялись.
+          .
         </Alert>
       )}
       {sp.closeErr && (
@@ -271,35 +306,28 @@ export default async function FotozaprosPage({
       {canManageRequests && (
         <Card className="mb-6">
           <h2 className="text-base font-semibold text-ink">
-            Складчики и Telegram
+            {m.workersTitle}
           </h2>
           <p className="mt-1 text-sm text-ink-2">
-            Фотозапрос уходит каждому <strong>активному реальному</strong>{" "}
-            складчику с Telegram ID. Демо-аккаунты в рассылку{" "}
-            <strong>не входят</strong> — даже если у них ваш личный ID.
+            {m.workersIntro}
           </p>
           {sp.tgUnlink === "ok" && (
             <Alert variant="success" className="mt-3">
-              Telegram отвязан. Новые задачи этому чату не уйдут.
+              {m.tgUnlinked}
             </Alert>
           )}
           {sp.tgErr && (
             <Alert variant="danger" className="mt-3">
-              Не удалось отвязать Telegram ({sp.tgErr}).
+              {m.tgUnlinkFailed(sp.tgErr)}
             </Alert>
           )}
           {realLinked.length === 0 ? (
             <Alert variant="danger" className="mt-3">
-              Нет <strong>реальных</strong> складчиков с Telegram. Запросы{" "}
-              <strong>никуда не доставляются</strong>
-              {demoLinked.length > 0
-                ? " (демо-аккаунт в списке есть, но рассылка на него отключена)"
-                : ""}
-              . Создайте складчика с телефоном в{" "}
+              {m.noWorkersBefore}{" "}
               <Link href="/accounts" className="font-semibold underline">
-                Сотрудники
-              </Link>
-              , пусть он /start в боте и поделится контактом.
+                {m.noWorkersLink}
+              </Link>{" "}
+              {m.noWorkersAfter}
             </Alert>
           ) : null}
           <ul className="mt-3 space-y-2">
@@ -320,11 +348,11 @@ export default async function FotozaprosPage({
                       {u.name}
                       {demo && (
                         <span className="ml-1.5 font-semibold text-warning">
-                          · демо
+                          {m.demo}
                         </span>
                       )}
                       {!u.isActive && (
-                        <span className="ml-1.5 text-ink-2">· неактивен</span>
+                        <span className="ml-1.5 text-ink-2">{m.inactive}</span>
                       )}
                     </span>
                     <p className="tnum text-ink-2">
@@ -333,17 +361,17 @@ export default async function FotozaprosPage({
                           TG: {u.telegramId}
                           {isOwnerChat && (
                             <span className="ml-1 font-semibold text-danger">
-                              = ваш личный Telegram
+                              {m.ownerChat}
                             </span>
                           )}
                           {demo && linked && (
                             <span className="ml-1 text-warning">
-                              · не получает задачи
+                              {m.demoNoTasks}
                             </span>
                           )}
                         </>
                       ) : (
-                        <span className="text-warning">Telegram не привязан</span>
+                        <span className="text-warning">{m.tgNotLinked}</span>
                       )}
                     </p>
                   </div>
@@ -351,9 +379,9 @@ export default async function FotozaprosPage({
                     <form action={unlinkTelegram}>
                       <input type="hidden" name="userId" value={u.id} />
                       <input type="hidden" name="next" value="/fotozapros" />
-                      <Button type="submit" variant="danger" size="sm">
-                        Отвязать
-                      </Button>
+                      <SubmitButton variant="danger" size="sm">
+                        {m.unlink}
+                      </SubmitButton>
                     </form>
                   )}
                 </li>
@@ -363,42 +391,33 @@ export default async function FotozaprosPage({
           {(demoLinked.length > 0 || ownerChatOnWarehouse.length > 0) && (
             <Alert variant="danger" className="mt-3">
               {ownerChatOnWarehouse.length > 0 ? (
-                <>
-                  Складчик с <strong>вашим</strong> Telegram ID. Нажмите
-                  «Отвязать» (владелец) или сделайте то же в «Сотрудники».
-                </>
+                <>{m.ownerChatWarn}</>
               ) : (
-                <>
-                  Демо-складчик с Telegram ID (часто личный чат владельца после
-                  seed). Рассылка на демо отключена; отвяжите ID и привяжите
-                  реального складчика.
-                </>
+                <>{m.demoLinkedWarn}</>
               )}
             </Alert>
           )}
           {unlinkedActive.length > 0 && (
             <p className="mt-2 text-xs text-ink-2">
-              Без Telegram ({unlinkedActive.length}):{" "}
-              {unlinkedActive.map((u) => u.name).join(", ")} — им задачи не
-              приходят. Нужен телефон в карточке + /start в боте.
+              {m.linkHint}
             </p>
           )}
         </Card>
       )}
 
       {requests.length === 0 ? (
-        <Alert variant="info">
-          {canManageRequests
-            ? "Пока нет запросов на фото."
-            : "Нет открытых задач на фото."}
-        </Alert>
+        <EmptyState
+          title={canManageRequests ? m.emptyManage : m.emptyTasks}
+        >
+          {canManageRequests ? m.emptyManageBody : undefined}
+        </EmptyState>
       ) : (
         <ul className="space-y-3">
           {requests.map((r) => {
-            const stoneName = r.batch.stoneType?.name ?? "камень";
+            const stoneName = r.batch.stoneType?.name ?? m.stoneFallback;
             const loc = r.batchLocation
-              ? formatLocation(r.batchLocation.block, r.batchLocation.landmark)
-              : "локация не указана";
+              ? formatLocation(r.batchLocation.block, r.batchLocation.landmark, locale)
+              : m.noLocation;
             const delivery = deliveryOf(r.dispatches);
             return (
               <li key={r.id}>
@@ -408,67 +427,65 @@ export default async function FotozaprosPage({
                     <div className="flex flex-wrap items-center gap-1.5">
                       {r.status === "PENDING" && canManageRequests && (
                         <Badge variant={DELIVERY_VARIANT[delivery]}>
-                          {DELIVERY_RU[delivery]}
+                          {m.delivery[delivery]}
                         </Badge>
                       )}
                       <Badge variant={STATUS_VARIANT[r.status] ?? "neutral"}>
-                        {STATUS_RU[r.status] ?? r.status}
+                        {m.status[r.status] ?? r.status}
                       </Badge>
                     </div>
                   </div>
                   <p className="mt-1 text-sm text-ink-2">{loc}</p>
                   {r.comment && (
                     <p className="mt-1 text-sm text-ink-2">
-                      Комментарий: {r.comment}
+                      {m.commentLabel} {r.comment}
                     </p>
                   )}
                   <p className="mt-1 text-xs text-ink-2">
                     {formatTashkentDateTime(r.createdAt)}
-                    {r.assignee ? ` · ${r.assignee.name}` : " · общая очередь"}
+                    {r.assignee ? ` · ${r.assignee.name}` : m.commonQueue}
                   </p>
 
-                  {/* W9-A: who was targeted in Telegram (by chatId → user). */}
+                  {/* W9-A: who was targeted in Telegram (by chatId → user).
+                      W2-1: по строке на складчика — свёрнуто в сводку. */}
                   {canManageRequests && r.dispatches.length > 0 && (
                     <div className="mt-2 rounded-field border border-line bg-paper px-3 py-2 text-sm">
-                      <p className="text-xs font-semibold text-ink-2">
-                        Кому ушло в Telegram
-                      </p>
-                      <ul className="mt-1 space-y-0.5">
-                        {r.dispatches.map((d) => {
-                          const worker = tgToWorker.get(d.chatId);
-                          const label = worker?.name ?? `TG ${d.chatId}`;
-                          const demo = worker
-                            ? isDemoWarehouseAccount(worker)
-                            : false;
-                          const st =
-                            d.status === "SENT"
-                              ? "доставлено"
-                              : d.status === "FAILED"
-                                ? "ошибка"
-                                : d.status;
-                          return (
-                            <li key={`${r.id}-${d.chatId}`} className="text-ink">
-                              <span className="font-medium">{label}</span>
-                              {demo && (
-                                <span className="text-warning"> · демо</span>
-                              )}
-                              <span className="text-ink-2">
-                                {" "}
-                                · {st}
-                                {d.lastError ? ` (${d.lastError})` : ""}
-                              </span>
-                            </li>
-                          );
-                        })}
-                      </ul>
+                      <CollapsibleList
+                        count={r.dispatches.length}
+                        summary={dispatchSummary(r.dispatches, locale)}
+                      >
+                        <ul className="space-y-0.5">
+                          {r.dispatches.map((d) => {
+                            const worker = tgToWorker.get(d.chatId);
+                            const label = worker?.name ?? `TG ${d.chatId}`;
+                            const demo = worker
+                              ? isDemoWarehouseAccount(worker)
+                              : false;
+                            return (
+                              <li key={`${r.id}-${d.chatId}`} className="text-ink">
+                                <span className="font-medium">{label}</span>
+                                {demo && (
+                                  <span className="text-warning"> {m.demo}</span>
+                                )}
+                                <span
+                                  className="text-ink-2"
+                                  title={d.lastError ?? undefined}
+                                >
+                                  {" "}
+                                  · {dispatchStatusRu(d.status, d.lastError, locale)}
+                                </span>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </CollapsibleList>
                     </div>
                   )}
                   {canManageRequests &&
                     r.status === "PENDING" &&
                     r.dispatches.length === 0 && (
                       <Alert variant="warning" className="mt-2">
-                        Нет записей доставки — складчики с Telegram не найдены
-                        или отправка не выполнялась.
+                        {m.notDispatched}
                       </Alert>
                     )}
 
@@ -480,7 +497,7 @@ export default async function FotozaprosPage({
                           key={photo.id}
                           src={`/api/photo/${photo.id}`}
                           className="h-20 w-20 rounded-field border border-line object-cover"
-                          alt="фото"
+                          alt={m.photoAlt}
                           loading="lazy"
                         />
                       ))}
@@ -489,12 +506,9 @@ export default async function FotozaprosPage({
                   {canManageRequests && r.status === "PENDING" && (
                     <form action={closePhotoRequest} className="mt-3">
                       <input type="hidden" name="id" value={r.id} />
-                      <button
-                        type="submit"
-                        className="rounded-field border border-line bg-ink/[0.03] px-3 py-1.5 text-sm font-semibold text-ink transition-colors duration-150 hover:bg-ink/[0.06]"
-                      >
-                        Готово
-                      </button>
+                      <PendingSubmit className="rounded-field border border-line bg-ink/[0.03] px-3 py-1.5 text-sm font-semibold text-ink transition-colors duration-150 hover:bg-ink/[0.06] disabled:opacity-40">
+                        {m.closeRequest}
+                      </PendingSubmit>
                     </form>
                   )}
                 </Card>

@@ -13,6 +13,9 @@
 // Решение — clampPatternRemainder: показываем min(узор-остаток, batch-free). Это
 // исключительно display-fix; счётчики в БД не трогаем.
 
+import type { Locale } from "@/lib/i18n/locale";
+import stockLabels from "@/i18n/stock-labels";
+
 export type PatternStatus = "AVAILABLE" | "PARTIAL" | "SOLD";
 
 // Тот же порядок эпсилона, что и в охране объёмной продажи (шум float по м²).
@@ -42,11 +45,12 @@ export function patternStatus(p: PatternCounters): PatternStatus {
 }
 
 /** RU-подпись статуса подгруппы. */
-export const PATTERN_STATUS_RU: Record<PatternStatus, string> = {
-  AVAILABLE: "в наличии",
-  PARTIAL: "частично продан",
-  SOLD: "продан",
-};
+export const PATTERN_STATUS_RU: Record<PatternStatus, string> = stockLabels.ru.patternStatus;
+
+/** Подпись статуса подгруппы на языке интерфейса. */
+export function patternStatusLabel(status: PatternStatus, locale: Locale = "ru"): string {
+  return stockLabels[locale].patternStatus[status] ?? status;
+}
 
 /**
  * Отображаемый остаток узора — с учётом clamp'а по свободному остатку партии

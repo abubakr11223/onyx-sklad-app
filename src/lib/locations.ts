@@ -11,6 +11,8 @@
 
 import { normalizeBlockLetter } from "@/lib/block-letter";
 import { parsePositiveDecimal, parsePositiveInt } from "@/lib/validators/intake";
+import type { Locale } from "@/lib/i18n/locale";
+import stockLabels from "@/i18n/stock-labels";
 
 // ──────────────────── Sof helperlar (DB YO'Q — unit-test) ────────────────────
 
@@ -39,10 +41,12 @@ export type ValidateLocationResult =
  */
 export function validateLocationEdit(
   input: LocationEditInput,
+  locale: Locale = "ru",
 ): ValidateLocationResult {
+  const t = stockLabels[locale];
   // ТЗ №7 §2 (BUG-01) — единый алфавит/регистр буквы блока (кир/лат дубли).
   const block = normalizeBlockLetter(input.block);
-  if (!block) return { ok: false, error: "Укажите блок" };
+  if (!block) return { ok: false, error: t.locBlockRequired };
 
   // ТЗ №18 §2 — ориентир НЕОБЯЗАТЕЛЕН: пусто = адрес до уровня блока
   // (см. NO_LANDMARK ниже). Блок остаётся обязательным.
@@ -125,22 +129,24 @@ export type ValidateNewLocationResult =
  */
 export function validateNewLocation(
   input: NewLocationInput,
+  locale: Locale = "ru",
 ): ValidateNewLocationResult {
+  const t = stockLabels[locale];
   // ТЗ №7 §2 (BUG-01) — единый алфавит/регистр буквы блока (кир/лат дубли).
   const block = normalizeBlockLetter(input.block);
-  if (!block) return { ok: false, error: "Укажите блок" };
+  if (!block) return { ok: false, error: t.locBlockRequired };
 
   // ТЗ №18 §2 — ориентир необязателен (см. validateLocationEdit).
   const landmark = input.landmark.trim();
 
   const slabsHere = parsePositiveInt(input.slabsHere ?? "");
   if (slabsHere === undefined) {
-    return { ok: false, error: "Число плит — целое положительное число" };
+    return { ok: false, error: t.locSlabsInt };
   }
 
   const areaHereM2 = parsePositiveDecimal(input.areaHereM2 ?? "");
   if (areaHereM2 === undefined) {
-    return { ok: false, error: "Площадь — положительное число, например 12,5" };
+    return { ok: false, error: t.locAreaPositive };
   }
 
   const note = input.note?.trim() || null;
@@ -187,30 +193,32 @@ export type ValidateQtyMoveResult =
 export function validateQtyMove(
   input: QtyMoveInput,
   source: QtyMoveSource,
+  locale: Locale = "ru",
 ): ValidateQtyMoveResult {
+  const t = stockLabels[locale];
   const qtySlabs = parsePositiveInt(input.qtySlabs ?? "");
   if (qtySlabs === undefined) {
-    return { ok: false, error: "Число плит — целое положительное число" };
+    return { ok: false, error: t.locSlabsInt };
   }
 
   const qtyAreaM2 = parsePositiveDecimal(input.qtyAreaM2 ?? "");
   if (qtyAreaM2 === undefined) {
-    return { ok: false, error: "Площадь — положительное число, например 12,5" };
+    return { ok: false, error: t.locAreaPositive };
   }
 
   if (qtySlabs === null && qtyAreaM2 === null) {
-    return { ok: false, error: "Укажите количество для переноса" };
+    return { ok: false, error: t.locMoveQty };
   }
 
   if (qtySlabs !== null) {
     if (source.slabsHere === null || source.slabsHere < qtySlabs) {
-      return { ok: false, error: "Недостаточно плит в источнике" };
+      return { ok: false, error: t.locNotEnoughSlabs };
     }
   }
 
   if (qtyAreaM2 !== null) {
     if (source.areaHereM2 === null || source.areaHereM2 < qtyAreaM2) {
-      return { ok: false, error: "Недостаточно площади в источнике" };
+      return { ok: false, error: t.locNotEnoughArea };
     }
   }
 
@@ -236,8 +244,9 @@ export type ValidateSlabLocationResult =
  */
 export function validateSlabLocation(
   input: SlabLocation,
+  locale: Locale = "ru",
 ): ValidateSlabLocationResult {
-  const r = validateLocationEdit({ block: input.block, landmark: input.landmark });
+  const r = validateLocationEdit({ block: input.block, landmark: input.landmark }, locale);
   if (!r.ok) return r;
   return { ok: true, data: { block: r.data.block, landmark: r.data.landmark } };
 }
@@ -259,11 +268,13 @@ export function validateSlabLocation(
 export function formatLocation(
   block: string,
   landmark?: string | null,
+  locale: Locale = "ru",
 ): string {
+  const t = stockLabels[locale];
   // ТЗ №18 §3 — без ориентира выводим ТОЛЬКО блок: ни «· ориентир —», ни
   // пустого хвоста. «Блок A1» — это законченный адрес, а не обрезанный.
   const lm = (landmark ?? "").trim();
-  return lm ? `Блок ${block} · ориентир ${lm}` : `Блок ${block}`;
+  return lm ? t.blockLandmark(block, lm) : t.block(block);
 }
 
 // ───────────────── ТЗ №18 — «локация без ориентира» ──────────────────

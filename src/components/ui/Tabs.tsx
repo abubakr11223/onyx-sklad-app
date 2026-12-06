@@ -39,7 +39,7 @@ export default function Tabs({
           href={t.href}
           aria-current={t.active ? "page" : undefined}
           className={[
-            "-mb-px flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 text-sm font-medium transition-colors duration-150 md:min-h-10",
+            "-mb-px flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 text-sm font-medium transition-colors duration-150 desk:min-h-10",
             t.active
               ? "border-honey text-ink"
               : "border-transparent text-ink-2 hover:text-ink",

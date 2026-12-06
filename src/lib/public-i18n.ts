@@ -1,31 +1,37 @@
 // ТЗ №20 H (§9.3) — язык публичных страниц: русский и узбекский (латиница).
 //
-// Только публичные страницы: карточка по QR /k/<код>, каталог /katalog и
-// подборка /podborka/<код> (часть I). Интерфейс сотрудников НЕ переводится:
-// у них всё по-русски, как раньше. Названия камней не переводятся — «как в системе».
+// Публичные страницы: карточка по QR /k/<код>, каталог /katalog и подборка
+// /podborka/<код> (часть I). Интерфейс сотрудников переводится отдельно
+// (src/lib/i18n + src/i18n, docs/i18n.md); тип языка и cookie — общие, отсюда
+// они реэкспортируются. Названия камней не переводятся — «как в системе».
 //
 // Выбор языка: cookie (переключатель вверху страницы) → Accept-Language
 // браузера → русский. Модуль чистый: без next/headers, без БД — страница сама
 // передаёт сюда заголовок и cookie, а тесты проверяют правила без сервера.
 
-export type PublicLocale = "ru" | "uz";
+import {
+  DEFAULT_LOCALE,
+  LOCALES,
+  LOCALE_COOKIE,
+  LOCALE_COOKIE_MAX_AGE,
+  LOCALE_LABEL,
+  isLocale,
+  type Locale,
+} from "@/lib/i18n/locale";
 
-export const PUBLIC_LOCALES: readonly PublicLocale[] = ["ru", "uz"] as const;
-export const DEFAULT_PUBLIC_LOCALE: PublicLocale = "ru";
+export type PublicLocale = Locale;
 
-/** Cookie с выбором языка (год; httpOnly не нужен — секрета нет). */
-export const PUBLIC_LOCALE_COOKIE = "onyx_lang";
-export const PUBLIC_LOCALE_COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
+export const PUBLIC_LOCALES: readonly PublicLocale[] = LOCALES;
+export const DEFAULT_PUBLIC_LOCALE: PublicLocale = DEFAULT_LOCALE;
+
+/** Cookie с выбором языка — одна на всё приложение (src/lib/i18n/locale.ts). */
+export const PUBLIC_LOCALE_COOKIE = LOCALE_COOKIE;
+export const PUBLIC_LOCALE_COOKIE_MAX_AGE = LOCALE_COOKIE_MAX_AGE;
 
 /** Подпись кнопки переключателя — на «своём» языке. */
-export const PUBLIC_LOCALE_LABEL: Record<PublicLocale, string> = {
-  ru: "Русский",
-  uz: "O‘zbekcha",
-};
+export const PUBLIC_LOCALE_LABEL: Record<PublicLocale, string> = LOCALE_LABEL;
 
-export function isPublicLocale(v: unknown): v is PublicLocale {
-  return v === "ru" || v === "uz";
-}
+export const isPublicLocale: (v: unknown) => v is PublicLocale = isLocale;
 
 /**
  * Язык браузера из Accept-Language. Учитывает q-веса; из списка берётся
@@ -129,6 +135,8 @@ const RU = {
   resetFilters: "Сбросить",
   catalogFound: "Найдено камней",
   catalogEmpty: "По этим условиям камня нет. Измените фильтры или оставьте заявку — подберём.",
+  // Сотруднику заявку оставлять некому — только фильтры.
+  catalogEmptyStaff: "По этим условиям камня нет. Измените фильтры.",
   catalogTruncated: "Показаны первые камни — уточните фильтры.",
   slabSizes: "Размеры плит, см",
   thicknesses: "Толщина, см",
@@ -176,19 +184,19 @@ const RU = {
   myLeads: "Мои заявки",
   volumeRequired: "Укажите объём: плиты или м².",
   partnerLeadErr: "Не удалось отправить заявку — проверьте поля.",
-  // ТЗ №20 K — ИИ-поиск.
-  aiTitle: "Спросить ИИ",
-  aiPlaceholder: "Например: светлый оникс на столешницу 3 на 1,6",
+  // ТЗ №20 K — поиск по описанию (U2-C: слова как на /poisk, без «ИИ»).
+  aiTitle: "Поиск по описанию",
+  aiPlaceholder: "светлый оникс на столешницу 3 на 1,6",
   aiSubmit: "Найти",
   aiThinking: "Ищем…",
   aiPhoto: "Найти по фото",
   aiPhotoHint: "Фото интерьера, скриншот или фото образца — до 10 МБ.",
-  aiUnderstood: "ИИ понял запрос так",
+  aiSearching: "Ищем",
   aiChipHint: "Нажмите на фильтр, чтобы убрать его. Остальное можно поменять в фильтрах выше.",
-  aiFallback: "ИИ сейчас не ответил — показан обычный поиск по тексту запроса.",
+  aiFallback: "Описание не разобрали — показан обычный поиск по словам.",
   aiPhotoFail: "Не удалось разобрать фото — показан каталог по наличию.",
   aiPhotoBad: "Нужна картинка (JPG, PNG) до 10 МБ.",
-  aiByPhoto: "Поиск по фото",
+  aiByPhoto: "Ищем по фото",
   aiMatch: "по признакам",
   chipRock: "порода",
   chipColor: "цвет",
@@ -197,6 +205,18 @@ const RU = {
   chipVein: "прожилки",
   chipSize: "размер",
   chipThickness: "толщина",
+  // Заголовки вкладки.
+  collectionMetaTitle: "Подборка камней — Onyx",
+  showroom3dMetaTitle: "Шоу-рум 3D — Onyx",
+  // Видит только сотрудник (вошёл и открыл публичную страницу).
+  staffPieces: "бой/остатки",
+  // Короткая метка на плитке (влезает в компактную плитку на 390 px) +
+  // полное пояснение — во всплывающей подсказке (title) той же метки.
+  staffHiddenFlagOff: "Скрыт из каталога",
+  staffHiddenNoPhoto: "Нет фото · скрыт",
+  staffHiddenFlagOffHint: "Скрыт из каталога — клиенты этот камень не видят",
+  staffHiddenNoPhotoHint: "Нет фото — клиенты этот камень не видят",
+  staffCollectionNote: "Так подборку видит клиент. Отметки «Нравится» — в «Подборках».",
 } as const;
 
 export type PublicDict = { [K in keyof typeof RU]: string };
@@ -226,7 +246,7 @@ const UZ: PublicDict = {
   kindBatch: "Partiya",
   kindPiece: "Singan / qoldiq",
   freeNow: "Bo‘sh",
-  slabsShort: "dona",
+  slabsShort: "plita",
   m2: "m²",
   leaveRequest: "Ariza qoldirish",
   leaveRequestHint: "Menejer qo‘ng‘iroq qilib, tosh, mavjudligi va narxi haqida aytib beradi.",
@@ -261,6 +281,7 @@ const UZ: PublicDict = {
   resetFilters: "Tozalash",
   catalogFound: "Topilgan toshlar",
   catalogEmpty: "Bu shartlar bo‘yicha tosh yo‘q. Filtrlarni o‘zgartiring yoki ariza qoldiring — tanlab beramiz.",
+  catalogEmptyStaff: "Bu shartlar bo‘yicha tosh yo‘q. Filtrlarni o‘zgartiring.",
   catalogTruncated: "Birinchi toshlar ko‘rsatildi — filtrlarni aniqlashtiring.",
   slabSizes: "Plita o‘lchamlari, sm",
   thicknesses: "Qalinligi, sm",
@@ -306,18 +327,18 @@ const UZ: PublicDict = {
   myLeads: "Mening arizalarim",
   volumeRequired: "Hajmni kiriting: plita yoki m².",
   partnerLeadErr: "Arizani yuborib bo‘lmadi — maydonlarni tekshiring.",
-  aiTitle: "Sun’iy intellektdan so‘rash",
-  aiPlaceholder: "Masalan: och rangli oniks, stol usti uchun 3 ga 1,6",
+  aiTitle: "Tavsif bo‘yicha qidiruv",
+  aiPlaceholder: "stol usti uchun och oniks 3 ga 1,6",
   aiSubmit: "Topish",
   aiThinking: "Qidirilmoqda…",
-  aiPhoto: "Rasm bo‘yicha topish",
+  aiPhoto: "Foto bo‘yicha topish",
   aiPhotoHint: "Interyer rasmi, skrinshot yoki namuna rasmi — 10 MB gacha.",
-  aiUnderstood: "Sun’iy intellekt so‘rovni shunday tushundi",
+  aiSearching: "Qidirilmoqda",
   aiChipHint: "Filtrni olib tashlash uchun ustiga bosing. Qolganini yuqoridagi filtrlarda o‘zgartirish mumkin.",
-  aiFallback: "Sun’iy intellekt hozir javob bermadi — oddiy matnli qidiruv ko‘rsatildi.",
+  aiFallback: "Tavsifni aniqlab bo‘lmadi — so‘zlar bo‘yicha oddiy qidiruv ko‘rsatildi.",
   aiPhotoFail: "Rasmni tahlil qilib bo‘lmadi — katalog mavjudligi bo‘yicha ko‘rsatildi.",
   aiPhotoBad: "10 MB gacha rasm kerak (JPG, PNG).",
-  aiByPhoto: "Rasm bo‘yicha qidiruv",
+  aiByPhoto: "Foto bo‘yicha qidirilmoqda",
   aiMatch: "belgilar bo‘yicha",
   chipRock: "tosh turi",
   chipColor: "rang",
@@ -326,6 +347,14 @@ const UZ: PublicDict = {
   chipVein: "tomirlar",
   chipSize: "o‘lcham",
   chipThickness: "qalinlik",
+  collectionMetaTitle: "Toshlar to‘plami — Onyx",
+  showroom3dMetaTitle: "Shou-rum 3D — Onyx",
+  staffPieces: "siniq/qoldiq",
+  staffHiddenFlagOff: "Katalogda yashirin",
+  staffHiddenNoPhoto: "Rasm yo‘q · yashirin",
+  staffHiddenFlagOffHint: "Katalogda yashirin — mijozlar bu toshni ko‘rmaydi",
+  staffHiddenNoPhotoHint: "Rasm yo‘q — mijozlar bu toshni ko‘rmaydi",
+  staffCollectionNote: "Mijoz to‘plamni shunday ko‘radi. «Yoqdi» belgilari — «To‘plamlar»da.",
 };
 
 const DICTS: Record<PublicLocale, PublicDict> = { ru: RU, uz: UZ };

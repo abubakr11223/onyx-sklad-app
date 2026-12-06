@@ -4,6 +4,9 @@
 // В продаже это ПОДСКАЗКА: цена по-прежнему вводится руками, поле не
 // заполняется автоматически. Модуль чистый (client-safe).
 
+import type { Locale } from "@/lib/i18n/locale";
+import salesLabels from "@/i18n/sales-labels";
+
 /** Верх Decimal(14,2). */
 export const PRICE_HINT_MAX = 999_999_999_999.99;
 
@@ -28,11 +31,16 @@ const toNum = (v: Num): number | null =>
   v === null || v === undefined ? null : typeof v === "number" ? v : Number(v.toString());
 
 /** «450 000 сум/м² · $35/м²» или null, если ориентир не задан. */
-export function formatPriceHint(uzsM2: Num, usdM2: Num): string | null {
+export function formatPriceHint(
+  uzsM2: Num,
+  usdM2: Num,
+  locale: Locale = "ru",
+): string | null {
+  const t = salesLabels[locale];
   const uzs = toNum(uzsM2);
   const usd = toNum(usdM2);
   const parts: string[] = [];
-  if (uzs !== null) parts.push(`${uzsFmt.format(uzs)} сум/м²`);
-  if (usd !== null) parts.push(`$${usdFmt.format(usd)}/м²`);
+  if (uzs !== null) parts.push(t.priceHintUzs(uzsFmt.format(uzs)));
+  if (usd !== null) parts.push(t.priceHintUsd(usdFmt.format(usd)));
   return parts.length > 0 ? parts.join(" · ") : null;
 }

@@ -2,6 +2,10 @@
 // Scope mirrors reservationListScope (owner all / manager own).
 // Money totals NEVER mix UZS and USD (TZ «Правки модели» §5 / CONTRACT).
 
+import type { Prisma } from "@prisma/client";
+import type { Locale } from "@/lib/i18n/locale";
+import salesLabels from "@/i18n/sales-labels";
+
 /**
  * Local string-union mirrors of Prisma enums — no @prisma/client import
  * so this module stays unit-testable without a generated client.
@@ -22,22 +26,22 @@ export const SITE_STATUSES: readonly SiteStatus[] = [
   "COMPLETED",
 ] as const;
 
-/** RU labels for UI (этап 3 / форма продажи). Codes stay EN in DB. */
-export const CLIENT_TYPE_LABELS: Record<ClientType, string> = {
-  B2C: "Частный",
-  B2B: "Компания",
-};
+/** RU labels for UI (этап 3 / форма продажи). Codes stay EN in DB.
+ *  Тексты — src/i18n/sales-labels.ts; с языком — clientTypeLabel(t, locale). */
+export const CLIENT_TYPE_LABELS: Record<ClientType, string> = salesLabels.ru.clientType;
 
-export const SITE_TYPE_LABELS: Record<SiteType, string> = {
-  RESIDENTIAL: "Жилой",
-  COMMERCIAL: "Коммерческий",
-  OTHER: "Другое",
-};
+export const SITE_TYPE_LABELS: Record<SiteType, string> = salesLabels.ru.siteType;
 
-export const SITE_STATUS_LABELS: Record<SiteStatus, string> = {
-  ACTIVE: "Активен",
-  COMPLETED: "Завершён",
-};
+export const SITE_STATUS_LABELS: Record<SiteStatus, string> = salesLabels.ru.siteStatus;
+
+export const clientTypeLabel = (t: ClientType, locale: Locale = "ru"): string =>
+  salesLabels[locale].clientType[t] ?? t;
+
+export const siteTypeLabel = (t: SiteType, locale: Locale = "ru"): string =>
+  salesLabels[locale].siteType[t] ?? t;
+
+export const siteStatusLabel = (t: SiteStatus, locale: Locale = "ru"): string =>
+  salesLabels[locale].siteStatus[t] ?? t;
 
 /**
  * List filter for Client / Site directories (TZ §7 / §12):
@@ -54,6 +58,36 @@ export function clientListScope(args: {
   if (args.canSeeAllClients) return {};
   if (args.actorId) return { managerId: args.actorId };
   return { managerId: "__no_actor__" };
+}
+
+/**
+ * Q1 — ОДНО правило «какого клиента видит менеджер» (список «Клиенты», поиск
+ * в справочнике, карточка /klienty/[id], рейтинг «Сводки», выбор клиента
+ * подборки). Владелец (canSeeAllClients) — всех. Менеджер — карточки, которые
+ * он завёл, И клиентов, с которыми он работал: его продажа, бронь, образец,
+ * объект или подборка. Раньше справочник смотрел только на автора карточки:
+ * после продажи клиенту владельца «Клиенты» оставались пустыми, а ссылки на
+ * этого клиента из своих же продаж/образцов давали 404.
+ *
+ * Возвращает Prisma `ClientWhereInput` — класть в AND (у него свой OR).
+ */
+export function clientVisibleWhere(args: {
+  canSeeAllClients: boolean;
+  actorId: string | null;
+}): Prisma.ClientWhereInput {
+  if (args.canSeeAllClients) return {};
+  if (!args.actorId) return { managerId: "__no_actor__" };
+  const mine = { some: { managerId: args.actorId } };
+  return {
+    OR: [
+      { managerId: args.actorId },
+      { sales: mine },
+      { reservations: mine },
+      { samples: mine },
+      { sites: mine },
+      { collections: mine },
+    ],
+  };
 }
 
 /** Same scope rules for Site (manager who created the site). */
