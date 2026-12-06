@@ -3,7 +3,6 @@
 // новому и показывает раскладку ДО сохранения; менеджер может её поправить.
 // Только долги в одной валюте (сум и $ не смешиваются).
 import type { Metadata } from "next";
-import Link from "next/link";
 import { db } from "@/lib/db";
 import { currentActorId, getCapabilities } from "@/lib/session";
 import { formatTashkentDate, todayTashkentISO } from "@/lib/datetime";
@@ -16,11 +15,16 @@ import {
 } from "@/lib/payments";
 import { formatDebtMoney } from "@/lib/debts-ui";
 import NoAccess from "@/components/NoAccess";
-import Card from "@/components/ui/Card";
 import Alert from "@/components/ui/Alert";
 import Button from "@/components/ui/Button";
 import SubmitButton from "@/components/ui/SubmitButton";
-import { inputClass } from "@/components/ui/Field";
+import PageHeader from "@/components/ui/PageHeader";
+import Tabs from "@/components/ui/Tabs";
+import BottomActionBar from "@/components/ui/BottomActionBar";
+import { ListRow, ListSection } from "@/components/ui/List";
+import { BlockRow, FormRow, RowSelect, rowInputClass, rowSelectClass } from "@/app/prodazha/_ui/rows";
+import common from "@/i18n/common";
+import salesUi from "@/i18n/sales-ui";
 import { applyClientPaymentAction } from "../../actions";
 import { getLocale } from "@/lib/i18n/server";
 import dolzhniki from "@/i18n/dolzhniki";
@@ -44,7 +48,7 @@ export default async function ClientPaymentPage({
   const actorId = await currentActorId();
   if (!actorId || (!caps.canSeeDebts && !caps.canSell)) {
     return (
-      <main className="max-w-xl p-4 md:p-6 xl:p-8">
+      <main className="mx-auto w-full max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
         <NoAccess />
       </main>
     );
@@ -52,6 +56,7 @@ export default async function ClientPaymentPage({
   const locale = await getLocale();
   const td = dolzhniki[locale];
   const t = td.client;
+  const ui = salesUi[locale];
   const { clientId } = await params;
   const sp = await searchParams;
   const currency: PayCurrency = first(sp.currency) === "USD" ? "USD" : "UZS";
@@ -81,119 +86,133 @@ export default async function ClientPaymentPage({
     plan && plan.ok ? plan.lines.map((l) => [l.debtId, l.amountCents]) : [],
   );
 
+  // F2-B — iOS: большой заголовок (клиент — подписью), валюта — сегменты,
+  // сумма и раскладка — строки-поля, «Внести платёж» — липкая панель.
   return (
-    <main className="max-w-xl p-4 pb-12 md:p-6 xl:p-8">
-      <Link href="/dolzhniki" className="text-sm text-honey-ink hover:underline">
-        {t.back}
-      </Link>
-      <h1 className="mt-2 text-display font-semibold text-ink">{t.title}</h1>
+    <main className="mx-auto w-full max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
+      <PageHeader title={t.title} subtitle={client ? `${client.name} · ${client.phone}` : undefined} />
       {!client ? (
         <Alert variant="danger" title={t.notFound} />
       ) : (
         <>
-          <p className="mt-1 text-ink-2">
-            {client.name} · {client.phone}
-          </p>
-          <div className="mt-3 flex gap-2 text-sm">
-            {(["UZS", "USD"] as const).map((c) => (
-              <Link
-                key={c}
-                href={`?currency=${c}`}
-                className={
-                  "rounded-field border px-3 py-1.5 " +
-                  (c === currency ? "border-honey bg-honey-soft font-semibold" : "border-line")
-                }
-              >
-                {c === "UZS" ? t.curSom : "$"}
-              </Link>
-            ))}
-          </div>
+          <Tabs
+            label={ui.currencyTitle}
+            className="mb-5"
+            items={(["UZS", "USD"] as const).map((c) => ({
+              href: `?currency=${c}`,
+              label: c === "UZS" ? t.curSom : "$",
+              active: c === currency,
+            }))}
+          />
 
           {err && (
-            <Alert variant="danger" title={t.errTitle} className="mt-3">
+            <Alert variant="danger" title={t.errTitle} className="mb-4">
               <p>{err}</p>
             </Alert>
           )}
 
           {debts.length === 0 ? (
-            <p className="mt-4 text-ink-2">{t.noDebts}</p>
+            <ListSection as="div">
+              <ListRow title={<span className="text-ink-2">{t.noDebts}</span>} />
+            </ListSection>
           ) : (
             <>
-              <p className="tnum mt-3 text-sm text-ink-2">
-                {t.summary(debts.length, formatMoneyCents(totalDebt, currency))}
-              </p>
               {/* Шаг 1 — сумма: раскладка считается от старого долга к новому. */}
-              <form method="get" className="mt-3 flex flex-wrap items-end gap-2">
+              <form method="get">
                 <input type="hidden" name="currency" value={currency} />
-                <label className="flex flex-col gap-0.5 text-sm text-ink-2">
-                  {t.brought}
-                  <input
-                    name="total"
-                    inputMode="decimal"
-                    defaultValue={total ?? ""}
-                    className={inputClass + " tnum w-44"}
-                    required
-                  />
-                </label>
-                <Button type="submit" variant="secondary" size="sm">
-                  {t.allocate}
-                </Button>
+                <ListSection
+                  as="div"
+                  title={ui.clientPayTitle}
+                  footer={
+                    plan && !plan.ok ? (
+                      <span className="font-medium text-carnelian">{plan.message}</span>
+                    ) : (
+                      <span className="tnum">{t.summary(debts.length, formatMoneyCents(totalDebt, currency))}</span>
+                    )
+                  }
+                >
+                  <FormRow label={t.brought} htmlFor="cp-total" required>
+                    <input
+                      id="cp-total"
+                      name="total"
+                      inputMode="decimal"
+                      defaultValue={total ?? ""}
+                      aria-invalid={plan && !plan.ok ? true : undefined}
+                      className={rowInputClass}
+                      required
+                    />
+                  </FormRow>
+                  <BlockRow>
+                    <Button type="submit" variant="secondary" size="md" className="w-full">
+                      {t.allocate}
+                    </Button>
+                  </BlockRow>
+                </ListSection>
               </form>
-              {plan && !plan.ok && (
-                <p className="mt-2 text-sm text-carnelian">{plan.message}</p>
-              )}
 
               {/* Шаг 2 — раскладка (можно поправить) и сохранение. */}
               {plan && plan.ok && (
-                <Card className="mt-4">
-                  <form action={applyClientPaymentAction} className="flex flex-col gap-3">
-                    <input type="hidden" name="clientId" value={clientId} />
-                    <input type="hidden" name="currency" value={currency} />
-                    <ul className="flex flex-col gap-2">
-                      {debts.map((d) => (
-                        <li key={d.debtId} className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-sm text-ink">
-                            {t.debtRow(
-                              formatTashkentDate(d.soldAt),
-                              formatMoneyCents(d.remainingCents, currency),
-                            )}
-                          </span>
-                          <input
-                            name={`alloc_${d.debtId}`}
-                            inputMode="decimal"
-                            aria-label={t.amountAria(formatTashkentDate(d.soldAt))}
-                            defaultValue={((planned.get(d.debtId) ?? 0) / 100).toString()}
-                            className={inputClass + " tnum w-36"}
-                          />
-                        </li>
-                      ))}
-                    </ul>
-                    <p className="text-xs text-ink-2">
-                      {plan.lines
-                        .map(
-                          (l) =>
-                            `${formatTashkentDate(debts.find((d) => d.debtId === l.debtId)!.soldAt)} — ${formatMoneyCents(l.amountCents, currency)} ${l.leftCents === 0 ? t.closed : t.left(formatMoneyCents(l.leftCents, currency))}`,
-                        )
-                        .join(" · ")}
-                    </p>
-                    <div className="flex flex-wrap items-end gap-2">
-                      <select name="method" className={inputClass + " w-44"} defaultValue="CASH">
-                        {PAY_METHODS.map((m) => (
-                          <option key={m} value={m}>
-                            {td.payMethod[m]}
-                          </option>
-                        ))}
-                      </select>
+                <form action={applyClientPaymentAction}>
+                  <input type="hidden" name="clientId" value={clientId} />
+                  <input type="hidden" name="currency" value={currency} />
+                  <ListSection
+                    as="div"
+                    title={ui.allocateTitle}
+                    footer={plan.lines
+                      .map(
+                        (l) =>
+                          `${formatTashkentDate(debts.find((d) => d.debtId === l.debtId)!.soldAt)} — ${formatMoneyCents(l.amountCents, currency)} ${l.leftCents === 0 ? t.closed : t.left(formatMoneyCents(l.leftCents, currency))}`,
+                      )
+                      .join(" · ")}
+                  >
+                    {debts.map((d) => (
+                      <FormRow
+                        key={d.debtId}
+                        label={t.debtRow(
+                          formatTashkentDate(d.soldAt),
+                          formatMoneyCents(d.remainingCents, currency),
+                        )}
+                        htmlFor={`alloc-${d.debtId}`}
+                      >
+                        <input
+                          id={`alloc-${d.debtId}`}
+                          name={`alloc_${d.debtId}`}
+                          inputMode="decimal"
+                          aria-label={t.amountAria(formatTashkentDate(d.soldAt))}
+                          defaultValue={((planned.get(d.debtId) ?? 0) / 100).toString()}
+                          className={rowInputClass}
+                        />
+                      </FormRow>
+                    ))}
+                  </ListSection>
+                  <ListSection as="div">
+                    <FormRow label={td.method} htmlFor="cp-method">
+                      <RowSelect>
+                        <select id="cp-method" name="method" className={rowSelectClass} defaultValue="CASH">
+                          {PAY_METHODS.map((m) => (
+                            <option key={m} value={m}>
+                              {td.payMethod[m]}
+                            </option>
+                          ))}
+                        </select>
+                      </RowSelect>
+                    </FormRow>
+                    <FormRow label={common[locale].date} htmlFor="cp-date">
                       <input
+                        id="cp-date"
                         type="date"
                         name="paidAt"
                         defaultValue={todayTashkentISO()}
-                        className={inputClass + " w-44"}
+                        className={rowInputClass}
                       />
-                      <SubmitButton>{td.addPayment}</SubmitButton>
-                    </div>
-                  </form>
-                </Card>
+                    </FormRow>
+                  </ListSection>
+                  <BottomActionBar>
+                    <SubmitButton size="lg" className="flex-1">
+                      {td.addPayment}
+                    </SubmitButton>
+                  </BottomActionBar>
+                </form>
               )}
             </>
           )}

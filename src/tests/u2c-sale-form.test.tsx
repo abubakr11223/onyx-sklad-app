@@ -67,7 +67,9 @@ describe("SaleForm kind=sample — выдача образца", () => {
   it("шаг 2: «Что выдаём», без «Вся партия»", () => {
     render(<SaleForm kind="sample" stoneTypes={STONES} />);
     fireEvent.click(screen.getByRole("button", { name: /Оникс Белый/ }));
-    expect(screen.getByText("2. Что выдаём — Оникс Белый")).toBeTruthy();
+    // F2-B: iOS-флоу — шаг без номера, камень отдельной строкой.
+    expect(screen.getByRole("heading", { name: "Что выдаём" })).toBeTruthy();
+    expect(screen.getByText("Оникс Белый")).toBeTruthy();
   });
 
   it("шаг 3: клиент и срок возврата, без оплаты", () => {

@@ -121,6 +121,13 @@ export async function loadSaleCatalog(args: {
                   select: { manager: { select: { name: true } } },
                   take: 1,
                 },
+                // F2-B — миниатюра в списке продажи (последний снимок плиты).
+                photos: {
+                  where: { kind: "SLAB" },
+                  orderBy: [{ takenAt: "desc" }, { id: "desc" }],
+                  take: 1,
+                  select: { id: true },
+                },
               },
             },
             // ТЗ №3 — узоры партии (для продажи из узора).
@@ -328,6 +335,7 @@ export async function loadSaleCatalog(args: {
                 ? `${s.isAreaEstimated ? "≈" : ""}${m2Fmt.format(Number(s.areaM2))} ${sl.m2}`
                 : null,
             place: formatLocation(s.block, s.landmark, locale),
+            photoId: s.photos[0]?.id ?? null,
             reservedBy: s.reservations[0]?.manager.name ?? null,
           })),
       );
@@ -493,6 +501,8 @@ export async function loadSaleCatalog(args: {
         slabs,
         pieces,
         batches,
+        // F2-B — миниатюра вида: фото первой плиты с фото (или заглушка).
+        photoId: slabs.find((s) => s.photoId)?.photoId ?? null,
         lowStock: low ? formatLowStockShort(low, locale) : null,
         priceHint: caps.canSeePriceHint
           ? formatPriceHint(st.priceHintUzsM2, st.priceHintUsdM2, locale)

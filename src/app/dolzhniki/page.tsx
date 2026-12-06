@@ -25,14 +25,27 @@ import {
   type RevenueByMethodRow,
 } from "@/lib/debts-ui";
 import NoAccess from "@/components/NoAccess";
-import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
 import Button, { buttonClass } from "@/components/ui/Button";
 import SubmitButton from "@/components/ui/SubmitButton";
 import Alert from "@/components/ui/Alert";
-import Field, { inputClass } from "@/components/ui/Field";
+import PageHeader from "@/components/ui/PageHeader";
+import Kpi from "@/components/ui/Kpi";
+import { ListRow, ListSection } from "@/components/ui/List";
+import SheetRow from "@/app/prodazha/_ui/SheetRow";
+import {
+  BlockRow,
+  FilterDisclosure,
+  FormRow,
+  RadioRow,
+  RowSelect,
+  SearchIconSlot,
+  rowInputClass,
+  rowSelectClass,
+  searchInputClass,
+} from "@/app/prodazha/_ui/rows";
+import salesUi from "@/i18n/sales-ui";
 import { addDebtPaymentAction } from "./actions";
-import { DisclosureChevron, summaryClass } from "@/components/ui/Icons";
 import { getLocale } from "@/lib/i18n/server";
 import type { Locale } from "@/lib/i18n/locale";
 import dolzhniki from "@/i18n/dolzhniki";
@@ -89,7 +102,7 @@ async function loadRevenueByMethod(): Promise<RevenueByMethodRow[]> {
     }));
 }
 
-/** Форма платежа по долгу (ТЗ №20 A §2.3) — одна и та же для карточки и строки. */
+/** Форма платежа по долгу (ТЗ №20 A §2.3). F2-B — строки-поля iOS в листе долга. */
 function DebtPaymentForm({
   d,
   returnTo,
@@ -100,225 +113,188 @@ function DebtPaymentForm({
   locale: Locale;
 }) {
   const t = dolzhniki[locale];
+  const ui = salesUi[locale];
+  const idp = `pay-${d.id}`;
   return (
-    <form action={addDebtPaymentAction} className="flex flex-wrap items-end gap-2">
+    <form action={addDebtPaymentAction}>
       <input type="hidden" name="debtId" value={d.id} />
       <input type="hidden" name="returnTo" value={returnTo} />
-      <label className="flex flex-col gap-0.5 text-xs text-ink-2">
-        {t.sum}
-        {/* по умолчанию весь остаток — полное погашение в один клик */}
-        <input
-          name="amount"
-          inputMode="decimal"
-          defaultValue={Number(d.remaining).toString()}
-          className={inputClass + " tnum w-36"}
-          required
-        />
-      </label>
-      <label className="flex flex-col gap-0.5 text-xs text-ink-2">
-        {t.method}
-        <select name="method" className={inputClass} defaultValue="CASH">
-          {PAY_METHODS.map((m) => (
-            <option key={m} value={m}>
-              {t.payMethod[m]}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="flex flex-col gap-0.5 text-xs text-ink-2">
-        {common[locale].date}
-        <input
-          type="date"
-          name="paidAt"
-          defaultValue={todayTashkentISO()}
-          className={inputClass + " w-40"}
-          required
-        />
-      </label>
-      <SubmitButton size="sm" variant="primary">
-        {t.addPayment}
-      </SubmitButton>
+      <ListSection as="div" title={ui.acceptPayment}>
+        <FormRow label={t.sum} htmlFor={`${idp}-amount`} required>
+          {/* по умолчанию весь остаток — полное погашение в один тап */}
+          <input
+            id={`${idp}-amount`}
+            name="amount"
+            inputMode="decimal"
+            defaultValue={Number(d.remaining).toString()}
+            className={rowInputClass}
+            required
+          />
+        </FormRow>
+        <FormRow label={t.method} htmlFor={`${idp}-method`}>
+          <RowSelect>
+            <select id={`${idp}-method`} name="method" className={rowSelectClass} defaultValue="CASH">
+              {PAY_METHODS.map((m) => (
+                <option key={m} value={m}>
+                  {t.payMethod[m]}
+                </option>
+              ))}
+            </select>
+          </RowSelect>
+        </FormRow>
+        <FormRow label={common[locale].date} htmlFor={`${idp}-date`} required>
+          <input
+            id={`${idp}-date`}
+            type="date"
+            name="paidAt"
+            defaultValue={todayTashkentISO()}
+            className={rowInputClass}
+            required
+          />
+        </FormRow>
+        <BlockRow>
+          <SubmitButton size="lg" variant="primary" className="w-full">
+            {t.addPayment}
+          </SubmitButton>
+        </BlockRow>
+      </ListSection>
       {d.clientId && (
-        <Link
-          href={`/dolzhniki/klient/${d.clientId}?currency=${d.currency}`}
-          className="inline-flex min-h-11 items-center text-sm text-honey-ink hover:underline"
-        >
-          {t.payAllDebts}
-        </Link>
+        <ListSection as="div">
+          <ListRow
+            href={`/dolzhniki/klient/${d.clientId}?currency=${d.currency}`}
+            title={<span className="text-honey-ink">{t.payAllDebts}</span>}
+            chevron
+          />
+        </ListSection>
       )}
     </form>
   );
 }
 
-/** История платежей по долгу и остаток. */
+/** История платежей по долгу (ТЗ №20 A §2.3). */
 function DebtPayments({ d, locale }: { d: DebtListItem; locale: Locale }) {
   const t = dolzhniki[locale];
+  if (d.payments.length === 0) return null;
   return (
-    <>
-      {/* ТЗ №20 A §2.3 — история платежей по долгу и остаток. */}
-      {d.payments.length > 0 && (
-        <ul className="mt-2 space-y-0.5 text-xs text-ink-2">
-          {d.payments.map((p, i) => (
-            <li key={i} className="tnum">
-              {formatTashkentDate(p.paidAt)} — {formatDebtMoney(p.amount, d.currency, locale)}{" "}
-              {t.payMethod[p.method as PayMethod]?.toLowerCase() ?? p.method} ({p.receivedByName})
-            </li>
-          ))}
-        </ul>
-      )}
-      {d.status === "ACTIVE" && d.payments.length > 0 && (
-        <p className="tnum mt-1 font-semibold text-ink">
-          {t.remaining} {formatDebtMoney(d.remaining, d.currency, locale)}
-        </p>
-      )}
-    </>
+    <ListSection as="div" title={t.payments}>
+      {d.payments.map((p, i) => (
+        <ListRow
+          key={i}
+          title={<span className="tnum">{formatDebtMoney(p.amount, d.currency, locale)}</span>}
+          subtitle={`${t.payMethod[p.method as PayMethod] ?? p.method} · ${p.receivedByName}`}
+          after={<span className="tnum text-[15px]">{formatTashkentDate(p.paidAt)}</span>}
+        />
+      ))}
+    </ListSection>
   );
 }
 
-/** Сетка колонок строки-таблицы (md+): клиент, покупка, сумма, срок, менеджер. */
-const DEBT_GRID =
-  "md:grid md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.7fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,0.9fr)] md:gap-x-4";
-
-function DebtTableHead({ locale }: { locale: Locale }) {
-  const t = dolzhniki[locale];
-  const c = common[locale];
-  return (
-    <div
-      aria-hidden="true"
-      className={"hidden bg-stone-100 px-3 py-2 text-xs font-medium text-ink-2 " + DEBT_GRID}
-    >
-      <span>{c.client}</span>
-      <span>{t.colPurchase}</span>
-      <span className="text-right">{t.colAmount}</span>
-      <span>{t.colDue}</span>
-      <span>{c.manager}</span>
-    </div>
-  );
-}
-
-function DebtCard({
+/**
+ * Строка долга (F2-B): клиент/покупка, срок, сумма справа; тап — лист с
+ * подробностями, платежами и формой «Принять оплату». id «debt-<id>» —
+ * якорь ссылок из Telegram-напоминаний (ТЗ №20 D, lib/debt-reminders):
+ * открывает лист сразу.
+ */
+function DebtRow({
   d,
   tab,
   returnTo,
   locale,
+  inGroup,
 }: {
   d: DebtListItem;
   tab: string;
   returnTo: string;
   locale: Locale;
+  /** Клиент уже в заголовке группы — строка начинается с покупки. */
+  inGroup: boolean;
 }) {
   const t = dolzhniki[locale];
+  const c = common[locale];
+  const ui = salesUi[locale];
   const money = (amount: string) => formatDebtMoney(amount, d.currency, locale);
+  const purchase = formatDebtPurchase(d.sale, locale);
+  const partlyPaid = d.status === "ACTIVE" && d.payments.length > 0;
   return (
-    // id — якорь для ссылок из Telegram-напоминаний (ТЗ №20 D, lib/debt-reminders).
-    <li
-      id={`debt-${d.id}`}
-      className="scroll-mt-4 rounded-card border border-line bg-marble p-4 text-sm text-ink target:border-honey md:rounded-none md:border-0 md:border-t md:border-line md:p-0 md:hover:bg-row-hover md:target:bg-honey-soft"
-    >
-      <div className="md:hidden">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <div>
-            <span className="font-semibold text-ink">{d.sale.customerName}</span>
-            {d.sale.customerContact && (
-              <span className="ml-2 text-ink-2">{d.sale.customerContact}</span>
-            )}
-          </div>
-          <span className="tnum font-semibold text-carnelian">
-            {money(d.amount)}
+    <SheetRow
+      anchorId={`debt-${d.id}`}
+      title={<span className="font-medium">{inGroup ? purchase : d.sale.customerName}</span>}
+      subtitle={
+        <>
+          {!inGroup && <span className="block">{purchase}</span>}
+          <span className="tnum">
+            {t.soldOn(formatTashkentDate(d.sale.soldAt))}
+            {d.dueDate && <> · {t.dueOn(formatTashkentDate(d.dueDate))}</>}
           </span>
-        </div>
-        <p className="mt-1 text-ink-2">{formatDebtPurchase(d.sale, locale)}</p>
-        <p className="mt-1 text-ink-2">
-          {t.soldOn(formatTashkentDate(d.sale.soldAt))}
-          {d.dueDate && (
-            <>
-              {" "}
-              · {t.dueOn(formatTashkentDate(d.dueDate))}
-              {d.overdue && (
-                <Badge variant="danger" className="ml-1.5 align-middle">
-                  {t.overdue}
-                </Badge>
-              )}
-            </>
-          )}
-          {" · "}
-          {d.sale.managerName}
-        </p>
-        {d.comment && (
-          <p className="mt-1 text-xs text-ink-2">{t.comment(d.comment)}</p>
-        )}
-        <DebtPayments d={d} locale={locale} />
-        {tab === "active" && d.status === "ACTIVE" && (
-          <div className="mt-3">
-            <DebtPaymentForm d={d} returnTo={returnTo} locale={locale} />
-          </div>
-        )}
-        {tab === "repaid" && d.repaidAt && (
-          <p className="mt-1 text-malachite">
-            {t.repaidOn(formatTashkentDate(d.repaidAt))}
-            {d.repaidAmount && (
-              <> · {money(d.repaidAmount)}</>
-            )}
-          </p>
-        )}
-      </div>
-      {/* md+: строка таблицы (ТЗ №20 §8 «Должники»). Форма платежа — по
-          «Принять оплату» (раскрывается под строкой), та же форма, что выше. */}
-      <div className={"hidden items-baseline px-3 py-2.5 " + DEBT_GRID}>
-        <div className="min-w-0">
-          <span className="font-medium text-ink">{d.sale.customerName}</span>
-          {d.sale.customerContact && (
-            <span className="block truncate text-xs text-ink-2">{d.sale.customerContact}</span>
-          )}
-        </div>
-        <div className="min-w-0 text-ink-2">
-          {formatDebtPurchase(d.sale, locale)}
-          <span className="block text-xs">{t.soldOn(formatTashkentDate(d.sale.soldAt))}</span>
-          {d.comment && (
-            <span className="block text-xs text-ink-2">{t.comment(d.comment)}</span>
-          )}
-        </div>
-        <div className="text-right">
-          <span className="tnum font-medium text-carnelian">
-            {money(d.amount)}
-          </span>
-          {d.status === "ACTIVE" && d.payments.length > 0 && (
-            <span className="tnum block text-xs text-ink">
-              {t.remaining} {money(d.remaining)}
-            </span>
+          {d.overdue && (
+            <Badge variant="danger" className="ms-1.5 align-middle">
+              {t.overdue}
+            </Badge>
           )}
           {tab === "repaid" && d.repaidAt && (
-            <span className="block text-xs text-malachite">
+            <span className="block text-malachite">
               {t.repaidOn(formatTashkentDate(d.repaidAt))}
               {d.repaidAmount && <> · {money(d.repaidAmount)}</>}
             </span>
           )}
-        </div>
-        <div className="tnum text-ink-2">
-          {d.dueDate ? formatTashkentDate(d.dueDate) : "—"}
-          {d.overdue && (
-            <Badge variant="danger" className="ml-1.5 align-middle">
-              {t.overdue}
-            </Badge>
+        </>
+      }
+      after={
+        <span className="flex flex-col items-end leading-tight">
+          <span className={"tnum font-semibold " + (tab === "repaid" ? "text-ink" : "text-carnelian")}>
+            {money(partlyPaid ? d.remaining : d.amount)}
+          </span>
+          {partlyPaid && (
+            <span className="tnum text-[13px] text-ink-3 line-through">{money(d.amount)}</span>
           )}
-        </div>
-        <div className="min-w-0 truncate text-ink-2">{d.sale.managerName}</div>
-        {(d.payments.length > 0 || (tab === "active" && d.status === "ACTIVE")) && (
-          <details className="col-span-full mt-1">
-            <summary className={`${summaryClass} w-fit text-sm text-honey-ink hover:underline`}>
-              {tab === "active" && d.status === "ACTIVE" ? t.acceptPayment : t.payments}
-              <DisclosureChevron />
-            </summary>
-            <DebtPayments d={d} locale={locale} />
-            {tab === "active" && d.status === "ACTIVE" && (
-              <div className="mt-3">
-                <DebtPaymentForm d={d} returnTo={returnTo} locale={locale} />
-              </div>
-            )}
-          </details>
+        </span>
+      }
+      sheetTitle={d.sale.customerName}
+    >
+      <ListSection as="div">
+        <ListRow header={c.client} title={d.sale.customerName} subtitle={d.sale.customerContact ?? undefined} />
+        <ListRow header={ui.purchase} title={purchase} />
+        <ListRow header={ui.sold} title={<span className="tnum">{formatTashkentDate(d.sale.soldAt)}</span>} />
+        {d.dueDate && (
+          <ListRow
+            header={ui.dueDate}
+            title={
+              <span className={"tnum " + (d.overdue ? "text-carnelian" : "")}>
+                {formatTashkentDate(d.dueDate)}
+              </span>
+            }
+            after={d.overdue ? <Badge variant="danger">{t.overdue}</Badge> : undefined}
+          />
         )}
-      </div>
-    </li>
+        <ListRow
+          header={t.colAmount}
+          title={<span className="tnum font-semibold text-carnelian">{money(d.amount)}</span>}
+        />
+        {partlyPaid && (
+          <ListRow
+            header={ui.remainingTitle}
+            title={<span className="tnum font-semibold">{money(d.remaining)}</span>}
+          />
+        )}
+        {tab === "repaid" && d.repaidAt && (
+          <ListRow
+            header={ui.status}
+            title={
+              <span className="text-malachite">
+                {t.repaidOn(formatTashkentDate(d.repaidAt))}
+                {d.repaidAmount && <> · {money(d.repaidAmount)}</>}
+              </span>
+            }
+          />
+        )}
+        {d.comment && <ListRow header={c.comment} title={d.comment} />}
+        <ListRow header={c.manager} title={d.sale.managerName} />
+      </ListSection>
+      <DebtPayments d={d} locale={locale} />
+      {tab === "active" && d.status === "ACTIVE" && (
+        <DebtPaymentForm d={d} returnTo={returnTo} locale={locale} />
+      )}
+    </SheetRow>
   );
 }
 
@@ -331,7 +307,7 @@ export default async function DolzhnikiPage({
   const caps = await getCapabilities();
   if (!caps.canSeeDebts) {
     return (
-      <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
+      <main className="mx-auto w-full max-w-[760px] p-4 pb-12 md:p-6 xl:max-w-[1200px] xl:p-8">
         <NoAccess />
       </main>
     );
@@ -397,17 +373,17 @@ export default async function DolzhnikiPage({
 
   const returnTo = buildHref({});
 
+  const ui = salesUi[locale];
   const overdueLine = formatCurrencySummaryLine(summary.overdueByCurrency, locale);
   const overdueCount = summary.overdueByCurrency.reduce((n, r) => n + r.count, 0);
   const revenueLines = formatRevenueByMethod(revenue, locale);
 
+  const filterCount = [managerId, currency, tab === "active" && overdueOnly ? "1" : ""].filter(Boolean).length;
+  const anyFilter = filterCount > 0 || q !== "";
+
   return (
-    <main className="max-w-[1440px] p-4 pb-12 md:p-6 xl:p-8">
-      <header className="mb-6">
-        <h1 className="text-display font-semibold text-ink">
-          {t.title}
-        </h1>
-      </header>
+    <main className="mx-auto w-full max-w-[760px] p-4 pb-12 md:p-6 xl:max-w-[1200px] xl:p-8">
+      <PageHeader title={t.title} />
 
       {ok && (
         <Alert variant="success" className="mb-4">
@@ -420,187 +396,161 @@ export default async function DolzhnikiPage({
         </Alert>
       )}
 
-      {/* Итоги (ТЗ №20 §8 «Должники»): долг по валютам ОТДЕЛЬНО — сум и $
-          не складываются. Цифры — уже посчитанные debtSummary. */}
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {(["UZS", "USD"] as const).map((cur) => {
-          const row = summary.activeByCurrency.find((r) => r.currency === cur && r.count > 0);
-          return (
-            <Card key={cur}>
-              <p className="text-xs font-medium text-ink-2">
-                {cur === "UZS" ? t.kpiDebtUzs : t.kpiDebtUsd}
-              </p>
-              <p
-                className={
-                  "tnum mt-1 text-[28px] font-medium leading-9 " +
-                  (row ? "text-carnelian" : "text-ink")
+      {/* F2-B — ≥1280: справа колонка итогов, слева список. Телефон/планшет:
+          итоги → выручка → вкладки → фильтр → список (как было). */}
+      <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start xl:gap-x-8">
+        <div className="xl:sticky xl:top-6 xl:col-start-2 xl:row-start-1">
+          {/* Итоги (ТЗ №20 §8 «Должники»): долг по валютам ОТДЕЛЬНО — сум и $
+              не складываются. Цифры — уже посчитанные debtSummary. */}
+          <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-2">
+            {(["UZS", "USD"] as const).map((cur) => {
+              const row = summary.activeByCurrency.find((r) => r.currency === cur && r.count > 0);
+              return (
+                <Kpi
+                  key={cur}
+                  label={cur === "UZS" ? t.kpiDebtUzs : t.kpiDebtUsd}
+                  line={row ? formatDebtMoney(row.amount, cur, locale) : null}
+                  danger={Boolean(row)}
+                />
+              );
+            })}
+            <Kpi label={t.kpiDebtors} line={summary.activeDebtorCount} />
+            <Kpi
+              label={t.kpiOverdue}
+              line={overdueLine}
+              danger={overdueCount > 0}
+              hint={overdueCount > 0 ? t.debtsCount(overdueCount) : undefined}
+            />
+          </div>
+
+          {/* §9.2 revenue by payment method */}
+          {revenueLines.length > 0 && (
+            <ListSection title={t.revenueTitle} footer={t.revenueHint}>
+              {revenueLines.map((r) => (
+                <ListRow
+                  key={r.methodRu}
+                  title={r.label}
+                  after={<span className="tnum text-[15px] font-medium text-ink">{r.line}</span>}
+                />
+              ))}
+            </ListSection>
+          )}
+        </div>
+
+        <div className="min-w-0 xl:col-start-1 xl:row-start-1">
+          <Tabs
+            className="mb-4"
+            label={c.tabs}
+            items={[
+              { href: buildHref({ tab: "active", after: undefined }), label: t.tabActive, active: tab === "active" },
+              { href: buildHref({ tab: "repaid", after: undefined, overdue: "" }), label: t.tabRepaid, active: tab === "repaid" },
+            ]}
+          />
+
+          {/* Filters §9.1 — поиск iOS + свёрнутые «Фильтры». */}
+          <form method="get" role="search">
+            {tab === "repaid" && <input type="hidden" name="tab" value="repaid" />}
+            <div className="relative mb-2">
+              <SearchIconSlot />
+              <input
+                id="q"
+                name="q"
+                type="search"
+                defaultValue={q}
+                aria-label={c.client}
+                placeholder={t.clientPh}
+                className={searchInputClass}
+              />
+            </div>
+            <FilterDisclosure title={ui.filters} open={filterCount > 0} count={filterCount}>
+              <FormRow label={c.manager} htmlFor="managerId">
+                <RowSelect>
+                  <select id="managerId" name="managerId" defaultValue={managerId ?? ""} className={rowSelectClass}>
+                    <option value="">{c.all}</option>
+                    {managers.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.name}
+                      </option>
+                    ))}
+                  </select>
+                </RowSelect>
+              </FormRow>
+              <FormRow label={t.currency} htmlFor="currency">
+                <RowSelect>
+                  <select id="currency" name="currency" defaultValue={currency ?? ""} className={rowSelectClass}>
+                    <option value="">{c.all}</option>
+                    <option value="UZS">{t.som}</option>
+                    <option value="USD">USD</option>
+                  </select>
+                </RowSelect>
+              </FormRow>
+              {tab === "active" && (
+                <RadioRow type="checkbox" name="overdue" value="1" defaultChecked={overdueOnly} label={t.overdueOnly} />
+              )}
+              <BlockRow className="flex gap-2">
+                <Button type="submit" size="md" variant="primary" className="flex-1">
+                  {t.apply}
+                </Button>
+                {anyFilter && (
+                  <Link
+                    href={buildHref({ q: "", managerId: "", currency: "", overdue: "", after: undefined })}
+                    className={buttonClass("ghost", "md")}
+                  >
+                    {c.reset}
+                  </Link>
+                )}
+              </BlockRow>
+            </FilterDisclosure>
+          </form>
+
+          {list.items.length === 0 ? (
+            <EmptyState title={tab === "active" ? t.emptyActive : t.emptyRepaid} />
+          ) : (
+            groups.map((g) => (
+              <ListSection
+                key={g.key}
+                className={g.debts.length > 1 ? "" : "mb-3"}
+                title={
+                  g.debts.length > 1 ? (
+                    <>
+                      {g.customerName}
+                      {g.customerContact && (
+                        <span className="ms-2 text-[15px] font-normal text-ink-2">{g.customerContact}</span>
+                      )}
+                    </>
+                  ) : undefined
+                }
+                titleAfter={
+                  g.debts.length > 1 ? (
+                    <span className="tnum font-semibold text-ink">
+                      {t.totalLine} {formatCurrencySummaryLine(g.totalsByCurrency, locale) ?? "—"}
+                    </span>
+                  ) : undefined
                 }
               >
-                {row ? formatDebtMoney(row.amount, cur, locale) : "—"}
-              </p>
-            </Card>
-          );
-        })}
-        <Card>
-          <p className="text-xs font-medium text-ink-2">{t.kpiDebtors}</p>
-          <p className="tnum mt-1 text-[28px] font-medium leading-9 text-ink">
-            {summary.activeDebtorCount}
-          </p>
-        </Card>
-        <Card>
-          <p className="text-xs font-medium text-ink-2">{t.kpiOverdue}</p>
-          <p className="tnum mt-1 text-sm font-medium text-ink">
-            {overdueLine ?? "—"}
-          </p>
-          {overdueCount > 0 && (
-            <p className="mt-0.5 text-xs text-carnelian">
-              {t.debtsCount(overdueCount)}
-            </p>
-          )}
-        </Card>
-      </div>
-
-      {/* §9.2 revenue by payment method */}
-      {revenueLines.length > 0 && (
-        <Card className="mb-6">
-          <h2 className="text-sm font-semibold text-ink">
-            {t.revenueTitle}
-          </h2>
-          <p className="mt-0.5 text-xs text-ink-2">{t.revenueHint}</p>
-          <ul className="mt-2 space-y-1 text-sm text-ink">
-            {revenueLines.map((r) => (
-              <li key={r.methodRu} className="flex flex-wrap justify-between gap-2">
-                <span>{r.label}</span>
-                <span className="tnum font-medium text-ink">{r.line}</span>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-
-      <Tabs
-        className="mb-4"
-        label={c.tabs}
-        items={[
-          { href: buildHref({ tab: "active", after: undefined }), label: t.tabActive, active: tab === "active" },
-          { href: buildHref({ tab: "repaid", after: undefined, overdue: "" }), label: t.tabRepaid, active: tab === "repaid" },
-        ]}
-      />
-
-      {/* Filters §9.1 */}
-      <Card className="mb-6">
-        <form method="get" className="grid grid-cols-2 gap-3 sm:flex sm:flex-row sm:flex-wrap sm:items-end">
-          {tab === "repaid" && <input type="hidden" name="tab" value="repaid" />}
-          <div className="col-span-2 sm:contents">
-          <Field id="q" label={c.client}>
-            <input
-              id="q"
-              name="q"
-              type="search"
-              defaultValue={q}
-              placeholder={t.clientPh}
-              className={inputClass}
-            />
-          </Field>
-          </div>
-          <Field id="managerId" label={c.manager}>
-            <select
-              id="managerId"
-              name="managerId"
-              defaultValue={managerId ?? ""}
-              className={inputClass}
-            >
-              <option value="">{c.all}</option>
-              {managers.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field id="currency" label={t.currency}>
-            <select
-              id="currency"
-              name="currency"
-              defaultValue={currency ?? ""}
-              className={inputClass}
-            >
-              <option value="">{c.all}</option>
-              <option value="UZS">{t.som}</option>
-              <option value="USD">USD</option>
-            </select>
-          </Field>
-          {tab === "active" && (
-            <label className="col-span-2 flex min-h-11 items-center gap-2 text-sm text-ink">
-              <input
-                type="checkbox"
-                name="overdue"
-                value="1"
-                defaultChecked={overdueOnly}
-                className="h-4 w-4"
-              />
-              {t.overdueOnly}
-            </label>
-          )}
-          <Button type="submit" size="sm" variant="secondary" className="col-span-2">
-            {t.apply}
-          </Button>
-        </form>
-      </Card>
-
-      {list.items.length === 0 ? (
-        <EmptyState
-          title={tab === "active" ? t.emptyActive : t.emptyRepaid}
-        />
-      ) : (
-        <div className="space-y-6">
-          {groups.map((g) => (
-            <section key={g.key}>
-              {g.debts.length > 1 && (
-                <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-                  <h2 className="text-base font-semibold text-ink">
-                    {g.customerName}
-                    {g.customerContact && (
-                      <span className="ml-2 text-sm font-normal text-ink-2">
-                        {g.customerContact}
-                      </span>
-                    )}
-                  </h2>
-                  <p className="tnum text-sm font-semibold text-ink">
-                    {t.totalLine}{" "}
-                    {formatCurrencySummaryLine(g.totalsByCurrency, locale) ?? "—"}
-                  </p>
-                </div>
-              )}
-              <div className="md:overflow-hidden md:rounded-card md:border md:border-line md:bg-marble">
-                <DebtTableHead locale={locale} />
-                <ul className="space-y-2 md:space-y-0">
                 {g.debts.map((d) => (
-                  <DebtCard
+                  <DebtRow
                     key={d.id}
                     d={d}
                     tab={tab}
                     returnTo={returnTo}
                     locale={locale}
+                    inGroup={g.debts.length > 1}
                   />
                 ))}
-                </ul>
-              </div>
-            </section>
-          ))}
-        </div>
-      )}
+              </ListSection>
+            ))
+          )}
 
-      {hasMore && list.nextCursor && (
-        <div className="mt-6">
-          <Link
-            href={buildHref({ after: list.nextCursor })}
-            className={buttonClass("secondary", "sm")}
-          >
-            {c.showMore} →
-          </Link>
+          {hasMore && list.nextCursor && (
+            <div className="mt-6 flex justify-center">
+              <Link href={buildHref({ after: list.nextCursor })} className={buttonClass("secondary", "md")}>
+                {c.showMore}
+              </Link>
+            </div>
+          )}
         </div>
-      )}
+      </div>
     </main>
   );
 }

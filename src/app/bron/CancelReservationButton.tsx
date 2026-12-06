@@ -1,6 +1,6 @@
 "use client";
 
-// «Снять бронь» через модал-подтверждение (вместо инлайн-<details>). Серверный
+// «Снять бронь» с подтверждением вторым шагом (F2-B: внутри листа брони). Серверный
 // action приходит пропом (стандартный паттерн server action → client).
 //
 // W3-T1: раньше тост «Бронь снята» показывался в onSubmit — ДО ответа сервера.
@@ -10,7 +10,6 @@
 import { useState } from "react";
 import { useFormStatus } from "react-dom";
 import Button from "@/components/ui/Button";
-import Modal from "@/components/ui/Modal";
 import { useLocale } from "@/lib/i18n/client";
 import bronDict from "@/i18n/bron";
 import common from "@/i18n/common";
@@ -50,25 +49,31 @@ export default function CancelReservationButton({
   label: string;
   action: (formData: FormData) => void | Promise<void>;
 }) {
+  // F2-B — кнопка живёт в листе брони (iOS sheet): подтверждение — второй
+  // шаг прямо в листе, а не модал поверх модала.
   const [open, setOpen] = useState(false);
   const t = bronDict[useLocale()];
 
-  return (
-    <>
-      <Button variant="danger" size="md" className="mt-3" onClick={() => setOpen(true)}>
+  if (!open) {
+    return (
+      <Button variant="danger" size="lg" className="mb-3 w-full" onClick={() => setOpen(true)}>
         {t.cancelOpen}
       </Button>
-
-      <Modal open={open} onClose={() => setOpen(false)} title={t.cancelTitle}>
-        <p className="text-sm text-ink-2">
-          {t.cancelBodyBefore} <span className="font-medium text-ink">«{label}»</span>{" "}
-          {t.cancelBodyAfter}
-        </p>
-        <form action={action} className="mt-5 flex justify-end gap-2">
-          <input type="hidden" name="reservationId" value={reservationId} />
-          <CancelActions onClose={() => setOpen(false)} />
-        </form>
-      </Modal>
-    </>
+    );
+  }
+  return (
+    <div role="group" aria-labelledby={`cancel-${reservationId}-title`} className="mb-3 rounded-card bg-marble p-4">
+      <p id={`cancel-${reservationId}-title`} className="text-[17px] font-semibold text-ink">
+        {t.cancelTitle}
+      </p>
+      <p className="mt-1 text-[15px] text-ink-2">
+        {t.cancelBodyBefore} <span className="font-medium text-ink">«{label}»</span>{" "}
+        {t.cancelBodyAfter}
+      </p>
+      <form action={action} className="mt-4 flex flex-wrap justify-end gap-2">
+        <input type="hidden" name="reservationId" value={reservationId} />
+        <CancelActions onClose={() => setOpen(false)} />
+      </form>
+    </div>
   );
 }
