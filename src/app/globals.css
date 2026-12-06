@@ -371,3 +371,29 @@
     box-shadow: none !important;
   }
 }
+
+/* M1 — безопасная зона сверху (приложение Android/iOS, docs/mobile-app.md).
+   В приложении страница рисуется под строкой состояния (viewport-fit=cover):
+   контент сдвигается на её высоту, а сама полоса закрашена onyx-950 — светлые
+   значки строки состояния на тёмном. В обычном браузере inset = 0 — ничего не
+   меняется. Низ уже учтён: нижняя панель, липкие кнопки, тосты. */
+@media screen {
+  body {
+    padding-top: env(safe-area-inset-top);
+  }
+  body::before {
+    content: "";
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: env(safe-area-inset-top);
+    background: var(--color-onyx-950);
+    z-index: 45;
+    pointer-events: none;
+  }
+  /* Боковое меню (планшет): логотип не под строкой состояния. */
+  aside.fixed.inset-y-0 {
+    padding-top: env(safe-area-inset-top);
+  }
+}

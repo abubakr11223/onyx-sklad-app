@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Токены Onyx (src/app/globals.css): onyx-950 и honey. -->
+    <color name="onyx_dark">#16130F</color>
+    <color name="onyx_honey">#D4A24C</color>
+</resources>

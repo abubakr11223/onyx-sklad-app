@@ -29,10 +29,19 @@
     "video:capture": "tsx video/capture.ts",
     "video:telegram": "tsx video/telegram-mock.ts",
     "video:serve": "tsx video/serve.ts",
-    "video:build": "node video/remotion/render.mjs"
+    "video:build": "node video/remotion/render.mjs",
+    "cap:sync": "tsx scripts/cap-sync.ts",
+    "android:apk": "tsx scripts/cap-sync.ts android --release && cd android && ./gradlew assembleRelease",
+    "android:apk:debug": "tsx scripts/cap-sync.ts android && cd android && ./gradlew assembleDebug"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.111.0",
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/ios": "^8.6.3",
+    "@capacitor/splash-screen": "^8.0.2",
+    "@capacitor/status-bar": "^8.0.4",
     "@prisma/client": "^6.19.3",
     "@vercel/blob": "^2.6.1",
     "ai": "^7.0.37",
@@ -45,6 +54,7 @@
     "three": "^0.180.0"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.6.3",
     "@tailwindcss/postcss": "^4.3.2",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/react": "^16.3.2",
