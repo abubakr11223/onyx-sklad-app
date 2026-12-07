@@ -277,6 +277,17 @@ export function formatLocation(
   return lm ? t.blockLandmark(block, lm) : t.block(block);
 }
 
+/**
+ * Снимок адреса в строке отгрузки хранится по-русски («Блок A1 · ориентир 3»,
+ * formatLocation без locale). Для узбекской накладной/списка — переводим
+ * служебные слова, имя блока и ориентир оставляем как записано.
+ */
+export function localizeLocationSnapshot(snapshot: string, locale: Locale): string {
+  if (locale === "ru") return snapshot;
+  const m = /^Блок (.+?)(?: · ориентир (.+))?$/.exec(snapshot.trim());
+  return m ? formatLocation(m[1], m[2] ?? "", locale) : snapshot;
+}
+
 // ───────────────── ТЗ №18 — «локация без ориентира» ──────────────────
 //
 // Хранение: landmark = "" (пустая строка), НЕ null. Причина — колонки

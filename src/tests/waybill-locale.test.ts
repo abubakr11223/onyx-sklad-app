@@ -290,3 +290,16 @@ describe("buildWaybillView — весь документ на языке док�
     expect(buildWaybillView(doc, "ru").meta[0]).toEqual({ label: "Получатель", value: "Шоу-рум" });
   });
 });
+
+import { localizeLocationSnapshot } from "@/lib/locations";
+
+describe("накладная uz — адрес из снимка", () => {
+  it("служебные слова переводятся, блок и ориентир — как записаны", () => {
+    expect(localizeLocationSnapshot("Блок A1 · ориентир 3", "uz")).not.toContain("Блок");
+    expect(localizeLocationSnapshot("Блок A1 · ориентир 3", "uz")).toContain("A1");
+    expect(localizeLocationSnapshot("Блок A1 · ориентир 3", "uz")).toContain("3");
+    expect(localizeLocationSnapshot("Блок B", "uz")).toContain("B");
+    expect(localizeLocationSnapshot("Блок A1 · ориентир 3", "ru")).toBe("Блок A1 · ориентир 3");
+    expect(localizeLocationSnapshot("Шоу-рум", "uz")).toBe("Шоу-рум");
+  });
+});
