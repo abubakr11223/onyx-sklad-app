@@ -531,6 +531,7 @@ export default async function KamenPage({
                 label: true,
                 lengthMm: true,
                 widthMm: true,
+                thicknessMm: true,
                 areaM2: true,
                 isAreaEstimated: true,
                 block: true,
@@ -994,7 +995,11 @@ export default async function KamenPage({
                               <p className="tnum mt-0.5 text-[15px] text-ink-2">
                                 {[
                                   s.lengthMm !== null && s.widthMm !== null
-                                    ? `${s.lengthMm}×${s.widthMm} ${c.cm}`
+                                    ? `${s.lengthMm}×${s.widthMm}${
+                                        s.thicknessMm !== null
+                                          ? `×${formatThickness(thicknessToNumber(s.thicknessMm))}`
+                                          : ""
+                                      } ${c.cm}`
                                     : null,
                                   s.areaM2 !== null
                                     ? `${s.isAreaEstimated ? "≈" : ""}${m2Fmt.format(Number(s.areaM2))} ${c.m2}`
