@@ -73,6 +73,8 @@ const ru = {
     subtitle: (kind: string) => `Выбрано из карточки камня (${kind})`,
     alertTitle: "Не удалось выбрать камень",
     alertBody: "Ссылка на продажу недействительна.",
+    batchNotFound: "Партия не найдена — ссылка устарела или неверна.",
+    patternNotFound: "Узор не найден — ссылка устарела или неверна.",
   },
 
   // ── Server actions ──
@@ -156,6 +158,7 @@ const ru = {
     titlePattern: (stone: string, desc: string) => `${stone} — узор «${desc}»`,
     sell: "Продать",
     nothingForType: "По этому виду продавать нечего.",
+    allBatches: "Все партии этого камня",
 
     backTarget: "Выбор камня",
     step3: "3. Клиент и оплата",
@@ -318,6 +321,8 @@ const uz: typeof ru = {
     subtitle: (kind: string) => `Tosh kartochkasidan tanlandi (${kind})`,
     alertTitle: "Toshni tanlab bo‘lmadi",
     alertBody: "Sotuv havolasi yaroqsiz.",
+    batchNotFound: "Partiya topilmadi — havola eskirgan yoki noto‘g‘ri.",
+    patternNotFound: "Naqsh topilmadi — havola eskirgan yoki noto‘g‘ri.",
   },
 
   act: {
@@ -399,6 +404,7 @@ const uz: typeof ru = {
     titlePattern: (stone: string, desc: string) => `${stone} — naqsh «${desc}»`,
     sell: "Sotish",
     nothingForType: "Bu tur bo‘yicha sotadigan narsa yo‘q.",
+    allBatches: "Shu toshning barcha partiyalari",
 
     backTarget: "Tosh tanlash",
     step3: "3. Mijoz va to‘lov",

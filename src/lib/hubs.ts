@@ -65,8 +65,8 @@ export const PROFILE_HUBS: Record<Role, readonly HubKey[]> = {
   PARTNER: [],
 };
 
-/** Роли с кнопкой QR в верхней панели (hub-doc: кладовщик и менеджер). */
-export const QR_ROLES: readonly Role[] = ["WAREHOUSE", "WAREHOUSE_LEAD", "MANAGER"];
+/** Роли с кнопкой QR в верхней панели (кладовщик, менеджер; G2 — и владелец: продаёт в шоу-руме). */
+export const QR_ROLES: readonly Role[] = ["WAREHOUSE", "WAREHOUSE_LEAD", "MANAGER", "OWNER"];
 
 /** Без роли (нет сессии / неизвестная) — только каталог. */
 const FALLBACK_HUBS: readonly HubKey[] = ["katalog"];
