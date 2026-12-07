@@ -16,7 +16,7 @@ import { publicBaseUrl, qrSvg } from "@/lib/qr";
 export const dynamic = "force-dynamic";
 
 const APK_HREF = "/onyx.apk";
-const APK_SIZE = "3,5 MB";
+const APK_SIZE = "3,7 MB";
 
 const T = {
   ru: {

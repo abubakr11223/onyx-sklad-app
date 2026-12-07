@@ -63,10 +63,11 @@ export async function generateMetadata(): Promise<Metadata> {
     title: m.appTitle,
     description: m.appDescription,
     manifest: "/manifest.webmanifest", // §7/§8 — PWA (устанавливаемое приложение)
-    // PNG из public/icon.svg (iOS не берёт SVG для «На экран Домой»).
+    // Логотип Onyx (золотая сфера, public/logo/onyx-sphere.jpg) — PNG всех
+    // размеров сделаны из него; SVG-ромб больше не используется.
     icons: {
       icon: [
-        { url: "/icon.svg", type: "image/svg+xml" },
+        { url: "/favicon-48.png", sizes: "48x48", type: "image/png" },
         { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
       ],
       apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
