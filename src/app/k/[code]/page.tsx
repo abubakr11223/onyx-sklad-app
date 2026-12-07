@@ -55,11 +55,13 @@ import LocaleSwitch from "@/components/public/LocaleSwitch";
 import CardLeadForm from "./CardLeadForm";
 import PartnerRequestForm, { type PartnerRequestTexts } from "./PartnerRequestForm";
 import SimilarStones from "./SimilarStones";
+import { STAFF_ROWS_VISIBLE, allRowsLabel, rowsSummary, unitNote } from "./staff-card-text";
 import { buttonClass } from "@/components/ui/Button";
-import { CameraIcon } from "@/components/ui/Icons";
+import { CameraIcon, DisclosureChevron, summaryClass } from "@/components/ui/Icons";
+import { LIST_BLOCK } from "@/components/ui/ios";
 import BottomActionBar from "@/components/ui/BottomActionBar";
 import EmptyState from "@/components/ui/EmptyState";
-import { ListRow, ListSection, RowChevronIcon } from "@/components/ui/List";
+import { ListRow, ListSection, RowChevronIcon, sectionTitleClass } from "@/components/ui/List";
 import { PhotoImg } from "@/components/ui/PhotoGrid";
 import PhotoLightbox from "@/app/kamen/[id]/PhotoLightbox";
 import { ROWS, Section } from "@/app/kamen/_ui/ios-blocks";
@@ -220,6 +222,129 @@ function RoleActions({ actions }: { actions: RoleAction[] }) {
   );
 }
 
+/**
+ * Узоры / партии: строками до 1280, таблицей шире. G2 — длинный список не
+ * стена: больше трёх строк → сводка одной строкой + первые 3, остальные под
+ * «Все узоры (N)» (нативный <details>, как CollapsibleList).
+ */
+function StaffRows({
+  view,
+  locale,
+  held,
+}: {
+  view: StaffCardView;
+  locale: PublicLocale;
+  held: (r: StaffCardView["rows"][number]) => string;
+}) {
+  const km = kamen[locale];
+  const m = km.byCode;
+  const c = common[locale];
+  const rows = view.rows;
+  const collapse = rows.length > STAFF_ROWS_VISIBLE;
+  const head = collapse ? rows.slice(0, STAFF_ROWS_VISIBLE) : rows;
+  const rest = collapse ? rows.slice(STAFF_ROWS_VISIBLE) : [];
+  const summary = collapse ? rowsSummary(rows, locale) : null;
+  const allLabel = allRowsLabel(rows, locale);
+  const disclosure = `${summaryClass} min-h-11 w-fit px-4 text-[17px] text-honey-ink active:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey desk:min-h-9 desk:text-[15px]`;
+
+  const listRow = (r: StaffCardView["rows"][number]) => (
+    <ListRow
+      key={r.id}
+      title={r.label}
+      subtitle={
+        <>
+          {r.format && <span className="block">{r.format}</span>}
+          {r.location && <span className="block">{r.location}</span>}
+          {(r.heldSlabs > 0 || r.heldAreaM2 > 0) && (
+            <span className="tnum block">
+              {m.thHeld}: {held(r)}
+            </span>
+          )}
+        </>
+      }
+      after={`${km.card.slabsAbbr(r.freeSlabs)} · ${m2Fmt.format(r.freeAreaM2)} ${c.m2}`}
+    />
+  );
+  // Обе таблицы — одинаковые колонки (table-fixed + colgroup): раскрытая
+  // часть встаёт ровно под первыми строками.
+  const cols = (
+    <colgroup>
+      <col className="w-[38%]" />
+      <col className="w-[10%]" />
+      <col className="w-[12%]" />
+      <col className="w-[16%]" />
+      <col />
+    </colgroup>
+  );
+  const tableRow = (r: StaffCardView["rows"][number]) => (
+    <tr key={r.id} className="align-top">
+      <td className="py-2 pl-3">
+        <span className="font-medium text-ink">{r.label}</span>
+        {r.format && <span className="block text-xs text-ink-2">{r.format}</span>}
+      </td>
+      <td className="tnum py-2 pl-3 text-right">{r.freeSlabs}</td>
+      <td className="tnum py-2 pl-3 text-right">{m2Fmt.format(r.freeAreaM2)}</td>
+      <td className="tnum py-2 pl-3 text-right text-ink-2">{held(r)}</td>
+      <td className="py-2 px-3 text-ink-2">{r.location}</td>
+    </tr>
+  );
+
+  return (
+    <>
+      <section className="mb-6 xl:hidden" aria-labelledby="k-rows-title">
+        <div className={sectionTitleClass}>
+          <h2 id="k-rows-title" className="min-w-0">
+            {m.thPattern}
+          </h2>
+        </div>
+        {summary && <p className="tnum px-4 pb-2 text-[15px] text-ink-2">{summary}</p>}
+        <ul className={LIST_BLOCK}>{head.map(listRow)}</ul>
+        {rest.length > 0 && (
+          <details className="mt-1" data-collapsible-list="">
+            <summary className={disclosure}>
+              <span>{allLabel}</span>
+              <DisclosureChevron />
+            </summary>
+            <ul className={LIST_BLOCK}>{rest.map(listRow)}</ul>
+          </details>
+        )}
+      </section>
+      <div className="mb-6 hidden xl:block">
+        {summary && <p className="tnum px-1 pb-2 text-[15px] text-ink-2">{summary}</p>}
+        <div className="onyx-table-wrap">
+          <table className="onyx-table table-fixed">
+            {cols}
+            <thead>
+              <tr>
+                <th className="py-2 pl-3 font-medium">{m.thPattern}</th>
+                <th className="py-2 pl-3 text-right font-medium">{m.thSlabs}</th>
+                <th className="py-2 pl-3 text-right font-medium">{c.m2}</th>
+                <th className="py-2 pl-3 text-right font-medium">{m.thHeld}</th>
+                <th className="py-2 px-3 font-medium">{m.thWhere}</th>
+              </tr>
+            </thead>
+            <tbody>{head.map(tableRow)}</tbody>
+          </table>
+        </div>
+        {rest.length > 0 && (
+          <details className="mt-1" data-collapsible-list="">
+            <summary className={disclosure}>
+              <span>{allLabel}</span>
+              <DisclosureChevron />
+            </summary>
+            <div className="onyx-table-wrap">
+              <table className="onyx-table table-fixed">
+                {cols}
+                <tbody>{rest.map(tableRow)}</tbody>
+              </table>
+            </div>
+          </details>
+        )}
+      </div>
+    </>
+  );
+}
+
 function StaffBlock({ view, locale }: { view: StaffCardView; locale: PublicLocale }) {
   const a = view.actions;
   const km = kamen[locale];
@@ -261,58 +386,7 @@ function StaffBlock({ view, locale }: { view: StaffCardView; locale: PublicLocal
         )}
       </ListSection>
 
-      {view.rows.length > 0 && (
-        <>
-          {/* Узоры / партии: строками до 1280, таблицей шире. */}
-          <ListSection title={m.thPattern} className="xl:hidden">
-            {view.rows.map((r) => (
-              <ListRow
-                key={r.id}
-                title={r.label}
-                subtitle={
-                  <>
-                    {r.format && <span className="block">{r.format}</span>}
-                    {r.location && <span className="block">{r.location}</span>}
-                    {(r.heldSlabs > 0 || r.heldAreaM2 > 0) && (
-                      <span className="tnum block">
-                        {m.thHeld}: {held(r)}
-                      </span>
-                    )}
-                  </>
-                }
-                after={`${km.card.slabsAbbr(r.freeSlabs)} · ${m2Fmt.format(r.freeAreaM2)} ${c.m2}`}
-              />
-            ))}
-          </ListSection>
-          <div className="mb-6 hidden onyx-table-wrap xl:block">
-            <table className="onyx-table">
-              <thead>
-                <tr>
-                  <th className="py-2 pl-3 font-medium">{m.thPattern}</th>
-                  <th className="py-2 pl-3 text-right font-medium">{m.thSlabs}</th>
-                  <th className="py-2 pl-3 text-right font-medium">{c.m2}</th>
-                  <th className="py-2 pl-3 text-right font-medium">{m.thHeld}</th>
-                  <th className="py-2 px-3 font-medium">{m.thWhere}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {view.rows.map((r) => (
-                  <tr key={r.id} className="align-top">
-                    <td className="py-2 pl-3">
-                      <span className="font-medium text-ink">{r.label}</span>
-                      {r.format && <span className="block text-xs text-ink-2">{r.format}</span>}
-                    </td>
-                    <td className="tnum py-2 pl-3 text-right">{r.freeSlabs}</td>
-                    <td className="tnum py-2 pl-3 text-right">{m2Fmt.format(r.freeAreaM2)}</td>
-                    <td className="tnum py-2 pl-3 text-right text-ink-2">{held(r)}</td>
-                    <td className="py-2 px-3 text-ink-2">{r.location}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
+      {view.rows.length > 0 && <StaffRows view={view} locale={locale} held={held} />}
 
       {(view.reservations.length > 0 || a.reservationsHref) && (
         <ListSection title={m.reservations.replace(/:\s*$/, "")}>
@@ -574,6 +648,8 @@ export default async function StoneByCodePage({
   const kLabel = kindLabel(view.kind, t);
   const staffKind =
     viewer === "staff" && view.kind !== "STONE_TYPE" ? stoneCodeKindLabel(view.kind, locale) : null;
+  // G2 — почему продать нельзя (продано, чужая бронь…) — одной строкой.
+  const note = view.viewer === "staff" ? unitNote(view, locale) : null;
 
   return (
     <main
@@ -613,6 +689,16 @@ export default async function StoneByCodePage({
             >
               {availabilityLabel(view.availability, t)}
             </p>
+            {note && (
+              <p
+                role={note.tone === "danger" ? "status" : undefined}
+                className={
+                  "mt-1 text-[15px] font-medium " + (note.tone === "danger" ? "text-carnelian" : "text-ink-2")
+                }
+              >
+                {note.text}
+              </p>
+            )}
             {view.viewer !== "staff" && view.availability === "OUT_OF_STOCK" && (
               <p className="mt-1 text-[15px] text-ink-2">{t.outOfStockHint}</p>
             )}

@@ -193,3 +193,75 @@ export function salePreselectAlert(
     body: result.message ?? t.alertBody,
   };
 }
+
+// ── G2 — продажа по QR партии / узора: ?batch=<id> | ?pattern=<id> ──
+// Форма открывается с этим камнем; узор (или однородная партия) выбран сразу,
+// у партии с узорами — шаг 2 только по этой партии. Остаток и «можно ли
+// продать» решает каталог формы (тот же расчёт, что и без ссылки).
+
+/** Query: `?batch=<id>` или `?pattern=<id>` (оба — узор главнее). */
+export type SaleVolumePreselectQuery = {
+  batchId: string | null;
+  patternId: string | null;
+};
+
+export function parseSaleVolumePreselectQuery(sp: {
+  batch?: string | string[] | undefined;
+  pattern?: string | string[] | undefined;
+}): SaleVolumePreselectQuery {
+  const one = (v: string | string[] | undefined): string | null => {
+    const s = (Array.isArray(v) ? v[0] : v)?.trim() ?? "";
+    return s.length > 0 && s.length <= 100 ? s : null;
+  };
+  return { batchId: one(sp.batch), patternId: one(sp.pattern) };
+}
+
+/** Найденная партия / узор (БД). null — не найдено. */
+export type SaleVolumePreselectRow = {
+  kind: "BATCH" | "PATTERN";
+  id: string;
+  batchId: string;
+  stoneTypeId: string;
+  stoneName: string;
+};
+
+export type SaleVolumePreselectResult =
+  | {
+      ok: true;
+      kind: "BATCH" | "PATTERN";
+      /** id партии (BATCH) или узора (PATTERN). */
+      id: string;
+      batchId: string;
+      stoneTypeId: string;
+      stoneName: string;
+    }
+  | { ok: false; reason: "none" | "forbidden" | "not_found"; message: string | null };
+
+export function resolveSaleVolumePreselect(args: {
+  canSell: boolean;
+  query: SaleVolumePreselectQuery;
+  row: SaleVolumePreselectRow | null;
+  locale?: Locale;
+}): SaleVolumePreselectResult {
+  const t = prodazhaDict[args.locale ?? "ru"].pre;
+  const kind = args.query.patternId ? "PATTERN" : args.query.batchId ? "BATCH" : null;
+  const id = args.query.patternId ?? args.query.batchId;
+  if (!kind || !id) return { ok: false, reason: "none", message: null };
+  if (!args.canSell) return { ok: false, reason: "forbidden", message: t.forbidden };
+  const row = args.row;
+  if (!row || row.kind !== kind || row.id !== id) {
+    return {
+      ok: false,
+      reason: "not_found",
+      message: kind === "PATTERN" ? t.patternNotFound : t.batchNotFound,
+    };
+  }
+  return {
+    ok: true,
+    kind,
+    id: row.id,
+    batchId: row.batchId,
+    stoneTypeId: row.stoneTypeId,
+    stoneName: row.stoneName,
+  };
+}

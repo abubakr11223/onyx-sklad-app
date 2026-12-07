@@ -50,9 +50,12 @@ import HistoryHashRedirect from "./HistoryHashRedirect";
 import { formatReturnQty, partialReturnLabel } from "@/lib/sale-returns";
 import {
   parseSalePreselectQuery,
+  parseSaleVolumePreselectQuery,
   resolveSalePreselect,
+  resolveSaleVolumePreselect,
   salePreselectAlert,
   type SalePreselectUnitRow,
+  type SaleVolumePreselectRow,
 } from "./sale-preselect";
 import { formatSaleListPrice, formatSaleTotals } from "./format-sale-price";
 import { loadSaleCatalog } from "./sale-catalog";
@@ -481,7 +484,7 @@ export default async function ProdazhaPage({
   // ── Вкладка «Продажа» ──
   // Catalog bound: optional name filter (?catalogQ= — глубокие ссылки из
   // заявок и карточки; Enter в фильтре шага 1, когда список обрезан).
-  const catalogQ = (first(sp.catalogQ) ?? "").trim();
+  let catalogQ = (first(sp.catalogQ) ?? "").trim();
   // ТЗ №20 L (§13.3) — «Оформить продажу» из заявки партнёра.
   const leadClosed = first(sp.leadClosed) === "1";
   // W7-B / §6.1 шаг 8: ?slab= | ?piece= deep-link. Query ishonchsiz — DB + canSell.
@@ -493,6 +496,36 @@ export default async function ProdazhaPage({
   const preKind = preQ.slabId ? ("SLAB" as const) : preQ.pieceId ? ("PIECE" as const) : null;
   const preId = preQ.slabId ?? preQ.pieceId;
   const now = new Date();
+
+  // G2 — QR партии / узора: ?batch= | ?pattern= (если нет ?slab=/?piece=).
+  // Вид камня — фильтр каталога, чтобы он точно попал в список формы.
+  const volQ = preKind ? { batchId: null, patternId: null } : parseSaleVolumePreselectQuery(sp);
+  let volRow: SaleVolumePreselectRow | null = null;
+  if (volQ.patternId) {
+    const p = await db.batchPattern.findUnique({
+      where: { id: volQ.patternId },
+      select: { id: true, batchId: true, batch: { select: { stoneTypeId: true, stoneType: { select: { name: true } } } } },
+    });
+    if (p) {
+      volRow = {
+        kind: "PATTERN",
+        id: p.id,
+        batchId: p.batchId,
+        stoneTypeId: p.batch.stoneTypeId,
+        stoneName: p.batch.stoneType.name,
+      };
+    }
+  } else if (volQ.batchId) {
+    const b = await db.batch.findUnique({
+      where: { id: volQ.batchId },
+      select: { id: true, stoneTypeId: true, stoneType: { select: { name: true } } },
+    });
+    if (b) {
+      volRow = { kind: "BATCH", id: b.id, batchId: b.id, stoneTypeId: b.stoneTypeId, stoneName: b.stoneType.name };
+    }
+  }
+  const volResolved = resolveSaleVolumePreselect({ canSell: caps.canSell, query: volQ, row: volRow, locale });
+  if (volResolved.ok && catalogQ === "") catalogQ = volResolved.stoneName;
 
   const [catalog, leadPrefill, preUnit] = await Promise.all([
     loadSaleCatalog({ caps, actorId, locale, catalogQ, now }),
@@ -582,6 +615,21 @@ export default async function ProdazhaPage({
         subtitle: resolved.subtitle,
       };
     }
+  } else if (volResolved.ok) {
+    // Узор — сразу цель «узор»; партия — объём (без узоров) или шаг 2 по ней.
+    initialPick = {
+      stoneTypeId: volResolved.stoneTypeId,
+      mode: volResolved.kind === "PATTERN" ? "PATTERN_VOLUME" : "BATCH_VOLUME",
+      unitId: volResolved.id,
+      title: "",
+      subtitle: "",
+    };
+  } else if (volResolved.reason === "not_found") {
+    preselectBanner = {
+      variant: "danger",
+      title: t.pre.alertTitle,
+      body: volResolved.message ?? t.pre.alertBody,
+    };
   }
 
   // F2-B — экран «Продажа оформлена» (p3 success): галочка, крупная сумма,

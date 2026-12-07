@@ -77,16 +77,16 @@ All primitives keep their old props API. Server-safe ones (no `"use client"`) ge
 **Hubs per role** (bottom tabs on phone, sidebar groups on iPad/desktop):
 - кладовщик / зав. складом — Сегодня · Приёмка · Отгрузка · Камни (+ QR button in navbar)
 - менеджер — Сегодня · Камни · Продажи · Клиенты (+ QR)
-- владелец — Сегодня · Камни · Продажи · Клиенты · Отчёты; **«Управление»** (сотрудники, Telegram-бот, импорт) from the avatar → profile sheet
+- владелец — Сегодня · Камни · Продажи · Клиенты · Отчёты (+ QR); **«Управление»** (сотрудники, Telegram-бот, импорт) from the avatar → profile sheet
 - партнёр — Каталог · Мои заявки
 
 Every section a role can see lands in **exactly one** hub (`SECTION_HUBS` candidates in order; unknown sections fall into the last tab hub — nothing gets lost; guarded by `src/tests/nav-role-tabs.test.tsx`). Tab target: «Сегодня» → `/`; one-section hub → that section; otherwise the hub page `/hub/<key>` (`src/app/hub/[hub]/page.tsx`: hub tasks with counts from `loadHomeTasks` + section rows). **Existing URLs never change.** Adding a section: add it to `NAV_DEFS` (nav-items), `NAV_REQUIRED_CAPABILITY` (nav-access) and `SECTION_HUBS` (hubs) + RU/UZ labels.
 
-- **Phone <768:** Konsta Navbar (sticky, safe-area top; glass back button on inner pages — history back if navigated in-app, else `parentHref`; right: QR for warehouse/manager + avatar). The page's own `h1` is the large title; the small centred title fades in when it scrolls under the bar. Bottom: Konsta Tabbar (floating glass pill, filled icon + honey-ink label when active). Content bottom padding = `--onyx-tabbar-h` (80px) + safe area.
+- **Phone <768:** Konsta Navbar (sticky, safe-area top; glass back button on inner pages — history back if navigated in-app, else `parentHref`; right: QR for warehouse/manager/owner + avatar). The page's own `h1` is the large title; the small centred title fades in when it scrolls under the bar. Bottom: Konsta Tabbar (floating glass pill, filled icon + honey-ink label when active). Content bottom padding = `--onyx-tabbar-h` (80px) + safe area.
 - **Tablet 768–1279:** iPad split view — fixed sidebar `--onyx-sidebar-w` (280px; 300 at ≥1280) on travertine: «Onyx», profile cell, «Сегодня», then each hub as a section title + inset list of its sections; active row honey tint. No tab bar. No back button on sidebar-level sections.
 - **Desktop ≥1280:** same sidebar; content column `max-w-[1200px]`; forms keep `max-w-[760px]`.
 - **Profile sheet** (avatar / profile cell): account, «Управление» rows (owner), language RU|UZ, appearance Авто/Светлая/Тёмная, «Выйти». Esc closes.
-- **QR sheet**: type the label code or scan with the camera (BarcodeDetector) → `/k/<CODE>`.
+- **QR sheet**: type the label code or scan with the camera (BarcodeDetector where present, else jsQR on video frames — iPhone Safari, app WebView; `src/lib/qr-scan.ts`) → `/k/<CODE>`.
 - Native app (Capacitor): `body[data-shell]` → the navbar owns the top safe area; `NativeAppBridge` switches status-bar icons with the theme.
 - Sticky CTAs inside pages must sit at `bottom-[calc(var(--onyx-tabbar-h)+env(safe-area-inset-bottom))]` (or use `BottomActionBar`).
 - Shell chrome carries `onyx-shell-chrome` (hidden in print).

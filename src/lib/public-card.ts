@@ -59,6 +59,9 @@ export interface StaffStockRow {
   heldSlabs: number;
   heldAreaM2: number;
   location: string;
+  /** G2 — размер числом (для сводки «160–280 × 120–190 см»); как в format. */
+  lengthCm?: number | null;
+  widthCm?: number | null;
 }
 
 export interface StaffReservationRow {
@@ -98,6 +101,8 @@ export interface CardFacts {
   inShowroom: boolean;
   /** Для кода плиты/куска — её статус; иначе null. */
   unitStatus: string | null;
+  /** G2 — плита/кусок помечены «требует проверки». */
+  unitNeedsCheck?: boolean;
   // ── только сотрудник ──
   staff: {
     rows: StaffStockRow[];
@@ -108,6 +113,8 @@ export interface CardFacts {
     priceHintUsdM2: number | null;
     /** «партия» или «партия:узор» для «В шоу-рум» (первая со свободными плитами). */
     showroomBatchId: string | null;
+    /** G2 — активная бронь на эту плиту/кусок: чья и до когда (mine — моя). */
+    unitHold?: { managerName: string; expiresAt: Date; mine: boolean } | null;
   } | null;
 }
 
@@ -200,6 +207,10 @@ export interface StaffCardView extends CardBase {
   /** null — роли не положено (canSeePriceHint) или ориентир не задан. */
   priceHint: { uzsM2: number | null; usdM2: number | null } | null;
   actions: StaffActions;
+  /** G2 — плита/кусок: статус, «проверить», чья бронь (почему продать нельзя). */
+  unitStatus: string | null;
+  unitNeedsCheck: boolean;
+  unitHold: { managerName: string; expiresAt: Date; mine: boolean } | null;
 }
 
 export type CardView = ClientCardView | PartnerCardView | StaffCardView;
@@ -235,6 +246,12 @@ export function staffActionsFor(f: CardFacts, caps: CardCaps): StaffActions {
     sell = `/prodazha?piece=${encodeURIComponent(f.ids.pieceId)}`;
     showroom = `/shourum?unit=${encodeURIComponent(`PIECE:${f.ids.pieceId}`)}`;
   } else {
+    // G2 — QR узора / партии: продажа открывается с ним (узор — сразу цель).
+    if (f.kind === "PATTERN" && f.ids.batchPatternId) {
+      sell += `&pattern=${encodeURIComponent(f.ids.batchPatternId)}`;
+    } else if (f.kind === "BATCH" && f.ids.batchId) {
+      sell += `&batch=${encodeURIComponent(f.ids.batchId)}`;
+    }
     // Форма шоу-рума выбирает «партия» или «партия:узор» (id строки списка).
     const pick =
       f.kind === "PATTERN" && f.ids.batchId && f.ids.batchPatternId
@@ -247,8 +264,15 @@ export function staffActionsFor(f: CardFacts, caps: CardCaps): StaffActions {
   // те же facts.free / freePieces (общие помощники остатка, min-stock.ts),
   // что и «В наличии» (availabilityOf). Единица на витрине продаётся из шоу-рума.
   const hasFree = availabilityOf(f) === "IN_STOCK";
+  // G2 — плита/кусок под МОЕЙ бронью: продать можно (продажа сама закроет
+  // бронь, как при выборе в форме); чужая бронь — нельзя.
+  const mineHeld =
+    (f.kind === "SLAB" || f.kind === "PIECE") &&
+    f.unitStatus === "RESERVED" &&
+    !f.unitNeedsCheck &&
+    f.staff?.unitHold?.mine === true;
   return {
-    sellHref: caps.canSell && (hasFree || onShowroom) ? sell : null,
+    sellHref: caps.canSell && (hasFree || onShowroom || mineHeld) ? sell : null,
     sellFromShowroom: caps.canSell && onShowroom,
     reserveHref: caps.canReserve && hasFree ? `/bron?catalogQ=${byName}` : null,
     showroomHref: caps.canSendToShowroom && showroom ? showroom : null,
@@ -315,6 +339,9 @@ export function buildCardView(
     reservations: s?.reservations ?? [],
     priceHint: hint,
     actions: staffActionsFor(f, caps),
+    unitStatus: f.unitStatus,
+    unitNeedsCheck: f.unitNeedsCheck ?? false,
+    unitHold: s?.unitHold ?? null,
   };
 }
 
@@ -504,6 +531,7 @@ export async function loadCardFacts(
   let freePieces = 0;
   let inShowroom = false;
   let unitStatus: string | null = null;
+  let unitNeedsCheck = false;
   let unitLocation: string | null = null;
 
   if (hit.kind === "SLAB" && slabId) {
@@ -512,6 +540,7 @@ export async function loadCardFacts(
       select: { status: true, needsCheck: true, areaM2: true, block: true, landmark: true },
     });
     unitStatus = s?.status ?? null;
+    unitNeedsCheck = s?.needsCheck ?? false;
     if (s && s.status === "AVAILABLE" && !s.needsCheck) {
       free = { slabs: 1, areaM2: toNum(s.areaM2) ?? 0 };
     }
@@ -523,6 +552,7 @@ export async function loadCardFacts(
       select: { status: true, needsCheck: true, areaM2: true, block: true, landmark: true },
     });
     unitStatus = p?.status ?? null;
+    unitNeedsCheck = p?.needsCheck ?? false;
     if (p && p.status === "AVAILABLE" && !p.needsCheck) {
       freePieces = 1;
       free = { slabs: 0, areaM2: toNum(p.areaM2) ?? 0 };
@@ -583,6 +613,7 @@ export async function loadCardFacts(
     freePieces,
     inShowroom,
     unitStatus,
+    unitNeedsCheck,
     staff: null,
   };
   if (!isStaff) return facts;
@@ -615,7 +646,7 @@ export async function loadCardFacts(
   const activeRes: Prisma.ReservationWhereInput = {
     AND: [{ status: "ACTIVE", expiresAt: { gt: now } }, scope.reservation],
   };
-  const [patternStock, batchLevels, activeCount, visibleRes] = await Promise.all([
+  const [patternStock, batchLevels, activeCount, visibleRes, unitRes] = await Promise.all([
     loadPatternStock(db, batchIds, now),
     loadStockLevelsByBatch(
       db,
@@ -637,6 +668,15 @@ export async function loadCardFacts(
         manager: { select: { name: true } },
       },
     }),
+    // G2 — чья бронь на плите/куске (тем же правилом, что /prodazha?slab=:
+    // активная бронь; своя — продать можно, чужая — нет).
+    unitStatus === "RESERVED" && (slabId || pieceId) && (hit.kind === "SLAB" || hit.kind === "PIECE")
+      ? db.reservation.findFirst({
+          where: hit.kind === "SLAB" ? { slabId: slabId!, status: "ACTIVE" } : { pieceId: pieceId!, status: "ACTIVE" },
+          orderBy: { createdAt: "desc" },
+          select: { managerId: true, expiresAt: true, manager: { select: { name: true } } },
+        })
+      : null,
   ]);
 
   const rows: StaffStockRow[] = [];
@@ -654,6 +694,8 @@ export async function loadCardFacts(
         heldSlabs: 0,
         heldAreaM2: 0,
         location: formatLocationsShort(b.locations, locale),
+        lengthCm: b.lengthMm,
+        widthCm: b.widthMm,
       });
       continue;
     }
@@ -676,6 +718,8 @@ export async function loadCardFacts(
         heldSlabs: p.hold.slabs,
         heldAreaM2: p.hold.areaM2,
         location: formatLocationsShort(p.locations, locale),
+        lengthCm: p.lengthMm ?? b.lengthMm,
+        widthCm: p.widthMm ?? b.widthMm,
       });
     }
   }
@@ -718,6 +762,13 @@ export async function loadCardFacts(
     priceHintUzsM2: toNum(st.priceHintUzsM2 ?? null),
     priceHintUsdM2: toNum(st.priceHintUsdM2 ?? null),
     showroomBatchId,
+    unitHold: unitRes
+      ? {
+          managerName: unitRes.manager.name,
+          expiresAt: unitRes.expiresAt,
+          mine: opts.actorId !== null && unitRes.managerId === opts.actorId,
+        }
+      : null,
   };
   return facts;
 }
