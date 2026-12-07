@@ -47,9 +47,9 @@ workflows:
       app_store_connect:
         auth: integration
         submit_to_testflight: true
-        # Группа тестировщиков в App Store Connect → TestFlight (создать заранее).
-        beta_groups:
-          - Onyx
+        # Внутренние тестировщики получают сборку сами. Внешнюю группу с
+        # публичной ссылкой добавить в App Store Connect после первой сборки
+        # (раздел «Внешнее тестирование» появляется, когда есть сборка).
 
   android-apk:
     name: Android → подписанный APK
