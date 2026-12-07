@@ -157,43 +157,37 @@ export function deriveCut(
   };
 }
 
-/** Один раз, когда появился масштаб: плита — все куски, партия — самый большой. */
-export function withDefaultKeep(cut: CutState, d: CutDerived, mode: BreakMode): CutState {
+/**
+ * Один раз, когда появился масштаб: все куски. Элёр (в.3): и из партии —
+ * одна плита бьётся на N кусков, каждый со своим размером (списание −1 плита).
+ */
+export function withDefaultKeep(cut: CutState, d: CutDerived): CutState {
   if (cut.keepInit || d.k == null) return cut;
   return {
     ...cut,
     keepInit: true,
-    keep: d.plan.pieces.map((_, i) => mode === "slab" || i === 0),
+    keep: d.plan.pieces.map(() => true),
     whole: false,
   };
 }
 
 /**
  * Отметить/снять «Оставить». Кусок и «обломок целиком» друг друга исключают
- * (обломок либо режут, либо оставляют как есть); из партии — только один.
+ * (обломок либо режут, либо оставляют как есть).
  */
 export function toggleKeep(
   cut: CutState,
   ref: CutRef,
   checked: boolean,
-  mode: BreakMode,
 ): CutState {
   if (ref === "whole") {
     return { ...cut, whole: checked, keep: checked ? cut.keep.map(() => false) : cut.keep };
   }
   const n = Math.max(cut.keep.length, ref + 1);
   const keep = Array.from({ length: n }, (_, i) =>
-    i === ref ? checked : mode === "direct" && checked ? false : Boolean(cut.keep[i]),
+    i === ref ? checked : Boolean(cut.keep[i]),
   );
   return { ...cut, keep, whole: checked ? false : cut.whole };
-}
-
-/** Переход в «Из партии»: оставляем только первую отметку. */
-export function keepForMode(cut: CutState, mode: BreakMode): CutState {
-  if (mode !== "direct") return cut;
-  const first = cut.keep.indexOf(true);
-  if (first < 0) return cut;
-  return { ...cut, keep: cut.keep.map((_, i) => i === first), whole: false };
 }
 
 /** Что должно стоять в строках сейчас. */

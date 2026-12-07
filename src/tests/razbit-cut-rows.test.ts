@@ -5,7 +5,6 @@ import {
   cutForOutline,
   deriveCut,
   emptyPiece,
-  keepForMode,
   keptRefs,
   syncCutRows,
   toggleKeep,
@@ -66,7 +65,7 @@ describe("обрез: мерка и стороны «≈»", () => {
 describe("обрез → строки кусков (те же поля формы)", () => {
   it("плита: по умолчанию все куски; первая пустая строка занята, не добавлена лишняя", () => {
     const cut0 = measured(cutForOutline(L, 1), 0, "100");
-    const cut = withDefaultKeep(cut0, deriveCut(L, 1, cut0), "slab");
+    const cut = withDefaultKeep(cut0, deriveCut(L, 1, cut0));
     const d = deriveCut(L, 1, cut);
     expect(cut.keep).toEqual([true, true]);
     const st = syncCutRows(oneRow(), keptRefs(cut, d), d, DEFAULTS);
@@ -85,23 +84,20 @@ describe("обрез → строки кусков (те же поля форм�
     expect(st.rows[1]).toMatchObject({ len: "58", width: "38", cut: 1 });
   });
 
-  it("из партии: только самый большой кусок (одна плита — один кусок)", () => {
+  it("из партии: все куски одной плиты, отметки независимы (Элёр, в.3)", () => {
     const cut0 = measured(cutForOutline(L, 1), 0, "100");
-    let cut = withDefaultKeep(cut0, deriveCut(L, 1, cut0), "direct");
+    let cut = withDefaultKeep(cut0, deriveCut(L, 1, cut0));
+    expect(cut.keep).toEqual([true, true]);
+    cut = toggleKeep(cut, 1, false);
     expect(cut.keep).toEqual([true, false]);
-    // Отметили второй — первый снялся.
-    cut = toggleKeep(cut, 1, true, "direct");
-    expect(cut.keep).toEqual([false, true]);
-    // Плита → партия: остаётся первая отметка.
-    const slabCut = { ...cut, keep: [true, true] };
-    expect(keepForMode(slabCut, "direct").keep).toEqual([true, false]);
-    expect(keepForMode(slabCut, "slab").keep).toEqual([true, true]);
+    cut = toggleKeep(cut, 1, true);
+    expect(cut.keep).toEqual([true, true]);
   });
 
   it("«целиком» и куски исключают друг друга; целиком — контур и площадь", () => {
     const cut0 = measured(cutForOutline(L, 1), 0, "100");
-    let cut = withDefaultKeep(cut0, deriveCut(L, 1, cut0), "slab");
-    cut = toggleKeep(cut, "whole", true, "slab");
+    let cut = withDefaultKeep(cut0, deriveCut(L, 1, cut0));
+    cut = toggleKeep(cut, "whole", true);
     expect(cut.keep).toEqual([false, false]);
     const d = deriveCut(L, 1, cut);
     expect(keptRefs(cut, d)).toEqual(["whole"]);
@@ -114,13 +110,13 @@ describe("обрез → строки кусков (те же поля форм�
       area: "0,640",
       cut: "whole",
     });
-    cut = toggleKeep(cut, 1, true, "slab");
+    cut = toggleKeep(cut, 1, true);
     expect(cut.whole).toBe(false);
   });
 
   it("снятая отметка убирает строку; последнюю — очищает; ручная строка не трогается", () => {
     const cut0 = measured(cutForOutline(L, 1), 0, "100");
-    const cut = withDefaultKeep(cut0, deriveCut(L, 1, cut0), "slab");
+    const cut = withDefaultKeep(cut0, deriveCut(L, 1, cut0));
     const d = deriveCut(L, 1, cut);
     const manual = { ...emptyPiece(), len: "50", width: "20", block: "B" };
     let st = syncCutRows(
@@ -145,7 +141,7 @@ describe("обрез → строки кусков (те же поля форм�
 
   it("новая мерка пересчитывает строку, пока её не поправили руками", () => {
     const cut0 = measured(cutForOutline(L, 1), 0, "100");
-    const cut = withDefaultKeep(cut0, deriveCut(L, 1, cut0), "direct");
+    const cut = withDefaultKeep(cut0, deriveCut(L, 1, cut0));
     const d = deriveCut(L, 1, cut);
     const st = syncCutRows(oneRow(), keptRefs(cut, d), d, DEFAULTS);
     const cut2 = measured(cut, 0, "200");

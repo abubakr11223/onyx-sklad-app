@@ -9,6 +9,7 @@ const M = vi.hoisted(() => ({
   getCapabilities: vi.fn(),
   currentActorId: vi.fn(),
   registerDirectPiecesMany: vi.fn(),
+  breakSlabFromBatch: vi.fn(),
   breakSlab: vi.fn(),
   splitSlab: vi.fn(),
   pieceFindMany: vi.fn(),
@@ -70,6 +71,7 @@ vi.mock("@/lib/breaking", async (importOriginal) => {
   return {
     ...actual,
     registerDirectPiecesMany: (...a: unknown[]) => M.registerDirectPiecesMany(...a),
+    breakSlabFromBatch: (...a: unknown[]) => M.breakSlabFromBatch(...a),
     breakSlab: (...a: unknown[]) => M.breakSlab(...a),
     splitSlab: (...a: unknown[]) => M.splitSlab(...a),
   };
@@ -160,6 +162,14 @@ beforeEach(() => {
     slabsFreeAfter: 3,
     areaFreeM2After: 10,
   }));
+  M.breakSlabFromBatch.mockImplementation(async (p: { pieces: unknown[] }) => ({
+    slabId: "slabX",
+    slabLabel: "Плита №21",
+    previousStatus: "AVAILABLE",
+    pieceIds: p.pieces.map((_, i) => `piece${i + 1}`),
+    cancelledReservationId: null,
+    slabsFreeAfter: 19,
+  }));
   M.pieceFindMany.mockImplementation(
     async (args: { where: { id: { in: string[] } } }) =>
       args.where.id.in.map((id) => ({ id, stoneTypeId: "stone1" })),
@@ -180,12 +190,14 @@ describe("submitBreak — фото и контур куска", () => {
       ),
     );
 
-    const call = M.registerDirectPiecesMany.mock.calls[0][0];
-    expect(call.rows).toHaveLength(2);
-    expect(call.rows[0].sidesMm).toEqual([118, 64, 95, 61]);
-    const svg = svgOf(call.rows[0].drawingUrl);
+    // Элёр (в.3): 2 куска из партии = одна плита разбита, а не 2 прямых боя.
+    expect(M.registerDirectPiecesMany).not.toHaveBeenCalled();
+    const call = M.breakSlabFromBatch.mock.calls[0][0];
+    expect(call.pieces).toHaveLength(2);
+    expect(call.pieces[0].sidesMm).toEqual([118, 64, 95, 61]);
+    const svg = svgOf(call.pieces[0].drawingUrl);
     for (const s of ["118", "64", "95", "61"]) expect(svg).toContain(`>${s}</text>`);
-    expect(call.rows[1].drawingUrl).toBeUndefined();
+    expect(call.pieces[1].drawingUrl).toBeUndefined();
 
     expect(M.photoCreate).toHaveBeenCalledTimes(1);
     expect(M.photoCreate.mock.calls[0][0].data).toMatchObject({
@@ -196,7 +208,8 @@ describe("submitBreak — фото и контур куска", () => {
       pieceId: "piece1",
     });
 
-    expect(url).toMatch(/^\/razbit\?ok=1&action=direct&pieces=2/);
+    expect(url).toMatch(/^\/razbit\?ok=1&action=break&/);
+    expect(url).toContain("pieces=2");
     expect(url).not.toMatch(/photoWarn/);
     expect(url).toContain(`r=${MUT}`);
   });

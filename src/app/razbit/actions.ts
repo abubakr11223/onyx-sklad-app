@@ -16,6 +16,7 @@ import { getCapabilities, currentActorId } from "@/lib/session";
 import {
   BreakError,
   breakSlab,
+  breakSlabFromBatch,
   parseBreakCause,
   parsePieceRow,
   registerDirectPiecesMany,
@@ -276,8 +277,26 @@ export async function submitBreak(
     const batchPatternId = str("batchPatternId") || null;
 
     run = async (cause) => {
-      // A4: все строки — ОДНОЙ атомарной транзакцией (registerDirectPiecesMany).
-      // §3 / fixes0809 BUG-A: every direct piece always −1 free slab.
+      // Элёр (в.3): одна плита из партии → N кусков, у каждого свой размер.
+      // Один кусок — прежний прямой бой (−1 плита); несколько — выделяем
+      // плиту и бьём её: тоже −1 плита, а не −N.
+      if (pieces.length > 1) {
+        const result = await breakSlabFromBatch({
+          pieces,
+          batchId,
+          batchPatternId,
+          byUserId,
+          cause,
+          locale,
+        });
+        return {
+          action: "break",
+          label: result.slabLabel,
+          pieceIds: result.pieceIds,
+          cancelledReservationId: null,
+          minStock: { batchIds: [batchId] },
+        };
+      }
       const result = await registerDirectPiecesMany({
         rows: pieces,
         batchId,
