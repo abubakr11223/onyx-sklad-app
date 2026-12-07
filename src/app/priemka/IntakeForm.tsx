@@ -1,5 +1,6 @@
 "use client";
 
+import { intakeDraftHasData } from "./intake-draft";
 // Форма приёмки партии (TZ §5.1, §6.3): партия целиком, без поимённых плит
 // (ADR-004). Крупные touch-поля — складчик работает с телефона.
 // C-pilot: разметка переведена на бренд-дизайн-систему (Button/Field/Card/Alert).
@@ -413,6 +414,12 @@ export default function IntakeForm({
         }
         const raw = localStorage.getItem(DRAFT_KEY);
         if (!raw) return;
+        // Пустой черновик (только переключили «Новый вид» и т.п.) — не
+        // восстанавливаем и не пугаем баннером: удаляем молча.
+        if (!intakeDraftHasData(JSON.parse(raw), defaultDateRef.current)) {
+          localStorage.removeItem(DRAFT_KEY);
+          return;
+        }
         const d = JSON.parse(raw) as {
           // Partial: старые черновики не содержат полей, добавленных позже
           // (newDescription, newBasePrice, размеры…) — см. merge ниже.
@@ -608,6 +615,16 @@ export default function IntakeForm({
       return { ...m, [id]: { ...p, slabs: raw, sizes } };
     });
   };
+  /** «+ Добавить плиту»: ещё одна строка размера (копия последней), плит +1. */
+  const addPatSlab = (id: number) =>
+    setPats((m) => {
+      const p = m[id] ?? emptyPat();
+      const n0 = /^\d+$/.test(p.slabs.trim()) ? Number(p.slabs.trim()) : 0;
+      const n = Math.min(n0 + 1, MAX_SLAB_SIZE_ROWS);
+      const stored = p.sizes ?? [];
+      const sizes = stored.length >= n ? stored : growSlabRows(patSizeRows(p), n);
+      return { ...m, [id]: { ...p, slabs: String(n), sizes } };
+    });
   /**
    * Включить: один L×W → по строке на плиту (копии размера — правят пару см).
    * Плит не указано → 2 (пара — самый частый случай). Выключить: размер
@@ -1587,6 +1604,16 @@ export default function IntakeForm({
                             </div>
                           );
                         })}
+                        {sizeRows.length < MAX_SLAB_SIZE_ROWS && (
+                          <Button
+                            variant="ghost"
+                            size="md"
+                            className="self-start"
+                            onClick={() => addPatSlab(id)}
+                          >
+                            {tr.addSlabRow}
+                          </Button>
+                        )}
                       </div>
                     )}
                     <Button

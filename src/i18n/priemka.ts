@@ -87,6 +87,7 @@ const ru = {
   // W11-A — пара/серия плит одного узора с чуть разными размерами.
   perSlabOn: "Размер у каждой плиты свой",
   perSlabOff: "Один размер на все плиты",
+  addSlabRow: "+ Добавить плиту",
   slabN: (n: number) => `Плита ${n}`,
   pattern: (n: number) => `Узор ${n}`,
   slabsShort: (n: number) => `${n} пл.`,
@@ -402,6 +403,7 @@ const uz: typeof ru = {
   multiPatterns: "Har xil o‘lcham, naqsh yoki qalinlik",
   perSlabOn: "Har plitaning o‘lchami boshqa",
   perSlabOff: "Barcha plitalar bir o‘lchamda",
+  addSlabRow: "+ Plita qo‘shish",
   slabN: (n: number) => `${n}-plita`,
   pattern: (n: number) => `${n}-naqsh`,
   slabsShort: (n: number) => `${n} plita`,

@@ -8,6 +8,7 @@ import type { Locale } from "@/lib/i18n/locale";
 const ru = {
   // ── Продажа: шаги ──
   stoneTitle: "Вид камня",
+  back: "Назад",
   targetTitle: "Что продаём",
   targetTitleSample: "Что выдаём",
   saleTitle: "Продажа",
@@ -91,6 +92,7 @@ const ru = {
 
 const uz: typeof ru = {
   stoneTitle: "Tosh turi",
+  back: "Orqaga",
   targetTitle: "Nima sotamiz",
   targetTitleSample: "Nima beramiz",
   saleTitle: "Sotuv",

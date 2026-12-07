@@ -565,6 +565,66 @@ export default function SaleForm({
     setPriceSubmit(submit);
   };
 
+  // ── Шаги и «Назад» ──
+  const saleStep = !stone ? 1 : !target ? 2 : !confirming ? 3 : 4;
+  const stepRef = useRef(saleStep);
+  const pushedRef = useRef(0); // наши записи в history (по одной на шаг вперёд)
+  const fromPopRef = useRef(false);
+  const ignorePopRef = useRef(0);
+  const backOneStep = () => {
+    const cur = stepRef.current;
+    if (cur >= 3) setConfirming(false);
+    if (cur === 3) setTarget(null);
+    if (cur === 2) {
+      setFocusBatchId(null);
+      setStone(null);
+    }
+  };
+  const backOneStepRef = useRef(backOneStep);
+  useEffect(() => {
+    backOneStepRef.current = backOneStep;
+  });
+  useEffect(() => {
+    const prev = stepRef.current;
+    stepRef.current = saleStep;
+    if (fromPopRef.current) {
+      fromPopRef.current = false;
+      return;
+    }
+    if (saleStep > prev) {
+      for (let i = prev; i < saleStep; i++) window.history.pushState(null, "");
+      pushedRef.current += saleStep - prev;
+    } else if (saleStep < prev) {
+      // Назад не через историю (тап по строке камня и т.п.) — убираем
+      // лишние записи, чтобы системная «назад» не шагала вхолостую.
+      const n = Math.min(pushedRef.current, prev - saleStep);
+      if (n > 0) {
+        pushedRef.current -= n;
+        ignorePopRef.current += 1;
+        window.history.go(-n);
+      }
+    }
+  }, [saleStep]);
+  useEffect(() => {
+    const onPop = () => {
+      if (ignorePopRef.current > 0) {
+        ignorePopRef.current -= 1;
+        return;
+      }
+      if (pushedRef.current > 0 && stepRef.current > 1) {
+        pushedRef.current -= 1;
+        fromPopRef.current = true;
+        backOneStepRef.current();
+      }
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  const stepBack = () => {
+    if (pushedRef.current > 0) window.history.back();
+    else backOneStep();
+  };
+
   const pickTarget = (t: Target) => {
     setTarget(t);
     setConfirming(false);
@@ -684,8 +744,29 @@ export default function SaleForm({
       });
     }
   }
-  const withSummary = (node: ReactNode) =>
-    isXl ? (
+  // Кнопка «Назад» на шагах 2–4 (раньше назад вела только неочевидная
+  // строка камня). Системная «назад» (браузер, Android) тоже шагает назад.
+  const backBar =
+    saleStep > 1 ? (
+      <button
+        type="button"
+        onClick={stepBack}
+        className="-ms-2 mb-3 inline-flex min-h-11 items-center gap-1 rounded-full px-2 text-[17px] font-medium text-honey-ink hover:bg-honey-soft/40 desk:min-h-9"
+      >
+        <svg aria-hidden viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M15 18l-6-6 6-6" />
+        </svg>
+        {ui.back}
+      </button>
+    ) : null;
+  const withSummary = (body: ReactNode) => {
+    const node = (
+      <>
+        {backBar}
+        {body}
+      </>
+    );
+    return isXl ? (
       <div className="grid !max-w-none grid-cols-[minmax(0,760px)_320px] items-start gap-8">
         <div className="min-w-0">{node}</div>
         <aside aria-label={cm.total} className="sticky top-6 self-start">
@@ -707,6 +788,7 @@ export default function SaleForm({
     ) : (
       node
     );
+  };
 
   // ── Шаг 1: вид камня ──
   if (!stone) {
