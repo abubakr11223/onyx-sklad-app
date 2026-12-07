@@ -23,6 +23,7 @@ import {
   type LocationAllocation,
 } from "./pattern-stock";
 import { normalizeBlockLetter } from "./block-letter";
+import { SlabSeparationError, separateSlabInTx } from "./slab-separation";
 import {
   areaM2FromCm,
   MAX_THICKNESS_CM,
@@ -1191,6 +1192,176 @@ export async function registerDirectPiecesMany(
       pieceIds,
       slabsFreeAfter: after.slabsFree,
       areaFreeM2After: after.areaFreeM2,
+    };
+  });
+}
+
+// ───────────── breakSlabFromBatch — одна плита из партии → N кусков ─────────────
+
+export interface BreakSlabFromBatchParams {
+  /** Язык текстов BreakError (экран складчика); по умолчанию русский. */
+  locale?: Locale;
+  batchId: string;
+  /** ТЗ №19 B3 — узор, из которого плита (обязателен, если в партии узоры). */
+  batchPatternId?: string | null;
+  /** ≥1 кусок, у каждого свой размер и место. */
+  pieces: PieceInput[];
+  byUserId: string;
+  cause: BreakCause;
+}
+
+export interface BreakSlabFromBatchResult extends BreakSlabResult {
+  slabsFreeAfter: number | null;
+}
+
+/**
+ * Элёр (вопрос 3): «плита разбилась — сколько кусков, столько размеров,
+ * в одной партии». Раньше «Из партии» писал каждый кусок прямым боем
+ * (originSlabId = null), и каждый кусок списывал по плите: 3 куска = −3 плиты.
+ *
+ * Здесь — ОДНОЙ транзакцией:
+ *  1. из партии выделяется «Плита №N» (separateSlabInTx: batch-lock, guard §3,
+ *     узор и место уменьшаются на 1) — это и есть единственное списание;
+ *  2. плита сразу уходит в BROKEN_OFFCUT (как обычный бой плиты);
+ *  3. куски пишутся с originSlabId = эта плита ⇒ в формуле §3 не участвуют.
+ * Итог: −1 плита, N кусков, каждый со своим размером.
+ */
+export async function breakSlabFromBatch(
+  params: BreakSlabFromBatchParams,
+): Promise<BreakSlabFromBatchResult> {
+  const locale = params.locale ?? "ru";
+  const d = razbit[locale].dom;
+  if (params.pieces.length === 0) {
+    throw new BreakError("NO_PIECES", d.noPieces);
+  }
+  params.pieces.forEach((p) => assertValidPieceInput(p, locale));
+  if (!params.cause?.code || !isBreakCauseCode(params.cause.code)) {
+    throw new BreakError("INVALID_CAUSE", d.causeRequired);
+  }
+
+  return db.$transaction(async (tx) => {
+    const batch = await tx.batch.findUnique({
+      where: { id: params.batchId },
+      select: { id: true, stoneTypeId: true, slabsTotal: true, areaTotalM2: true },
+    });
+    if (!batch) throw new BreakError("BATCH_NOT_FOUND", d.batchNotFound);
+
+    // Узор обязателен, если в партии узоры (как у прямого боя).
+    const stock = patternsOfBatch(await loadPatternStock(tx, [batch.id]), batch.id);
+    const patternId = params.batchPatternId?.trim() || null;
+    if (stock.length > 0 && !patternId) {
+      throw new BreakError("INVALID_PIECE", d.patternRequired);
+    }
+
+    const first = params.pieces[0];
+    let slabId: string;
+    try {
+      slabId = await separateSlabInTx(tx, {
+        batchId: batch.id,
+        stoneTypeId: batch.stoneTypeId,
+        batchPatternId: patternId,
+        block: first.block,
+        landmark: first.landmark,
+        needsCheck: false,
+        separatedById: params.byUserId,
+        photoRequestId: null,
+        requirePattern: stock.length > 0,
+        locale,
+      });
+    } catch (e) {
+      if (e instanceof SlabSeparationError) {
+        throw new BreakError(
+          e.code === "PATTERN_REQUIRED" ? "INVALID_PIECE" : e.code,
+          e.code === "INSUFFICIENT_REMAINDER" ? d.batchNotEnough : e.message,
+        );
+      }
+      throw e;
+    }
+
+    const { slab, previousStatus, cancelledReservationId } = await transitionSlabToBroken(
+      tx,
+      slabId,
+      params.byUserId,
+      `камень разбит (${params.cause.labelRu})`,
+      locale,
+    );
+
+    // Толщина и площадь куска: не задано — берём толщину плиты, площадь — по габариту.
+    const slabRow = await tx.slab.findUnique({
+      where: { id: slabId },
+      select: { thicknessMm: true },
+    });
+    const slabThickness = slabRow?.thicknessMm == null ? null : Number(slabRow.thicknessMm);
+    const pieces = params.pieces.map((p) => ({
+      ...p,
+      thicknessMm: p.thicknessMm ?? slabThickness,
+      areaM2: resolveDirectPieceAreaM2({
+        areaM2: p.areaM2,
+        boundingLengthCm: p.boundingLengthMm,
+        boundingWidthCm: p.boundingWidthMm,
+        batchAreaTotalM2: toNum(batch.areaTotalM2),
+        batchSlabsTotal: batch.slabsTotal,
+      }).areaM2,
+    }));
+
+    const pieceIds = await createSlabPieces(tx, slab, pieces, params.byUserId);
+
+    await tx.auditLog.create({
+      data: {
+        userId: params.byUserId,
+        action: "BREAK",
+        entityType: "Slab",
+        entityId: slab.id,
+        payload: {
+          slabLabel: slab.label,
+          previousStatus,
+          fromBatch: true,
+          batchId: batch.id,
+          batchPatternId: patternId,
+          pieceCount: pieceIds.length,
+          pieceIds,
+          pieces: piecesPayload(pieces),
+          cancelledReservationId,
+          ...breakCauseAuditFields(params.cause),
+        },
+      },
+    });
+
+    const fresh = await tx.batch.findUnique({
+      where: { id: batch.id },
+      select: {
+        slabsTotal: true,
+        areaTotalM2: true,
+        slabsAdjusted: true,
+        areaAdjustedM2: true,
+        slabsSoldDirect: true,
+        areaSoldDirectM2: true,
+        slabs: { select: { areaM2: true } },
+        pieces: { where: { originSlabId: null }, select: { areaM2: true } },
+      },
+    });
+    const after = fresh
+      ? computeFreeRemainder(
+          {
+            slabsTotal: fresh.slabsTotal,
+            areaTotalM2: toNum(fresh.areaTotalM2),
+            slabsAdjusted: fresh.slabsAdjusted,
+            areaAdjustedM2: toNum(fresh.areaAdjustedM2) ?? 0,
+            slabsSoldDirect: fresh.slabsSoldDirect,
+            areaSoldDirectM2: toNum(fresh.areaSoldDirectM2) ?? 0,
+          },
+          fresh.slabs.map((s) => ({ areaM2: toNum(s.areaM2) })),
+          fresh.pieces.map((p) => ({ areaM2: toNum(p.areaM2) })),
+        )
+      : { slabsFree: null };
+
+    return {
+      slabId: slab.id,
+      slabLabel: slab.label,
+      previousStatus,
+      pieceIds,
+      cancelledReservationId,
+      slabsFreeAfter: after.slabsFree,
     };
   });
 }

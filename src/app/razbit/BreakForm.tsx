@@ -33,7 +33,6 @@ import {
   cutForOutline,
   deriveCut,
   emptyPiece,
-  keepForMode,
   keptRefs,
   rectArea,
   syncCutRows,
@@ -273,13 +272,12 @@ export default function BreakForm({
   /** Новое состояние обреза → строки кусков следом (одним махом). */
   const applyCut = (
     nextCut: CutState,
-    nextMode: BreakMode = mode,
     outline = photo.outline,
     nextAspect = aspect,
   ) => {
-    let nc = keepForMode(nextCut, nextMode);
+    let nc = nextCut;
     let d = deriveCut(outline, nextAspect, nc);
-    nc = withDefaultKeep(nc, d, nextMode);
+    nc = withDefaultKeep(nc, d);
     d = deriveCut(outline, nextAspect, nc);
     const refs = keptRefs(nc, d);
     setCut(nc);
@@ -288,17 +286,17 @@ export default function BreakForm({
 
   const onPhoto = (next: PiecePhotoValue) => {
     setPhoto(next);
-    applyCut(cutForOutline(next.outline, next.aspect ?? 1), mode, next.outline, next.aspect ?? 1);
+    applyCut(cutForOutline(next.outline, next.aspect ?? 1), next.outline, next.aspect ?? 1);
   };
   const setCutSide = (i: number, value: string) => {
     const sides = [...cut.sides];
     sides[i] = value;
     applyCut({ ...cut, sides });
   };
-  const setKeep = (ref: CutRef, checked: boolean) => applyCut(toggleKeep(cut, ref, checked, mode));
+  const setKeep = (ref: CutRef, checked: boolean) => applyCut(toggleKeep(cut, ref, checked));
   const setMode = (next: BreakMode) => {
     setModeRaw(next);
-    applyCut(cut, next);
+    applyCut(cut);
   };
 
   const removeRow = (id: number) => {
