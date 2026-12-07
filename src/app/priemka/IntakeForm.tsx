@@ -54,6 +54,7 @@ import {
   visibleSlabRows,
   type SlabSizeRaw,
 } from "@/lib/slab-sizes";
+import { formatLocation } from "@/lib/locations";
 import AreaHint from "./AreaHint";
 import { STICKY_CTA } from "./sticky-cta";
 import { MAX_BATCH_PHOTOS } from "@/lib/photos";
@@ -180,6 +181,50 @@ function patSizeText(p: PatValues | undefined): string {
   return /^\d+$/.test(l) && /^\d+$/.test(w) ? `${l}×${w}` : "";
 }
 
+/**
+ * G3 — узор заполнен (плиты, размер, м² есть): его карточку можно свернуть в
+ * одну строку. Строгая проверка — validateIntake; здесь только «готово ли».
+ */
+function patComplete(p: PatValues | undefined): boolean {
+  if (!p) return false;
+  if (!/^\d+$/.test(p.slabs.trim()) || Number(p.slabs) <= 0) return false;
+  if (patSizeText(p) === "") return false;
+  if ((p.thicknessMm ?? "").trim() !== "" && parseThicknessCm(p.thicknessMm) === undefined) {
+    return false;
+  }
+  return num(patAreaOf(p)) > 0;
+}
+
+/** G3 — значения «Отдельной плиты» (контролируемые поля карточки, см). */
+interface SepValues {
+  lengthMm: string;
+  widthMm: string;
+  thicknessMm: string;
+  priceNote: string;
+}
+const emptySep = (): SepValues => ({
+  lengthMm: "",
+  widthMm: "",
+  thicknessMm: "",
+  priceNote: "",
+});
+/** Поля карточки отдельной плиты по порядку — для фокуса и баннера. */
+const SEP_FIELDS = [
+  ["length", "sepLength"],
+  ["width", "sepWidth"],
+  ["thickness", "sepThickness"],
+  ["priceNote", "sepPriceNote"],
+] as const;
+/** м² отдельной плиты (длина × ширина), "" — размер не введён. */
+function sepAreaText(s: SepValues | undefined): string {
+  return s ? autoAreaM2Text(s.lengthMm, s.widthMm, "1") : "";
+}
+/** Карточка отдельной плиты заполнена (размер есть, толщина не кривая). */
+function sepComplete(s: SepValues | undefined): boolean {
+  if (!s || sepAreaText(s) === "") return false;
+  return (s.thicknessMm ?? "").trim() === "" || parseThicknessCm(s.thicknessMm) !== undefined;
+}
+
 /** Число из поля формы («12,5» → 12.5); NaN — пусто/мусор. */
 function num(raw: string): number {
   return Number.parseFloat((raw ?? "").replace(",", "."));
@@ -278,6 +323,13 @@ export default function IntakeForm({
   const nextPatId = useRef(1);
   const [pats, setPats] = useState<Record<number, PatValues>>({ 0: emptyPat() });
 
+  // ── G3 — «Отдельная плита» (дорогая / нестандартная, поштучно) ──
+  const [sepRowIds, setSepRowIds] = useState<number[]>([]);
+  const nextSepId = useRef(1);
+  const [seps, setSeps] = useState<Record<number, SepValues>>({});
+  // G3 — свёрнутые карточки узоров («p-<id>») и отдельных плит («s-<id>»).
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+
   // Ошибки клиентской валидации; null = клиент не блокировал, показываем серверные.
   const [clientErrors, setClientErrors] = useState<IntakeErrors | null>(null);
   const e = clientErrors ?? state.errors;
@@ -331,6 +383,8 @@ export default function IntakeForm({
           patternsEnabled,
           patRowIds,
           pats,
+          sepRowIds,
+          seps,
           mutationId,
         }),
       );
@@ -338,7 +392,7 @@ export default function IntakeForm({
       /* localStorage может быть недоступен — не критично */
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mutationId intentionally omitted (see comment above)
-  }, [values, isNewType, locs, rowIds, patternsEnabled, patRowIds, pats]);
+  }, [values, isNewType, locs, rowIds, patternsEnabled, patRowIds, pats, sepRowIds, seps]);
 
   // При монтировании: успех (?ok=1) → чистим черновик; иначе — восстанавливаем.
   // Microtask: setState sync effect emas. finally: draftReady=true (ref).
@@ -369,6 +423,8 @@ export default function IntakeForm({
           patternsEnabled?: boolean;
           patRowIds?: number[];
           pats?: typeof pats;
+          sepRowIds?: number[];
+          seps?: typeof seps;
           mutationId?: string;
         };
         // BUG-01: МЕРЖ поверх дефолтов, не замена. Черновик, записанный старой
@@ -423,6 +479,26 @@ export default function IntakeForm({
           nextPatId.current = Math.max(...d.patRowIds) + 1;
         }
         if (d.pats) setPats(d.pats);
+        // G3 — отдельные плиты из черновика (фото не хранится — выбирают заново).
+        if (Array.isArray(d.sepRowIds) && d.sepRowIds.length && d.seps) {
+          const sepsD = d.seps;
+          setSepRowIds(d.sepRowIds);
+          setSeps(sepsD);
+          nextSepId.current = Math.max(...d.sepRowIds) + 1;
+        }
+        // G3 — заполненные карточки черновика — свёрнутыми строками.
+        {
+          const restored: Record<string, boolean> = {};
+          if (d.patternsEnabled && Array.isArray(d.patRowIds) && d.patRowIds.length > 1) {
+            for (const id of d.patRowIds) {
+              if (patComplete(d.pats?.[id])) restored[`p-${id}`] = true;
+            }
+          }
+          for (const id of d.sepRowIds ?? []) {
+            if (sepComplete(d.seps?.[id])) restored[`s-${id}`] = true;
+          }
+          setCollapsed(restored);
+        }
         const restoredId = parseMutationId(d.mutationId ?? null);
         if (restoredId) setMutationId(restoredId);
         setDraftRestored(true);
@@ -607,6 +683,8 @@ export default function IntakeForm({
   const addPat = () => {
     const id = nextPatId.current++;
     const prev = pats[patRowIds[patRowIds.length - 1]];
+    // G3 — заполненные узоры сворачиваются в строку: список не растёт стеной.
+    collapseDone();
     // W11-A — у прошлого узора свои размеры плит → берём размер первой плиты.
     const prevFirst = prev && patPerSlab(prev) ? patSizeRows(prev)[0] : undefined;
     setPatRowIds((ids) => [...ids, id]);
@@ -620,6 +698,43 @@ export default function IntakeForm({
       },
     }));
   };
+  /** G3 — свернуть все заполненные карточки (узоры и отдельные плиты). */
+  const collapseDone = () =>
+    setCollapsed((c) => {
+      const next = { ...c };
+      for (const pid of patRowIds) if (patComplete(pats[pid])) next[`p-${pid}`] = true;
+      for (const sid of sepRowIds) if (sepComplete(seps[sid])) next[`s-${sid}`] = true;
+      return next;
+    });
+  const setCardCollapsed = (key: string, value: boolean) =>
+    setCollapsed((c) => ({ ...c, [key]: value }));
+
+  // ── G3 — отдельные плиты: строки как у узоров ──
+  const setSep =
+    (id: number, key: keyof SepValues) =>
+    (ev: React.ChangeEvent<HTMLInputElement>) =>
+      setSeps((m) => ({ ...m, [id]: { ...(m[id] ?? emptySep()), [key]: ev.target.value } }));
+  /** Новая плита берёт толщину партии (или прошлой отдельной плиты). */
+  const addSep = () => {
+    const id = nextSepId.current++;
+    const prev = seps[sepRowIds[sepRowIds.length - 1]];
+    const thick =
+      prev?.thicknessMm ||
+      (patternsEnabled ? (pats[patRowIds[0]]?.thicknessMm ?? "") : values.thicknessMm);
+    collapseDone();
+    setSepRowIds((ids) => [...ids, id]);
+    setSeps((m) => ({ ...m, [id]: { ...emptySep(), thicknessMm: thick } }));
+  };
+  const removeSep = (id: number) => {
+    setSepRowIds((ids) => ids.filter((x) => x !== id));
+    setSeps((m) => {
+      const next = { ...m };
+      delete next[id];
+      return next;
+    });
+  };
+  const [sepPhotoOpen, setSepPhotoOpen] = useState<Record<number, boolean>>({});
+
   // W7-A — фото узора свёрнуто в кнопку «+ Фото» (карточка узора короче).
   const [photoOpen, setPhotoOpen] = useState<Record<number, boolean>>({});
   const removePat = (id: number) => {
@@ -650,6 +765,14 @@ export default function IntakeForm({
   // (только чтение). Без узоров — ручной ввод, как раньше. Сервер считает
   // итог сам (validateIntake), эти строки — показ и hidden-значения формы.
   const patTotalArea = Math.round(patTotals.area * 1000) / 1000;
+  // G3 — отдельные плиты: сколько и сколько м² (для итога в «Количестве»).
+  const sepTotals = sepRowIds.reduce(
+    (acc, id) => {
+      const a = num(sepAreaText(seps[id]));
+      return { n: acc.n + 1, area: acc.area + (Number.isFinite(a) ? a : 0) };
+    },
+    { n: 0, area: 0 },
+  );
   const effSlabsTotal = patternsEnabled
     ? patTotals.slabs > 0
       ? String(patTotals.slabs)
@@ -764,6 +887,11 @@ export default function IntakeForm({
           };
         })
       : [],
+    // G3 — отдельные плиты (заметка о цене — только у canSeePrices).
+    separateSlabs: sepRowIds.map((id) => {
+      const sv = seps[id] ?? emptySep();
+      return { ...sv, priceNote: canSeePrices ? sv.priceNote : "" };
+    }),
   });
 
   // Первое проблемное поле (в порядке формы) → id DOM-элемента для фокуса.
@@ -799,6 +927,13 @@ export default function IntakeForm({
             if (errs[`pattern-${i}-size-${j}-width`]) return `patSizeW-${i}-${j}`;
           }
         }
+      }
+    }
+    // G3 — отдельные плиты (шаг «Количество», до мест).
+    if (errs.separate && sepRowIds.length > 0) return "sepLength-0";
+    for (let i = 0; i < sepRowIds.length; i++) {
+      for (const [key, dom] of SEP_FIELDS) {
+        if (errs[`sep-${i}-${key}`]) return `${dom}-${i}`;
       }
     }
     if (errs.locations) return "locBlock-0";
@@ -843,13 +978,16 @@ export default function IntakeForm({
     for (const [k, msg] of Object.entries(errs)) {
       const pm = /^pattern-(\d+)-/.exec(k);
       const lm = /^loc-(\d+)-/.exec(k);
+      const sp = /^sep-(\d+)-/.exec(k);
       // W11-A — строка размера плиты: «Узор 1 · Плита 2: Длина, см — …».
       const sm = /^pattern-\d+-size-(\d+)-/.exec(k);
       labelled[k] = pm
         ? `${tr.pattern(Number(pm[1]) + 1)}${sm ? ` · ${tr.slabN(Number(sm[1]) + 1)}` : ""}: ${msg}`
         : lm
           ? `${tr.location(Number(lm[1]) + 1)}: ${msg}`
-          : msg;
+          : sp
+            ? `${tr.separateN(Number(sp[1]) + 1)}: ${msg}`
+            : msg;
     }
     // Сервер дублирует первую ошибку в form — без номера она повторилась бы.
     if (
@@ -886,6 +1024,10 @@ export default function IntakeForm({
           }
         }
       }
+    }
+    order.push("separate");
+    for (let i = 0; i < sepRowIds.length; i++) {
+      for (const [key] of SEP_FIELDS) order.push(`sep-${i}-${key}`);
     }
     order.push("locations");
     for (let i = 0; i < rowIds.length; i++) {
@@ -1230,16 +1372,55 @@ export default function IntakeForm({
                 // W11-A — «Размер у каждой плиты свой».
                 const perSlab = patPerSlab(p);
                 const sizeRows = perSlab ? patSizeRows(p) : [];
+                // G3 — заполненный узор можно свернуть в одну строку; с
+                // ошибкой — всегда развёрнут (ошибку видно там, где правят).
+                const hasErr = Object.keys(e).some((k) => k.startsWith(`pattern-${idx}-`));
+                const done = patComplete(p);
+                const folded = collapsed[`p-${id}`] === true && done && !hasErr;
+                const areaText = patAreaOf(p);
                 return (
                   <div key={id} className={SUBGROUP}>
-                    <div className="mb-2 flex items-center justify-between gap-2">
-                      <span className="tnum min-w-0 text-base font-semibold text-ink">{heading}</span>
-                      {patRowIds.length > 1 && (
-                        <Button variant="ghost" size="sm" onClick={() => removePat(id)}>
-                          {tr.remove}
-                        </Button>
+                    <div className={`flex items-center justify-between gap-2 ${folded ? "" : "mb-2"}`}>
+                      {folded ? (
+                        <button
+                          type="button"
+                          onClick={() => setCardCollapsed(`p-${id}`, false)}
+                          aria-expanded={false}
+                          aria-label={`${tr.editCard}: ${heading}`}
+                          className="tnum -my-1 flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 rounded-field text-left text-base text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey/40 desk:min-h-9"
+                        >
+                          <span className="min-w-0">
+                            <span className="font-semibold">{heading}</span>
+                            {areaText ? <span className="text-ink-2"> · {areaText} {co.m2}</span> : null}
+                          </span>
+                          <ChevronDownIcon className="shrink-0 text-ink-2" />
+                        </button>
+                      ) : (
+                        <span className="tnum min-w-0 text-base font-semibold text-ink">{heading}</span>
+                      )}
+                      {!folded && (
+                        <span className="flex shrink-0 items-center gap-1">
+                          {patRowIds.length > 1 && (
+                            <Button variant="ghost" size="sm" onClick={() => removePat(id)}>
+                              {tr.remove}
+                            </Button>
+                          )}
+                          {done && !hasErr && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              aria-expanded={true}
+                              onClick={() => setCardCollapsed(`p-${id}`, true)}
+                            >
+                              {tr.collapseCard}
+                            </Button>
+                          )}
+                        </span>
                       )}
                     </div>
+                    {/* Поля свёрнутого узора остаются в форме (скрыты): параллельные
+                        массивы patDescription/patSlabs/patPhoto не должны съезжать. */}
+                    <div className={folded ? "hidden" : ""}>
                     <Field
                       id={`patDescription-${idx}`}
                       name="patDescription"
@@ -1455,6 +1636,7 @@ export default function IntakeForm({
                         </p>
                       </div>
                     </div>
+                    </div>
                   </div>
                 );
               })}
@@ -1612,6 +1794,181 @@ export default function IntakeForm({
         <div className="mt-1.5">
           <CrossError msg={e.quantity} />
         </div>
+
+        {/* G3 — «Отдельная плита»: дорогая / нестандартная плита со своим
+            размером. Остальная партия — как выше. Поля всех карточек в форме
+            всегда (свёрнутые — скрыты): sep* — параллельные массивы. */}
+        <CrossError msg={e.separate} />
+        {sepRowIds.map((id, idx) => {
+          // Отдельная плита лежит в первом месте партии (шаг «Место»).
+          const loc0 = locs[rowIds[0]];
+          const firstPlace = loc0?.block ? formatLocation(loc0.block, loc0.landmark, locale) : "";
+          const sv = seps[id] ?? emptySep();
+          const th = parseThicknessCm(sv.thicknessMm);
+          const size =
+            /^\d+$/.test(sv.lengthMm.trim()) && /^\d+$/.test(sv.widthMm.trim())
+              ? `${sv.lengthMm.trim()}×${sv.widthMm.trim()}`
+              : "";
+          const areaText = sepAreaText(sv);
+          const heading = [
+            tr.separateN(idx + 1),
+            size,
+            typeof th === "number" ? `${formatThickness(th)} ${co.cm}` : "",
+          ]
+            .filter(Boolean)
+            .join(" · ");
+          const hasErr = Object.keys(e).some((k) => k.startsWith(`sep-${idx}-`));
+          const done = sepComplete(sv);
+          const folded = collapsed[`s-${id}`] === true && done && !hasErr;
+          const photoOpenS = sepPhotoOpen[id] === true;
+          return (
+            <div key={id} className={`${SUBGROUP} mt-4`}>
+              <div className={`flex items-center justify-between gap-2 ${folded ? "pb-3" : "mb-2"}`}>
+                {folded ? (
+                  <button
+                    type="button"
+                    onClick={() => setCardCollapsed(`s-${id}`, false)}
+                    aria-expanded={false}
+                    aria-label={`${tr.editCard}: ${heading}`}
+                    className="tnum -my-1 flex min-h-11 min-w-0 flex-1 items-center justify-between gap-2 rounded-field text-left text-base text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey/40 desk:min-h-9"
+                  >
+                    <span className="min-w-0">
+                      <span className="font-semibold">{heading}</span>
+                      {areaText ? <span className="text-ink-2"> · {areaText} {co.m2}</span> : null}
+                    </span>
+                    <ChevronDownIcon className="shrink-0 text-ink-2" />
+                  </button>
+                ) : (
+                  <span className="tnum min-w-0 text-base font-semibold text-ink">{heading}</span>
+                )}
+                {!folded && (
+                  <span className="flex shrink-0 items-center gap-1">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => removeSep(id)}
+                      className="text-carnelian hover:bg-carnelian-bg"
+                    >
+                      {tr.remove}
+                    </Button>
+                    {done && !hasErr && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-expanded={true}
+                        onClick={() => setCardCollapsed(`s-${id}`, true)}
+                      >
+                        {tr.collapseCard}
+                      </Button>
+                    )}
+                  </span>
+                )}
+              </div>
+              <div className={folded ? "hidden" : "pb-1"}>
+                <div className="grid grid-cols-3 gap-3">
+                  <Field
+                    id={`sepLength-${idx}`}
+                    name="sepLength"
+                    inputMode="numeric"
+                    label={<>{tr.length} <Req /></>}
+                    suffix={co.cm}
+                    value={sv.lengthMm}
+                    onChange={setSep(id, "lengthMm")}
+                    error={e[`sep-${idx}-length`]}
+                  />
+                  <Field
+                    id={`sepWidth-${idx}`}
+                    name="sepWidth"
+                    inputMode="numeric"
+                    label={<>{tr.width} <Req /></>}
+                    suffix={co.cm}
+                    value={sv.widthMm}
+                    onChange={setSep(id, "widthMm")}
+                    error={e[`sep-${idx}-width`]}
+                  />
+                  <Field
+                    id={`sepThickness-${idx}`}
+                    name="sepThickness"
+                    inputMode="decimal"
+                    label={tr.thickness}
+                    suffix={co.cm}
+                    value={sv.thicknessMm}
+                    onChange={setSep(id, "thicknessMm")}
+                    error={e[`sep-${idx}-thickness`]}
+                  />
+                </div>
+                <p className="tnum mt-1.5 text-[13px] text-ink-2">
+                  {[
+                    areaText ? tr.counted(`${areaText} ${co.m2}`) : "",
+                    tr.separatePlace(firstPlace),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+                {/* Цены видят только canSeePrices (владелец, менеджер). */}
+                {canSeePrices ? (
+                  <div className="mt-3">
+                    <Field
+                      id={`sepPriceNote-${idx}`}
+                      name="sepPriceNote"
+                      label={tr.priceNote}
+                      placeholder={tr.priceNotePh}
+                      value={sv.priceNote}
+                      onChange={setSep(id, "priceNote")}
+                      error={e[`sep-${idx}-priceNote`]}
+                      maxLength={120}
+                    />
+                  </div>
+                ) : (
+                  <input type="hidden" name="sepPriceNote" value="" />
+                )}
+                <div className="mt-2 flex flex-col gap-1.5">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="self-start"
+                    aria-expanded={photoOpenS}
+                    aria-controls={`sepPhotoBox-${idx}`}
+                    onClick={() => setSepPhotoOpen((o) => ({ ...o, [id]: !photoOpenS }))}
+                  >
+                    {photoOpenS ? tr.hidePhoto : tr.addPhoto}
+                  </Button>
+                  <div id={`sepPhotoBox-${idx}`} className={photoOpenS ? "flex flex-col gap-1.5" : "hidden"}>
+                    <label htmlFor={`sepPhoto-${idx}`} className="sr-only">
+                      {tr.slabPhoto}
+                    </label>
+                    <input
+                      id={`sepPhoto-${idx}`}
+                      name="sepPhoto"
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      onChange={onPhotoChange}
+                      className={FILE_INPUT}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+        <Button
+          variant="ghost"
+          onClick={addSep}
+          className="-mx-4 mt-3 w-[calc(100%+2rem)] justify-start rounded-none border-t border-line px-4"
+        >
+          {tr.addSeparate}
+        </Button>
+        {sepTotals.n > 0 && (
+          <p className={`${TOTAL_PILL} mt-3`} aria-live="polite">
+            {(() => {
+              const mixed = Number.parseInt(effSlabsTotal, 10);
+              return Number.isFinite(mixed)
+                ? tr.separateTotal(mixed + sepTotals.n, sepTotals.n)
+                : tr.separateLine(sepTotals.n, formatArea2(sepTotals.area));
+            })()}
+          </p>
+        )}
       </FormGroup>
 
       {/* ── 4 · Место (локации). U2 — одно место однородной партии = блок и
@@ -2011,6 +2368,14 @@ export default function IntakeForm({
               <div>
                 <dt className="text-xs font-medium text-ink-2">{tr.patterns}</dt>
                 <dd className="tnum mt-0.5 text-ink">{patRowIds.length}</dd>
+              </div>
+            )}
+            {sepTotals.n > 0 && (
+              <div>
+                <dt className="text-xs font-medium text-ink-2">{tr.separateSlabs}</dt>
+                <dd className="tnum mt-0.5 text-ink">
+                  {tr.sepQty(sepTotals.n, formatArea2(sepTotals.area))}
+                </dd>
               </div>
             )}
             <div>

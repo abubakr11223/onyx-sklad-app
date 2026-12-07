@@ -63,6 +63,12 @@ export interface SeparateSlabInput {
   /** Язык текстов ошибок (SlabSeparationError.message); по умолчанию русский. */
   locale?: Locale;
   requirePattern?: boolean;
+  /**
+   * G3 — «Отдельная плита» с приёмки: плита заведена отдельно и в раскладку
+   * мест партии (BatchLocation) не входила. Её место — block/landmark
+   * вызывающего; счётчики мест партии не уменьшаем. По умолчанию false.
+   */
+  placedByCaller?: boolean;
 }
 
 /** Photo.SLAB yozuvi (Telegram file_id = storageKey) — separateSlab bilan bir TX. */
@@ -172,7 +178,9 @@ export async function separateSlabInTx(
   const preferred =
     candidateLocs.find((l) => l.block === input.block && l.landmark === input.landmark)?.id ??
     null;
-  const [alloc] = allocateFromLocations(candidateLocs, 1, preferred);
+  const [alloc] = input.placedByCaller
+    ? []
+    : allocateFromLocations(candidateLocs, 1, preferred);
   const unitArea =
     ps?.unitAreaM2 ??
     (batch.lengthMm && batch.widthMm ? (batch.lengthMm * batch.widthMm) / 10_000 : 0);

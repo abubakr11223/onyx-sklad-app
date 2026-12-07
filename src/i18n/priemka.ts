@@ -98,6 +98,21 @@ const ru = {
   addPhoto: "+ Фото",
   hidePhoto: "Скрыть фото",
   addPattern: "+ Ещё узор",
+  // G3 — «Отдельная плита»: дорогая / нестандартная плита заводится поштучно.
+  addSeparate: "+ Отдельная плита",
+  separateN: (n: number) => `Отдельная плита ${n}`,
+  separateLine: (n: number, area: string) => `Отдельно: ${n} пл. · ${area} м²`,
+  separateSlabs: "Отдельные плиты",
+  sepQty: (n: number, area: string) => `${n} пл. · ${area} м²`,
+  separateTotal: (total: number, sep: number) => `В партии ${total} пл., из них отдельно ${sep}`,
+  separatePlace: (place: string) => (place ? `Место: ${place}` : "Место — как у партии"),
+  priceNote: "Заметка о цене",
+  priceNotePh: "напр. от $900",
+  slabPhoto: "Фото плиты",
+  acceptedSep: (n: number) => `отдельно: ${n}`,
+  // G3 — длинные списки: заполненная карточка сворачивается в строку.
+  editCard: "Изменить",
+  collapseCard: "Готово",
   patternsTotal: "Итого по узорам",
   totalLine: (slabs: number, area: string) => `Всего: ${slabs} пл. · ${area} м²`,
   locations: "Локации",
@@ -252,6 +267,10 @@ const ru = {
       `Разложено ${placed} из ${total} ${ofSlabsRu(total)} — разложите остальные по локациям`,
     areaMismatch: (placed: string, total: string) =>
       `По локациям ${placed} м², а в партии ${total} м² — исправьте площадь по локациям`,
+    // G3 — отдельные плиты.
+    sepMax: (n: number) => `Отдельных плит — не больше ${n}`,
+    sepNoteLong: (n: number) => `Заметка — не длиннее ${n} символов`,
+    sepNeedSlabs: "Укажите число плит партии",
   },
 
   // src/lib/batch-edit.ts.
@@ -308,6 +327,7 @@ const ru = {
   receipt: {
     stoneNotFound: "Вид камня не найден — обновите страницу и выберите заново",
     stoneExists: "Вид с таким названием уже есть — выберите его из списка",
+    noActor: "Войдите снова — без пользователя плиту не завести",
   },
 };
 
@@ -393,6 +413,19 @@ const uz: typeof ru = {
   addPhoto: "+ Foto",
   hidePhoto: "Fotoni yashirish",
   addPattern: "+ Yana naqsh",
+  addSeparate: "+ Alohida plita",
+  separateN: (n: number) => `${n}-alohida plita`,
+  separateLine: (n: number, area: string) => `Alohida: ${n} plita · ${area} m²`,
+  separateSlabs: "Alohida plitalar",
+  sepQty: (n: number, area: string) => `${n} plita · ${area} m²`,
+  separateTotal: (total: number, sep: number) => `Partiyada ${total} plita, shundan alohida ${sep} ta`,
+  separatePlace: (place: string) => (place ? `Joy: ${place}` : "Joy — partiya bilan bir xil"),
+  priceNote: "Narx bo‘yicha izoh",
+  priceNotePh: "masalan, $900 dan",
+  slabPhoto: "Plita fotosi",
+  acceptedSep: (n: number) => `alohida: ${n}`,
+  editCard: "O‘zgartirish",
+  collapseCard: "Tayyor",
   patternsTotal: "Naqshlar bo‘yicha jami",
   totalLine: (slabs: number, area: string) => `Jami: ${slabs} plita · ${area} m²`,
   locations: "Joylar",
@@ -539,6 +572,9 @@ const uz: typeof ru = {
       `${placed} / ${total} plita joylashtirildi — qolganlarini joylarga taqsimlang`,
     areaMismatch: (placed: string, total: string) =>
       `Joylar bo‘yicha ${placed} m², partiyada esa ${total} m² — joylar bo‘yicha maydonni tuzating`,
+    sepMax: (n: number) => `Alohida plitalar — ${n} tadan ko‘p emas`,
+    sepNoteLong: (n: number) => `Izoh — ${n} belgidan oshmasin`,
+    sepNeedSlabs: "Partiyadagi plitalar sonini kiriting",
   },
 
   be: {
@@ -593,6 +629,7 @@ const uz: typeof ru = {
   receipt: {
     stoneNotFound: "Tosh turi topilmadi — sahifani yangilang va qaytadan tanlang",
     stoneExists: "Bunday nomli tur allaqachon bor — uni ro‘yxatdan tanlang",
+    noActor: "Qaytadan kiring — foydalanuvchisiz plitani kiritib bo‘lmaydi",
   },
 };
 
