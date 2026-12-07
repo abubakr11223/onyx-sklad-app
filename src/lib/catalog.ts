@@ -32,7 +32,7 @@ import { formatDim, formatThickness, thicknessToNumber } from "./dimensions";
 import { loadStockLevels, type StockLevel } from "./min-stock";
 import { loadPatternStock } from "./pattern-stock";
 import { materialWhere } from "./poisk-search";
-import { loadBatchAvailability, typeFormatSummary, type TypeFormatEntry } from "./poisk-query";
+import { formatSizeRange, loadBatchAvailability, typeFormatSummary, type TypeFormatEntry } from "./poisk-query";
 import { loadPlateFitStoneTypeIds, parsePoiskDim } from "./poisk-size-fit";
 import { availabilityOf, type CardAvailability, type CardViewer } from "./public-card";
 
@@ -182,6 +182,8 @@ interface CatalogItemBase {
   color: string | null;
   photoId: string | null;
   sizes: string[];
+  /** Диапазон габаритов «210–290 × 125–170» — плитка при многих форматах. */
+  sizeRange: string | null;
   thicknesses: string[];
   availability: CardAvailability;
   /** ТЗ №20 K — совпадение признаков с ИИ-запросом (только при ИИ-поиске). */
@@ -222,6 +224,7 @@ export function buildCatalogItem(f: CatalogFacts, viewer: CatalogViewer): Catalo
     color: f.color,
     photoId: f.photoId,
     sizes: formatSizes(f.formats),
+    sizeRange: formatSizeRange(f.formats),
     thicknesses: formatThicknesses(f.formats),
     availability: catalogAvailability(f),
   };

@@ -51,7 +51,7 @@ export default function RatingControls({
         options={periodKeys.map((k) => ({ value: k, label: t.periodsShort[k] }))}
         className="w-full desk:w-auto"
       />
-      <label className="text-sm font-medium text-ink-2 desk:w-56">
+      <label className="text-[15px] font-medium text-ink-2 desk:w-56">
         {t.ariaSort}
         <select
           value={sortValue}

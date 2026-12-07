@@ -53,6 +53,7 @@ import {
   rankAndCapFittingPieces,
   loadBatchAvailability,
   typeFormatSummary,
+  formatTypeFormatsCompact,
   formatTypeFormatsLine,
   formatUnassignedLine,
   reconcileTypeWithPatterns,
@@ -1168,9 +1169,16 @@ export default async function PoiskPage({
 
               // ТЗ №19 C3: «220×160×2 — 50 пл. · 280×160×2 — 3 пл.» — формат
               // виден без открытия карточки (узор — по pattern-stock).
+              const formatEntries = canSeeExact
+                ? typeFormatSummary(t.st.batches, t.batchStock, patternStock)
+                : [];
               const formatsLine = canSeeExact
+                ? formatTypeFormatsCompact(formatEntries, locale)
+                : null;
+              // Много форматов: в строке — сводка, полный список — по стрелке ▾.
+              const formatsFull = formatsLine?.range
                 ? formatTypeFormatsLine(
-                    typeFormatSummary(t.st.batches, t.batchStock, patternStock),
+                    [...formatEntries].sort((a, b) => b.slabs - a.slabs),
                     locale,
                   )
                 : null;
@@ -1196,7 +1204,7 @@ export default async function PoiskPage({
                 .charAt(0)
                 .toUpperCase();
               return (
-                <li key={t.st.id} className="flex items-stretch">
+                <li key={t.st.id} className="flex flex-wrap items-stretch">
                   {/* ТЗ №20 G — галочка для пакетной печати QR (вне ссылки). */}
                   {caps.canPrintQr && t.st.code && (
                     <label className="flex w-11 shrink-0 cursor-pointer items-center justify-end">
@@ -1266,9 +1274,14 @@ export default async function PoiskPage({
                       </p>
                       {/* W5-A / §5.2 — menejer joyini shu yerda ko'radi (kamen'ga
                           o'tmasdan). PARTNER ga chiqmaydi. */}
-                      {formatsLine && (
+                      {formatsLine?.range && (
+                        <p className="tnum mt-0.5 text-[15px] font-medium text-ink">
+                          {formatsLine.range}
+                        </p>
+                      )}
+                      {formatsLine?.top && (
                         <p className="tnum mt-0.5 text-[15px] text-ink-2">
-                          {formatsLine}
+                          {formatsLine.top}
                         </p>
                       )}
                       {unassignedLine && (
@@ -1313,6 +1326,40 @@ export default async function PoiskPage({
                       </svg>
                     </div>
                   </Link>
+                  {formatsFull && (
+                    <details
+                      className={
+                        "group/sizes w-full pb-3 pe-4 " +
+                        // Отступ = начало названия камня (галочка QR + фото).
+                        (caps.canPrintQr && t.st.code
+                          ? "ps-[7.625rem] sm:ps-[8.75rem]"
+                          : "ps-[4.875rem] sm:ps-[6rem]")
+                      }
+                    >
+                      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1.5 text-[15px] font-medium text-honey-ink [&::-webkit-details-marker]:hidden">
+                        {m.allSizes(formatEntries.length)}
+                        <svg
+                          viewBox="0 0 24 24"
+                          width="18"
+                          height="18"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                          className="transition-transform group-open/sizes:rotate-180"
+                        >
+                          <path d="M6 9l6 6 6-6" />
+                        </svg>
+                      </summary>
+                      <ul className="tnum mt-1 grid gap-x-6 gap-y-1 text-[15px] text-ink sm:grid-cols-2 xl:grid-cols-3">
+                        {formatsFull.split(" · ").map((x) => (
+                          <li key={x}>{x}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
                 </li>
               );
             })}

@@ -24,6 +24,7 @@ export type StoneTileTexts = Pick<
   | "inShowroom"
   | "outOfStockOrder"
   | "slabSizes"
+  | "sizesMany"
   | "thicknesses"
   | "freeNow"
   | "slabsShort"
@@ -98,7 +99,10 @@ export default function StoneTile({
       {!compact && item.sizes.length > 0 && (
         <p className="tnum text-[13px] leading-snug text-ink-2">
           <span>{t.slabSizes}: </span>
-          {item.sizes.join(", ")}
+          {/* Много форматов — диапазон и число (полный список — в карточке). */}
+          {item.sizes.length > 3 && item.sizeRange
+            ? t.sizesMany.replace("{range}", item.sizeRange).replace("{n}", String(item.sizes.length))
+            : item.sizes.join(", ")}
         </p>
       )}
       {!compact && item.thicknesses.length > 0 && (

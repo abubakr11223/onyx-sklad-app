@@ -125,7 +125,7 @@ describe("каталог — поля по ролям (таблица 9.1)", () 
   it("клиенту — без цифр остатка и служебных полей", () => {
     const item = buildCatalogItem(facts(), "client");
     expect(Object.keys(item).sort()).toEqual(
-      ["availability", "code", "color", "name", "photoId", "rockType", "sizes", "thicknesses", "viewer"].sort(),
+      ["availability", "code", "color", "name", "photoId", "rockType", "sizeRange", "sizes", "thicknesses", "viewer"].sort(),
     );
     expect(item.availability).toBe("IN_STOCK");
     expect(item.sizes).toEqual(["280 × 160"]);
