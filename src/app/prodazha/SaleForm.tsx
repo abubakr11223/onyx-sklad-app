@@ -795,15 +795,20 @@ export default function SaleForm({
     // U2-C — фильтр по названию прямо в шаге (живой, без «Найти»). Enter
     // уходит на сервер (?catalogQ=) только когда список обрезан лимитом —
     // тогда нужного вида может не быть среди показанных.
+    // Поиск — всегда (просьба продаж): по названию, породе, номеру плиты
+    // и названию партии — продавец часто знает номер с этикетки.
     const fq = stoneFilter.trim().toLocaleLowerCase("ru");
+    const has = (v: string) => v.toLocaleLowerCase("ru").includes(fq);
     const shownTypes = fq
       ? stoneTypes.filter(
           (st) =>
-            st.name.toLocaleLowerCase("ru").includes(fq) ||
-            st.rockType.toLocaleLowerCase("ru").includes(fq),
+            has(st.name) ||
+            has(st.rockType) ||
+            st.slabs.some((sl) => has(sl.label)) ||
+            st.batches.some((b) => has(b.title)),
         )
       : stoneTypes;
-    const showFilter = stoneTypes.length > 6 || catalogTruncated;
+    const showFilter = stoneTypes.length > 0 || catalogTruncated;
     return withSummary(
       <>
         {showFilter && (

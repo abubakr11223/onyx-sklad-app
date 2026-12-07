@@ -6,6 +6,8 @@
 // где он есть (Android Chrome), иначе — jsQR по кадрам видео (G2: Safari на
 // iPhone, WebView приложения; src/lib/qr-scan.ts). Переход — на ту же
 // карточку /k/<КОД>, что открывает телефон по QR. Ничего не пишет в базу.
+// Лист открывается сразу с камерой (просьба склада: «нажал QR — камера»);
+// ручной ввод кода — ниже, на случай если камера не дала доступ.
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -28,14 +30,33 @@ function detectorCtor(): DetectorCtor | null {
 
 export default function QrSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const t = hubsDict[useLocale()];
+  // Содержимое монтируется только пока лист открыт: открыли — камера
+  // включается сразу, закрыли (любым способом) — размонтировалось и погасло.
+  return (
+    <Modal open={open} onClose={onClose} title={t.qrTitle} labelledById="onyx-qr-title">
+      {open && <QrBody onClose={onClose} />}
+    </Modal>
+  );
+}
+
+function QrBody({ onClose }: { onClose: () => void }) {
+  const t = hubsDict[useLocale()];
   const router = useRouter();
   const inputId = useId();
   const [code, setCode] = useState("");
   const [error, setError] = useState(false);
-  const [scanning, setScanning] = useState(false);
+  const [stream, setStream] = useState<MediaStream | null>(null);
   const [cameraError, setCameraError] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const aliveRef = useRef(true);
+  const startingRef = useRef(false);
+
+  function stopCamera() {
+    streamRef.current?.getTracks().forEach((tr) => tr.stop());
+    streamRef.current = null;
+    setStream(null);
+  }
 
   function go(raw: string): boolean {
     const c = normalizeStoneCode(raw);
@@ -51,37 +72,54 @@ export default function QrSheet({ open, onClose }: { open: boolean; onClose: () 
     goRef.current = go;
   });
 
-  function stopCamera() {
-    streamRef.current?.getTracks().forEach((tr) => tr.stop());
-    streamRef.current = null;
-    setScanning(false);
-  }
-
   async function startCamera() {
+    if (streamRef.current || startingRef.current) return;
     if (!navigator.mediaDevices?.getUserMedia) {
       setCameraError(true);
       return;
     }
+    startingRef.current = true;
     try {
-      streamRef.current = await navigator.mediaDevices.getUserMedia({
+      const s = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "environment" },
         audio: false,
       });
+      // Лист закрыли, пока ждали разрешения, — поток уже не нужен.
+      if (!aliveRef.current) {
+        s.getTracks().forEach((tr) => tr.stop());
+        return;
+      }
+      streamRef.current = s;
       setCameraError(false);
-      setScanning(true);
+      setStream(s);
     } catch {
-      stopCamera();
-      setCameraError(true);
+      if (aliveRef.current) setCameraError(true);
+    } finally {
+      startingRef.current = false;
     }
   }
+
+  // Открыли лист — сразу камера; закрыли — выключить.
+  const startRef = useRef(startCamera);
+  useEffect(() => {
+    startRef.current = startCamera;
+  });
+  useEffect(() => {
+    aliveRef.current = true;
+    void startRef.current();
+    return () => {
+      aliveRef.current = false;
+      streamRef.current?.getTracks().forEach((tr) => tr.stop());
+      streamRef.current = null;
+    };
+  }, []);
 
   // Камера включена — показать видео и искать QR в кадре (4 раза в секунду):
   // BarcodeDetector, где он есть; иначе jsQR по кадру в canvas (iPhone Safari).
   useEffect(() => {
     const Ctor = detectorCtor();
     const video = videoRef.current;
-    const stream = streamRef.current;
-    if (!scanning || !video || !stream) return;
+    if (!stream || !video) return;
     let alive = true;
     video.srcObject = stream;
     void video.play().catch(() => undefined);
@@ -113,28 +151,33 @@ export default function QrSheet({ open, onClose }: { open: boolean; onClose: () 
     return () => {
       alive = false;
     };
-  }, [scanning]);
-
-  // Закрыли лист — камеру выключить.
-  useEffect(() => {
-    if (open) return;
-    streamRef.current?.getTracks().forEach((tr) => tr.stop());
-    streamRef.current = null;
-  }, [open]);
+  }, [stream]);
 
   return (
-    <Modal
-      open={open}
-      onClose={() => {
-        stopCamera();
-        setError(false);
-        onClose();
-      }}
-      title={t.qrTitle}
-      labelledById="onyx-qr-title"
-    >
+    <>
+      <div className="flex flex-col gap-2">
+        {stream ? (
+          <>
+            <p className={hintClass}>{t.qrCameraHint}</p>
+            <video
+              ref={videoRef}
+              muted
+              playsInline
+              className="aspect-square w-full rounded-2xl bg-black object-cover"
+            />
+            <Button variant="secondary" size="lg" className="w-full" onClick={stopCamera}>
+              {t.qrCameraStop}
+            </Button>
+          </>
+        ) : (
+          <Button size="lg" className="w-full" onClick={() => void startCamera()}>
+            {t.qrCamera}
+          </Button>
+        )}
+        {cameraError && <p className={hintClass}>{t.qrCameraNo}</p>}
+      </div>
       <form
-        className="flex flex-col gap-3"
+        className="mt-5 flex flex-col gap-3"
         onSubmit={(e) => {
           e.preventDefault();
           setError(!go(code));
@@ -163,32 +206,10 @@ export default function QrSheet({ open, onClose }: { open: boolean; onClose: () 
             {t.qrBadCode}
           </p>
         )}
-        <Button type="submit" size="lg" className="w-full">
+        <Button type="submit" variant="secondary" size="lg" className="w-full">
           {t.qrGo}
         </Button>
       </form>
-
-      <div className="mt-4 flex flex-col gap-2">
-        {scanning ? (
-          <>
-            <p className={hintClass}>{t.qrCameraHint}</p>
-            <video
-              ref={videoRef}
-              muted
-              playsInline
-              className="aspect-square w-full rounded-2xl bg-black object-cover"
-            />
-            <Button variant="secondary" size="lg" className="w-full" onClick={stopCamera}>
-              {t.qrCameraStop}
-            </Button>
-          </>
-        ) : (
-          <Button variant="secondary" size="lg" className="w-full" onClick={() => void startCamera()}>
-            {t.qrCamera}
-          </Button>
-        )}
-        {cameraError && <p className={hintClass}>{t.qrCameraNo}</p>}
-      </div>
-    </Modal>
+    </>
   );
 }
