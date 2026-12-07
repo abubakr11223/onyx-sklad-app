@@ -23,7 +23,7 @@ workflows:
         # Адрес сайта, который открывает приложение.
         CAP_SERVER_URL: https://onyx-sklad-app.vercel.app
         # Apple ID приложения: App Store Connect → приложение → App Information → Apple ID.
-        APP_STORE_APPLE_ID: "0000000000"
+        APP_STORE_APPLE_ID: "6844165352"
       node: 22
       xcode: latest
     scripts:
