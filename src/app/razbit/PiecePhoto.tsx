@@ -1,55 +1,77 @@
 "use client";
 
-// «Разбить» — фото куска → контур → стороны (TZ §5.5), прямо в панели.
+// «Разбить» — шаг «Фото» ИИ-обреза (TZ §5.5), прямо в панели.
 //
 // Две кнопки: «Сфотографировать» (камера, capture="environment") и «Из
 // галереи» (снимок, сделанный раньше; без capture). Снимок ужимается в
 // браузере общим lib/client-image (≤ 1600 px, JPEG, поворот по EXIF — иначе
 // фото «лёжа» уходило к ИИ боком), уходит в outlinePiecePhoto, назад приходит
-// ключ фото и контур. Контур рисуется с номерами сторон; складчик вводит длину
-// каждой стороны — цифры сразу появляются на чертеже.
+// ключ фото и контур. Соотношение сторон снимка запоминаем: контур приходит в
+// долях кадра, и без него пропорции сторон врут (lib/razbit-cut.ts).
 //
-// Компонент «немой»: всё состояние живёт в строке куска BreakForm (controlled,
-// чтобы ошибка сервера ничего не стёрла), здесь только отрисовка и загрузка.
+// Компонент «немой»: всё состояние живёт в BreakForm (controlled, чтобы
+// ошибка сервера ничего не стёрла), здесь только отрисовка и загрузка.
+// Чертёж, мерка и куски — в CutDrawing / BreakForm.
 
 import { useRef, useState, type ChangeEvent } from "react";
 import { shrinkImageFile } from "@/lib/client-image";
-import { renderChertyoj, type Vertex } from "@/lib/chertyoj";
-import Field from "@/components/ui/Field";
+import type { Vertex } from "@/lib/chertyoj";
 import Button, { ButtonSpinner } from "@/components/ui/Button";
 import { CameraIcon } from "@/components/ui/Icons";
 import { outlinePiecePhoto } from "./photo-actions";
 import { useLocale } from "@/lib/i18n/client";
 import razbit from "@/i18n/razbit";
-import common from "@/i18n/common";
 
 export interface PiecePhotoValue {
   /** Ключ фото в хранилище ("" — фото нет). */
   photoKey: string;
   /** Контур от ИИ; null — фото есть, а контура нет (вводят вручную). */
   outline: Vertex[] | null;
-  /** Длины сторон контура, см (строки — как набраны). */
-  sides: string[];
   /** Превью снимка в браузере (object URL); не уходит на сервер. */
   preview: string;
+  /** Ширина / высота снимка (контур — в долях кадра). */
+  aspect?: number;
 }
 
 export const EMPTY_PHOTO: PiecePhotoValue = {
   photoKey: "",
   outline: null,
-  sides: [],
   preview: "",
 };
 
 /** Снимок для контура: 1600 px хватает ИИ, качество чуть выше, чем у приёмки. */
 const SHRINK = { maxEdge: 1600, quality: 0.85 } as const;
 
+/** Ширина / высота снимка; не вышло прочитать — 1. */
+async function imageAspect(blob: Blob): Promise<number> {
+  try {
+    if (typeof createImageBitmap === "function") {
+      const bmp = await createImageBitmap(blob);
+      const a = bmp.width / bmp.height;
+      bmp.close?.();
+      if (Number.isFinite(a) && a > 0) return a;
+    }
+  } catch {
+    // старый браузер — ниже через <img>
+  }
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(blob);
+    const img = new Image();
+    const done = (a: number) => {
+      URL.revokeObjectURL(url);
+      resolve(Number.isFinite(a) && a > 0 ? a : 1);
+    };
+    img.onload = () => done(img.naturalWidth / img.naturalHeight);
+    img.onerror = () => done(1);
+    img.src = url;
+  });
+}
+
 export default function PiecePhoto({
   index,
   value,
   onChange,
   error,
-  sidesError,
 }: {
   /** Номер строки куска — для id полей. */
   index: number;
@@ -57,8 +79,6 @@ export default function PiecePhoto({
   onChange: (next: PiecePhotoValue) => void;
   /** Ошибка фото/контура с сервера (p-i-photo). */
   error?: string;
-  /** Ошибка сторон с сервера (p-i-sidesMm), когда есть контур. */
-  sidesError?: string;
 }) {
   const locale = useLocale();
   const m = razbit[locale];
@@ -78,7 +98,7 @@ export default function PiecePhoto({
       const fd = new FormData();
       const type = blob.type || file.type;
       fd.set("photo", blob, type === "image/png" ? "piece.png" : "piece.jpg");
-      const res = await outlinePiecePhoto(fd);
+      const [res, aspect] = await Promise.all([outlinePiecePhoto(fd), imageAspect(blob)]);
       if (!res.ok) {
         setUploadError(res.error);
         return;
@@ -87,8 +107,8 @@ export default function PiecePhoto({
       onChange({
         photoKey: res.photoKey,
         outline: res.outline,
-        sides: res.outline ? res.outline.map(() => "") : [],
         preview: URL.createObjectURL(blob),
+        aspect,
       });
     } catch {
       setUploadError(m.offline);
@@ -101,12 +121,6 @@ export default function PiecePhoto({
     if (value.preview) URL.revokeObjectURL(value.preview);
     setUploadError("");
     onChange(EMPTY_PHOTO);
-  };
-
-  const setSide = (i: number, v: string) => {
-    const sides = [...value.sides];
-    sides[i] = v;
-    onChange({ ...value, sides });
   };
 
   // Скрытые input'ы: один с камерой, другой — выбор из галереи/файлов.
@@ -171,67 +185,50 @@ export default function PiecePhoto({
     );
   }
 
-  // Подписи на чертеже — набранные длины; пока пусто — номер стороны.
-  const svg = value.outline
-    ? renderChertyoj(value.outline, {
-        sideLabels: value.sides.map((s, i) => s.trim() || String(i + 1)),
-      })
-    : "";
-
   return (
     <div className="flex flex-col gap-3">
       {fileInputs}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
-        {value.outline ? (
-          <div
-            className="w-full max-w-[320px] shrink-0 [&>svg]:h-auto [&>svg]:w-full"
-            // SVG собран renderChertyoj из проверенного контура; подписи
-            // экранируются там же (escapeXml).
-            dangerouslySetInnerHTML={{ __html: svg }}
+      <div className="flex items-center gap-3">
+        {value.preview ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={value.preview}
+            alt={m.piecePhotoAlt(index + 1)}
+            className="h-[72px] w-[72px] shrink-0 rounded-field object-cover"
           />
-        ) : null}
-        <div className="flex items-center gap-3">
-          {value.preview ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={value.preview}
-              alt={m.piecePhotoAlt(index + 1)}
-              className="h-[72px] w-[72px] shrink-0 rounded-field object-cover"
-            />
-          ) : (
-            <div className="flex h-[72px] w-[72px] shrink-0 items-center justify-center rounded-field bg-stone-100 text-xs text-ink-2">
-              {m.photo}
-            </div>
-          )}
-          <div className="flex flex-col">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="justify-start px-0"
-              disabled={busy}
-              onClick={() => cameraRef.current?.click()}
-            >
-              {busy ? m.outlining : m.retake}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="justify-start px-0"
-              disabled={busy}
-              onClick={() => galleryRef.current?.click()}
-            >
-              {m.fromGallery}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="justify-start px-0 text-carnelian"
-              disabled={busy}
-              onClick={clear}
-            >
-              {m.removePhoto}
-            </Button>
+        ) : (
+          <div className="flex h-[72px] w-[72px] shrink-0 items-center justify-center rounded-field bg-stone-100 text-xs text-ink-2">
+            {m.photo}
           </div>
+        )}
+        <div className="flex flex-col">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="justify-start px-0"
+            disabled={busy}
+            onClick={() => cameraRef.current?.click()}
+          >
+            {busy ? m.outlining : m.retake}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="justify-start px-0"
+            disabled={busy}
+            onClick={() => galleryRef.current?.click()}
+          >
+            {m.fromGallery}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="justify-start px-0 text-carnelian"
+            disabled={busy}
+            onClick={clear}
+          >
+            {m.removePhoto}
+          </Button>
         </div>
       </div>
 
@@ -239,28 +236,6 @@ export default function PiecePhoto({
         <p className="text-sm text-ink-2">{m.noOutline}</p>
       )}
       {message && <p className="text-xs font-medium text-carnelian">{message}</p>}
-
-      {value.outline && (
-        <div>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {value.outline.map((_, i) => (
-              <Field
-                key={i}
-                id={`pSide-${index}-${i + 1}`}
-                inputMode="numeric"
-                label={<>{m.side(i + 1)} <span className="text-carnelian">*</span></>}
-                suffix={common[locale].cm}
-                value={value.sides[i] ?? ""}
-                onChange={(ev) => setSide(i, ev.target.value)}
-                aria-invalid={sidesError && !(value.sides[i] ?? "").trim() ? true : undefined}
-              />
-            ))}
-          </div>
-          {sidesError && (
-            <p className="mt-1.5 text-xs font-medium text-carnelian">{sidesError}</p>
-          )}
-        </div>
-      )}
     </div>
   );
 }
