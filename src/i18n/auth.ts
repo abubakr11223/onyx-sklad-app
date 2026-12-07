@@ -13,6 +13,7 @@ const ru = {
   tgTitle: "Складчикам: вход через Telegram-бота",
   tgHow: "Откройте бота и отправьте /login — придёт ссылка для входа.",
   tgButton: "Открыть бота",
+  appLink: "Приложение для Android",
 };
 
 const uz: typeof ru = {
@@ -26,6 +27,7 @@ const uz: typeof ru = {
   tgTitle: "Omborchilar uchun: Telegram-bot orqali kirish",
   tgHow: "Botni oching va /login yuboring — kirish havolasi keladi.",
   tgButton: "Botni ochish",
+  appLink: "Android uchun ilova",
 };
 
 const auth: Record<Locale, typeof ru> = { ru, uz };

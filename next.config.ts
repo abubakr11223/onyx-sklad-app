@@ -72,6 +72,19 @@ const nextConfig: NextConfig = {
       // M1 — service worker (public/sw.js, рукописный: Turbopack-сборка без
       // плагина webpack). Браузер всегда сверяет его с сервером — правка SW
       // доходит до телефонов со следующим открытием, а не через сутки.
+      // Android-приложение: отдаём как APK-файл (скачивание, не просмотр).
+      {
+        source: "/onyx.apk",
+        headers: [
+          { key: "Content-Type", value: "application/vnd.android.package-archive" },
+          { key: "Content-Disposition", value: 'attachment; filename="onyx.apk"' },
+          { key: "Cache-Control", value: "no-cache, max-age=0, must-revalidate" },
+        ],
+      },
+      {
+        source: "/ilova",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
       {
         source: "/sw.js",
         headers: [{ key: "Cache-Control", value: "no-cache, max-age=0, must-revalidate" }],

@@ -154,6 +154,8 @@ describe("forged x-onyx-gated on public paths", () => {
     expect(isProxyPublicPath("/podborka")).toBe(false);
     expect(isProxyPublicPath("/prodazha")).toBe(false);
     expect(isProxyPublicPath("/poisk")).toBe(false);
+    expect(isProxyPublicPath("/ilova")).toBe(true);
+    expect(isProxyPublicPath("/ilova/x")).toBe(false);
   });
 
   it("stripClientGatedHeader removes client-forged stamp", () => {

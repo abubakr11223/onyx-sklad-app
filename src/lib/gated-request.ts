@@ -37,6 +37,8 @@ export function isProxyPublicPath(pathname: string): boolean {
   if (pathname.startsWith("/podborka/")) return true;
   // ТЗ №20 J (§11.3) — 3D-режим шоу-рума на планшете, без входа.
   if (pathname === "/showroom-3d") return true;
+  // Страница установки Android-приложения: открывают до входа.
+  if (pathname === "/ilova") return true;
   return false;
 }
 
