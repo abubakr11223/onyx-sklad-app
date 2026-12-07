@@ -137,6 +137,9 @@ export function LoginPageClient({
             </a>
           )}
         </section>
+        <a href="/ilova" className="login-app-link">
+          {m.appLink}
+        </a>
       </div>
 
       <style>{`
@@ -288,6 +291,15 @@ export function LoginPageClient({
           font-size: 15px;
           line-height: 20px;
           color: var(--color-ink-2);
+        }
+        .login-app-link {
+          display: inline-flex;
+          align-items: center;
+          min-height: 44px;
+          margin-top: 12px;
+          font-size: 15px;
+          font-weight: 600;
+          color: var(--color-honey-ink);
         }
         .login-button-secondary {
           margin-top: 10px;
