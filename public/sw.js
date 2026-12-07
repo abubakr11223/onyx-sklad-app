@@ -23,7 +23,7 @@
 // выход (клиент присылает {type:"session", uid:""}) — кэш страниц удаляется
 // целиком: на общем телефоне чужие данные не показываются.
 
-const VERSION = "v3";
+const VERSION = "v4";
 const STATIC_CACHE = `onyx-static-${VERSION}`;
 const PAGES_CACHE = `onyx-pages-${VERSION}`;
 const IMAGES_CACHE = `onyx-images-${VERSION}`;
