@@ -133,6 +133,8 @@ export default async function PriemkaPage({
     .filter(Boolean)
     .join(" / ");
   const changeN = first(sp.n);
+  // G3 — сколько плит заведено отдельно (в баннере успеха).
+  const sepN = Number.parseInt(first(sp.sep) ?? "", 10);
 
   // W7-A — после приёмки: «Открыть камень» (/kamen/[вид]) и «Печать QR»
   // (/qr/print — этикетка партии, а у партии с узорами — по этикетке на узор).
@@ -143,13 +145,22 @@ export default async function PriemkaPage({
         select: {
           code: true,
           stoneTypeId: true,
-          patterns: { orderBy: { createdAt: "asc" }, select: { code: true } },
+          patterns: {
+            orderBy: { createdAt: "asc" },
+            // G3 — узор отдельной плиты целиком выделен в плиту: печатаем код
+            // плиты (её QR ведёт к продаже плитой), а не узора.
+            select: { code: true, slabsCount: true, slabs: { select: { code: true } } },
+          },
         },
       })
     : null;
   const acceptedQrCodes = accepted
     ? accepted.patterns.length > 0
-      ? accepted.patterns.map((p) => p.code)
+      ? accepted.patterns.flatMap((p) =>
+          p.slabs.length > 0 && p.slabs.length >= p.slabsCount
+            ? p.slabs.map((x) => x.code)
+            : [p.code],
+        )
       : [accepted.code]
     : [];
 
@@ -219,6 +230,7 @@ export default async function PriemkaPage({
           {qty && (
             <Badge variant="neutral" className="ml-2 align-middle">
               {qty}
+              {Number.isFinite(sepN) && sepN > 0 ? ` · ${m.acceptedSep(sepN)}` : ""}
             </Badge>
           )}
           {accepted && (

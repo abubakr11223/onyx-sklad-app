@@ -131,6 +131,8 @@ const ru = {
   buy: (label: string) => `Купить (${label})`,
   photoOf: (label: string) => `Фото — ${label}`,
   noPhoto: "без фото",
+  // G3 — заметка о цене отдельной плиты с приёмки (только canSeePrices).
+  slabPriceNote: (note: string) => `Цена: ${note}`,
   piecesTitle: "Бой и остатки",
   pcs: (n: number) => `${n} шт.`,
   gabarit: "Габарит",
@@ -456,6 +458,7 @@ const uz: typeof ru = {
   buy: (label: string) => `Sotish (${label})`,
   photoOf: (label: string) => `Foto — ${label}`,
   noPhoto: "fotosiz",
+  slabPriceNote: (note: string) => `Narx: ${note}`,
   piecesTitle: "Siniq va qoldiqlar",
   pcs: (n: number) => `${n} ta`,
   gabarit: "Gabarit",

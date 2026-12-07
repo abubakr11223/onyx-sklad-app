@@ -31,6 +31,7 @@ import {
   parseMutationId,
 } from "@/lib/intake-receipt";
 import { checkMinStockSafe } from "@/lib/min-stock-hook";
+import { planIntakeStorage } from "@/lib/intake-separate";
 import { getLocale } from "@/lib/i18n/server";
 import priemka from "@/i18n/priemka";
 
@@ -85,6 +86,11 @@ function readInput(formData: FormData): IntakeInput {
   const patAreaManual = all("patAreaManual");
   // W11-A — «Размер у каждой плиты свой»: JSON строк или "" (один размер).
   const patSizes = all("patSizes");
+  // G3 — «Отдельная плита» (параллельные массивы; нет полей — нет плит).
+  const sepLen = all("sepLength");
+  const sepWid = all("sepWidth");
+  const sepThick = all("sepThickness");
+  const sepNote = all("sepPriceNote");
   return {
     stoneTypeId: str("stoneTypeId"),
     newStoneType: formData.get("newStoneType") === "1",
@@ -119,6 +125,12 @@ function readInput(formData: FormData): IntakeInput {
       areaM2: patArea[i] ?? "",
       areaManual: patAreaManual[i] !== "0",
       slabSizes: decodeSlabSizesField(patSizes[i]),
+    })),
+    separateSlabs: sepLen.map((lengthMm, i) => ({
+      lengthMm,
+      widthMm: sepWid[i] ?? "",
+      thicknessMm: sepThick[i] ?? "",
+      priceNote: sepNote[i] ?? "",
     })),
   };
 }
@@ -169,6 +181,8 @@ export async function submitIntake(
     batchId: string;
     patternIds: string[];
     patternLocationIds: (string | null)[];
+    separateSlabIds: string[];
+    stoneTypeId: string | null;
     replay: boolean;
   };
   try {
@@ -283,6 +297,35 @@ export async function submitIntake(
       }
     }
 
+    // G3 — фото отдельной плиты (необязательно): Photo.SLAB этой плиты, как у
+    // плиты, выделенной по фото. Вне транзакции, сбой не откатывает приёмку.
+    const sepPhotoFiles = formData.getAll("sepPhoto");
+    if (summary.separateSlabIds.length > 0) {
+      const { storePhotoBlob } = await import("@/lib/photo-blob");
+      const now = new Date();
+      for (let i = 0; i < summary.separateSlabIds.length; i++) {
+        const file = sepPhotoFiles[i];
+        if (!(file instanceof File) || file.size === 0) continue;
+        if (!file.type.startsWith("image/") || file.size > MAX_PATTERN_PHOTO_BYTES) {
+          continue;
+        }
+        try {
+          await storePhotoBlob({
+            pathPrefix: `slabs/${summary.batchId}/${summary.separateSlabIds[i]}-${now.getTime()}`,
+            bytes: Buffer.from(await file.arrayBuffer()),
+            mediaType: file.type,
+            kind: "SLAB",
+            takenAt: now,
+            takenById: actorId,
+            stoneTypeId: summary.stoneTypeId,
+            slabId: summary.separateSlabIds[i],
+          });
+        } catch (err) {
+          console.error("[priemka] фото отдельной плиты загрузка упала:", err);
+        }
+      }
+    }
+
     // ТЗ №3 — по узорам БЕЗ фото из формы АВТОМАТИЧЕСКИ ставим фотозапрос (Telegram).
     // ВНЕ транзакции: партия уже сохранена, сбой доставки НЕ откатывает приёмку.
     // Только когда есть actor (managerId — FK на User; в пустой базе actorId=null).
@@ -323,7 +366,10 @@ export async function submitIntake(
     stone: summary.stoneName,
     batch: summary.batchId,
   });
-  if (data.slabsTotal !== null) params.set("slabs", String(data.slabsTotal));
-  if (data.areaTotalM2 !== null) params.set("area", String(data.areaTotalM2));
+  // G3 — итог партии вместе с отдельными плитами (как записан в БД).
+  const totals = planIntakeStorage(data);
+  if (totals.slabsTotal !== null) params.set("slabs", String(totals.slabsTotal));
+  if (totals.areaTotalM2 !== null) params.set("area", String(totals.areaTotalM2));
+  if (totals.separate.length > 0) params.set("sep", String(totals.separate.length));
   redirect(`/priemka?${params.toString()}`);
 }
