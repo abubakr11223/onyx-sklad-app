@@ -268,13 +268,56 @@ export type SaleFormInitialPick = {
   subtitle: string;
 };
 
-function initialStoneAndTarget(
+export function initialStoneAndTarget(
   stoneTypes: StoneTypeGroup[],
   initialPick: SaleFormInitialPick | null | undefined,
-): { stone: StoneTypeGroup | null; target: Target | null } {
+  t: (typeof prodazhaDict)["ru"]["f"],
+): { stone: StoneTypeGroup | null; target: Target | null; focusBatchId?: string | null } {
   if (!initialPick) return { stone: null, target: null };
   const st = stoneTypes.find((s) => s.id === initialPick.stoneTypeId) ?? null;
   if (!st) return { stone: null, target: null };
+  // G2 — QR узора / партии: узор (однородная партия) — сразу цель, если есть
+  // свободное; иначе (или у партии с узорами) — шаг 2 только по этой партии.
+  if (initialPick.mode === "PATTERN_VOLUME" || initialPick.mode === "BATCH_VOLUME") {
+    const b =
+      initialPick.mode === "PATTERN_VOLUME"
+        ? st.batches.find((x) => x.patterns.some((p) => p.id === initialPick.unitId))
+        : st.batches.find((x) => x.id === initialPick.unitId);
+    if (!b) return { stone: st, target: null };
+    const pat =
+      initialPick.mode === "PATTERN_VOLUME"
+        ? b.patterns.find((p) => p.id === initialPick.unitId)
+        : undefined;
+    if (pat && !b.needsCheck && pat.hasFree) {
+      return {
+        stone: st,
+        target: {
+          mode: "PATTERN_VOLUME",
+          id: pat.id,
+          title: t.titlePattern(st.name, pat.description),
+          subtitle: `${b.title} · ${pat.remainText}`,
+          myReservations: b.myReservations,
+          locations: pat.locations,
+          photoId: st.photoId ?? null,
+        },
+      };
+    }
+    if (!pat && b.patterns.length === 0 && !b.needsCheck && b.hasFree) {
+      return {
+        stone: st,
+        target: {
+          mode: "BATCH_VOLUME",
+          id: b.id,
+          title: t.titleVolume(st.name),
+          subtitle: `${b.title} · ${b.freeText}`,
+          myReservations: b.myReservations,
+          locations: b.locations,
+          photoId: st.photoId ?? null,
+        },
+      };
+    }
+    return { stone: st, target: null, focusBatchId: b.id };
+  }
   // Plita/piece hali picker ro'yxatida bo'lishi shart (SOLD filterlangan).
   const inList =
     initialPick.mode === "SLAB"
@@ -321,14 +364,14 @@ export default function SaleForm({
   searchAction?: string;
   catalogTruncated?: boolean;
 }) {
-  const boot0 = initialStoneAndTarget(stoneTypes, initialPick);
+  const locale = useLocale();
+  const t = prodazhaDict[locale].f;
+  const boot0 = initialStoneAndTarget(stoneTypes, initialPick, t);
   // Заявка партнёра: камень выбран сразу (партию/узор менеджер выбирает сам).
   const boot =
     !boot0.stone && leadPrefill
       ? { stone: stoneTypes.find((s) => s.id === leadPrefill.stoneTypeId) ?? null, target: null }
       : boot0;
-  const locale = useLocale();
-  const t = prodazhaDict[locale].f;
   const cm = common[locale];
   const sl = salesLabels[locale];
   const ui = salesUi[locale];
@@ -341,8 +384,12 @@ export default function SaleForm({
   const [stepMissing, setStepMissing] = useState<SaleStepMissing | null>(null);
   // F2-B — то же для экрана «Оплата» (переплата, долг без телефона).
   const [payMissing, setPayMissing] = useState<SaleStepMissing | null>(null);
+  // G2 — QR партии: шаг 2 показывает только её (пока не нажали «Все партии»).
+  const [focusBatchId, setFocusBatchId] = useState<string | null>(
+    "focusBatchId" in boot ? (boot.focusBatchId ?? null) : null,
+  );
   // ТЗ №19 B1 — из какого места брать (узор/партия лежит в нескольких).
-  const [batchLocationId, setBatchLocationId] = useState("");
+  const [batchLocationId, setBatchLocationId] = useState(boot.target?.locations?.[0]?.id ?? "");
   // TZ №10+11 §6 — клиент из справочника (не свободный текст); поиск и
   // создание — в общем ClientPicker (тот же, что в брони).
   const [selectedClient, setSelectedClient] = useState<ClientHit | null>(null);
@@ -750,12 +797,18 @@ export default function SaleForm({
   if (!target) {
     const nothing =
       stone.slabs.length === 0 && stone.pieces.length === 0 && stone.batches.length === 0;
+    // G2 — открыли по QR партии/узора: только эта партия.
+    const focused = focusBatchId ? stone.batches.find((b) => b.id === focusBatchId) : undefined;
+    const batchesShown = focused ? [focused] : stone.batches;
     return withSummary(
       <>
         {leadBanner}
         <ListSection>
           <ListRow
-            onClick={() => setStone(null)}
+            onClick={() => {
+              setFocusBatchId(null);
+              setStone(null);
+            }}
             chevron
             header={cm.stoneType}
             media={<StoneThumb photoId={stone.photoId} />}
@@ -769,7 +822,7 @@ export default function SaleForm({
 
         <h2 className="sr-only">{issueAsSample ? ui.targetTitleSample : ui.targetTitle}</h2>
 
-        {stone.slabs.length > 0 && (
+        {!focused && stone.slabs.length > 0 && (
           <ListSection title={t.slabsHeading}>
             {stone.slabs.map((s) => {
               const badge = (
@@ -807,7 +860,7 @@ export default function SaleForm({
           </ListSection>
         )}
 
-        {stone.pieces.length > 0 && (
+        {!focused && stone.pieces.length > 0 && (
           <ListSection title={t.piecesHeading}>
             {stone.pieces.map((p) => (
               <ListRow
@@ -840,8 +893,8 @@ export default function SaleForm({
           </ListSection>
         )}
 
-        {stone.batches.length > 0 &&
-          stone.batches.map((b) => {
+        {batchesShown.length > 0 &&
+          batchesShown.map((b) => {
             const off = b.needsCheck || !b.hasFree;
             return (
               <ListSection
@@ -941,6 +994,12 @@ export default function SaleForm({
               </ListSection>
             );
           })}
+
+        {focused && (
+          <ListSection>
+            <ListRow onClick={() => setFocusBatchId(null)} tone="honey" chevron title={t.allBatches} />
+          </ListSection>
+        )}
 
         {nothing && (
           <ListSection>

@@ -17,6 +17,7 @@ import {
   type ShipmentDocument,
 } from "@/lib/shipments";
 import waybill from "@/i18n/waybill";
+import { localizeLocationSnapshot } from "@/lib/locations";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -205,7 +206,7 @@ export function buildWaybillView(doc: ShipmentDocument, locale: Locale): Waybill
       what: localizeLineWhat(l.what, locale),
       code: l.code,
       gabarit: l.gabarit ? localizeGabarit(l.gabarit, locale) : null,
-      location: l.locationSnapshot,
+      location: l.locationSnapshot ? localizeLocationSnapshot(l.locationSnapshot, locale) : l.locationSnapshot,
       partial: partialNote(l, locale),
       qty: qtyText(l.orderedSlabs),
       area: areaText(l.orderedAreaM2),

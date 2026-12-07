@@ -1,9 +1,10 @@
 "use client";
 
-// QR из верхней панели (кладовщик, зав. складом, менеджер — hub-doc): открыть
+// QR из верхней панели (кладовщик, зав. складом, менеджер, владелец): открыть
 // карточку камня по коду с этикетки. Код вводится руками («ONX-7K3QD»,
-// «7k3qd», целая ссылка …/k/ONX-…) или сканируется камерой, если браузер
-// умеет BarcodeDetector (Android Chrome, приложение). Переход — на ту же
+// «7k3qd», целая ссылка …/k/ONX-…) или сканируется камерой: BarcodeDetector,
+// где он есть (Android Chrome), иначе — jsQR по кадрам видео (G2: Safari на
+// iPhone, WebView приложения; src/lib/qr-scan.ts). Переход — на ту же
 // карточку /k/<КОД>, что открывает телефон по QR. Ничего не пишет в базу.
 
 import { useEffect, useId, useRef, useState } from "react";
@@ -13,6 +14,7 @@ import Button from "@/components/ui/Button";
 import { errorClass, hintClass, inputClass, labelClass } from "@/components/ui/Field";
 import { normalizeStoneCode } from "@/lib/stone-code";
 import { useLocale } from "@/lib/i18n/client";
+import { decodeVideoFrame, loadJsQr } from "@/lib/qr-scan";
 import hubsDict from "@/i18n/hubs";
 
 type Detector = { detect: (src: CanvasImageSource) => Promise<{ rawValue: string }[]> };
@@ -56,7 +58,7 @@ export default function QrSheet({ open, onClose }: { open: boolean; onClose: () 
   }
 
   async function startCamera() {
-    if (!detectorCtor() || !navigator.mediaDevices?.getUserMedia) {
+    if (!navigator.mediaDevices?.getUserMedia) {
       setCameraError(true);
       return;
     }
@@ -73,21 +75,35 @@ export default function QrSheet({ open, onClose }: { open: boolean; onClose: () 
     }
   }
 
-  // Камера включена — показать видео и искать QR в кадре (4 раза в секунду).
+  // Камера включена — показать видео и искать QR в кадре (4 раза в секунду):
+  // BarcodeDetector, где он есть; иначе jsQR по кадру в canvas (iPhone Safari).
   useEffect(() => {
     const Ctor = detectorCtor();
     const video = videoRef.current;
     const stream = streamRef.current;
-    if (!scanning || !Ctor || !video || !stream) return;
+    if (!scanning || !video || !stream) return;
     let alive = true;
     video.srcObject = stream;
     void video.play().catch(() => undefined);
-    const detector = new Ctor({ formats: ["qr_code"] });
+    let detector: Detector | null = null;
+    try {
+      detector = Ctor ? new Ctor({ formats: ["qr_code"] }) : null;
+    } catch {
+      detector = null; // формат qr_code не поддержан — разбираем сами
+    }
+    const canvas = document.createElement("canvas");
     const tick = async () => {
       if (!alive || !streamRef.current) return;
       try {
-        const found = await detector.detect(video);
-        for (const f of found) if (goRef.current(f.rawValue)) return;
+        if (detector) {
+          const found = await detector.detect(video);
+          for (const f of found) if (goRef.current(f.rawValue)) return;
+        } else {
+          const jsQr = await loadJsQr();
+          if (!alive) return;
+          const text = decodeVideoFrame(jsQr, video, canvas);
+          if (text && goRef.current(text)) return;
+        }
       } catch {
         // кадр не готов — следующий
       }

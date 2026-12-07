@@ -131,6 +131,8 @@ const ru = {
   buy: (label: string) => `Купить (${label})`,
   photoOf: (label: string) => `Фото — ${label}`,
   noPhoto: "без фото",
+  // G3 — заметка о цене отдельной плиты с приёмки (только canSeePrices).
+  slabPriceNote: (note: string) => `Цена: ${note}`,
   piecesTitle: "Бой и остатки",
   pcs: (n: number) => `${n} шт.`,
   gabarit: "Габарит",
@@ -339,6 +341,20 @@ const ru = {
     split: "Разбить",
     move: "Переместить",
     requestPhoto: "Запросить фото",
+    // G2 — продажа по QR: почему продать нельзя (одна строка).
+    unitSold: "Уже продано.",
+    unitHeldBy: (name: string, date: string) => `В брони у ${name} до ${date} — продать нельзя.`,
+    unitHeldMine: (date: string) => `Ваша бронь до ${date}.`,
+    unitSample: "Выдано образцом — продать нельзя.",
+    unitBroken: "Переведено в бой — продать нельзя.",
+    unitReturned: "Возврат — ждёт проверки на складе.",
+    unitNeedsCheck: "Требует проверки на складе — продать пока нельзя.",
+    noneFree: "Свободного нет — всё продано или в брони.",
+    // G2 — узоры/партии свёрнуты: сводка + первые 3.
+    rowsCount: (n: number) => `${n} ${pluralRu(n, "позиция", "позиции", "позиций")}`,
+    freeShort: (slabs: string, m2: string) => `свободно ${slabs} / ${m2}`,
+    allPatterns: (n: number) => `Все узоры (${n})`,
+    allRows: (n: number) => `Все узоры и партии (${n})`,
   },
 };
 
@@ -456,6 +472,7 @@ const uz: typeof ru = {
   buy: (label: string) => `Sotish (${label})`,
   photoOf: (label: string) => `Foto — ${label}`,
   noPhoto: "fotosiz",
+  slabPriceNote: (note: string) => `Narx: ${note}`,
   piecesTitle: "Siniq va qoldiqlar",
   pcs: (n: number) => `${n} ta`,
   gabarit: "Gabarit",
@@ -648,6 +665,18 @@ const uz: typeof ru = {
     split: "Bo‘lish",
     move: "Ko‘chirish",
     requestPhoto: "Foto so‘rash",
+    unitSold: "Allaqachon sotilgan.",
+    unitHeldBy: (name: string, date: string) => `${name} bronida, ${date} gacha — sotib bo‘lmaydi.`,
+    unitHeldMine: (date: string) => `Sizning broningiz, ${date} gacha.`,
+    unitSample: "Namuna sifatida berilgan — sotib bo‘lmaydi.",
+    unitBroken: "Siniqqa o‘tkazilgan — sotib bo‘lmaydi.",
+    unitReturned: "Qaytarilgan — omborda tekshiruv kutilmoqda.",
+    unitNeedsCheck: "Omborda tekshirish kerak — hozircha sotib bo‘lmaydi.",
+    noneFree: "Bo‘sh qolmagan — hammasi sotilgan yoki bronda.",
+    rowsCount: (n: number) => `${n} ta pozitsiya`,
+    freeShort: (slabs: string, m2: string) => `bo‘sh ${slabs} / ${m2}`,
+    allPatterns: (n: number) => `Barcha naqshlar (${n})`,
+    allRows: (n: number) => `Barcha naqsh va partiyalar (${n})`,
   },
 };
 

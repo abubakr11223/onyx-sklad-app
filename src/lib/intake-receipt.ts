@@ -9,6 +9,8 @@ import type { Locale } from "@/lib/i18n/locale";
 import priemka from "@/i18n/priemka";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import type { ValidIntake } from "@/lib/validators/intake";
+import { planIntakeStorage } from "@/lib/intake-separate";
+import { separateSlabInTx } from "@/lib/slab-separation";
 
 /** Interactive transaction client (omit connection helpers). */
 export type IntakeReceiptTx = Omit<
@@ -35,6 +37,8 @@ export interface IntakeReceiptResultJson {
   patternIds: string[];
   /** ТЗ №19 A4 — локация каждого узора (выровнено с patternIds). */
   patternLocationIds?: (string | null)[];
+  /** G3 — id отдельных плит (выровнено с data.separateSlabs). */
+  separateSlabIds?: string[];
 }
 
 export interface IntakeCreateSummary {
@@ -47,6 +51,13 @@ export interface IntakeCreateSummary {
    * чтобы складчик знал «блок · ориентир», а не «локация не указана».
    */
   patternLocationIds: (string | null)[];
+  /**
+   * G3 — id выделенных отдельных плит (выровнено с data.separateSlabs и полем
+   * sepPhoto формы). Пусто — отдельных плит нет.
+   */
+  separateSlabIds: string[];
+  /** Вид камня партии (фото отдельной плиты). null — replay. */
+  stoneTypeId: string | null;
   /** true → domain write was skipped; returned existing batch from receipt. */
   replay: boolean;
 }
@@ -89,6 +100,10 @@ function summaryFromReceipt(
     patternLocationIds: Array.isArray(j.patternLocationIds)
       ? j.patternLocationIds.map((x) => (typeof x === "string" ? x : null))
       : [],
+    separateSlabIds: Array.isArray(j.separateSlabIds)
+      ? j.separateSlabIds.filter((x): x is string => typeof x === "string")
+      : [],
+    stoneTypeId: null,
     replay: true,
   };
 }
@@ -198,24 +213,33 @@ export async function createIntakeWithReceipt(
     stoneName = created.name;
   }
 
+  // G3 — отдельные плиты: узор на 1 плиту + выделенная плита (план — в
+  // intake-separate.ts). Без отдельных плит план = data (как раньше).
+  const plan = planIntakeStorage(data);
+  // Выделенной плите нужен автор (Slab.separatedById NOT NULL).
+  if (plan.separate.length > 0 && !actorId) {
+    throw new IntakeFieldError("form", priemka[args.locale ?? "ru"].receipt.noActor);
+  }
+
   // ТЗ №18 — узоры создаются ДО локаций: строке локации нужен batchPatternId
-  // («Что здесь»). patternIdx валидатора выровнен с data.patterns → patternIds.
+  // («Что здесь»). patternIdx плана выровнен с plan.patterns → allPatternIds.
   const batch = await tx.batch.create({
     data: {
       stoneTypeId,
       arrivedAt: data.arrivedAt,
       supplierNote: data.supplierNote,
-      slabsTotal: data.slabsTotal,
-      areaTotalM2: data.areaTotalM2 === null ? null : String(data.areaTotalM2),
-      areaManual: data.areaManual,
-      lengthMm: data.lengthMm,
-      widthMm: data.widthMm,
-      thicknessMm: data.thicknessMm,
+      slabsTotal: plan.slabsTotal,
+      areaTotalM2: plan.areaTotalM2 === null ? null : String(plan.areaTotalM2),
+      areaManual: plan.areaManual,
+      lengthMm: plan.lengthMm,
+      widthMm: plan.widthMm,
+      thicknessMm: plan.thicknessMm,
     },
     select: { id: true },
   });
 
-  for (const p of data.patterns) {
+  const allPatternIds: string[] = [];
+  for (const p of plan.patterns) {
     const pat = await tx.batchPattern.create({
       data: {
         batchId: batch.id,
@@ -231,11 +255,13 @@ export async function createIntakeWithReceipt(
       },
       select: { id: true },
     });
-    patternIds.push(pat.id);
+    allPatternIds.push(pat.id);
   }
+  // Фото узоров и фотозапросы — только по узорам, введённым складчиком.
+  patternIds.push(...allPatternIds.slice(0, plan.userPatternCount));
 
   const locationIds: string[] = [];
-  for (const loc of data.locations) {
+  for (const loc of plan.locations) {
     const createdLoc = await tx.batchLocation.create({
       data: {
         batchId: batch.id,
@@ -244,7 +270,7 @@ export async function createIntakeWithReceipt(
         slabsHere: loc.slabsHere,
         areaHereM2: loc.areaHereM2 === null ? null : String(loc.areaHereM2),
         batchPatternId:
-          loc.patternIdx === null ? null : (patternIds[loc.patternIdx] ?? null),
+          loc.patternIdx === null ? null : (allPatternIds[loc.patternIdx] ?? null),
       },
       select: { id: true },
     });
@@ -252,9 +278,39 @@ export async function createIntakeWithReceipt(
   }
   // ТЗ №19 A4 — где лежит каждый узор (для фотозапроса «сфотографируй узор»).
   const patternLocationIds = patternLocationIndexes(
-    data.locations,
+    plan.locations,
     patternIds.length,
   ).map((li) => (li === null ? null : (locationIds[li] ?? null)));
+
+  // G3 — отдельные плиты: выделяем «Плиту №N» из её узора тем же
+  // separateSlabInTx (batch-lock, guard остатка, нумерация, размер/толщина
+  // узора). Место — первая строка мест партии; раскладку мест не трогаем
+  // (плиты в неё не входили). Площадь — точная (длина × ширина).
+  const separateSlabIds: string[] = [];
+  const place = plan.locations[0];
+  for (const s of plan.separate) {
+    const slabId = await separateSlabInTx(tx as unknown as Prisma.TransactionClient, {
+      batchId: batch.id,
+      stoneTypeId,
+      batchPatternId: allPatternIds[s.patternIdx],
+      block: place?.block ?? "?",
+      landmark: place?.landmark ?? "",
+      needsCheck: false,
+      separatedById: actorId as string,
+      locale: args.locale,
+      placedByCaller: true,
+    });
+    await tx.slab.update({
+      where: { id: slabId },
+      data: {
+        areaM2: s.areaM2.toFixed(3),
+        isAreaEstimated: false,
+        // Цены видят только canSeePrices — без права заметку не пишем.
+        priceNote: canSeePrices ? s.priceNote : null,
+      },
+    });
+    separateSlabIds.push(slabId);
+  }
 
   await tx.auditLog.create({
     data: {
@@ -267,14 +323,18 @@ export async function createIntakeWithReceipt(
         stoneTypeId,
         stoneName,
         newStoneType: data.stoneType.kind === "new",
-        slabsTotal: data.slabsTotal,
-        areaTotalM2: data.areaTotalM2,
+        slabsTotal: plan.slabsTotal,
+        areaTotalM2: plan.areaTotalM2,
         // ТЗ №19 E2 — для читаемой строки Истории без разбора массивов.
-        patternCount: data.patterns.length,
+        patternCount: plan.patterns.length,
+        // G3 — сколько плит заведено отдельно (id — в separateSlabIds).
+        ...(separateSlabIds.length > 0
+          ? { separateSlabs: separateSlabIds.length, separateSlabIds }
+          : {}),
         locationBlocks: intakeLocationBlocks(data.locations),
         supplierNote: data.supplierNote,
         arrivedAt: data.arrivedAt.toISOString(),
-        locations: data.locations.map((loc, li) => ({
+        locations: plan.locations.map((loc, li) => ({
           id: locationIds[li] ?? null,
           block: loc.block,
           landmark: loc.landmark,
@@ -284,13 +344,13 @@ export async function createIntakeWithReceipt(
           batchPatternId:
             loc.patternIdx === null
               ? null
-              : (patternIds[loc.patternIdx] ?? null),
+              : (allPatternIds[loc.patternIdx] ?? null),
         })),
-        lengthMm: data.lengthMm,
-        widthMm: data.widthMm,
-        thicknessMm: data.thicknessMm,
-        patterns: data.patterns.map((p, pi) => ({
-          id: patternIds[pi] ?? null,
+        lengthMm: plan.lengthMm,
+        widthMm: plan.widthMm,
+        thicknessMm: plan.thicknessMm,
+        patterns: plan.patterns.map((p, pi) => ({
+          id: allPatternIds[pi] ?? null,
           description: p.description,
           thicknessMm: p.thicknessMm,
           lengthMm: p.lengthMm,
@@ -308,6 +368,7 @@ export async function createIntakeWithReceipt(
     stoneName,
     patternIds,
     patternLocationIds,
+    ...(separateSlabIds.length > 0 ? { separateSlabIds } : {}),
   } as Prisma.InputJsonValue;
 
   try {
@@ -342,6 +403,8 @@ export async function createIntakeWithReceipt(
     batchId: batch.id,
     patternIds,
     patternLocationIds,
+    separateSlabIds,
+    stoneTypeId,
     replay: false,
   };
 }

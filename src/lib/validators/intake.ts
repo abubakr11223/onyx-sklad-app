@@ -63,6 +63,19 @@ export interface IntakePatternInput {
   slabSizes?: SlabSizeRaw[];
 }
 
+/**
+ * G3 — «Отдельная плита»: дорогая / нестандартная плита, заведённая на
+ * приёмке поштучно (свой размер, толщина, заметка о цене). Сырые строки, см.
+ */
+export interface IntakeSeparateSlabInput {
+  lengthMm: string;
+  widthMm: string;
+  /** Пусто — толщина партии (однородная) или не указана (с узорами). */
+  thicknessMm: string;
+  /** Заметка о цене; сохраняется только при canSeePrices. */
+  priceNote?: string;
+}
+
 export interface IntakeInput {
   /** id существующего вида; игнорируется при newStoneType = true */
   stoneTypeId: string;
@@ -99,7 +112,24 @@ export interface IntakeInput {
   /** ТЗ №3 — «в партии несколько узоров/толщин». Снят → однородная партия. */
   patternsEnabled: boolean;
   patterns: IntakePatternInput[];
+  /** G3 — отдельные плиты (нет поля — их нет, как раньше). */
+  separateSlabs?: IntakeSeparateSlabInput[];
 }
+
+/** G3 — проверенная отдельная плита (см; м² = длина × ширина, 2 знака). */
+export interface ValidSeparateSlab {
+  lengthMm: number;
+  widthMm: number;
+  /** null — взять толщину партии (однородная) / не указана. */
+  thicknessMm: number | null;
+  areaM2: number;
+  priceNote: string | null;
+}
+
+/** G3 — сколько отдельных плит можно завести в одной приёмке. */
+export const MAX_SEPARATE_SLABS = 50;
+/** G3 — длина заметки о цене. */
+export const MAX_PRICE_NOTE = 120;
 
 export interface ValidIntakeLocation {
   block: string;
@@ -156,6 +186,11 @@ export interface ValidIntake {
   locations: ValidIntakeLocation[];
   /** Узоры партии (пусто, если однородная / галочка снята). */
   patterns: ValidIntakePattern[];
+  /**
+   * G3 — отдельные плиты. slabsTotal/areaTotalM2/locations выше — только
+   * остальная (смешанная) часть партии; итог для БД — planIntakeStorage.
+   */
+  separateSlabs?: ValidSeparateSlab[];
 }
 
 /** Ключ — имя поля («slabsTotal», «loc-0-block»…), значение — русское сообщение. */
@@ -740,6 +775,49 @@ export function validateIntake(input: IntakeInput, locale: Locale = "ru"): Intak
     }
   }
 
+  // ── G3 — отдельные плиты: свой размер (обязателен), толщина, заметка ──
+  const separateSlabs: ValidSeparateSlab[] = [];
+  const sepInput = input.separateSlabs ?? [];
+  if (sepInput.length > MAX_SEPARATE_SLABS) {
+    errors.separate = v.sepMax(MAX_SEPARATE_SLABS);
+  }
+  sepInput.slice(0, MAX_SEPARATE_SLABS).forEach((s, i) => {
+    const l = parsePositiveInt(s.lengthMm ?? "");
+    const w = parsePositiveInt(s.widthMm ?? "");
+    if (typeof l !== "number") errors[`sep-${i}-length`] = v.patLength;
+    if (typeof w !== "number") errors[`sep-${i}-width`] = v.patWidth;
+    const th =
+      (s.thicknessMm ?? "").trim() === "" ? null : parseThicknessCm(s.thicknessMm);
+    if (th === undefined) errors[`sep-${i}-thickness`] = v.thicknessFormat;
+    const note = (s.priceNote ?? "").trim();
+    if (note.length > MAX_PRICE_NOTE) errors[`sep-${i}-priceNote`] = v.sepNoteLong(MAX_PRICE_NOTE);
+    if (typeof l !== "number" || typeof w !== "number") return;
+    const area = roundArea2(computeAreaM2(l, w, 1) ?? 0);
+    if (area <= 0) {
+      errors[`sep-${i}-length`] = v.areaMin;
+      return;
+    }
+    if (th === undefined || note.length > MAX_PRICE_NOTE) return;
+    separateSlabs.push({
+      lengthMm: l,
+      widthMm: w,
+      thicknessMm: th,
+      areaM2: area,
+      priceNote: note || null,
+    });
+  });
+  // Однородная партия с отдельными плитами хранится узорами (planIntakeStorage):
+  // остальной части нужно число плит — одной площади мало.
+  if (
+    sepInput.length > 0 &&
+    !input.patternsEnabled &&
+    slabsTotal === null &&
+    !errors.slabsTotal &&
+    !errors.quantity
+  ) {
+    errors.slabsTotal = v.sepNeedSlabs;
+  }
+
   if (Object.keys(errors).length > 0) return { ok: false, errors };
 
   return {
@@ -756,6 +834,7 @@ export function validateIntake(input: IntakeInput, locale: Locale = "ru"): Intak
       arrivedAt,
       locations,
       patterns,
+      ...(separateSlabs.length > 0 ? { separateSlabs } : {}),
     },
   };
 }

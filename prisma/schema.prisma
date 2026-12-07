@@ -508,6 +508,9 @@ model Slab {
   /// ТЗ №19 — из какого узора выделена плита (NULL = однородная партия / legacy).
   batchPatternId  String?
   separatedById   String
+  /// G3 — заметка о цене отдельной плиты с приёмки («от $900»). Пишут и видят
+  /// только роли с canSeePrices.
+  priceNote       String?
   createdAt       DateTime   @default(now())
   updatedAt       DateTime   @updatedAt
 

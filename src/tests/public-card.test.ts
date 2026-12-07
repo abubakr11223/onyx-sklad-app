@@ -202,7 +202,8 @@ describe("buildCardView — сотрудник", () => {
     expect(view.location).toBe("Блок A1 · ориентир 2");
     expect(view.priceHint).toEqual({ uzsM2: 450000, usdM2: 35.5 });
     expect(view.actions.sellHref).toBe(
-      `/prodazha?catalogQ=${encodeURIComponent("Травертин Классик")}`,
+      // G2 — код узора: продажа открывается с этим узором.
+      `/prodazha?catalogQ=${encodeURIComponent("Травертин Классик")}&pattern=p1`,
     );
     expect(view.actions.reserveHref).toContain("/bron?catalogQ=");
     expect(view.actions.showroomHref).toBe(`/shourum?batch=${encodeURIComponent("b1:p1")}`);

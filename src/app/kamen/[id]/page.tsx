@@ -536,6 +536,8 @@ export default async function KamenPage({
                 block: true,
                 landmark: true,
                 needsCheck: true,
+                // G3 — заметка о цене отдельной плиты (видят только canSeePrices).
+                priceNote: true,
                 // On-demand separation (§6.1): у выделенной плиты — своё фото
                 // (Photo.slabId). Показываем миниатюры под ярлыком, чтобы менеджер/
                 // клиент видел «Плита №N + её фото». take:4 — не тянем весь хвост.
@@ -1002,6 +1004,11 @@ export default async function KamenPage({
                                   .filter(Boolean)
                                   .join(" · ")}
                               </p>
+                              {caps.canSeePrices && s.priceNote && (
+                                <p className="mt-0.5 text-[15px] font-medium text-honey-ink">
+                                  {m.slabPriceNote(s.priceNote)}
+                                </p>
+                              )}
                               {/* §6.1: фото выделенной плиты (Photo.slabId); клик —
                                   полный размер. §6.1 шаг 7: canSell — «Клиенту». */}
                               {s.photos.length > 0 ? (
