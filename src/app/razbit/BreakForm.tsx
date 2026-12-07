@@ -1,8 +1,9 @@
 "use client";
 
 // Форма «Разбить камень» (TZ §5.5, §5.6, §6.4) — складчик с телефона.
-// Один поток: партия или плита → куски (фото → контур → стороны, или просто
-// размеры) → причина → подтверждение. «Бой по фото» из Telegram влился сюда.
+// Один поток: партия или плита → ИИ-обрез (Фото → Контур → Размер одной
+// стороны → Куски) или просто размеры кусков → причина → подтверждение.
+// ИИ-обрез только заполняет обычные строки кусков (cut-rows.ts): сервер тот же.
 //
 // CRIT-02 (ТЗ №4): все поля CONTROLLED — при ошибке сервера введённое и
 // снятые фото НЕ слетают. Двойная отправка: кнопка блокируется на время
@@ -11,7 +12,7 @@
 import {
   startTransition,
   useActionState,
-  useRef,
+  useMemo,
   useState,
   type ChangeEvent,
 } from "react";
@@ -26,6 +27,24 @@ import {
 import { STICKY_CTA } from "@/app/priemka/sticky-cta";
 import { FormGroup, SWITCH } from "@/app/_components/ios-form";
 import PiecePhoto, { EMPTY_PHOTO, type PiecePhotoValue } from "./PiecePhoto";
+import CutDrawing from "./CutDrawing";
+import {
+  EMPTY_CUT,
+  cutForOutline,
+  deriveCut,
+  emptyPiece,
+  keepForMode,
+  keptRefs,
+  rectArea,
+  syncCutRows,
+  toggleKeep,
+  withDefaultKeep,
+  type BreakMode,
+  type CutRef,
+  type CutState,
+  type PieceVals,
+  type RowsState,
+} from "./cut-rows";
 import { BREAK_CAUSES, breakCauseLabel } from "@/lib/breaking";
 import { useLocale } from "@/lib/i18n/client";
 import razbit from "@/i18n/razbit";
@@ -35,10 +54,10 @@ import SegmentedControl from "@/components/ui/SegmentedControl";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
-import Field, { inputClass } from "@/components/ui/Field";
+import Field, { inputClass, labelClass } from "@/components/ui/Field";
 import Alert from "@/components/ui/Alert";
 import WarehouseGridDatalists from "@/components/WarehouseGridDatalists";
-import { areaM2FromCm, formatArea2, formatGabarit } from "@/lib/dimensions";
+import { formatArea2, formatGabarit } from "@/lib/dimensions";
 import { formatLocation } from "@/lib/locations";
 import WarehouseLocationSelect from "@/components/WarehouseLocationSelect";
 
@@ -84,57 +103,20 @@ export interface BlockOption {
 
 const initialState: BreakFormState = { errors: {} };
 
-/** Значения одной строки-куска (CRIT-02: controlled, чтобы не слетали при ошибке). */
-interface PieceVals {
-  kind: "BROKEN" | "OFFCUT";
-  /** Стороны вручную («118, 64, 95») — только для непрямоугольного без фото. */
-  sides: string;
-  len: string;
-  width: string;
-  thickness: string;
-  area: string;
-  block: string;
-  landmark: string;
-  /** false → кусок непрямоугольный: площадь вводится, стороны — вручную. */
-  isRect: boolean;
-  photo: PiecePhotoValue;
-}
-const emptyPiece = (): PieceVals => ({
-  kind: "BROKEN",
-  sides: "",
-  len: "",
-  width: "",
-  thickness: "",
-  area: "",
-  block: "",
-  landmark: "",
-  isRect: true,
-  photo: EMPTY_PHOTO,
-});
-
-/**
- * Площадь прямоугольника из длины×ширины (см → м²), иначе null. Уходит на
- * сервер с 3 знаками (как хранится); на экране — 2 знака (areaShown).
- */
-function rectArea(len: string, width: string): string | null {
-  const L = Number(len.replace(",", "."));
-  const W = Number(width.replace(",", "."));
-  if (Number.isFinite(L) && L > 0 && Number.isFinite(W) && W > 0) {
-    return areaM2FromCm(L, W).toFixed(3).replace(".", ",");
-  }
-  return null;
-}
-
 /** U2 — площадь на экране: «0,76» (2 знака, запятая — как везде). */
 function areaShown(raw: string): string {
   const n = Number(raw.replace(",", "."));
   return raw.trim() !== "" && Number.isFinite(n) ? formatArea2(n) : raw;
 }
 
-/** Что уходит на сервер в pSides: стороны контура, ручные стороны или пусто. */
+/** Ручные стороны непрямоугольного куска (без контура) или пусто. */
 function sidesForSubmit(row: PieceVals): string {
-  if (row.photo.outline) return row.photo.sides.map((s) => s.trim()).join(", ");
   return row.isRect ? "" : row.sides;
+}
+
+/** «98 × 58 см» — размер куска на экране. */
+function sizeText(len: string | number, width: string | number, cm: string): string {
+  return `${len} × ${width} ${cm}`;
 }
 
 /**
@@ -187,23 +169,39 @@ export default function BreakForm({
   const m = razbit[locale];
   const c = common[locale];
   // Обычный случай на складе — бой из партии; выделенная плита — реже.
-  const [mode, setMode] = useState<"slab" | "direct">("direct");
+  const [mode, setModeRaw] = useState<BreakMode>("direct");
   const [soldPart, setSoldPart] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const [rowIds, setRowIds] = useState<number[]>([0]);
-  const nextRowId = useRef(1);
   const [mutationId] = useState(newMutationId);
 
   const [batchId, setBatchId] = useState("");
   const [batchPatternId, setBatchPatternId] = useState("");
   const [slabId, setSlabId] = useState("");
   const [breakCause, setBreakCause] = useState("");
-  const [rows, setRows] = useState<Record<number, PieceVals>>({
-    0: emptyPiece(),
-  });
+  // Строки кусков — одним состоянием: ИИ-обрез меняет порядок и значения
+  // разом, а ответ фото приходит асинхронно (функциональное обновление не
+  // затрёт то, что складчик успел ввести за это время).
+  const [pieceRows, setPieceRows] = useState<RowsState>(() => ({
+    rowIds: [0],
+    rows: { 0: emptyPiece() },
+    nextId: 1,
+  }));
+  const { rowIds, rows } = pieceRows;
+  const setRows = (
+    f: (prev: Record<number, PieceVals>) => Record<number, PieceVals>,
+  ) => setPieceRows((st) => ({ ...st, rows: f(st.rows) }));
 
   const updateRow = (id: number, patch: (prev: PieceVals) => PieceVals) =>
     setRows((m) => ({ ...m, [id]: patch(m[id] ?? emptyPiece()) }));
+
+  // ── ИИ-обрез: одно фото камня → контур → одна сторона → куски ──
+  const [photo, setPhoto] = useState<PiecePhotoValue>(EMPTY_PHOTO);
+  const [cut, setCut] = useState<CutState>(EMPTY_CUT);
+  const aspect = photo.aspect ?? 1;
+  const derived = useMemo(
+    () => deriveCut(photo.outline, aspect, cut),
+    [photo.outline, aspect, cut],
+  );
 
   // ТЗ №19 B3 — выбор узора/партии подставляет толщину во все куски
   // (поле остаётся редактируемым: кусок может быть другой толщины).
@@ -221,6 +219,8 @@ export default function BreakForm({
     (ev: ChangeEvent<HTMLInputElement>) =>
       updateRow(id, (prev) => {
         const next = { ...prev, [key]: ev.target.value };
+        // Размер из обреза поправили руками — обрез его больше не меняет.
+        if (prev.cut !== undefined && key !== "thickness") next.cutEdited = true;
         // ТЗ №13 §5.5: прямоугольник → площадь из L×W (см → м²), read-only.
         if (next.isRect && (key === "len" || key === "width")) {
           next.area = rectArea(next.len, next.width) ?? next.area;
@@ -236,22 +236,6 @@ export default function BreakForm({
       area: isRect ? (rectArea(prev.len, prev.width) ?? prev.area) : prev.area,
     }));
 
-  // Контур от ИИ = кусок непрямоугольный: площадь вводят сами (или пусто).
-  const setPiecePhoto = (id: number) => (photo: PiecePhotoValue) =>
-    updateRow(id, (prev) => {
-      const hadOutline = Boolean(prev.photo.outline);
-      const hasOutline = Boolean(photo.outline);
-      if (hasOutline === hadOutline) return { ...prev, photo };
-      return hasOutline
-        ? { ...prev, photo, isRect: false, sides: "" }
-        : {
-            ...prev,
-            photo,
-            isRect: true,
-            area: rectArea(prev.len, prev.width) ?? prev.area,
-          };
-    });
-
   const selectedSlab = slabs.find((s) => s.id === slabId) ?? null;
 
   // CRIT-01 (ТЗ №4): при ошибке ВЫХОДИМ из шага подтверждения, чтобы ошибки
@@ -264,13 +248,74 @@ export default function BreakForm({
     }
   }
 
-  const addRow = () => {
-    const id = nextRowId.current++;
-    setRowIds((ids) => [...ids, id]);
-    setRows((m) => ({ ...m, [id]: emptyPiece() }));
+  const addRow = () =>
+    setPieceRows((st) => ({
+      rowIds: [...st.rowIds, st.nextId],
+      rows: { ...st.rows, [st.nextId]: emptyPiece() },
+      nextId: st.nextId + 1,
+    }));
+
+  /** Толщина/место для новой строки из обреза — как у уже заполненных строк. */
+  const cutDefaults = (st: RowsState) => {
+    const filled = st.rowIds.map((id) => st.rows[id]).filter(Boolean);
+    const withBlock = filled.find((r) => r.block.trim());
+    const pat = selectedBatch?.patterns?.find((p) => p.id === batchPatternId);
+    const t =
+      filled.find((r) => r.thickness.trim())?.thickness ??
+      (mode === "slab" ? selectedSlab?.thicknessMm : pat?.thicknessMm ?? selectedBatch?.thicknessMm);
+    return {
+      thickness: t == null ? "" : String(t).replace(".", ","),
+      block: withBlock?.block ?? "",
+      landmark: withBlock?.landmark ?? "",
+    };
   };
-  const removeRow = (id: number) =>
-    setRowIds((ids) => (ids.length > 1 ? ids.filter((x) => x !== id) : ids));
+
+  /** Новое состояние обреза → строки кусков следом (одним махом). */
+  const applyCut = (
+    nextCut: CutState,
+    nextMode: BreakMode = mode,
+    outline = photo.outline,
+    nextAspect = aspect,
+  ) => {
+    let nc = keepForMode(nextCut, nextMode);
+    let d = deriveCut(outline, nextAspect, nc);
+    nc = withDefaultKeep(nc, d, nextMode);
+    d = deriveCut(outline, nextAspect, nc);
+    const refs = keptRefs(nc, d);
+    setCut(nc);
+    setPieceRows((st) => syncCutRows(st, refs, d, cutDefaults(st)));
+  };
+
+  const onPhoto = (next: PiecePhotoValue) => {
+    setPhoto(next);
+    applyCut(cutForOutline(next.outline, next.aspect ?? 1), mode, next.outline, next.aspect ?? 1);
+  };
+  const setCutSide = (i: number, value: string) => {
+    const sides = [...cut.sides];
+    sides[i] = value;
+    applyCut({ ...cut, sides });
+  };
+  const setKeep = (ref: CutRef, checked: boolean) => applyCut(toggleKeep(cut, ref, checked, mode));
+  const setMode = (next: BreakMode) => {
+    setModeRaw(next);
+    applyCut(cut, next);
+  };
+
+  const removeRow = (id: number) => {
+    const ref = rows[id]?.cut;
+    // Строка из обреза — снять её отметку (строка уйдёт вместе с ней).
+    if (ref !== undefined) {
+      setKeep(ref, false);
+      return;
+    }
+    setPieceRows((st) =>
+      st.rowIds.length > 1 ? { ...st, rowIds: st.rowIds.filter((x) => x !== id) } : st,
+    );
+  };
+
+  // Фото камня ложится в строки из обреза; если таких нет — в первую строку
+  // (как раньше: снимок без контура тоже сохраняется у куска).
+  const photoRowIdx = rowIds.some((id) => rows[id]?.cut !== undefined) ? -1 : 0;
 
   const slabGroups = groupBy(slabs, (s) => s.stoneName);
   const batchGroups = groupBy(batches, (b) => b.stoneName);
@@ -293,7 +338,7 @@ export default function BreakForm({
           len: r.len,
           width: r.width,
           block: r.block,
-          outlineSides: r.photo.outline ? r.photo.sides : null,
+          outlineSides: null,
         };
       }),
       breakCause,
@@ -549,25 +594,177 @@ export default function BreakForm({
                 </select>
               </Field>
             )}
-            {/* fixes0809 BUG-A: §3 — каждый прямой кусок всегда −1 свободная плита. */}
-            <p className="text-[13px] text-ink-2">{m.eachPieceHint}</p>
           </div>
         )}
       </FormGroup>
 
-      {/* ── Куски ── */}
+      {/* ── ИИ-обрез: Фото → Контур → Размер одной стороны → Куски ── */}
+      <FormGroup title={m.stepPhoto}>
+        <PiecePhoto index={0} value={photo} onChange={onPhoto} />
+      </FormGroup>
+
+      {photo.outline && (
+        <FormGroup title={m.stepOutline} footer={m.tapSide}>
+          <div className="flex justify-center">
+            <CutDrawing
+              poly={derived.poly}
+              title={m.outlineTitle}
+              sideName={m.side}
+              selected={cut.sideIdx}
+              onSelectSide={(i) => applyCut({ ...cut, sideIdx: i })}
+              sideLabels={derived.poly.map((_, i) =>
+                derived.sidesCm
+                  ? `${derived.auto[i] ? m.approx : ""}${derived.sidesCm[i]}`
+                  : String(i + 1),
+              )}
+              pieces={derived.plan.pieces.map((p, i) => ({
+                corners: p.corners.map((pt) => ({
+                  x: pt.x / derived.k!,
+                  y: pt.y / derived.k!,
+                })),
+                label: m.cutPieceLabel(i + 1, `${p.lengthCm}×${p.widthCm}`),
+                kept: Boolean(cut.keep[i]),
+              }))}
+            />
+          </div>
+        </FormGroup>
+      )}
+
+      {photo.outline && cut.sideIdx !== null && (
+        <FormGroup title={m.stepSide}>
+          <Field
+            id="cutSide-main"
+            inputMode="decimal"
+            label={<>{m.side(cut.sideIdx + 1)} <Req /></>}
+            suffix={c.cm}
+            placeholder={
+              derived.sidesCm
+                ? `${m.approx} ${derived.sidesCm[cut.sideIdx]}`
+                : m.eg("120")
+            }
+            value={cut.sides[cut.sideIdx] ?? ""}
+            onChange={(ev) => setCutSide(cut.sideIdx!, ev.target.value)}
+          />
+          {derived.sidesCm && (
+            <div className="mt-4 grid grid-cols-3 gap-3">
+              {derived.sidesCm.map((v, i) =>
+                i === cut.sideIdx ? null : (
+                  <div key={i} className="flex min-w-0 flex-col gap-1.5">
+                    <label htmlFor={`cutSide-${i + 1}`} className={labelClass}>
+                      {m.side(i + 1)}
+                    </label>
+                    <div className="relative">
+                      {derived.auto[i] && (
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-base text-ink-2 desk:text-sm"
+                        >
+                          {m.approx}
+                        </span>
+                      )}
+                      <input
+                        id={`cutSide-${i + 1}`}
+                        inputMode="decimal"
+                        className={`${inputClass} tnum ${derived.auto[i] ? "pl-7 text-ink-2" : ""}`}
+                        value={cut.sides[i]?.trim() ? cut.sides[i] : String(v)}
+                        onFocus={(ev) => ev.currentTarget.select()}
+                        onChange={(ev) => setCutSide(i, ev.target.value)}
+                      />
+                    </div>
+                  </div>
+                ),
+              )}
+            </div>
+          )}
+        </FormGroup>
+      )}
+
+      {derived.k != null && (
+        <FormGroup
+          title={m.stepPieces}
+          blockClassName="py-1"
+          footer={mode === "direct" ? m.eachPieceHint : undefined}
+        >
+          {derived.plan.pieces.length === 0 && (
+            <p className="py-3 text-[15px] text-ink-2">{m.noCutPieces}</p>
+          )}
+          {derived.plan.pieces.map((p, i) => {
+            const linked = rowIds.map((id) => rows[id]).find((r) => r?.cut === i);
+            const len = linked?.len || String(p.lengthCm);
+            const wid = linked?.width || String(p.widthCm);
+            const area = rectArea(len, wid);
+            return (
+              <label
+                key={i}
+                className="flex min-h-14 cursor-pointer items-center gap-3 border-b border-line py-2 last:border-b-0"
+              >
+                <input
+                  type="checkbox"
+                  checked={Boolean(cut.keep[i])}
+                  onChange={(ev) => setKeep(i, ev.target.checked)}
+                  aria-label={m.cutPieceAria(i + 1, sizeText(len, wid, c.cm))}
+                  className="size-6 shrink-0 accent-honey"
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[17px] text-ink desk:text-[15px]">{m.keepPiece}</span>
+                  <span className="tnum block text-[15px] text-ink-2 desk:text-[13px]">
+                    №{i + 1} · {sizeText(len, wid, c.cm)}
+                    {area ? ` · ${areaShown(area)} ${c.m2}` : ""}
+                  </span>
+                </span>
+              </label>
+            );
+          })}
+          {derived.whole && (
+            <label className="flex min-h-14 cursor-pointer items-center gap-3 py-2">
+              <input
+                type="checkbox"
+                checked={cut.whole}
+                onChange={(ev) => setKeep("whole", ev.target.checked)}
+                className="size-6 shrink-0 accent-honey"
+              />
+              <span className="min-w-0 flex-1">
+                <span className="block text-[17px] text-ink desk:text-[15px]">{m.keepWhole}</span>
+                <span className="tnum block text-[15px] text-ink-2 desk:text-[13px]">
+                  {m.wholeLine(
+                    sizeText(derived.whole.lengthCm, derived.whole.widthCm, c.cm),
+                    `${formatArea2(derived.whole.areaM2)} ${c.m2}`,
+                  )}
+                </span>
+              </span>
+            </label>
+          )}
+        </FormGroup>
+      )}
+
+      {/* ── Строки кусков (их и шлёт форма; обрез только заполняет) ── */}
       {e.pieces && (
         <p className="text-sm font-medium text-carnelian">{e.pieces}</p>
       )}
       {rowIds.map((id, idx) => {
         const row = rows[id] ?? emptyPiece();
-        const hasOutline = Boolean(row.photo.outline);
+        const isWhole = row.cut === "whole";
+        const fromCut =
+          row.cut === undefined
+            ? null
+            : row.cut === "whole"
+              ? m.rowWhole
+              : m.rowFromCut(row.cut + 1);
+        const rowErrors = [e[`p-${idx}-photo`], isWhole ? e[`p-${idx}-sidesMm`] : undefined]
+          .filter((x): x is string => Boolean(x));
         return (
           <FormGroup
             key={id}
-            title={m.piece(idx + 1)}
+            title={
+              <>
+                {m.piece(idx + 1)}
+                {fromCut && (
+                  <span className="ml-2 text-[15px] font-normal text-ink-3">{fromCut}</span>
+                )}
+              </>
+            }
             titleAfter={
-              rowIds.length > 1 ? (
+              rowIds.length > 1 || row.cut !== undefined ? (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -582,22 +779,30 @@ export default function BreakForm({
 
             {/* Параллельные массивы: каждая строка шлёт все поля, даже пустые. */}
             <input type="hidden" name="pKind" value={row.kind} />
-            <input type="hidden" name="pSides" value={sidesForSubmit(row)} />
-            <input type="hidden" name="pPhoto" value={row.photo.photoKey} />
+            <input
+              type="hidden"
+              name="pSides"
+              value={
+                isWhole && derived.sidesCm
+                  ? derived.sidesCm.map((v) => Math.round(v)).join(", ")
+                  : sidesForSubmit(row)
+              }
+            />
+            <input
+              type="hidden"
+              name="pPhoto"
+              value={row.cut !== undefined || idx === photoRowIdx ? photo.photoKey : ""}
+            />
             <input
               type="hidden"
               name="pOutline"
-              value={row.photo.outline ? serializeOutline(row.photo.outline) : ""}
+              value={isWhole && photo.outline ? serializeOutline(photo.outline) : ""}
             />
 
             <div className="flex flex-col gap-4">
-              <PiecePhoto
-                index={idx}
-                value={row.photo}
-                onChange={setPiecePhoto(id)}
-                error={e[`p-${idx}-photo`]}
-                sidesError={hasOutline ? e[`p-${idx}-sidesMm`] : undefined}
-              />
+              {rowErrors.map((msg) => (
+                <p key={msg} className="text-xs font-medium text-carnelian">{msg}</p>
+              ))}
 
               <SegmentedControl
                 label={m.pieceKind(idx + 1)}
@@ -681,8 +886,8 @@ export default function BreakForm({
                 />
               </div>
 
-              {/* Без фото: непрямоугольный кусок — стороны вручную (тихая опция). */}
-              {!hasOutline && (
+              {/* Без контура: непрямоугольный кусок — стороны вручную (тихая опция). */}
+              {!isWhole && (
                 <>
                   <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-[17px] text-ink desk:text-[15px]">
                     {m.notRect}
@@ -718,6 +923,9 @@ export default function BreakForm({
       >
         {m.addPiece}
       </Button>
+      {mode === "direct" && derived.k == null && rowIds.length > 1 && (
+        <p className="-mt-4 px-4 text-[13px] text-ink-2">{m.eachPieceHint}</p>
+      )}
 
       {/* TZ §5.6 — причина (AuditLog + экран успеха). */}
       <FormGroup>
