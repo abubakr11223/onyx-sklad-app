@@ -139,6 +139,8 @@ const RU = {
   catalogEmptyStaff: "По этим условиям камня нет. Измените фильтры.",
   catalogTruncated: "Показаны первые камни — уточните фильтры.",
   slabSizes: "Размеры плит, см",
+  /** Плитка каталога при многих форматах: «210–290 × 125–170 · 47 форматов». */
+  sizesMany: "{range} · всего {n}",
   thicknesses: "Толщина, см",
   cm: "см",
   outOfStockOrder: "Нет в наличии, под заказ",
@@ -289,6 +291,7 @@ const UZ: PublicDict = {
   catalogEmptyStaff: "Bu shartlar bo‘yicha tosh yo‘q. Filtrlarni o‘zgartiring.",
   catalogTruncated: "Birinchi toshlar ko‘rsatildi — filtrlarni aniqlashtiring.",
   slabSizes: "Plita o‘lchamlari, sm",
+  sizesMany: "{range} · jami {n} ta",
   thicknesses: "Qalinligi, sm",
   cm: "sm",
   outOfStockOrder: "Mavjud emas, buyurtma asosida",

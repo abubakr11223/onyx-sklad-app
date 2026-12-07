@@ -128,7 +128,7 @@ function SegmentShareBar({
           const pc = 100 - pa;
           return (
             <div key={l.cur}>
-              <div className="mb-1.5 flex justify-between text-xs font-medium text-ink-2">
+              <div className="mb-1.5 flex justify-between text-[14px] font-medium text-ink-2">
                 <span>
                   B2B <span className="tnum text-ink">{pa}%</span>
                 </span>
@@ -157,17 +157,17 @@ function KpiMoney({
   locale: Locale;
 }) {
   if (rows.length === 0) {
-    return <p className="mt-1 text-[28px] font-medium leading-9 text-ink-2">—</p>;
+    return <p className="mt-1 text-[34px] font-semibold leading-10 text-ink-2">—</p>;
   }
   return (
     <div className="mt-1">
       {rows.map((r, i) =>
         i === 0 ? (
-          <p key={r.currency} className="tnum text-[28px] font-medium leading-9 text-ink">
+          <p key={r.currency} className="tnum text-[34px] font-semibold leading-10 text-ink">
             {formatDebtMoney(r.amount, r.currency, locale)}
           </p>
         ) : (
-          <p key={r.currency} className="tnum text-sm text-ink">
+          <p key={r.currency} className="tnum text-[17px] text-ink">
             {formatDebtMoney(r.amount, r.currency, locale)}
           </p>
         ),
@@ -193,10 +193,10 @@ function MoneyCell({
 }) {
   const zero = Number(amount) === 0;
   return (
-    <td className="tnum whitespace-nowrap py-2 pl-3 text-right">
+    <td className="tnum whitespace-nowrap py-3 pl-4 text-right">
       {zero ? <span className="text-ink-2">—</span> : formatDebtMoney(amount, currency, locale)}
       {negativeNote && Number(amount) < 0 && (
-        <span className="block text-xs text-ink-2">{negativeNote}</span>
+        <span className="block text-[14px] text-ink-2">{negativeNote}</span>
       )}
     </td>
   );
@@ -205,7 +205,7 @@ function MoneyCell({
 function AreaCell({ areaM2 }: { areaM2: string }) {
   const n = Number(areaM2);
   return (
-    <td className="tnum whitespace-nowrap py-2 pl-3 text-right">
+    <td className="tnum whitespace-nowrap py-3 pl-4 text-right">
       {n > 0 ? (
         n.toFixed(3).replace(/\.?0+$/, "").replace(".", ",")
       ) : (
@@ -219,7 +219,7 @@ function AreaCell({ areaM2 }: { areaM2: string }) {
 function DebtCell({ debt, locale }: { debt: PerCurrency; locale: Locale }) {
   const parts = (["UZS", "USD"] as const).filter((c) => Number(debt[c]) > 0);
   return (
-    <td className="tnum whitespace-nowrap py-2 pl-3 text-right">
+    <td className="tnum whitespace-nowrap py-3 pl-4 text-right">
       {parts.length === 0 ? (
         <span className="text-ink-2">—</span>
       ) : (
@@ -249,7 +249,7 @@ function collectedText(amount: string, currency: MoneyCurrency, locale: Locale):
   return (
     <>
       {text}
-      <span className="block text-xs text-ink-2">{svodka[locale].collectedNegative}</span>
+      <span className="block text-[14px] text-ink-2">{svodka[locale].collectedNegative}</span>
     </>
   );
 }
@@ -366,7 +366,7 @@ function RatingSection({
             ) as Record<(typeof RATING_SORT_OPTIONS)[number], string>
           }
         />
-        <p className="text-[13px] text-ink-2">
+        <p className="text-[15px] text-ink-2">
           {t.period(periodCaption(period, t))}
           {scopeOwn ? t.ownOnly : ""}
           {t.ratingNote}
@@ -400,24 +400,24 @@ function RatingSection({
             ))}
           </PhoneCards>
           <div className="onyx-table-wrap hidden xl:block">
-            <table className="onyx-table">
+            <table className="onyx-table text-[17px] [&_th]:text-[15px] [&_td:last-child]:pe-4 [&_th:last-child]:pe-4">
               <thead>
                 <tr>
-                  <th className="py-2 pl-3 text-right font-medium">#</th>
-                  <th className="py-2 pl-3 font-medium">{c.client}</th>
-                  <th className="py-2 pl-3 font-medium">{t.colType}</th>
-                  <th className="py-2 pl-3 text-right font-medium">{t.colSumUzs}</th>
-                  <th className="py-2 pl-3 text-right font-medium">{t.colSumUsd}</th>
-                  <th className="py-2 pl-3 text-right font-medium">{t.colM2}</th>
-                  <th className="py-2 pl-3 text-right font-medium">{t.colSales}</th>
-                  <th className="py-2 px-3 text-right font-medium">{t.colDebt}</th>
+                  <th className="py-3 pl-4 text-right font-medium">#</th>
+                  <th className="py-3 pl-4 font-medium">{c.client}</th>
+                  <th className="py-3 pl-4 font-medium">{t.colType}</th>
+                  <th className="py-3 pl-4 text-right font-medium">{t.colSumUzs}</th>
+                  <th className="py-3 pl-4 text-right font-medium">{t.colSumUsd}</th>
+                  <th className="py-3 pl-4 text-right font-medium">{t.colM2}</th>
+                  <th className="py-3 pl-4 text-right font-medium">{t.colSales}</th>
+                  <th className="py-3 px-4 text-right font-medium">{t.colDebt}</th>
                 </tr>
               </thead>
               <tbody>
                 {visible.map((r) => (
                   <tr key={r.clientId} className="align-top">
-                    <td className="tnum py-2 pl-3 text-right text-ink-2">{r.place}</td>
-                    <td className="py-2 pl-3">
+                    <td className="tnum py-3 pl-4 text-right text-ink-2">{r.place}</td>
+                    <td className="py-3 pl-4">
                       <Link
                         href={`/klienty/${r.clientId}`}
                         className="font-semibold text-honey-ink underline"
@@ -425,7 +425,7 @@ function RatingSection({
                         {r.name}
                       </Link>
                     </td>
-                    <td className="py-2 pl-3">
+                    <td className="py-3 pl-4">
                       {r.type ? (
                         <Badge variant="neutral">{t.clientType[r.type]}</Badge>
                       ) : (
@@ -435,14 +435,14 @@ function RatingSection({
                     <MoneyCell amount={r.sold.UZS} currency="UZS" locale={locale} />
                     <MoneyCell amount={r.sold.USD} currency="USD" locale={locale} />
                     <AreaCell areaM2={r.areaM2} />
-                    <td className="tnum py-2 pl-3 text-right">{r.saleCount}</td>
+                    <td className="tnum py-3 pl-4 text-right">{r.saleCount}</td>
                     <DebtCell debt={r.debt} locale={locale} />
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <p className="mt-2 px-4 text-[13px] text-ink-2">
+          <p className="mt-2 px-4 text-[15px] text-ink-2">
             {t.clientsCount(rows.length)}
             {!showAll && rows.length > RATING_PAGE && (
               <>
@@ -473,7 +473,7 @@ function ManagersSection({
   return (
     <section className="mb-6">
       <h2 className={sectionTitleClass + " pb-1"}>{t.managersTitle}</h2>
-      <p className="mb-2 px-4 text-[13px] text-ink-2">
+      <p className="mb-2 px-4 text-[15px] text-ink-2">
         {t.period(periodCaption(period, t))} {t.managersNote}
       </p>
       {rows.length === 0 ? (
@@ -499,23 +499,23 @@ function ManagersSection({
           ))}
         </PhoneCards>
         <div className="onyx-table-wrap hidden xl:block">
-          <table className="onyx-table">
+          <table className="onyx-table text-[17px] [&_th]:text-[15px] [&_td:last-child]:pe-4 [&_th:last-child]:pe-4">
             <thead>
               <tr>
-                <th className="py-2 pl-3 font-medium">{c.manager}</th>
-                <th className="py-2 pl-3 text-right font-medium">{t.colSales}</th>
-                <th className="py-2 pl-3 text-right font-medium">{t.colSumUzs}</th>
-                <th className="py-2 pl-3 text-right font-medium">{t.colSumUsd}</th>
-                <th className="py-2 pl-3 text-right font-medium">{t.colCollectedUzs}</th>
-                <th className="py-2 pl-3 text-right font-medium">{t.colCollectedUsd}</th>
-                <th className="py-2 pl-3 text-right font-medium">{t.colM2}</th>
-                <th className="py-2 px-3 text-right font-medium">{t.colClientDebt}</th>
+                <th className="py-3 pl-4 font-medium">{c.manager}</th>
+                <th className="py-3 pl-4 text-right font-medium">{t.colSales}</th>
+                <th className="py-3 pl-4 text-right font-medium">{t.colSumUzs}</th>
+                <th className="py-3 pl-4 text-right font-medium">{t.colSumUsd}</th>
+                <th className="py-3 pl-4 text-right font-medium">{t.colCollectedUzs}</th>
+                <th className="py-3 pl-4 text-right font-medium">{t.colCollectedUsd}</th>
+                <th className="py-3 pl-4 text-right font-medium">{t.colM2}</th>
+                <th className="py-3 px-4 text-right font-medium">{t.colClientDebt}</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.managerId} className="align-top">
-                  <td className="py-2 pl-3 font-semibold text-ink">
+                  <td className="py-3 pl-4 font-semibold text-ink">
                     {r.name}
                     {!r.isActive && (
                       <Badge variant="neutral" className="ml-2">
@@ -523,7 +523,7 @@ function ManagersSection({
                       </Badge>
                     )}
                   </td>
-                  <td className="tnum py-2 pl-3 text-right">{r.saleCount}</td>
+                  <td className="tnum py-3 pl-4 text-right">{r.saleCount}</td>
                   <MoneyCell amount={r.sold.UZS} currency="UZS" locale={locale} />
                   <MoneyCell amount={r.sold.USD} currency="USD" locale={locale} />
                   <MoneyCell
@@ -565,7 +565,7 @@ function AiQueriesSection({
   return (
     <section className="mb-6">
       <h2 className={sectionTitleClass + " pb-1"}>{t.aiTitle}</h2>
-      <p className="mb-2 px-4 text-[13px] text-ink-2">
+      <p className="mb-2 px-4 text-[15px] text-ink-2">
         {t.period(periodCaption(period, t))} {t.aiNote(data.total, data.photoCount)}
       </p>
       {data.rows.length === 0 ? (
@@ -595,18 +595,18 @@ function AiQueriesSection({
           ))}
         </PhoneCards>
         <div className="onyx-table-wrap hidden xl:block">
-          <table className="onyx-table">
+          <table className="onyx-table text-[17px] [&_th]:text-[15px] [&_td:last-child]:pe-4 [&_th:last-child]:pe-4">
             <thead>
               <tr>
-                <th className="py-2 pl-3 font-medium">{t.colQuery}</th>
-                <th className="py-2 pl-3 text-right font-medium">{t.colTimes}</th>
-                <th className="py-2 px-3 text-right font-medium">{t.colInStock}</th>
+                <th className="py-3 pl-4 font-medium">{t.colQuery}</th>
+                <th className="py-3 pl-4 text-right font-medium">{t.colTimes}</th>
+                <th className="py-3 px-4 text-right font-medium">{t.colInStock}</th>
               </tr>
             </thead>
             <tbody>
               {data.rows.map((r) => (
                 <tr key={r.query} className="align-top">
-                  <td className="py-2 pl-3">
+                  <td className="py-3 pl-4">
                     <Link
                       href={`/katalog?ai=${encodeURIComponent(r.query)}`}
                       className="text-ink hover:underline"
@@ -614,8 +614,8 @@ function AiQueriesSection({
                       {r.query}
                     </Link>
                   </td>
-                  <td className="tnum py-2 pl-3 text-right">{r.count}</td>
-                  <td className="py-2 px-3 text-right">
+                  <td className="tnum py-3 pl-4 text-right">{r.count}</td>
+                  <td className="py-3 px-4 text-right">
                     {r.lastInStock > 0 ? (
                       <span className="tnum">{r.lastInStock}</span>
                     ) : (
@@ -654,7 +654,7 @@ function PartnersSection({
   return (
     <section className="mb-6">
       <h2 className={sectionTitleClass + " pb-1"}>{t.partnersTitle}</h2>
-      <p className="mb-2 px-4 text-[13px] text-ink-2">
+      <p className="mb-2 px-4 text-[15px] text-ink-2">
         {t.period(periodCaption(period, t))} {t.partnersNote}
       </p>
       {rows.length === 0 ? (
@@ -691,34 +691,34 @@ function PartnersSection({
           ))}
         </PhoneCards>
         <div className="onyx-table-wrap hidden xl:block">
-          <table className="onyx-table">
+          <table className="onyx-table text-[17px] [&_th]:text-[15px] [&_td:last-child]:pe-4 [&_th:last-child]:pe-4">
             <thead>
               <tr>
-                <th className="py-2 pl-3 font-medium">{t.colPartner}</th>
-                <th className="py-2 pl-3 text-right font-medium">{t.colRequests}</th>
-                <th className="py-2 pl-3 text-right font-medium">{t.colInterests}</th>
-                <th className="py-2 pl-3 text-right font-medium">{t.colPartnerSales}</th>
-                <th className="py-2 pl-3 text-right font-medium">{t.colSumUzs}</th>
-                <th className="py-2 px-3 text-right font-medium">{t.colSumUsd}</th>
+                <th className="py-3 pl-4 font-medium">{t.colPartner}</th>
+                <th className="py-3 pl-4 text-right font-medium">{t.colRequests}</th>
+                <th className="py-3 pl-4 text-right font-medium">{t.colInterests}</th>
+                <th className="py-3 pl-4 text-right font-medium">{t.colPartnerSales}</th>
+                <th className="py-3 pl-4 text-right font-medium">{t.colSumUzs}</th>
+                <th className="py-3 px-4 text-right font-medium">{t.colSumUsd}</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.partnerId} className="align-top">
-                  <td className="py-2 pl-3">
+                  <td className="py-3 pl-4">
                     <Link
                       href={`/zayavki?partner=${encodeURIComponent(r.partnerId)}`}
                       className="font-semibold text-ink hover:underline"
                     >
                       {r.name}
                     </Link>
-                    <span className="block text-xs text-ink-2">{meta(r)}</span>
+                    <span className="block text-[14px] text-ink-2">{meta(r)}</span>
                   </td>
-                  <td className="tnum py-2 pl-3 text-right">{r.requests}</td>
-                  <td className="tnum py-2 pl-3 text-right">{r.interests}</td>
-                  <td className="tnum py-2 pl-3 text-right">{r.sales}</td>
+                  <td className="tnum py-3 pl-4 text-right">{r.requests}</td>
+                  <td className="tnum py-3 pl-4 text-right">{r.interests}</td>
+                  <td className="tnum py-3 pl-4 text-right">{r.sales}</td>
                   <MoneyCell amount={r.amountUzs.toFixed(2)} currency="UZS" locale={locale} />
-                  <td className="tnum whitespace-nowrap py-2 px-3 text-right">
+                  <td className="tnum whitespace-nowrap py-3 px-4 text-right">
                     {r.amountUsd === 0 ? (
                       <span className="text-ink-2">—</span>
                     ) : (
@@ -751,7 +751,7 @@ function TopScansSection({
   return (
     <section className="mb-6">
       <h2 className={sectionTitleClass + " pb-1"}>{t.scansTitle}</h2>
-      <p className="mb-2 px-4 text-[13px] text-ink-2">
+      <p className="mb-2 px-4 text-[15px] text-ink-2">
         {t.period(periodCaption(period, t))} {t.scansNote}
       </p>
       {rows.length === 0 ? (
@@ -784,20 +784,20 @@ function TopScansSection({
           ))}
         </PhoneCards>
         <div className="onyx-table-wrap hidden xl:block">
-          <table className="onyx-table">
+          <table className="onyx-table text-[17px] [&_th]:text-[15px] [&_td:last-child]:pe-4 [&_th:last-child]:pe-4">
             <thead>
               <tr>
-                <th className="py-2 pl-3 font-medium">#</th>
-                <th className="py-2 pl-3 font-medium">{c.stone}</th>
-                <th className="py-2 pl-3 font-medium">{c.code}</th>
-                <th className="py-2 px-3 text-right font-medium">{t.colOpens}</th>
+                <th className="py-3 pl-4 font-medium">#</th>
+                <th className="py-3 pl-4 font-medium">{c.stone}</th>
+                <th className="py-3 pl-4 font-medium">{c.code}</th>
+                <th className="py-3 px-4 text-right font-medium">{t.colOpens}</th>
               </tr>
             </thead>
             <tbody>
               {rows.map((r, i) => (
                 <tr key={r.code}>
-                  <td className="tnum py-2 pl-3 text-ink-2">{i + 1}</td>
-                  <td className="py-2 pl-3">
+                  <td className="tnum py-3 pl-4 text-ink-2">{i + 1}</td>
+                  <td className="py-3 pl-4">
                     <Link
                       href={`/kamen/${r.stoneTypeId}`}
                       className="font-semibold text-honey-ink underline"
@@ -808,12 +808,12 @@ function TopScansSection({
                       <span className="ml-2 text-ink-2">{t.codeKind[r.kind]}</span>
                     )}
                   </td>
-                  <td className="tnum py-2 pl-3">
+                  <td className="tnum py-3 pl-4">
                     <Link href={`/k/${r.code}`} className="relative after:absolute after:-inset-y-3 after:inset-x-0 after:content-[''] text-honey-ink">
                       {r.code}
                     </Link>
                   </td>
-                  <td className="tnum py-2 px-3 text-right font-semibold">{r.scans}</td>
+                  <td className="tnum py-3 px-4 text-right font-semibold">{r.scans}</td>
                 </tr>
               ))}
             </tbody>
@@ -954,12 +954,12 @@ export default async function SvodkaPage({
           система уже считает. */}
       <section className="mb-6 grid gap-3 md:grid-cols-3">
         <Card>
-          <h2 className="text-[13px] font-medium text-ink-2">{t.revenue}</h2>
+          <h2 className="text-[15px] font-medium text-ink-2">{t.revenue}</h2>
           <KpiMoney rows={grandTotals} locale={locale} />
           <p className="mt-1 text-[15px] text-ink-2">{t.salesNoReturns(saleCount)}</p>
         </Card>
           <Card>
-            <h3 className="text-[13px] font-medium text-ink-2">
+            <h3 className="text-[15px] font-medium text-ink-2">
               B2B{" "}
               <span className="font-normal">
                 {t.b2bHint}
@@ -972,7 +972,7 @@ export default async function SvodkaPage({
             </p>
           </Card>
           <Card>
-            <h3 className="text-[13px] font-medium text-ink-2">
+            <h3 className="text-[15px] font-medium text-ink-2">
               B2C{" "}
               <span className="font-normal">
                 {t.b2cHint}
@@ -985,7 +985,7 @@ export default async function SvodkaPage({
             </p>
           </Card>
         {segments.unlinked.volume.saleCount > 0 && (
-          <p className="px-4 text-[13px] text-ink-2 md:col-span-3">
+          <p className="px-4 text-[15px] text-ink-2 md:col-span-3">
             {t.unlinked}{" "}
             <MoneyLines rows={segments.unlinked.totals} locale={locale} /> ·{" "}
             {t.salesCount(segments.unlinked.volume.saleCount)} {t.notInSegments}
@@ -1037,21 +1037,21 @@ export default async function SvodkaPage({
             ))}
           </PhoneCards>
           <div className="onyx-table-wrap hidden xl:block">
-            <table className="onyx-table">
+            <table className="onyx-table text-[17px] [&_th]:text-[15px] [&_td:last-child]:pe-4 [&_th:last-child]:pe-4">
               <thead>
                 <tr>
-                  <th className="py-2 pl-3 text-right">#</th>
-                  <th className="py-2 pl-3">{t.colSite}</th>
-                  <th className="hidden py-2 pl-3 sm:table-cell">{c.client}</th>
-                  <th className="py-2 pl-3 text-right">{t.colSum}</th>
-                  <th className="py-2 px-3 text-right">{t.colSales}</th>
+                  <th className="py-3 pl-4 text-right">#</th>
+                  <th className="py-3 pl-4">{t.colSite}</th>
+                  <th className="hidden py-3 pl-4 sm:table-cell">{c.client}</th>
+                  <th className="py-3 pl-4 text-right">{t.colSum}</th>
+                  <th className="py-3 px-4 text-right">{t.colSales}</th>
                 </tr>
               </thead>
               <tbody>
                 {topSites.map((s, i) => (
                   <tr key={s.siteId} className="align-top">
-                    <td className="tnum py-2 pl-3 text-right text-ink-2">{i + 1}</td>
-                    <td className="py-2 pl-3">
+                    <td className="tnum py-3 pl-4 text-right text-ink-2">{i + 1}</td>
+                    <td className="py-3 pl-4">
                       <Link
                         href={`/obekty/${s.siteId}`}
                         className="font-semibold text-honey-ink underline"
@@ -1062,13 +1062,13 @@ export default async function SvodkaPage({
                         <span className="tnum block text-ink-2">{volumeLine(s.volume, locale)}</span>
                       )}
                     </td>
-                    <td className="hidden py-2 pl-3 text-ink-2 sm:table-cell">
+                    <td className="hidden py-3 pl-4 text-ink-2 sm:table-cell">
                       {s.clientName ?? "—"}
                     </td>
-                    <td className="py-2 pl-3 text-right">
+                    <td className="py-3 pl-4 text-right">
                       <MoneyLines rows={s.totals} locale={locale} />
                     </td>
-                    <td className="tnum py-2 px-3 text-right">{s.saleCount}</td>
+                    <td className="tnum py-3 px-4 text-right">{s.saleCount}</td>
                   </tr>
                 ))}
               </tbody>
@@ -1079,7 +1079,7 @@ export default async function SvodkaPage({
       </section>
 
       {!formatCurrencySummaryLine(grandTotals, locale) && (
-        <p className="text-center text-xs text-ink-2">{t.noData}</p>
+        <p className="text-center text-[14px] text-ink-2">{t.noData}</p>
       )}
     </main>
   );

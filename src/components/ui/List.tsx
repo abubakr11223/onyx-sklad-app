@@ -17,9 +17,9 @@ import Link from "next/link";
 import type { MouseEventHandler, ReactNode } from "react";
 import { LIST_BLOCK, LIST_ITEM, merge } from "./ios";
 
-/** Заголовок секции (BlockTitle iOS): 17px полужирный ink-2 (15px с мышью). */
+/** Заголовок секции (BlockTitle iOS): 17px полужирный ink-2 (и с мышью — крупно, легко найти). */
 export const sectionTitleClass =
-  "flex items-center justify-between gap-3 px-4 pb-2 text-[17px] font-semibold text-ink-2 desk:text-[15px]";
+  "flex items-center justify-between gap-3 px-4 pb-2 text-[17px] font-semibold text-ink-2";
 
 export function ListSection({
   title,

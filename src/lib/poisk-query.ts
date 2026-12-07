@@ -669,6 +669,55 @@ export function formatTypeFormatsLine(
     .join(" · ");
 }
 
+/** Сколько форматов показываем полностью; больше — сводка (диапазон + топ). */
+export const FORMATS_FULL_MAX = 4;
+/** Сколько самых частых форматов показываем в сводке. */
+export const FORMATS_TOP = 3;
+
+function rangeText(values: readonly number[]): string {
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  return min === max ? formatDim(min) : `${formatDim(min)}–${formatDim(max)}`;
+}
+
+/**
+ * Диапазон габаритов вида: «210–290 × 125–170». Форматы без размера не
+ * участвуют; нет ни одного — null.
+ */
+export function formatSizeRange(entries: readonly TypeFormatEntry[]): string | null {
+  const sized = entries.filter(
+    (e): e is TypeFormatEntry & { lengthMm: number; widthMm: number } =>
+      e.lengthMm !== null && e.widthMm !== null,
+  );
+  if (sized.length === 0) return null;
+  return `${rangeText(sized.map((e) => e.lengthMm))} × ${rangeText(sized.map((e) => e.widthMm))}`;
+}
+
+/**
+ * Короткая строка форматов для списка (Поиск). До FORMATS_FULL_MAX форматов —
+ * как formatTypeFormatsLine; больше — две строки, чтобы не «рябило»:
+ *   range: «Размеры 210–290 × 125–170 см · 47 форматов»
+ *   top:   «250×160×1,8 — 25 пл. · 225×170×1,8 — 11 пл. · 240×160×1,8 — 10 пл. · и ещё 44»
+ * Полный список — в карточке камня.
+ */
+export function formatTypeFormatsCompact(
+  entries: readonly TypeFormatEntry[],
+  locale: Locale = "ru",
+): { range: string | null; top: string } | null {
+  if (entries.length === 0) return null;
+  if (entries.length <= FORMATS_FULL_MAX) {
+    return { range: null, top: formatTypeFormatsLine(entries, locale) ?? "" };
+  }
+  const t = poisk[locale] ?? poisk.ru;
+  const top = [...entries].sort((a, b) => b.slabs - a.slabs).slice(0, FORMATS_TOP);
+  const range = formatSizeRange(entries);
+  const rest = entries.length - FORMATS_TOP;
+  return {
+    range: t.formatsRange(range, entries.length),
+    top: `${formatTypeFormatsLine(top, locale)} · ${t.andMore(rest)}`,
+  };
+}
+
 /** Bitta bo'lak xom qator uchun agregatlarni oladi (page.tsx:131-170). */
 async function enrichTypeRows(
   db: PrismaClient,

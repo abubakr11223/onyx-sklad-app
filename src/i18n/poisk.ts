@@ -141,6 +141,20 @@ const ru = {
   noFree: "нет свободных",
   formatUnknown: "формат не указан",
   slabsAbbr: (n: number) => `${n} пл.`,
+  /** Стрелка под строкой вида: раскрыть все форматы. */
+  allSizes: (n: number) => `Все размеры (${n})`,
+  /** Сводка форматов вида: «Размеры 210–290 × 125–170 см · 47 форматов». */
+  formatsRange: (range: string | null, n: number) => {
+    const m10 = n % 10;
+    const m100 = n % 100;
+    const word =
+      m10 === 1 && m100 !== 11
+        ? "формат"
+        : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)
+          ? "формата"
+          : "форматов";
+    return range ? `Размеры ${range} см · ${n} ${word}` : `${n} ${word}`;
+  },
   thicknessUnknown: "толщина не указана",
   // F1 — плиты смешанной партии вне узоров (строка в карточке вида).
   unassignedPatterns: (qty: string) => `не разнесено по узорам — ${qty}`,
@@ -277,6 +291,9 @@ const uz: typeof ru = {
   noFree: "bo‘sh yo‘q",
   formatUnknown: "format ko‘rsatilmagan",
   slabsAbbr: (n: number) => `${n} plita`,
+  allSizes: (n: number) => `Barcha o‘lchamlar (${n})`,
+  formatsRange: (range: string | null, n: number) =>
+    range ? `O‘lchamlar ${range} sm · ${n} ta format` : `${n} ta format`,
   thicknessUnknown: "qalinlik ko‘rsatilmagan",
   unassignedPatterns: (qty: string) => `naqshlarga taqsimlanmagan — ${qty}`,
   areaM2: (area: string) => `${area} m²`,

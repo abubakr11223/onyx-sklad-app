@@ -279,14 +279,14 @@ body:not([data-shell="ios"]) {
   .onyx-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 15px;
+    font-size: 16px;
     font-variant-numeric: tabular-nums;
   }
   .onyx-table th {
     background: transparent;
     color: var(--color-ink-2);
-    font-size: 13px;
-    font-weight: 500;
+    font-size: 14px;
+    font-weight: 600;
     text-transform: none;
     letter-spacing: 0;
     text-align: left;
