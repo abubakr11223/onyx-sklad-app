@@ -1,7 +1,8 @@
 // TG-B1 / W6-B / W9-A — «Запросы на фото» (TZ §5.3, §1.8, §3, §5.9, §7).
 // Server component.
 //  • Menejer/egasi (canRequestPhoto): barcha so'rovlar + «Готово» + kimga ketgani.
-//  • Sklad (canViewPhotoTasks): o'z navbati. Foto — Telegram.
+//  • Sklad (canViewPhotoTasks): o'z navbati. Foto — shu sahifada (kamera /
+//    galereya, RequestPhotoForm) yoki Telegram-botda; qoidalar bir xil.
 // W9-A: dispatch is a deliberate broadcast to every linked WAREHOUSE worker;
 // page shows WHO received Telegram delivery and which workers are TG-connected.
 import type { Metadata } from "next";
@@ -14,7 +15,8 @@ import {
   redispatchPendingPhotoRequests,
   telegramIdMatchesOwner,
 } from "@/lib/photo-requests";
-import { closePhotoRequest } from "./actions";
+import { closePhotoRequest, uploadRequestPhoto } from "./actions";
+import RequestPhotoForm from "./RequestPhotoForm";
 import { BULK_CLOSE_DEFAULT_DAYS } from "./bulk-close";
 import BulkClosePanel from "./BulkClosePanel";
 import { unlinkTelegram } from "@/app/accounts/actions";
@@ -155,6 +157,8 @@ export default async function FotozaprosPage({
     tgErr: first(spRaw.tgErr),
     closed: first(spRaw.closed),
     closeErr: first(spRaw.closeErr),
+    shot: first(spRaw.shot),
+    shotErr: first(spRaw.shotErr),
     n: first(spRaw.n),
     scope: first(spRaw.scope),
   };
@@ -291,6 +295,16 @@ export default async function FotozaprosPage({
       {sp.closeErr && (
         <Alert variant="danger" className="mb-4">
           {sp.closeErr}
+        </Alert>
+      )}
+      {sp.shot === "ok" && (
+        <Alert variant="success" className="mb-4">
+          {m.photoSaved}
+        </Alert>
+      )}
+      {sp.shotErr && (
+        <Alert variant="danger" className="mb-4">
+          {sp.shotErr}
         </Alert>
       )}
 
@@ -503,6 +517,11 @@ export default async function FotozaprosPage({
                       ))}
                     </div>
                   )}
+                  {caps.canManageWarehouse &&
+                    r.status === "PENDING" &&
+                    (!r.assigneeId || r.assigneeId === actor?.id) && (
+                      <RequestPhotoForm requestId={r.id} action={uploadRequestPhoto} />
+                    )}
                   {canManageRequests && r.status === "PENDING" && (
                     <form action={closePhotoRequest} className="mt-3">
                       <input type="hidden" name="id" value={r.id} />

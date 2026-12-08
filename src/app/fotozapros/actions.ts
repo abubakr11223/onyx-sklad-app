@@ -16,7 +16,16 @@
 
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
-import { getCapabilities } from "@/lib/session";
+import { getCapabilities, getCurrentUser } from "@/lib/session";
+import { putPhotoBlob } from "@/lib/photo-blob";
+import { separateSlabWithPhoto } from "@/lib/slab-separation";
+import { sendMessage } from "@/lib/telegram";
+import {
+  attachRequestPhoto,
+  canAttach,
+  loadAttachRequest,
+  type AttachPhotoDeps,
+} from "@/lib/photo-request-attach";
 import { bulkCloseWhere, parseBulkCloseForm } from "./bulk-close";
 import { getLocale } from "@/lib/i18n/server";
 import fotozapros from "@/i18n/fotozapros";
@@ -76,4 +85,58 @@ export async function bulkClosePhotoRequests(
   redirect(
     `/fotozapros?closed=bulk&n=${result.count}&scope=${parsed.scope}`,
   );
+}
+
+/** Фото из приложения — до ужатия в браузере (client-image) с запасом. */
+const MAX_REQUEST_PHOTO_UPLOAD_BYTES = 15 * 1024 * 1024;
+
+/**
+ * Складчик присылает фото по запросу прямо из приложения (камера/галерея) —
+ * так же, как в Telegram-бот: src/lib/photo-request-attach.ts.
+ */
+export async function uploadRequestPhoto(formData: FormData): Promise<void> {
+  const m = fotozapros[await getLocale()];
+  const fail = (msg: string): never => redirect(`/fotozapros?shotErr=${encodeURIComponent(msg)}`);
+
+  const [caps, user] = await Promise.all([getCapabilities(), getCurrentUser()]);
+  if (!user || !caps.canManageWarehouse) fail(m.photoErrDenied);
+
+  const id = String(formData.get("id") ?? "").trim();
+  // В форме два input'а «photo» (камера и галерея) — берём непустой.
+  const file = formData.getAll("photo").find((f) => f instanceof File && f.size > 0);
+  if (!id) fail(m.errNotFound);
+  if (!(file instanceof File) || file.size === 0) fail(m.photoErrEmpty);
+  const photo = file as File;
+  if (!photo.type.startsWith("image/")) fail(m.photoErrType);
+  if (photo.size > MAX_REQUEST_PHOTO_UPLOAD_BYTES) fail(m.photoErrTooBig);
+
+  const deps: AttachPhotoDeps = {
+    db: db as unknown as AttachPhotoDeps["db"],
+    separateSlabWithPhoto: (input, p) => separateSlabWithPhoto(input, p),
+    sendMessage: (chatId, text) => sendMessage(chatId, text),
+  };
+
+  // Сначала проверка запроса — не грузить файл зря.
+  const pre = canAttach(await loadAttachRequest(deps, id), user!.id);
+  if (pre !== "ok") fail(m.photoResult[pre]);
+
+  let storageKey: string;
+  try {
+    ({ storageKey } = await putPhotoBlob({
+      pathPrefix: `photo-requests/${id}/${Date.now()}`,
+      bytes: Buffer.from(await photo.arrayBuffer()),
+      mediaType: photo.type || "image/jpeg",
+    }));
+  } catch (err) {
+    console.error("[fotozapros] фото не загрузилось:", err);
+    fail(m.photoErrUpload);
+  }
+
+  const result = await attachRequestPhoto(deps, {
+    requestId: id,
+    userId: user!.id,
+    storageKey: storageKey!,
+  });
+  if (result !== "saved") fail(m.photoResult[result]);
+  redirect("/fotozapros?shot=ok");
 }
