@@ -12,6 +12,7 @@ import OfflineBanner from "@/components/OfflineBanner";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 import OfflineSubmitGuard from "@/components/OfflineSubmitGuard";
 import NativeAppBridge from "@/components/NativeAppBridge";
+import VersionWatcher from "@/components/VersionWatcher";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/session";
@@ -183,6 +184,8 @@ export default async function RootLayout({
           <ServiceWorkerRegister userId={user?.id ?? ""} />
           <OfflineSubmitGuard />
           <NativeAppBridge />
+          {/* Новый деплой — тихая перезагрузка при возвращении, без «Onyx не открылся». */}
+          <VersionWatcher />
           </KonstaRoot>
         </LocaleProvider>
       </body>
