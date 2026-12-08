@@ -14,18 +14,14 @@ import {
 } from "@/lib/photo-requests";
 import { AI_PHOTO_MAX_BYTES, aiPhotoSearch, aiTextSearch } from "@/lib/ai-search";
 import { poiskDescribeHref, poiskSearchHref } from "@/lib/poisk-describe";
+import { safeLocalPath } from "@/lib/safe-path";
 
 /**
  * Куда вернуться после запроса фото. По умолчанию /poisk (поведение как было).
- * Защита от open-redirect: путь должен быть локальным (начинаться с «/», но не
- * «//» и не «/\» — иначе браузер трактует как внешний хост).
+ * Защита от open-redirect — общий `safeLocalPath` (только локальный путь).
  */
 function safeNext(raw: unknown): string {
-  const s = String(raw ?? "").trim();
-  if (!s.startsWith("/") || s.startsWith("//") || s.startsWith("/\\")) {
-    return "/poisk";
-  }
-  return s;
+  return safeLocalPath(raw, "/poisk");
 }
 
 export async function requestPhoto(formData: FormData): Promise<void> {
