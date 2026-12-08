@@ -24,6 +24,7 @@
     "postinstall": "prisma generate",
     "tg:menu": "tsx prisma/set-tg-menu-cli.ts",
     "backup:photos": "tsx prisma/photos-export-cli.ts",
+    "files:to-local": "tsx prisma/files-to-local-cli.ts",
     "repair:slab-area": "tsx prisma/repair-slab-area-cli.ts",
     "video:db": "tsx video/seed-video.ts",
     "video:capture": "tsx video/capture.ts",
