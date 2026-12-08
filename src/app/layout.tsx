@@ -23,6 +23,7 @@ import { LocaleProvider } from "@/lib/i18n/client";
 import { htmlLang } from "@/lib/i18n/locale";
 import common from "@/i18n/common";
 import { THEME_SCRIPT } from "@/lib/theme";
+import { INTRO_SCRIPT } from "@/lib/native-intro";
 
 // F1 — системный шрифт iOS (globals.css --font-ios): на iPhone/Mac — SF Pro;
 // на Android и Windows — Inter (ближе всего к SF), с кириллицей. IBM Plex
@@ -127,6 +128,9 @@ export default async function RootLayout({
         {/* Тема (Авто / Светлая / Тёмная) — ДО первой отрисовки: без мигания
             светлым на тёмном телефоне (src/lib/theme.ts). */}
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        {/* Заставка с анимацией — только в приложении при запуске
+            (src/lib/native-intro.ts). */}
+        <script dangerouslySetInnerHTML={{ __html: INTRO_SCRIPT }} />
       </head>
       {/* data-onyx-uid — чей это HTML: service worker сохраняет страницу только
           с этой меткой и показывает офлайн только тому же пользователю
@@ -137,6 +141,12 @@ export default async function RootLayout({
         data-onyx-uid={user?.id ?? ""}
         data-shell={user ? "ios" : undefined}
       >
+        {/* Слой заставки: виден только с классом onyx-intro на <html>. */}
+        <div id="onyx-intro" aria-hidden="true">
+          <div className="onyx-intro__glow" />
+          <div className="onyx-intro__ring" />
+          <div className="onyx-intro__orb" />
+        </div>
         <LocaleProvider locale={locale}>
           <KonstaRoot>
           {/* §7/§8 — офлайн-индикатор (над всем интерфейсом). */}

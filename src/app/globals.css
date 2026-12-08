@@ -475,3 +475,79 @@ body:not([data-shell="ios"]) {
     display: none;
   }
 }
+
+/* ─── Заставка с анимацией в приложении (src/lib/native-intro.ts) ───────────
+   Сфера — того же размера и на том же месте, что в нативной заставке iOS:
+   LaunchScreen растягивает квадрат 2732 «по большей стороне» (aspect fill),
+   сфера в нём — 432 px по центру; картинка вырезана с полями, 440 px. */
+#onyx-intro { display: none; }
+html.onyx-intro #onyx-intro {
+  position: fixed; inset: 0; z-index: 2147483000;
+  display: grid; place-items: center;
+  background: #16130F;
+  transition: opacity 450ms cubic-bezier(.4, 0, .2, 1);
+  /* Страховка: скрипт страницы не запустился — слой уходит сам. */
+  animation: onyx-intro-failsafe 450ms ease 6s forwards;
+}
+#onyx-intro > div {
+  grid-area: 1 / 1;
+  width: calc(440 / 2732 * 100vmax);
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+.onyx-intro__orb {
+  /* clip-path, не overflow: при transform и blend-mode overflow блик не режет. */
+  position: relative; clip-path: circle(50%);
+  background: url(/logo/onyx-intro.webp) center / 100% no-repeat;
+}
+/* Блик, проходящий по сфере. */
+.onyx-intro__orb::after {
+  content: ""; position: absolute; inset: -25%;
+  background: linear-gradient(105deg, transparent 38%, rgba(255, 236, 196, .7) 50%, transparent 62%);
+  mix-blend-mode: screen;
+  transform: translateX(-75%);
+  opacity: 0;
+}
+.onyx-intro__glow {
+  background: radial-gradient(circle, rgba(212, 162, 76, .42) 0%, rgba(212, 162, 76, .12) 45%, transparent 70%);
+  transform: scale(2.4);
+  opacity: 0;
+}
+.onyx-intro__ring {
+  border: 1.5px solid rgba(217, 183, 135, .7);
+  opacity: 0;
+}
+html.onyx-intro-live .onyx-intro__orb { animation: onyx-orb-breathe 1100ms cubic-bezier(.45, 0, .55, 1) both; }
+html.onyx-intro-live .onyx-intro__orb::after { animation: onyx-orb-shine 900ms cubic-bezier(.4, 0, .2, 1) 120ms both; }
+html.onyx-intro-live .onyx-intro__glow { animation: onyx-orb-glow 1100ms ease-out both; }
+html.onyx-intro-live .onyx-intro__ring { animation: onyx-orb-ring 1000ms cubic-bezier(.2, .7, .3, 1) 150ms both; }
+html.onyx-intro-out #onyx-intro { opacity: 0; pointer-events: none; }
+html.onyx-intro-out .onyx-intro__orb { animation: onyx-orb-exit 450ms cubic-bezier(.4, 0, .2, 1) both; }
+@keyframes onyx-orb-breathe {
+  0% { transform: scale(1) rotate(0deg); }
+  55% { transform: scale(1.06) rotate(6deg); }
+  100% { transform: scale(1.03) rotate(4deg); }
+}
+@keyframes onyx-orb-exit {
+  from { transform: scale(1.03) rotate(4deg); }
+  to { transform: scale(1.22) rotate(6deg); }
+}
+@keyframes onyx-orb-shine {
+  0% { transform: translateX(-75%); opacity: 0; }
+  20% { opacity: 1; }
+  100% { transform: translateX(75%); opacity: 0; }
+}
+@keyframes onyx-orb-glow {
+  0% { opacity: 0; transform: scale(1.6); }
+  50% { opacity: 1; transform: scale(2.5); }
+  100% { opacity: .55; transform: scale(2.3); }
+}
+@keyframes onyx-orb-ring {
+  0% { opacity: .9; transform: scale(1); }
+  100% { opacity: 0; transform: scale(2.3); }
+}
+@keyframes onyx-intro-failsafe { to { opacity: 0; visibility: hidden; pointer-events: none; } }
+@media (prefers-reduced-motion: reduce) {
+  html.onyx-intro-live #onyx-intro * ,
+  html.onyx-intro-live .onyx-intro__orb::after { animation: none !important; }
+}
