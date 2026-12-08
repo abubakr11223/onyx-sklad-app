@@ -6,14 +6,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import OfflineSubmitGuard, { shouldBlockOfflineSubmit } from "@/components/OfflineSubmitGuard";
-import OfflineBanner, { isOfflineView } from "@/components/OfflineBanner";
+import OfflineBanner, { bannerMode, isOfflineView } from "@/components/OfflineBanner";
 import { backAction } from "@/components/NativeAppBridge";
 import { LocaleProvider } from "@/lib/i18n/client";
 import offline from "@/i18n/offline";
 
+const refresh = vi.fn();
+const router = { replace: vi.fn(), refresh };
 vi.mock("next/navigation", () => ({
   usePathname: () => "/",
-  useRouter: () => ({ replace: vi.fn() }),
+  useRouter: () => router,
 }));
 
 function setOnline(value: boolean) {
@@ -129,10 +131,33 @@ describe("OfflineBanner", () => {
     expect(isOfflineView(true, "1")).toBe(true);
   });
 
-  it("страница из сохранённых — полоса видна (RU)", () => {
+  it("bannerMode: нет сети / копия при живой сети / ничего", () => {
+    expect(bannerMode(false, undefined)).toBe("offline");
+    expect(bannerMode(false, "1")).toBe("offline");
+    expect(bannerMode(true, "1")).toBe("refreshing");
+    expect(bannerMode(true, undefined)).toBeNull();
+  });
+
+  it("нет сети и страница из сохранённых — полоса «нет интернета» (RU), без обновления", () => {
+    setOnline(false);
     document.documentElement.dataset.onyxCached = "1";
+    refresh.mockClear();
     render(<OfflineBanner />);
     expect(screen.getByRole("status").textContent).toBe(offline.ru.banner);
+    expect(refresh).not.toHaveBeenCalled();
+    delete document.documentElement.dataset.onyxCached;
+  });
+
+  it("сеть есть, страница из сохранённых (сервер был медленным) — подтягивает свежее и убирает полосу", async () => {
+    setOnline(true);
+    document.documentElement.dataset.onyxCached = "1";
+    refresh.mockClear();
+    await act(async () => {
+      render(<OfflineBanner />);
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(document.documentElement.dataset.onyxCached).toBeUndefined();
+    expect(screen.queryByRole("status")).toBeNull();
   });
 
   it("сеть пропала — полоса появляется (UZ), вернулась — исчезает", () => {

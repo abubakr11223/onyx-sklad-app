@@ -8,6 +8,8 @@ import type { Locale } from "@/lib/i18n/locale";
 const ru = {
   /** Полоса сверху: нет сети или страница показана из сохранённых. */
   banner: "Нет интернета — показаны сохранённые данные",
+  /** Сеть есть, но сервер ответил медленно — показана копия, свежие данные уже грузятся. */
+  refreshing: "Обновляем данные…",
   /** Тост при попытке отправить форму без сети. */
   submitOffline: "Нет интернета — не отправлено. Повторите, когда появится связь.",
   /** /offline.html — открыта страница, которой нет в сохранённых. */
@@ -21,6 +23,7 @@ const ru = {
 
 const uz: typeof ru = {
   banner: "Internet yo‘q — saqlangan ma’lumotlar ko‘rsatilmoqda",
+  refreshing: "Ma’lumotlar yangilanmoqda…",
   submitOffline: "Internet yo‘q — yuborilmadi. Aloqa paydo bo‘lganda qayta urinib ko‘ring.",
   pageTitle: "Internet yo‘q",
   pageBody: "Bu sahifa hali telefonda saqlanmagan. Aloqa paydo bo‘lganda ochiladi.",

@@ -5,7 +5,7 @@
 // src/components/ServiceWorkerRegister.tsx только в production-сборке.
 //
 // Что делает:
-//  • навигации (HTML) — NetworkFirst с таймаутом 3 с → сохранённая копия
+//  • навигации (HTML) — NetworkFirst с таймаутом 1,5 с → сохранённая копия
 //    страницы этого же пользователя → /offline.html;
 //  • /_next/static/* — CacheFirst (имена с хешем, не меняются);
 //  • картинки — StaleWhileRevalidate, не больше IMAGE_MAX записей;
@@ -33,7 +33,12 @@ const KEEP = [STATIC_CACHE, PAGES_CACHE, IMAGES_CACHE, META_CACHE];
 const OFFLINE_URL = "/offline.html";
 const PRECACHE = [OFFLINE_URL, "/icon-192.png"];
 
-const NAV_TIMEOUT_MS = 3000;
+/** Сервер не ответил за это время — показать сохранённую копию; страница сама
+ *  подтянет свежие данные (OfflineBanner → router.refresh). */
+const NAV_TIMEOUT_MS = 1500;
+/** Запуск приложения (открытых окон нет): заставку не держим — копия быстрее.
+ *  Тёплый сервер (~0,3 с) всё равно успевает первым. */
+const LAUNCH_NAV_TIMEOUT_MS = 400;
 const PAGES_MAX = 60;
 const STATIC_MAX = 400;
 const IMAGE_MAX = 200;
@@ -47,6 +52,11 @@ const CACHED_AT_HEADER = "x-onyx-cached-at";
 const BLOB_HOST_SUFFIX = ".public.blob.vercel-storage.com";
 
 // ───────────────────────── чистые правила (покрыты тестом) ─────────────────────────
+
+/** Сколько ждать сеть, прежде чем показать сохранённую копию. */
+function navTimeoutMs(isLaunch) {
+  return isLaunch ? LAUNCH_NAV_TIMEOUT_MS : NAV_TIMEOUT_MS;
+}
 
 /** Пути, которые нельзя сохранять ни при каких условиях. */
 function isNeverCachePath(pathname) {
@@ -100,6 +110,7 @@ function isStorablePageResponse(res) {
 }
 
 self.__onyxSw = {
+  navTimeoutMs,
   isNeverCachePath,
   isCacheablePageUrl,
   isCacheableImageUrl,
@@ -185,6 +196,16 @@ function pageKey(url) {
   return u.toString();
 }
 
+/** Нет ни одного открытого окна — это запуск приложения (или первая вкладка). */
+async function isLaunchNavigation() {
+  try {
+    const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    return list.length === 0;
+  } catch {
+    return false;
+  }
+}
+
 async function handleNavigation(event) {
   const req = event.request;
   const url = new URL(req.url);
@@ -214,8 +235,9 @@ async function handleNavigation(event) {
   }
 
   let timer;
+  const wait = navTimeoutMs(await isLaunchNavigation());
   const timeout = new Promise((resolve) => {
-    timer = setTimeout(() => resolve("timeout"), NAV_TIMEOUT_MS);
+    timer = setTimeout(() => resolve("timeout"), wait);
   });
   try {
     const first = await Promise.race([network, timeout]);

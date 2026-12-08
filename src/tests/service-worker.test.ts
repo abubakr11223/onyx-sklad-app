@@ -11,6 +11,7 @@ const SOURCE = readFileSync(join(process.cwd(), "public/sw.js"), "utf8");
 const ORIGIN = "https://onyx.test";
 
 type Rules = {
+  navTimeoutMs(isLaunch: boolean): number;
   isNeverCachePath(p: string): boolean;
   isCacheablePageUrl(u: URL): boolean;
   isCacheableImageUrl(u: URL, origin: string, destination: string): boolean;
@@ -175,6 +176,11 @@ function loadSw() {
 describe("sw.js — правила", () => {
   const { rules } = loadSw();
   const u = (p: string) => new URL(p, ORIGIN);
+
+  it("ожидание сети: при запуске приложения короче, иначе 1,5 с", () => {
+    expect(rules.navTimeoutMs(true)).toBe(400);
+    expect(rules.navTimeoutMs(false)).toBe(1500);
+  });
 
   it("не сохраняет вход, выход, API, Telegram-вход, токены и RSC", () => {
     for (const p of ["/login", "/login?next=/x", "/logout", "/tg", "/tg/auth", "/api/karta", "/api/photo/1", "/_next/static/a.js", "/sw.js"]) {
