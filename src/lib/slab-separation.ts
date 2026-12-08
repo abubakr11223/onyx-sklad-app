@@ -69,6 +69,59 @@ export interface SeparateSlabInput {
    * вызывающего; счётчики мест партии не уменьшаем. По умолчанию false.
    */
   placedByCaller?: boolean;
+  /**
+   * QA C (бой из партии): плита уходит из партии СРАЗУ целиком (разбита), замера
+   * не будет. Записать её площадь (см. {@link separatedSlabAreaM2}) — тогда §3
+   * списывает ровно одну плиту и по штукам, и по м². Без флага плита рождается с
+   * areaM2 = null, и партия списывает среднюю (areaTotalM2 / slabsTotal), а узор —
+   * площадь плиты узора S: в смешанной партии числа расходятся. По умолчанию false.
+   */
+  recordSlabArea?: boolean;
+}
+
+/**
+ * QA C — площадь одной плиты, которую выделение уносит из партии (м², 3 знака).
+ *
+ * Порядок: площадь плиты узора S (pattern-stock.patternUnitAreaM2) → средняя
+ * плита партии (areaTotalM2 / slabsTotal, как §3 для null-площади) → габарит
+ * партии L×W. Не больше свободной площади партии и узора (усечение вниз):
+ * последняя плита при обмере меньше номинала не уводит остаток в минус и не
+ * блокирует бой физически существующей плиты.
+ *
+ * null — партия не ведёт м² или площадь плиты определить нельзя (как раньше).
+ */
+export function separatedSlabAreaM2(args: {
+  batchAreaTotalM2: number | null;
+  batchSlabsTotal: number | null;
+  batchLengthCm: number | null;
+  batchWidthCm: number | null;
+  /** Свободно м² партии ДО выделения этой плиты (§3). */
+  batchAreaFreeM2: number | null;
+  /** S узора, если плита из узора. */
+  patternUnitAreaM2?: number | null;
+  /** Свободно м² узора ДО выделения. */
+  patternAreaFreeM2?: number | null;
+}): number | null {
+  if (args.batchAreaTotalM2 === null) return null;
+  const positive = (v: number | null | undefined): number | null =>
+    v != null && Number.isFinite(v) && v > 0 ? v : null;
+  const avg =
+    args.batchSlabsTotal !== null && args.batchSlabsTotal > 0
+      ? args.batchAreaTotalM2 / args.batchSlabsTotal
+      : null;
+  const nominal =
+    args.batchLengthCm && args.batchWidthCm
+      ? (args.batchLengthCm * args.batchWidthCm) / 10_000
+      : null;
+  const unit =
+    positive(args.patternUnitAreaM2) ?? positive(avg) ?? positive(nominal);
+  if (unit === null) return null;
+  let area = unit;
+  if (args.batchAreaFreeM2 !== null) area = Math.min(area, args.batchAreaFreeM2);
+  if (args.patternAreaFreeM2 != null) area = Math.min(area, args.patternAreaFreeM2);
+  area = Math.max(0, area);
+  // Decimal(12,3): усечение вниз (+eps против 4.4799999…), чтобы не превысить свободное.
+  return Math.floor(area * 1000 + 1e-6) / 1000;
 }
 
 /** Photo.SLAB yozuvi (Telegram file_id = storageKey) — separateSlab bilan bir TX. */
@@ -123,21 +176,52 @@ export async function separateSlabInTx(
     throw new SlabSeparationError("BATCH_NOT_FOUND", t.sepBatchNotFound);
   }
 
+  const totals = {
+    slabsTotal: batch.slabsTotal,
+    areaTotalM2: toNum(batch.areaTotalM2),
+    slabsAdjusted: batch.slabsAdjusted,
+    areaAdjustedM2: toNum(batch.areaAdjustedM2) ?? 0,
+    slabsSoldDirect: batch.slabsSoldDirect,
+    areaSoldDirectM2: toNum(batch.areaSoldDirectM2) ?? 0,
+  };
+  const existingSlabs = batch.slabs.map((s) => ({ areaM2: toNum(s.areaM2) }));
+  const directPieces = batch.pieces.map((p) => ({ areaM2: toNum(p.areaM2) }));
+
+  // (1b) ТЗ №19 — узор: «свободно» узора из единого расчёта и его места.
+  const stock = patternsOfBatch(await loadPatternStock(tx, [input.batchId]), input.batchId);
+  let patternId = input.batchPatternId?.trim() || null;
+  if (!patternId && stock.length === 1) patternId = stock[0].id;
+  if (!patternId && stock.length > 1 && input.requirePattern) {
+    throw new SlabSeparationError(
+      "PATTERN_REQUIRED",
+      t.sepPatternRequired,
+    );
+  }
+  const ps = patternId ? (stock.find((p) => p.id === patternId) ?? null) : null;
+  if (patternId && !ps) {
+    throw new SlabSeparationError("BATCH_NOT_FOUND", t.sepPatternNotFound);
+  }
+
+  // QA C: площадь новой плиты — null (замер придёт позже) или, для боя,
+  // площадь одной плиты (узора / партии), чтобы §3 списал её, а не среднюю.
+  const newSlabAreaM2 = input.recordSlabArea
+    ? separatedSlabAreaM2({
+        batchAreaTotalM2: totals.areaTotalM2,
+        batchSlabsTotal: totals.slabsTotal,
+        batchLengthCm: batch.lengthMm,
+        batchWidthCm: batch.widthMm,
+        batchAreaFreeM2: computeFreeRemainder(totals, existingSlabs, directPieces)
+          .areaFreeM2,
+        patternUnitAreaM2: ps?.unitAreaM2 ?? null,
+        patternAreaFreeM2: ps?.areaFreeM2 ?? null,
+      })
+    : null;
+
   // (2) Guard §3 — свободный остаток С УЧЁТОМ новой выделяемой плиты.
   const after = computeFreeRemainder(
-    {
-      slabsTotal: batch.slabsTotal,
-      areaTotalM2: toNum(batch.areaTotalM2),
-      slabsAdjusted: batch.slabsAdjusted,
-      areaAdjustedM2: toNum(batch.areaAdjustedM2) ?? 0,
-      slabsSoldDirect: batch.slabsSoldDirect,
-      areaSoldDirectM2: toNum(batch.areaSoldDirectM2) ?? 0,
-    },
-    [
-      ...batch.slabs.map((s) => ({ areaM2: toNum(s.areaM2) })),
-      { areaM2: null }, // новая выделяемая плита (замер придёт позже)
-    ],
-    batch.pieces.map((p) => ({ areaM2: toNum(p.areaM2) })),
+    totals,
+    [...existingSlabs, { areaM2: newSlabAreaM2 }],
+    directPieces,
   );
   if (after.slabsFree !== null && after.slabsFree < 0) {
     throw new SlabSeparationError(
@@ -152,20 +236,7 @@ export async function separateSlabInTx(
     );
   }
 
-  // (2b) ТЗ №19 — узор: «свободно» узора из единого расчёта и его места.
-  const stock = patternsOfBatch(await loadPatternStock(tx, [input.batchId]), input.batchId);
-  let patternId = input.batchPatternId?.trim() || null;
-  if (!patternId && stock.length === 1) patternId = stock[0].id;
-  if (!patternId && stock.length > 1 && input.requirePattern) {
-    throw new SlabSeparationError(
-      "PATTERN_REQUIRED",
-      t.sepPatternRequired,
-    );
-  }
-  const ps = patternId ? (stock.find((p) => p.id === patternId) ?? null) : null;
-  if (patternId && !ps) {
-    throw new SlabSeparationError("BATCH_NOT_FOUND", t.sepPatternNotFound);
-  }
+  // (2b) ТЗ №19 — узор (разрешён выше): свободная плита узора.
   if (ps && ps.availableSlabs < 1) {
     throw new SlabSeparationError(
       "INSUFFICIENT_REMAINDER",
@@ -203,6 +274,7 @@ export async function separateSlabInTx(
   //
   // Площадь НЕ копируем: она у партии общая (areaTotalM2), а не на плиту, и §3
   // выше уже посчитал новую плиту как `areaM2: null` (замер придёт позже).
+  // Исключение — recordSlabArea (бой): замера не будет, пишем newSlabAreaM2.
   const slab = await tx.slab.create({
     data: {
       batchId: input.batchId,
@@ -218,6 +290,7 @@ export async function separateSlabInTx(
       needsCheck: input.needsCheck,
       photoRequestId: input.photoRequestId ?? null,
       separatedById: input.separatedById,
+      ...(newSlabAreaM2 !== null ? { areaM2: newSlabAreaM2.toFixed(3) } : {}),
     },
     select: { id: true },
   });

@@ -226,6 +226,7 @@ const ru = {
     patPhotoSize: "Фото узора больше 15 МБ — выберите снимок меньше",
     patPhotoType: "Выберите для узора файл изображения",
     patPhotoUpload: "Не удалось загрузить фото узора — попробуйте ещё раз",
+    batchPhotoUpload: "Не удалось загрузить фото партии — попробуйте ещё раз",
     unknownBlock: (block: string) => `Блока «${block}» нет в карте склада. Выберите из списка.`,
     unknownLandmark: (block: string, lm: string) =>
       `В блоке «${block}» нет ориентира «${lm}». Выберите из списка.`,
@@ -533,6 +534,7 @@ const uz: typeof ru = {
     patPhotoSize: "Naqsh fotosi 15 MB dan katta — kichikroq surat tanlang",
     patPhotoType: "Naqsh uchun rasm faylini tanlang",
     patPhotoUpload: "Naqsh fotosini yuklab bo‘lmadi — qaytadan urinib ko‘ring",
+    batchPhotoUpload: "Partiya fotosini yuklab bo‘lmadi — qaytadan urinib ko‘ring",
     unknownBlock: (block: string) => `«${block}» blok ombor xaritasida yo‘q. Ro‘yxatdan tanlang.`,
     unknownLandmark: (block: string, lm: string) =>
       `«${block}» blokda «${lm}» mo‘ljal yo‘q. Ro‘yxatdan tanlang.`,

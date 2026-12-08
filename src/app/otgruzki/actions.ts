@@ -4,7 +4,12 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { getCapabilities, currentActorId } from "@/lib/session";
-import { confirmShipment, ShipmentError } from "@/lib/shipments";
+import {
+  confirmShipment,
+  parseShipQtyInput,
+  shipQtyInputError,
+  ShipmentError,
+} from "@/lib/shipments";
 import { attachShipmentFactPhoto } from "@/lib/shipment-photo";
 import { putPhotoBlob } from "@/lib/photo-blob";
 import { strOf } from "@/lib/form";
@@ -32,14 +37,15 @@ export async function confirmShipmentAction(formData: FormData): Promise<void> {
   if (!shipmentId) {
     redirect("/otgruzki?err=" + encodeURIComponent(t.errors.noShipment));
   }
-  const qtySlabsRaw = str("qtySlabs");
-  const qtyAreaRaw = str("qtyAreaM2");
-  const qtySlabs = qtySlabsRaw
-    ? Number(qtySlabsRaw.replace(/\s/g, ""))
-    : null;
-  const qtyAreaM2 = qtyAreaRaw
-    ? Number(qtyAreaRaw.replace(/\s/g, "").replace(",", "."))
-    : null;
+  // «Отгрузить часть»: пустое поле → null; «1,5» плит, «-1»/«abc» м² — ошибка
+  // (раньше Number() давал NaN, и домен отгружал ВЕСЬ остаток). Проверяем до
+  // загрузки фото; домен проверяет ещё раз.
+  const qtySlabs = parseShipQtyInput(str("qtySlabs"));
+  const qtyAreaM2 = parseShipQtyInput(str("qtyAreaM2"));
+  const qtyErr = shipQtyInputError(qtySlabs, qtyAreaM2);
+  if (qtyErr) {
+    redirect("/otgruzki?err=" + encodeURIComponent(otgruzkiMessage(qtyErr, locale)));
+  }
 
   // ТЗ №15 §3.3/§8.1 — «фото факта отгрузки: что именно выдали». Грузим в Blob
   // ДО доменной транзакции (сеть), как это уже сделано для фото узора в
@@ -178,10 +184,17 @@ export async function updateShipmentPlanAction(formData: FormData): Promise<void
   if (!before) {
     redirect("/otgruzki?err=" + encodeURIComponent(t.errors.notFound));
   }
+  // Форма показывает текущую дату (defaultValue), так что пустое поле — это
+  // «снять дату». Если поля даты в запросе нет вовсе — дату не трогаем.
+  let plannedHasTime = Boolean(plannedAt && time);
+  if (!formData.has("plannedDate")) {
+    plannedAt = before!.plannedAt;
+    plannedHasTime = before!.plannedHasTime;
+  }
   await db.$transaction([
     db.shipment.update({
       where: { id: before!.id },
-      data: { plannedAt, plannedHasTime: Boolean(plannedAt && time), deliveryMode },
+      data: { plannedAt, plannedHasTime, deliveryMode },
     }),
     db.auditLog.create({
       data: {

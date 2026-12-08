@@ -6,15 +6,9 @@
 // «Ищем: …» + чипы — что именно ищем; чип убирает свой фильтр.
 import Link from "next/link";
 import { db } from "@/lib/db";
-import { hasSizeFilter, loadCatalog, parseCatalogFilters } from "@/lib/catalog";
-import {
-  PATTERN_RU,
-  PATTERN_UZ,
-  TONE_RU,
-  TONE_UZ,
-  parseWantedTraits,
-} from "@/lib/stone-traits";
-import { formatThickness } from "@/lib/dimensions";
+import { loadCatalog, parseCatalogFilters } from "@/lib/catalog";
+import { aiFilterChips } from "@/lib/catalog-chips";
+import { parseWantedTraits } from "@/lib/stone-traits";
 import { publicDict } from "@/lib/public-i18n";
 import { DESCRIBE_RESULTS_LIMIT, describeHrefWithout } from "@/lib/poisk-describe";
 import type { Locale } from "@/lib/i18n/locale";
@@ -47,30 +41,9 @@ export default async function DescribeResults({ sp, locale }: { sp: SP; locale: 
     : await loadCatalog(db, { viewer: "staff", filters, wanted });
   const items = result.items.slice(0, DESCRIBE_RESULTS_LIMIT);
 
-  const toneName = (x: string) =>
-    (locale === "uz" ? TONE_UZ : TONE_RU)[x as keyof typeof TONE_RU] ?? x;
-  const patName = (x: string) =>
-    (locale === "uz" ? PATTERN_UZ : PATTERN_RU)[x as keyof typeof PATTERN_RU] ?? x;
-  const chips: Array<{ keys: string[]; label: string }> = [];
-  if (filters.rock) chips.push({ keys: ["rock"], label: `${chipNames.chipRock}: ${filters.rock}` });
-  if (filters.color) chips.push({ keys: ["color"], label: `${chipNames.chipColor}: ${filters.color}` });
-  if (one(sp, "tcolor")) chips.push({ keys: ["tcolor"], label: `${chipNames.chipColor}: ${one(sp, "tcolor")}` });
-  if (wanted.tone) chips.push({ keys: ["tone"], label: `${chipNames.chipTone}: ${toneName(wanted.tone)}` });
-  if (wanted.pattern) chips.push({ keys: ["pat"], label: `${chipNames.chipPattern}: ${patName(wanted.pattern)}` });
-  if (wanted.veinColor) chips.push({ keys: ["vein"], label: `${chipNames.chipVein}: ${wanted.veinColor}` });
-  if (hasSizeFilter(filters)) {
-    chips.push({
-      keys: ["l", "w"],
-      label: `${chipNames.chipSize}: ${filters.lengthCm} × ${filters.widthCm} ${chipNames.cm}`,
-    });
-  }
-  if (filters.thickness !== null) {
-    chips.push({
-      keys: ["t"],
-      label: `${chipNames.chipThickness}: ${formatThickness(filters.thickness)} ${chipNames.cm}`,
-    });
-  }
-  if (filters.q) chips.push({ keys: ["q"], label: `«${filters.q}»` });
+  // Подписи на языке интерфейса (тон, рисунок, цвета палитры) — общий
+  // помощник с /katalog (catalog-chips.ts); значения в адресе прежние.
+  const chips = aiFilterChips({ sp, filters, wanted, locale, names: chipNames, withQuery: true });
 
   return (
     <section id="results" className="mt-2 scroll-mt-4" aria-live="polite">

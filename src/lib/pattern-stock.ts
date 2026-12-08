@@ -306,6 +306,13 @@ export interface PatternStock {
   hold: PatternHold;
   /** Движения узора (выделенные плиты, бой) — для пересчёта остатка при новых счётчиках. */
   movements: PatternMovementAggregate;
+  /**
+   * §2 п.4 — сколько плит узора «съела» продажа м² без плит: счётчик плит
+   * их ещё числит, а по площади их уже нет (countFree − slabsFree, ≥ 0).
+   * Партия вычитает их из своего счётчика плит (physicalBatchFree / «не разнесено»).
+   * loadPatternStock заполняет всегда; нет поля (ручные объекты) — 0.
+   */
+  areaShortSlabs?: number;
   /** Можно продать/забронировать/выделить: free − hold, не меньше 0. */
   availableSlabs: number;
   availableAreaM2: number;
@@ -460,6 +467,11 @@ export async function loadPatternStock(
     };
     const movements = aggs.get(p.id) ?? { ...EMPTY_PATTERN_AGGREGATE };
     const free = computePatternFree(counters, movements);
+    const countFree =
+      counters.slabsCount -
+      counters.slabsSold -
+      movements.slabCount -
+      movements.pieceCount;
     const hold = holds.get(p.id) ?? { slabs: 0, areaM2: 0 };
     const locs = locationsForPattern(locByBatch.get(p.batchId) ?? [], p.id).map(
       (l) => ({
@@ -482,6 +494,7 @@ export async function loadPatternStock(
       areaFreeM2: free.areaFreeM2,
       hold,
       movements,
+      areaShortSlabs: Math.max(0, countFree - free.slabsFree),
       availableSlabs: Math.max(0, free.slabsFree - hold.slabs),
       availableAreaM2: Math.max(0, free.areaFreeM2 - hold.areaM2),
       locations: locs,
@@ -508,7 +521,8 @@ export interface BatchPatternSplitInput {
   /** Все брони/образцы BATCH_VOLUME партии (с узором и без) — getBatchReservationHolds. */
   batchHold: SlabsArea;
   /** Узоры этой партии (loadPatternStock). */
-  patterns: readonly Pick<PatternStock, "slabsFree" | "areaFreeM2" | "hold">[];
+  patterns: readonly (Pick<PatternStock, "slabsFree" | "areaFreeM2" | "hold"> &
+    Pick<PatternStock, "areaShortSlabs">)[];
 }
 
 /** Остаток партии с узорами, разложенный на узоры и «не разнесено». */
@@ -545,7 +559,11 @@ export function splitBatchByPatterns(input: BatchPatternSplitInput): BatchPatter
   const patternFree: SlabsArea = { slabs: 0, areaM2: 0 };
   const patternHold: SlabsArea = { slabs: 0, areaM2: 0 };
   const patternAvailable: SlabsArea = { slabs: 0, areaM2: 0 };
+  // §2 п.4 — плиты, проданные узорами «по м²», счётчик партии ещё числит:
+  // без вычета они всплывали «не разнесено» фантомом (QA D: 2 пл. / 0 м²).
+  let areaShortSlabs = 0;
   for (const p of input.patterns) {
+    areaShortSlabs += p.areaShortSlabs ?? 0;
     patternFree.slabs += Math.max(0, p.slabsFree);
     patternFree.areaM2 += Math.max(0, p.areaFreeM2);
     patternHold.slabs += p.hold.slabs;
@@ -554,7 +572,8 @@ export function splitBatchByPatterns(input: BatchPatternSplitInput): BatchPatter
     patternAvailable.areaM2 += Math.max(0, p.areaFreeM2 - p.hold.areaM2);
   }
   const { slabs: bSlabs, areaM2: bArea } = input.batchFree;
-  const unSlabs = bSlabs === null ? 0 : Math.max(0, bSlabs - patternFree.slabs);
+  const unSlabs =
+    bSlabs === null ? 0 : Math.max(0, bSlabs - areaShortSlabs - patternFree.slabs);
   const unAreaRaw = bArea === null ? 0 : Math.max(0, bArea - patternFree.areaM2);
   // Дробный «шум» сложения м² (< 0,001) — не остаток.
   const unArea = unAreaRaw < AREA_EPS ? 0 : unAreaRaw;
@@ -588,6 +607,35 @@ export function patternsOfBatch(
   batchId: string,
 ): PatternStock[] {
   return [...stock.values()].filter((p) => p.batchId === batchId);
+}
+
+/**
+ * Свободно ПАРТИИ с учётом §2 п.4 (продажа «только м²» уносит плиты
+ * физически — места −floor(м² / S), — но счётчик плит партии не трогает).
+ * Охрана продажи и показ «свободно ~N пл.» считают плиты по этому числу,
+ * иначе после продажи 10 м² из 4 плит по 5 м² можно было продать ещё 4 плиты.
+ *
+ * - Однородная партия (узоров нет): min(плит, floor(м² / S)), S — м² одной
+ *   плиты (sales.homogeneousUnitAreaM2). Нет м² или S — как было.
+ * - Смешанная: минус Σ areaShortSlabs узоров (у каждого узора своя S).
+ * Отрицательный остаток не режем — это сигнал (как computeFreeRemainder).
+ */
+export function physicalBatchFree(
+  free: { slabsFree: number | null; areaFreeM2: number | null },
+  patterns: readonly Pick<PatternStock, "areaShortSlabs">[],
+  unitAreaM2: number,
+): { slabsFree: number | null; areaFreeM2: number | null } {
+  if (free.slabsFree === null) return free;
+  if (patterns.length > 0) {
+    const short = patterns.reduce((s, p) => s + (p.areaShortSlabs ?? 0), 0);
+    return { slabsFree: free.slabsFree - short, areaFreeM2: free.areaFreeM2 };
+  }
+  if (free.areaFreeM2 === null || !(unitAreaM2 > 0)) return free;
+  const byArea = Math.floor((Math.max(0, free.areaFreeM2) + AREA_EPS) / unitAreaM2);
+  return {
+    slabsFree: Math.min(free.slabsFree, byArea),
+    areaFreeM2: free.areaFreeM2,
+  };
 }
 
 /**

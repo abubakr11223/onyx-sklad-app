@@ -24,17 +24,14 @@ import {
 } from "@/lib/partners";
 import { normalizeStoneCode } from "@/lib/stone-code";
 import { sendMessage } from "@/lib/telegram";
+import { safeLocalPath } from "@/lib/safe-path";
 
 /**
- * Куда вернуться. По умолчанию /poisk. Защита от open-redirect: путь должен быть
- * локальным (та же проверка, что в poisk/actions.ts).
+ * Куда вернуться. По умолчанию /poisk. Защита от open-redirect — общий
+ * `safeLocalPath` (та же проверка, что в poisk/actions.ts и /login).
  */
 function safeNext(raw: unknown): string {
-  const s = String(raw ?? "").trim();
-  if (!s.startsWith("/") || s.startsWith("//") || s.startsWith("/\\")) {
-    return "/poisk";
-  }
-  return s;
+  return safeLocalPath(raw, "/poisk");
 }
 
 export async function requestLead(formData: FormData): Promise<void> {

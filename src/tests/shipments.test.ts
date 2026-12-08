@@ -47,6 +47,7 @@ import {
   confirmShipment,
   deriveShipmentStatus,
   lineIsFullyShipped,
+  parseShipQtyInput,
   shipmentAwaitsWarehouse,
   shipmentStatusLabelRu,
 } from "@/lib/shipments";
@@ -320,6 +321,163 @@ describe("confirmShipment — mock-tx", () => {
     expect(M.sampleUpdateMany).not.toHaveBeenCalled();
     expect(M.slabUpdateMany).not.toHaveBeenCalled();
     expect(M.pieceUpdateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("«Отгрузить часть» — неверный ввод не отгружает весь остаток (QA crit)", () => {
+  const volumeLine = (shippedArea = 0) => ({
+    id: "ship1",
+    kind: "SALE",
+    cancelledAt: null,
+    completedAt: null,
+    lines: [
+      {
+        id: "ln1",
+        targetType: "BATCH_VOLUME",
+        qtyOrderedSlabs: 3,
+        qtyOrderedAreaM2: 15,
+        qtyShippedSlabs: 0,
+        qtyShippedAreaM2: shippedArea,
+      },
+    ],
+  });
+
+  beforeEach(() => {
+    Object.values(M).forEach((f) => f.mockReset());
+    M.userFindUnique.mockResolvedValue({ id: "wh1", role: "WAREHOUSE", isActive: true });
+    M.shipmentLineUpdateMany.mockResolvedValue({ count: 1 });
+    M.shipmentUpdate.mockResolvedValue({});
+    M.auditCreate.mockResolvedValue({});
+    M.shipmentFindUnique.mockResolvedValue(volumeLine());
+  });
+
+  it("parseShipQtyInput: пусто → null, запятая → точка, мусор/минус → NaN", () => {
+    expect(parseShipQtyInput("")).toBeNull();
+    expect(parseShipQtyInput("  ")).toBeNull();
+    expect(parseShipQtyInput(null)).toBeNull();
+    expect(parseShipQtyInput("2")).toBe(2);
+    expect(parseShipQtyInput("1,5")).toBe(1.5);
+    expect(parseShipQtyInput("1 000,25")).toBe(1000.25);
+    expect(parseShipQtyInput("-1")).toBeNaN();
+    expect(parseShipQtyInput("abc")).toBeNaN();
+    expect(parseShipQtyInput("1e3")).toBeNaN();
+  });
+
+  it.each([
+    ["плиты 1,5", { qtySlabs: 1.5 }],
+    ["плиты NaN", { qtySlabs: Number.NaN }],
+    ["плиты 0", { qtySlabs: 0 }],
+    ["плиты -1", { qtySlabs: -1 }],
+    ["м² -1", { qtyAreaM2: -1 }],
+    ["м² NaN («abc»)", { qtyAreaM2: Number.NaN }],
+    ["м² 0", { qtyAreaM2: 0 }],
+    ["м² Infinity", { qtyAreaM2: Number.POSITIVE_INFINITY }],
+  ])("%s → INVALID_QTY, ничего не пишется", async (_label, qty) => {
+    await expect(
+      confirmShipment({ shipmentId: "ship1", actorId: "wh1", ...qty }),
+    ).rejects.toMatchObject({ code: "INVALID_QTY" });
+    expect(M.shipmentLineUpdateMany).not.toHaveBeenCalled();
+    expect(M.shipmentUpdate).not.toHaveBeenCalled();
+    expect(M.auditCreate).not.toHaveBeenCalled();
+  });
+
+  it("оба поля пустые → весь остаток (прежнее поведение)", async () => {
+    const res = await confirmShipment({ shipmentId: "ship1", actorId: "wh1", qtySlabs: null, qtyAreaM2: null });
+    expect(res.status).toBe("DONE");
+    expect(M.shipmentLineUpdateMany.mock.calls[0][0].data).toMatchObject({
+      qtyShippedSlabs: 3,
+      qtyShippedAreaM2: "15.000",
+    });
+  });
+
+  it("м² 1,5 (разобрано как 1.5) → частичная отгрузка 1.5 м²", async () => {
+    const res = await confirmShipment({
+      shipmentId: "ship1",
+      actorId: "wh1",
+      qtyAreaM2: parseShipQtyInput("1,5"),
+    });
+    expect(res.status).toBe("PARTIAL");
+    expect(M.shipmentLineUpdateMany.mock.calls[0][0].data).toMatchObject({
+      qtyShippedSlabs: 0,
+      qtyShippedAreaM2: "1.500",
+    });
+  });
+});
+
+describe("confirmShipment — параллельные частичные по м² (lost update)", () => {
+  beforeEach(() => {
+    Object.values(M).forEach((f) => f.mockReset());
+    M.userFindUnique.mockResolvedValue({ id: "wh1", role: "WAREHOUSE", isActive: true });
+    M.shipmentUpdate.mockResolvedValue({});
+    M.auditCreate.mockResolvedValue({});
+  });
+
+  const ship = (shippedArea: number) => ({
+    id: "ship1",
+    kind: "SALE",
+    cancelledAt: null,
+    completedAt: null,
+    lines: [
+      {
+        id: "ln1",
+        targetType: "BATCH_VOLUME",
+        qtyOrderedSlabs: null,
+        qtyOrderedAreaM2: 12.5,
+        qtyShippedSlabs: 0,
+        qtyShippedAreaM2: shippedArea,
+      },
+    ],
+  });
+
+  it("optimistic lock включает qtyShippedAreaM2 и заказ по м²", async () => {
+    M.shipmentFindUnique.mockResolvedValue(ship(2.5));
+    M.shipmentLineUpdateMany.mockResolvedValue({ count: 1 });
+    await confirmShipment({ shipmentId: "ship1", actorId: "wh1", qtyAreaM2: 2 });
+    expect(M.shipmentLineUpdateMany.mock.calls[0][0].where).toMatchObject({
+      id: "ln1",
+      qtyShippedSlabs: 0,
+      qtyShippedAreaM2: 2.5,
+      qtyOrderedAreaM2: 12.5,
+    });
+  });
+
+  it("конфликт → перечитать и повторить: прибавка к СВЕЖЕМУ значению", async () => {
+    // Первая попытка видит 2.5, но строку уже изменили (4.5) — count 0.
+    M.shipmentFindUnique
+      .mockResolvedValueOnce(ship(2.5))
+      .mockResolvedValueOnce(ship(4.5));
+    M.shipmentLineUpdateMany
+      .mockResolvedValueOnce({ count: 0 })
+      .mockResolvedValueOnce({ count: 1 });
+    const res = await confirmShipment({ shipmentId: "ship1", actorId: "wh1", qtyAreaM2: 2 });
+    expect(res.status).toBe("PARTIAL");
+    expect(M.shipmentLineUpdateMany).toHaveBeenCalledTimes(2);
+    expect(M.shipmentLineUpdateMany.mock.calls[1][0]).toMatchObject({
+      where: { qtyShippedAreaM2: 4.5 },
+      data: { qtyShippedAreaM2: "6.500" },
+    });
+    expect(M.auditCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it("повтор пересчитывает остаток: больше заказа не отгрузить", async () => {
+    M.shipmentFindUnique
+      .mockResolvedValueOnce(ship(2.5))
+      .mockResolvedValueOnce(ship(11.5));
+    M.shipmentLineUpdateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(
+      confirmShipment({ shipmentId: "ship1", actorId: "wh1", qtyAreaM2: 2 }),
+    ).rejects.toMatchObject({ code: "INVALID_QTY" });
+    expect(M.shipmentLineUpdateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("постоянный конфликт → CONFLICT после ограниченного числа попыток", async () => {
+    M.shipmentFindUnique.mockResolvedValue(ship(2.5));
+    M.shipmentLineUpdateMany.mockResolvedValue({ count: 0 });
+    await expect(
+      confirmShipment({ shipmentId: "ship1", actorId: "wh1", qtyAreaM2: 2 }),
+    ).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(M.shipmentLineUpdateMany.mock.calls.length).toBeGreaterThan(1);
+    expect(M.shipmentLineUpdateMany.mock.calls.length).toBeLessThanOrEqual(5);
   });
 });
 

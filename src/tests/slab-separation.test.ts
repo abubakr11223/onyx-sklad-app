@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   separateSlabGuarded,
   separateSlabWithPhoto,
+  separatedSlabAreaM2,
   SlabSeparationError,
   type SeparateSlabInput,
 } from "@/lib/slab-separation";
@@ -281,5 +282,62 @@ describe("ТЗ №16 A1 — плита наследует габариты па�
     await separateSlabGuarded(INPUT, db);
 
     expect(slabCreate.mock.calls[0][0].data.areaM2).toBeUndefined();
+  });
+});
+
+// QA C — бой из партии: плита уходит целиком, её площадь пишется сразу, чтобы
+// §3 списал ровно плиту (а не среднюю партии / площадь куска).
+describe("QA C — separatedSlabAreaM2 / recordSlabArea", () => {
+  const base = {
+    batchAreaTotalM2: 45,
+    batchSlabsTotal: 10,
+    batchLengthCm: 300,
+    batchWidthCm: 150,
+    batchAreaFreeM2: 45,
+  };
+
+  it("однородная партия: средняя плита партии (45 / 10 = 4,5)", () => {
+    expect(separatedSlabAreaM2(base)).toBe(4.5);
+  });
+
+  it("смешанная партия: площадь плиты УЗОРА (4,48), а не средняя партии (3,72)", () => {
+    expect(
+      separatedSlabAreaM2({
+        ...base,
+        batchAreaTotalM2: 37.2,
+        batchAreaFreeM2: 37.2,
+        patternUnitAreaM2: 4.48,
+        patternAreaFreeM2: 22.4,
+      }),
+    ).toBe(4.48);
+  });
+
+  it("не больше свободной площади партии и узора; не меньше 0", () => {
+    expect(separatedSlabAreaM2({ ...base, batchAreaFreeM2: 3.2 })).toBe(3.2);
+    expect(
+      separatedSlabAreaM2({ ...base, patternUnitAreaM2: 4.48, patternAreaFreeM2: 1.1 }),
+    ).toBe(1.1);
+    expect(separatedSlabAreaM2({ ...base, batchAreaFreeM2: -0.5 })).toBe(0);
+  });
+
+  it("партия только в штуках → null; только м² → габарит плиты", () => {
+    expect(separatedSlabAreaM2({ ...base, batchAreaTotalM2: null })).toBeNull();
+    expect(separatedSlabAreaM2({ ...base, batchSlabsTotal: null })).toBe(4.5);
+    expect(
+      separatedSlabAreaM2({
+        ...base,
+        batchSlabsTotal: null,
+        batchLengthCm: null,
+        batchWidthCm: null,
+      }),
+    ).toBeNull();
+  });
+
+  it("recordSlabArea: плита создаётся с площадью, guard считает её, а не среднюю", async () => {
+    const { db, slabCreate } = makeDb(
+      batch({ slabsTotal: 10, areaTotalM2: 45, lengthMm: 300, widthMm: 150 }),
+    );
+    await separateSlabGuarded({ ...INPUT, recordSlabArea: true }, db);
+    expect(slabCreate.mock.calls[0][0].data.areaM2).toBe("4.500");
   });
 });

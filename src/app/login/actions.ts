@@ -21,6 +21,7 @@ import {
   pruneOldLoginAttempts,
   recordLoginFailure,
 } from "@/lib/login-throttle";
+import { safeLocalPath } from "@/lib/safe-path";
 
 const THIRTY_DAYS = 60 * 60 * 24 * 30;
 
@@ -35,13 +36,12 @@ const DUMMY_PASSWORD_HASH =
   "pbkdf2$100000$jih/k+dr4aFCwtfkuR9zZg==$0+HV9lG7i0mmYKpsBnu1DeXOF8HkVMwKWyqhrfrO2pE=";
 
 /**
- * `next`'ni faqat ichki (same-site) yo'lga cheklaydi: `/` bilan boshlanadi, lekin
- * ikkinchi belgi `/` yoki `\` emas — `//evil.com` va `/\evil.com` (brauzer `\`→`/`
- * normalizatsiyasi bilan protokol-nisbiy tashqi URL) open-redirect'ini yopadi.
+ * `next`'ni faqat ichki (same-site) yo'lga cheklaydi — umumiy `safeLocalPath`
+ * (`//evil.com`, `/\evil.com`, `%5C`, boshqaruv belgilari → `/`). /login
+ * sahifasi (allaqachon kirgan foydalanuvchi) ham aynan shu funksiyani ishlatadi.
  */
 function sanitizeNext(raw: string): string {
-  if (!raw.startsWith("/") || raw[1] === "/" || raw[1] === "\\") return "/";
-  return raw;
+  return safeLocalPath(raw, "/");
 }
 
 /**
