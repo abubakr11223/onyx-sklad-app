@@ -479,15 +479,18 @@ body:not([data-shell="ios"]) {
 /* ─── Заставка с анимацией в приложении (src/lib/native-intro.ts) ───────────
    Сфера — того же размера и на том же месте, что в нативной заставке iOS:
    LaunchScreen растягивает квадрат 2732 «по большей стороне» (aspect fill),
-   сфера в нём — 432 px по центру; картинка вырезана с полями, 440 px. */
+   сфера в нём — 432 px по центру; картинка вырезана с полями, 440 px.
+   Первый кадр слоя совпадает с нативной заставкой, дальше сфера крутится;
+   свет (блик и затенение края) — отдельным неподвижным слоем, поэтому
+   вращение читается как вращение шара. */
 #onyx-intro { display: none; }
 html.onyx-intro #onyx-intro {
   position: fixed; inset: 0; z-index: 2147483000;
   display: grid; place-items: center;
   background: #16130F;
-  transition: opacity 450ms cubic-bezier(.4, 0, .2, 1);
+  transition: opacity 320ms cubic-bezier(.4, 0, .2, 1);
   /* Страховка: скрипт страницы не запустился — слой уходит сам. */
-  animation: onyx-intro-failsafe 450ms ease 6s forwards;
+  animation: onyx-intro-failsafe 320ms ease 8s forwards;
 }
 #onyx-intro > div {
   grid-area: 1 / 1;
@@ -496,58 +499,49 @@ html.onyx-intro #onyx-intro {
   border-radius: 50%;
 }
 .onyx-intro__orb {
-  /* clip-path, не overflow: при transform и blend-mode overflow блик не режет. */
-  position: relative; clip-path: circle(50%);
   background: url(/logo/onyx-intro.webp) center / 100% no-repeat;
+  clip-path: circle(49%);
+  will-change: transform;
 }
-/* Блик, проходящий по сфере. */
-.onyx-intro__orb::after {
-  content: ""; position: absolute; inset: -25%;
-  background: linear-gradient(105deg, transparent 38%, rgba(255, 236, 196, .7) 50%, transparent 62%);
-  mix-blend-mode: screen;
-  transform: translateX(-75%);
+/* Неподвижный свет поверх вращающейся сферы. */
+.onyx-intro__shade {
+  background:
+    radial-gradient(circle at 34% 28%, rgba(255, 240, 205, .38) 0%, rgba(255, 240, 205, 0) 34%),
+    radial-gradient(circle at 50% 50%, transparent 58%, rgba(22, 19, 15, .55) 72%, rgba(22, 19, 15, .85) 100%);
+  clip-path: circle(49.5%);
   opacity: 0;
+  transition: opacity 250ms ease;
 }
 .onyx-intro__glow {
-  background: radial-gradient(circle, rgba(212, 162, 76, .42) 0%, rgba(212, 162, 76, .12) 45%, transparent 70%);
-  transform: scale(2.4);
+  background: radial-gradient(circle, rgba(212, 162, 76, .38) 0%, rgba(212, 162, 76, .1) 45%, transparent 70%);
+  transform: scale(2.3);
   opacity: 0;
+  transition: opacity 300ms ease;
 }
 .onyx-intro__ring {
-  border: 1.5px solid rgba(217, 183, 135, .7);
+  border: 1.5px solid rgba(217, 183, 135, .65);
   opacity: 0;
 }
-html.onyx-intro-live .onyx-intro__orb { animation: onyx-orb-breathe 1100ms cubic-bezier(.45, 0, .55, 1) both; }
-html.onyx-intro-live .onyx-intro__orb::after { animation: onyx-orb-shine 900ms cubic-bezier(.4, 0, .2, 1) 120ms both; }
-html.onyx-intro-live .onyx-intro__glow { animation: onyx-orb-glow 1100ms ease-out both; }
-html.onyx-intro-live .onyx-intro__ring { animation: onyx-orb-ring 1000ms cubic-bezier(.2, .7, .3, 1) 150ms both; }
+html.onyx-intro-live .onyx-intro__orb { animation: onyx-orb-spin 1.5s cubic-bezier(.55, .1, .45, .9) infinite; }
+html.onyx-intro-live .onyx-intro__shade { opacity: 1; }
+html.onyx-intro-live .onyx-intro__glow { opacity: 1; animation: onyx-orb-glow 1.5s ease-in-out infinite; }
+html.onyx-intro-live .onyx-intro__ring { animation: onyx-orb-ring 1.5s cubic-bezier(.2, .7, .3, 1) infinite; }
 html.onyx-intro-out #onyx-intro { opacity: 0; pointer-events: none; }
-html.onyx-intro-out .onyx-intro__orb { animation: onyx-orb-exit 450ms cubic-bezier(.4, 0, .2, 1) both; }
-@keyframes onyx-orb-breathe {
-  0% { transform: scale(1) rotate(0deg); }
-  55% { transform: scale(1.06) rotate(6deg); }
-  100% { transform: scale(1.03) rotate(4deg); }
-}
-@keyframes onyx-orb-exit {
-  from { transform: scale(1.03) rotate(4deg); }
-  to { transform: scale(1.22) rotate(6deg); }
-}
-@keyframes onyx-orb-shine {
-  0% { transform: translateX(-75%); opacity: 0; }
-  20% { opacity: 1; }
-  100% { transform: translateX(75%); opacity: 0; }
+html.onyx-intro-out .onyx-intro__orb,
+html.onyx-intro-out .onyx-intro__shade { transform: scale(1.15); transition: transform 320ms cubic-bezier(.4, 0, .2, 1), opacity 250ms ease; }
+@keyframes onyx-orb-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
 }
 @keyframes onyx-orb-glow {
-  0% { opacity: 0; transform: scale(1.6); }
-  50% { opacity: 1; transform: scale(2.5); }
-  100% { opacity: .55; transform: scale(2.3); }
+  0%, 100% { transform: scale(2.1); }
+  50% { transform: scale(2.5); }
 }
 @keyframes onyx-orb-ring {
-  0% { opacity: .9; transform: scale(1); }
-  100% { opacity: 0; transform: scale(2.3); }
+  0% { opacity: .85; transform: scale(1); }
+  100% { opacity: 0; transform: scale(2.2); }
 }
 @keyframes onyx-intro-failsafe { to { opacity: 0; visibility: hidden; pointer-events: none; } }
 @media (prefers-reduced-motion: reduce) {
-  html.onyx-intro-live #onyx-intro * ,
-  html.onyx-intro-live .onyx-intro__orb::after { animation: none !important; }
+  html.onyx-intro-live #onyx-intro * { animation: none !important; }
 }

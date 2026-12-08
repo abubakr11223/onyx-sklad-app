@@ -23,7 +23,7 @@ import { LocaleProvider } from "@/lib/i18n/client";
 import { htmlLang } from "@/lib/i18n/locale";
 import common from "@/i18n/common";
 import { THEME_SCRIPT } from "@/lib/theme";
-import { INTRO_SCRIPT } from "@/lib/native-intro";
+import { INTRO_SCRIPT, INTRO_START_SCRIPT } from "@/lib/native-intro";
 
 // F1 — системный шрифт iOS (globals.css --font-ios): на iPhone/Mac — SF Pro;
 // на Android и Windows — Inter (ближе всего к SF), с кириллицей. IBM Plex
@@ -146,7 +146,9 @@ export default async function RootLayout({
           <div className="onyx-intro__glow" />
           <div className="onyx-intro__ring" />
           <div className="onyx-intro__orb" />
+          <div className="onyx-intro__shade" />
         </div>
+        <script dangerouslySetInnerHTML={{ __html: INTRO_START_SCRIPT }} />
         <LocaleProvider locale={locale}>
           <KonstaRoot>
           {/* §7/§8 — офлайн-индикатор (над всем интерфейсом). */}
