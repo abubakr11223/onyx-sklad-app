@@ -9,7 +9,7 @@ const ru = {
   titleManage: "Запросы на фото",
   titleTasks: "Задачи на фото",
   introManage: "Запросы уходят складчикам в Telegram, фото приходят в бот.",
-  introTasks: "Фото отправляйте в Telegram-бот.",
+  introTasks: "Сфотографируйте камень здесь или отправьте фото в Telegram-бот.",
 
   status: {
     PENDING: "ожидает",
@@ -70,6 +70,22 @@ const ru = {
   notDispatched: "Запрос никому не отправлен — проверьте Telegram складчиков.",
   photoAlt: "фото",
   closeRequest: "Закрыть запрос",
+  photoTake: "Сфотографировать",
+  photoGallery: "Из галереи",
+  photoSending: "Отправляем фото…",
+  photoSaved: "Фото сохранено — менеджер получил уведомление.",
+  photoErrDenied: "Фото по запросу присылает склад",
+  photoErrEmpty: "Фото не выбрано",
+  photoErrType: "Нужна фотография (JPG, PNG, HEIC)",
+  photoErrTooBig: "Фото слишком большое — сделайте снимок ещё раз",
+  photoErrUpload: "Фото не загрузилось — проверьте интернет и повторите",
+  photoResult: {
+    not_found: "Запрос не найден — обновите страницу",
+    closed: "Запрос уже закрыт — фото не нужно",
+    not_mine: "Этот запрос назначен другому складчику",
+    slab_full: "Плиты партии закончились — фото не привязано, сообщите менеджеру",
+    slab_failed: "Партия не найдена — сообщите менеджеру",
+  } as Record<"not_found" | "closed" | "not_mine" | "slab_full" | "slab_failed", string>,
 
   // BulkClosePanel.
   bulkSummary: "Закрыть зависшие запросы…",
@@ -101,7 +117,7 @@ const uz: typeof ru = {
   titleManage: "Foto so‘rovlar",
   titleTasks: "Foto vazifalari",
   introManage: "So‘rovlar omborchilarga Telegramda boradi, foto botga keladi.",
-  introTasks: "Fotoni Telegram botga yuboring.",
+  introTasks: "Toshni shu yerda suratga oling yoki suratni Telegram botga yuboring.",
 
   status: {
     PENDING: "kutilmoqda",
@@ -161,6 +177,22 @@ const uz: typeof ru = {
   notDispatched: "So‘rov hech kimga yuborilmagan — omborchilarning Telegramini tekshiring.",
   photoAlt: "foto",
   closeRequest: "So‘rovni yopish",
+  photoTake: "Suratga olish",
+  photoGallery: "Galereyadan",
+  photoSending: "Surat yuborilmoqda…",
+  photoSaved: "Surat saqlandi — menejerga xabar ketdi.",
+  photoErrDenied: "So‘rov bo‘yicha suratni sklad yuboradi",
+  photoErrEmpty: "Surat tanlanmadi",
+  photoErrType: "Surat kerak (JPG, PNG, HEIC)",
+  photoErrTooBig: "Surat juda katta — qaytadan suratga oling",
+  photoErrUpload: "Surat yuklanmadi — internetni tekshirib, qayta urining",
+  photoResult: {
+    not_found: "So‘rov topilmadi — sahifani yangilang",
+    closed: "So‘rov allaqachon yopilgan — surat kerak emas",
+    not_mine: "Bu so‘rov boshqa skladchiga biriktirilgan",
+    slab_full: "Partiyada plita qolmagan — surat biriktirilmadi, menejerga ayting",
+    slab_failed: "Partiya topilmadi — menejerga ayting",
+  } as Record<"not_found" | "closed" | "not_mine" | "slab_full" | "slab_failed", string>,
 
   bulkSummary: "Osilib qolgan so‘rovlarni yopish…",
   bulkOpen: (n: number) => `ochiq: ${n}`,
