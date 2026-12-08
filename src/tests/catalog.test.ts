@@ -342,6 +342,15 @@ describe("loadCatalog — видимость и порядок на mock-БД", 
     const noPhoto = r.items.find((i) => i.name === "Без фото");
     expect(noPhoto).toMatchObject({ viewer: "staff", hiddenReason: "noPhoto", freeSlabs: 5 });
   });
+
+  it("породы в фильтре — без повторов по регистру («оникс» / «Оникс» → одна)", async () => {
+    const withCase = [...types, T("e", "Медовый", "оникс", null), T("f", "Белый", "Оникс", null), T("g", "Зелёный", "мрамор", null)];
+    const r = await loadCatalog(asDb(catalogDb(withCase, { photos, free })), {
+      viewer: "staff",
+      filters: parseCatalogFilters({}),
+    });
+    expect(r.options.rocks).toEqual(["Агат", "Мрамор", "Оникс", "Яшма"]);
+  });
 });
 
 // ───────────────────────── Похожие (§10.2) ─────────────────────────

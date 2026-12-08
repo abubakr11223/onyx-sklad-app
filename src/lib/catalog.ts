@@ -35,6 +35,7 @@ import { materialWhere } from "./poisk-search";
 import { formatSizeRange, loadBatchAvailability, typeFormatSummary, type TypeFormatEntry } from "./poisk-query";
 import { loadPlateFitStoneTypeIds, parsePoiskDim } from "./poisk-size-fit";
 import { availabilityOf, type CardAvailability, type CardViewer } from "./public-card";
+import { uniqRocks } from "./catalog-chips";
 
 export type CatalogViewer = CardViewer;
 
@@ -632,7 +633,8 @@ export async function loadCatalog(
   return {
     items,
     options: {
-      rocks: uniq(optionRows.map((r) => r.rockType)),
+      // Порода — свободный текст: «оникс» и «Оникс» — одна (фильтр без регистра).
+      rocks: uniqRocks(optionRows.map((r) => r.rockType), nameCollator.compare),
       colors: uniq(optionRows.map((r) => r.color)),
       thicknesses: thicknessOptions,
     },

@@ -15,7 +15,7 @@
 // цветом, толщиной и размером — та же GET-форма), «В наличии», породы; фото
 // сеткой 2 / 3 / 4 колонки (PhotoGrid). Параметры адреса прежние (+ stock=1).
 import AiSearchBox from "@/components/public/AiSearchBox";
-import { PATTERN_RU, PATTERN_UZ, TONE_RU, TONE_UZ, parseWantedTraits } from "@/lib/stone-traits";
+import { parseWantedTraits } from "@/lib/stone-traits";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { cookies, headers } from "next/headers";
@@ -29,6 +29,14 @@ import {
   loadCatalog,
   parseCatalogFilters,
 } from "@/lib/catalog";
+import {
+  aiFilterChips,
+  hrefWithParams,
+  isStockOnly,
+  rockChipLabel,
+  sameRock,
+  stockChips,
+} from "@/lib/catalog-chips";
 import {
   PUBLIC_LOCALE_COOKIE,
   htmlLangOf,
@@ -107,32 +115,11 @@ export default async function CatalogPage({
   const aiQuery = one("ai");
   const aiPhoto = one("aiPhoto");
   const aiMode = aiQuery !== "" || aiPhoto !== "";
-  const toneName = (x: string) => (locale === "uz" ? TONE_UZ : TONE_RU)[x as keyof typeof TONE_RU] ?? x;
-  const patName = (x: string) => (locale === "uz" ? PATTERN_UZ : PATTERN_RU)[x as keyof typeof PATTERN_RU] ?? x;
-  // Чипы: каждый — ссылка на тот же каталог без этого фильтра.
-  const chipDefs: Array<{ keys: string[]; label: string }> = [];
-  if (filters.rock) chipDefs.push({ keys: ["rock"], label: `${t.chipRock}: ${filters.rock}` });
-  if (filters.color) chipDefs.push({ keys: ["color"], label: `${t.chipColor}: ${filters.color}` });
-  if (one("tcolor")) chipDefs.push({ keys: ["tcolor"], label: `${t.chipColor}: ${one("tcolor")}` });
-  if (wanted.tone) chipDefs.push({ keys: ["tone"], label: `${t.chipTone}: ${toneName(wanted.tone)}` });
-  if (wanted.pattern) chipDefs.push({ keys: ["pat"], label: `${t.chipPattern}: ${patName(wanted.pattern)}` });
-  if (wanted.veinColor) chipDefs.push({ keys: ["vein"], label: `${t.chipVein}: ${wanted.veinColor}` });
-  if (hasSizeFilter(filters)) {
-    chipDefs.push({ keys: ["l", "w"], label: `${t.chipSize}: ${filters.lengthCm} × ${filters.widthCm} ${t.cm}` });
-  }
-  if (filters.thickness !== null) {
-    chipDefs.push({ keys: ["t"], label: `${t.chipThickness}: ${formatThickness(filters.thickness)} ${t.cm}` });
-  }
-  if (filters.q && aiMode) chipDefs.push({ keys: ["q"], label: `«${filters.q}»` });
-  const chipHref = (drop: string[]) => {
-    const p = new URLSearchParams();
-    for (const [k, v] of Object.entries(sp)) {
-      const val = Array.isArray(v) ? v[0] : v;
-      if (val && !drop.includes(k)) p.set(k, val);
-    }
-    const q = p.toString();
-    return `/katalog${q ? `?${q}` : ""}#results`;
-  };
+  // Чипы: каждый — ссылка на тот же каталог без этого фильтра. Подписи —
+  // на языке интерфейса (тон, рисунок, цвета палитры), значения в адресе прежние.
+  const chipDefs = aiFilterChips({ sp, filters, wanted, locale, names: t, withQuery: aiMode });
+  const chipHref = (drop: string[]) =>
+    hrefWithParams("/katalog", sp, Object.fromEntries(drop.map((k) => [k, null])), "#results");
   const back = `/katalog${catalogQueryString(filters)}`;
   const anyFilter =
     !!filters.q || !!filters.rock || !!filters.color || filters.thickness !== null ||
@@ -140,20 +127,13 @@ export default async function CatalogPage({
   const halfSize = (filters.lengthCm === null) !== (filters.widthCm === null);
   // F2-A — «В наличии» (чип): фильтр по наличию словом той же функцией, что у
   // плиток (catalogAvailability) — без новых формул; итоги — по отобранному.
-  const stockOnly = one("stock") === "1";
+  const stockOnly = isStockOnly(sp);
+  const stock = stockChips(sp);
   const items = stockOnly ? result.items.filter((i) => i.availability !== "OUT_OF_STOCK") : result.items;
   const inStockCount = result.items.filter((i) => i.availability !== "OUT_OF_STOCK").length;
-  // Ссылка каталога с заменой/удалением параметров (чипы породы и наличия).
-  const withParams = (patch: Record<string, string | null>) => {
-    const p = new URLSearchParams();
-    for (const [k, v] of Object.entries(sp)) {
-      const val = Array.isArray(v) ? v[0] : v;
-      if (val && !(k in patch)) p.set(k, val);
-    }
-    for (const [k, v] of Object.entries(patch)) if (v) p.set(k, v);
-    const q = p.toString();
-    return `/katalog${q ? `?${q}` : ""}`;
-  };
+  // Порода из адреса может отличаться регистром («оникс») от подписи в
+  // списке («Оникс») — активный чип и пункт листа ищем без регистра.
+  const activeRock = result.options.rocks.find((r) => sameRock(r, filters.rock)) ?? filters.rock;
   // Скрытые поля форм: всё, кроме того, что форма задаёт сама.
   const hiddenExcept = (own: string[]) => {
     const out: Record<string, string> = {};
@@ -210,7 +190,8 @@ export default async function CatalogPage({
         />
       </form>
 
-      {/* Чипы: «Фильтры» (лист) · «В наличии» · «Все» · породы. */}
+      {/* Чипы: «Фильтры» (лист) · «В наличии» | «Все» (наличие: активен ровно
+          один) · породы (повторное нажатие снимает породу). */}
       <div className={CHIP_SCROLLER + " mb-4"}>
         <CatalogFilterSheet
           labels={{
@@ -231,7 +212,7 @@ export default async function CatalogPage({
           colors={result.options.colors}
           thicknesses={result.options.thicknesses.map((x) => [String(x), `${formatThickness(x)} ${t.cm}`])}
           values={{
-            rock: filters.rock,
+            rock: activeRock,
             color: filters.color,
             t: filters.thickness !== null ? String(filters.thickness) : "",
             l: filters.lengthCm !== null ? String(filters.lengthCm) : "",
@@ -243,29 +224,32 @@ export default async function CatalogPage({
           defaultOpen={halfSize}
         />
         <Link
-          href={withParams({ stock: stockOnly ? null : "1" })}
-          aria-pressed={stockOnly}
-          className={chip(stockOnly)}
+          href={stock.inStock.href}
+          aria-current={stock.inStock.active ? "true" : undefined}
+          className={chip(stock.inStock.active)}
         >
           {t.inStock}
         </Link>
         <Link
-          href={withParams({ rock: null })}
-          aria-current={!filters.rock ? "true" : undefined}
-          className={chip(!filters.rock)}
+          href={stock.all.href}
+          aria-current={stock.all.active ? "true" : undefined}
+          className={chip(stock.all.active)}
         >
           {t.filterAny}
         </Link>
-        {result.options.rocks.map((r) => (
-          <Link
-            key={r}
-            href={withParams({ rock: filters.rock === r ? null : r })}
-            aria-current={filters.rock === r ? "true" : undefined}
-            className={chip(filters.rock === r)}
-          >
-            {r.charAt(0).toUpperCase() + r.slice(1)}
-          </Link>
-        ))}
+        {result.options.rocks.map((r) => {
+          const on = sameRock(r, filters.rock);
+          return (
+            <Link
+              key={r}
+              href={hrefWithParams("/katalog", sp, { rock: on ? null : r })}
+              aria-current={on ? "true" : undefined}
+              className={chip(on)}
+            >
+              {rockChipLabel(r)}
+            </Link>
+          );
+        })}
       </div>
 
       {/* ТЗ №20 K — «Поиск по описанию» / «Найти по фото» → те же фильтры. */}
