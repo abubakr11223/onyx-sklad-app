@@ -43,3 +43,25 @@ export const todayTashkentISO = (now: Date = new Date()) => isoDateFmt.format(no
  */
 export const endOfTashkentDay = (now: Date = new Date()): Date =>
   new Date(`${todayTashkentISO(now)}T23:59:59.999+05:00`);
+
+const hmFmt = new Intl.DateTimeFormat("en-GB", {
+  timeZone: APP_TZ,
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/**
+ * Сохранённое мгновение → значения для <input type="date"> / <input type="time">
+ * в Ташкенте («2026-12-10», «14:30»). Без даты — пустые строки; время — только
+ * если оно было задано (иначе в plannedAt полночь-заглушка).
+ * ПОЧЕМУ: форма «Изменить дату» должна показывать текущие дату/время — иначе
+ * смена только способа отгрузки отправляла пустую дату и стирала её.
+ */
+export function tashkentDateTimeInputs(
+  d: Date | null,
+  hasTime: boolean,
+): { date: string; time: string } {
+  if (!d) return { date: "", time: "" };
+  return { date: isoDateFmt.format(d), time: hasTime ? hmFmt.format(d) : "" };
+}

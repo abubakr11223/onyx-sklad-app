@@ -328,15 +328,48 @@ export class ShipmentError extends Error {
   }
 }
 
+/** Текст ошибки неверного количества (тот же — в словаре otgruzki.domain.badQty). */
+export const SHIP_BAD_QTY =
+  "Неверное количество: плиты — целым числом, м² — числом больше нуля";
+
 /**
- * Confirm hand-over. NEVER changes UnitStatus / batch sold counters.
- * NEVER creates, re-creates, or re-activates Sample (design §4.4 single writer).
- * Unit: full only. Volume: partial allowed, never above remaining ordered.
+ * «Отгрузить часть» — разбор поля формы. Пусто → null (поле не заполнено,
+ * «весь остаток»). Всё, что не неотрицательное десятичное число («abc», «-1»,
+ * «1e3»), → NaN: домен такое отвергает, а НЕ принимает за «весь остаток».
+ * Запятая — как точка («1,5»).
  */
-export async function confirmShipment(args: {
+export function parseShipQtyInput(raw: string | null | undefined): number | null {
+  const s = (raw ?? "").replace(/\s/g, "");
+  if (!s) return null;
+  if (!/^\d+([.,]\d+)?$/.test(s)) return Number.NaN;
+  return Number(s.replace(",", "."));
+}
+
+/**
+ * Проверка запрошенного количества: null/undefined — поле пустое (можно);
+ * иначе плиты — целое > 0, м² — конечное > 0. Возвращает текст ошибки или null.
+ */
+export function shipQtyInputError(
+  qtySlabs: number | null | undefined,
+  qtyAreaM2: number | null | undefined,
+): string | null {
+  if (qtySlabs != null && !(Number.isInteger(qtySlabs) && qtySlabs > 0)) {
+    return SHIP_BAD_QTY;
+  }
+  if (qtyAreaM2 != null && !(Number.isFinite(qtyAreaM2) && qtyAreaM2 > 0)) {
+    return SHIP_BAD_QTY;
+  }
+  return null;
+}
+
+type ConfirmShipmentArgs = {
   shipmentId: string;
   actorId: string;
-  /** Volume: optional partial; omit = ship all remaining. */
+  /**
+   * Volume: optional partial. BOTH omitted/null = ship all remaining.
+   * Given values must be valid (slabs: integer > 0, m²: > 0) — otherwise
+   * INVALID_QTY, never a silent fallback to «all remaining».
+   */
   qtySlabs?: number | null;
   qtyAreaM2?: number | null;
   /**
@@ -344,196 +377,226 @@ export async function confirmShipment(args: {
    * Не задано → первая не отгруженная строка (одна строка — как раньше).
    */
   lineId?: string | null;
-}): Promise<{ status: DerivedShipmentStatus }> {
-  try {
-    return await db.$transaction(async (tx) => {
-      const actor = await tx.user.findUnique({
-        where: { id: args.actorId },
-        select: { id: true, role: true, isActive: true },
-      });
-      if (!actor?.isActive) {
-        throw new ShipmentError("FORBIDDEN", "Пользователь не найден");
+};
+
+/**
+ * Сколько раз перечитать строку и повторить, если её параллельно изменили
+ * (оптимистичная блокировка не сработала). Каждый повтор заново считает
+ * остаток, поэтому параллельные частичные отгрузки складываются, но не
+ * превышают заказ.
+ */
+const CONFIRM_MAX_ATTEMPTS = 5;
+
+/**
+ * Confirm hand-over. NEVER changes UnitStatus / batch sold counters.
+ * NEVER creates, re-creates, or re-activates Sample (design §4.4 single writer).
+ * Unit: full only. Volume: partial allowed, never above remaining ordered.
+ */
+export async function confirmShipment(
+  args: ConfirmShipmentArgs,
+): Promise<{ status: DerivedShipmentStatus }> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await confirmShipmentOnce(args);
+    } catch (e) {
+      if (
+        e instanceof ShipmentError &&
+        e.code === "CONFLICT" &&
+        attempt < CONFIRM_MAX_ATTEMPTS
+      ) {
+        continue;
       }
-      if (actor.role !== "OWNER" && !isWarehouseRole(actor.role)) {
-        throw new ShipmentError(
-          "FORBIDDEN",
-          "Отгрузку подтверждает складчик или владелец",
-        );
-      }
-
-      const ship = await tx.shipment.findUnique({
-        where: { id: args.shipmentId },
-        select: {
-          id: true,
-          kind: true,
-          cancelledAt: true,
-          completedAt: true,
-          lines: {
-            select: {
-              id: true,
-              targetType: true,
-              qtyOrderedSlabs: true,
-              qtyOrderedAreaM2: true,
-              qtyShippedSlabs: true,
-              qtyShippedAreaM2: true,
-            },
-          },
-        },
-      });
-      if (!ship) throw new ShipmentError("NOT_FOUND", "Отгрузка не найдена");
-      if (ship.cancelledAt) {
-        throw new ShipmentError(
-          "CANCELLED",
-          "Отгрузка отменена (возврат продажи/образца)",
-        );
-      }
-      if (ship.completedAt) {
-        throw new ShipmentError("ALREADY_DONE", "Уже отгружено полностью");
-      }
-      if (ship.lines.length === 0) {
-        throw new ShipmentError("NOT_FOUND", "Нет строк отгрузки");
-      }
-
-      const now = new Date();
-      // ТЗ №19 C1 — строк может быть несколько (узор × место). Выбранная или
-      // первая ещё не отгруженная.
-      const asLine = (l: (typeof ship.lines)[number]) => ({
-        targetType: l.targetType,
-        qtyOrderedSlabs: l.qtyOrderedSlabs,
-        qtyOrderedAreaM2:
-          l.qtyOrderedAreaM2 == null ? null : Number(l.qtyOrderedAreaM2.toString()),
-        qtyShippedSlabs: l.qtyShippedSlabs,
-        qtyShippedAreaM2: Number(l.qtyShippedAreaM2.toString()),
-      });
-      const line = args.lineId
-        ? ship.lines.find((l) => l.id === args.lineId)
-        : (ship.lines.find((l) => !lineIsFullyShipped(asLine(l))) ?? ship.lines[0]);
-      if (!line) throw new ShipmentError("NOT_FOUND", "Строка отгрузки не найдена");
-      const orderedSlabs = line.qtyOrderedSlabs ?? 0;
-      const orderedArea =
-        line.qtyOrderedAreaM2 == null
-          ? 0
-          : Number(line.qtyOrderedAreaM2.toString());
-      const shippedSlabs = line.qtyShippedSlabs;
-      const shippedArea = Number(line.qtyShippedAreaM2.toString());
-      const remSlabs = Math.max(0, orderedSlabs - shippedSlabs);
-      const remArea = Math.max(0, orderedArea - shippedArea);
-
-      let addSlabs = 0;
-      let addArea = 0;
-
-      if (line.targetType === "SLAB" || line.targetType === "PIECE") {
-        if (shippedSlabs >= 1) {
-          throw new ShipmentError("ALREADY_DONE", "Единица уже отгружена");
-        }
-        addSlabs = 1;
-      } else {
-        const reqS =
-          args.qtySlabs != null && Number.isFinite(args.qtySlabs)
-            ? Math.floor(args.qtySlabs)
-            : null;
-        const reqA =
-          args.qtyAreaM2 != null && Number.isFinite(args.qtyAreaM2)
-            ? args.qtyAreaM2
-            : null;
-        if (
-          (reqS == null || reqS <= 0) &&
-          (reqA == null || reqA <= 0)
-        ) {
-          // Full remaining
-          addSlabs = remSlabs;
-          addArea = remArea;
-        } else {
-          addSlabs = reqS != null && reqS > 0 ? reqS : 0;
-          addArea = reqA != null && reqA > 0 ? reqA : 0;
-        }
-        if (addSlabs <= 0 && addArea <= AREA_EPS) {
-          throw new ShipmentError(
-            "INVALID_QTY",
-            "Укажите количество к отгрузке",
-          );
-        }
-        if (addSlabs > remSlabs + 0 || addArea > remArea + AREA_EPS) {
-          throw new ShipmentError(
-            "INVALID_QTY",
-            "Нельзя отгрузить больше остатка по заказу",
-          );
-        }
-      }
-
-      const newShippedSlabs = shippedSlabs + addSlabs;
-      const newShippedArea = shippedArea + addArea;
-
-      const updated = await tx.shipmentLine.updateMany({
-        where: {
-          id: line.id,
-          qtyShippedSlabs: shippedSlabs, // optimistic
-          // ТЗ №20 F — частичный возврат уменьшает заказ: не отгрузить «старый» остаток.
-          qtyOrderedSlabs: line.qtyOrderedSlabs,
-        },
-        data: {
-          qtyShippedSlabs: newShippedSlabs,
-          qtyShippedAreaM2: newShippedArea.toFixed(3),
-        },
-      });
-      if (updated.count === 0) {
-        throw new ShipmentError(
-          "CONFLICT",
-          "Отгрузку изменили параллельно — обновите страницу",
-        );
-      }
-
-      const afterLine = {
-        targetType: line.targetType,
-        qtyOrderedSlabs: line.qtyOrderedSlabs,
-        qtyOrderedAreaM2:
-          line.qtyOrderedAreaM2 == null
-            ? null
-            : Number(line.qtyOrderedAreaM2.toString()),
-        qtyShippedSlabs: newShippedSlabs,
-        qtyShippedAreaM2: newShippedArea,
-      };
-      const allLines = ship.lines.map((l) => (l.id === line.id ? afterLine : asLine(l)));
-      const fully = allLines.every(lineIsFullyShipped);
-      if (fully) {
-        await tx.shipment.update({
-          where: { id: ship.id },
-          data: { completedAt: now },
-        });
-      }
-
-      // Intentionally NO tx.sample.* and NO slab/piece status writes (design §4).
-      await tx.auditLog.create({
-        data: {
-          userId: actor.id,
-          action: "SHIPMENT_CONFIRM",
-          entityType: "Shipment",
-          entityId: ship.id,
-          payload: {
-            kind: ship.kind,
-            lineId: line.id,
-            addSlabs,
-            addArea,
-            fully,
-            // Explicit: confirm is physical hand-over only.
-            unitStatusTouched: false,
-            sampleTouched: false,
-          },
-        },
-      });
-
-      return {
-        status: deriveShipmentStatus({
-          cancelledAt: null,
-          completedAt: fully ? now : null,
-          lines: allLines,
-        }),
-      };
-    });
-  } catch (e) {
-    if (e instanceof ShipmentError) throw e;
-    throw e;
+      throw e;
+    }
   }
+}
+
+async function confirmShipmentOnce(
+  args: ConfirmShipmentArgs,
+): Promise<{ status: DerivedShipmentStatus }> {
+  return await db.$transaction(async (tx) => {
+    const actor = await tx.user.findUnique({
+      where: { id: args.actorId },
+      select: { id: true, role: true, isActive: true },
+    });
+    if (!actor?.isActive) {
+      throw new ShipmentError("FORBIDDEN", "Пользователь не найден");
+    }
+    if (actor.role !== "OWNER" && !isWarehouseRole(actor.role)) {
+      throw new ShipmentError(
+        "FORBIDDEN",
+        "Отгрузку подтверждает складчик или владелец",
+      );
+    }
+
+    const ship = await tx.shipment.findUnique({
+      where: { id: args.shipmentId },
+      select: {
+        id: true,
+        kind: true,
+        cancelledAt: true,
+        completedAt: true,
+        lines: {
+          select: {
+            id: true,
+            targetType: true,
+            qtyOrderedSlabs: true,
+            qtyOrderedAreaM2: true,
+            qtyShippedSlabs: true,
+            qtyShippedAreaM2: true,
+          },
+        },
+      },
+    });
+    if (!ship) throw new ShipmentError("NOT_FOUND", "Отгрузка не найдена");
+    if (ship.cancelledAt) {
+      throw new ShipmentError(
+        "CANCELLED",
+        "Отгрузка отменена (возврат продажи/образца)",
+      );
+    }
+    if (ship.completedAt) {
+      throw new ShipmentError("ALREADY_DONE", "Уже отгружено полностью");
+    }
+    if (ship.lines.length === 0) {
+      throw new ShipmentError("NOT_FOUND", "Нет строк отгрузки");
+    }
+
+    const now = new Date();
+    // ТЗ №19 C1 — строк может быть несколько (узор × место). Выбранная или
+    // первая ещё не отгруженная.
+    const asLine = (l: (typeof ship.lines)[number]) => ({
+      targetType: l.targetType,
+      qtyOrderedSlabs: l.qtyOrderedSlabs,
+      qtyOrderedAreaM2:
+        l.qtyOrderedAreaM2 == null ? null : Number(l.qtyOrderedAreaM2.toString()),
+      qtyShippedSlabs: l.qtyShippedSlabs,
+      qtyShippedAreaM2: Number(l.qtyShippedAreaM2.toString()),
+    });
+    const line = args.lineId
+      ? ship.lines.find((l) => l.id === args.lineId)
+      : (ship.lines.find((l) => !lineIsFullyShipped(asLine(l))) ?? ship.lines[0]);
+    if (!line) throw new ShipmentError("NOT_FOUND", "Строка отгрузки не найдена");
+    const orderedSlabs = line.qtyOrderedSlabs ?? 0;
+    const orderedArea =
+      line.qtyOrderedAreaM2 == null
+        ? 0
+        : Number(line.qtyOrderedAreaM2.toString());
+    const shippedSlabs = line.qtyShippedSlabs;
+    const shippedArea = Number(line.qtyShippedAreaM2.toString());
+    const remSlabs = Math.max(0, orderedSlabs - shippedSlabs);
+    const remArea = Math.max(0, orderedArea - shippedArea);
+
+    let addSlabs = 0;
+    let addArea = 0;
+
+    if (line.targetType === "SLAB" || line.targetType === "PIECE") {
+      if (shippedSlabs >= 1) {
+        throw new ShipmentError("ALREADY_DONE", "Единица уже отгружена");
+      }
+      addSlabs = 1;
+    } else {
+      // Неверный ввод («1,5» плиты, «-1»/«abc» м², 0) — ошибка, а не
+      // «весь остаток»: отгрузку в интерфейсе не отменить.
+      const bad = shipQtyInputError(args.qtySlabs, args.qtyAreaM2);
+      if (bad) throw new ShipmentError("INVALID_QTY", bad);
+      const reqS = args.qtySlabs ?? null;
+      const reqA = args.qtyAreaM2 ?? null;
+      if (reqS == null && reqA == null) {
+        // Оба поля пустые — весь остаток.
+        addSlabs = remSlabs;
+        addArea = remArea;
+      } else {
+        addSlabs = reqS ?? 0;
+        addArea = reqA ?? 0;
+      }
+      if (addSlabs <= 0 && addArea <= AREA_EPS) {
+        throw new ShipmentError(
+          "INVALID_QTY",
+          "Укажите количество к отгрузке",
+        );
+      }
+      if (addSlabs > remSlabs + 0 || addArea > remArea + AREA_EPS) {
+        throw new ShipmentError(
+          "INVALID_QTY",
+          "Нельзя отгрузить больше остатка по заказу",
+        );
+      }
+    }
+
+    const newShippedSlabs = shippedSlabs + addSlabs;
+    const newShippedArea = shippedArea + addArea;
+
+    const updated = await tx.shipmentLine.updateMany({
+      where: {
+        id: line.id,
+        // Optimistic lock на ОБА счётчика: у заказа по м² плиты не меняются,
+        // и без м² параллельные частичные отгрузки затирали друг друга.
+        qtyShippedSlabs: shippedSlabs,
+        qtyShippedAreaM2: line.qtyShippedAreaM2,
+        // ТЗ №20 F — частичный возврат уменьшает заказ: не отгрузить «старый» остаток.
+        qtyOrderedSlabs: line.qtyOrderedSlabs,
+        qtyOrderedAreaM2: line.qtyOrderedAreaM2,
+      },
+      data: {
+        qtyShippedSlabs: newShippedSlabs,
+        qtyShippedAreaM2: newShippedArea.toFixed(3),
+      },
+    });
+    if (updated.count === 0) {
+      throw new ShipmentError(
+        "CONFLICT",
+        "Отгрузку изменили параллельно — обновите страницу",
+      );
+    }
+
+    const afterLine = {
+      targetType: line.targetType,
+      qtyOrderedSlabs: line.qtyOrderedSlabs,
+      qtyOrderedAreaM2:
+        line.qtyOrderedAreaM2 == null
+          ? null
+          : Number(line.qtyOrderedAreaM2.toString()),
+      qtyShippedSlabs: newShippedSlabs,
+      qtyShippedAreaM2: newShippedArea,
+    };
+    const allLines = ship.lines.map((l) => (l.id === line.id ? afterLine : asLine(l)));
+    const fully = allLines.every(lineIsFullyShipped);
+    if (fully) {
+      await tx.shipment.update({
+        where: { id: ship.id },
+        data: { completedAt: now },
+      });
+    }
+
+    // Intentionally NO tx.sample.* and NO slab/piece status writes (design §4).
+    await tx.auditLog.create({
+      data: {
+        userId: actor.id,
+        action: "SHIPMENT_CONFIRM",
+        entityType: "Shipment",
+        entityId: ship.id,
+        payload: {
+          kind: ship.kind,
+          lineId: line.id,
+          addSlabs,
+          addArea,
+          fully,
+          // Explicit: confirm is physical hand-over only.
+          unitStatusTouched: false,
+          sampleTouched: false,
+        },
+      },
+    });
+
+    return {
+      status: deriveShipmentStatus({
+        cancelledAt: null,
+        completedAt: fully ? now : null,
+        lines: allLines,
+      }),
+    };
+  });
 }
 
 export const MAX_SHIPMENTS_PAGE = 100;
