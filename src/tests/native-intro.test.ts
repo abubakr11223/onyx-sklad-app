@@ -7,18 +7,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   INTRO_CLASS,
   INTRO_LIVE_CLASS,
-  INTRO_LIVE_MS,
+  INTRO_MIN_MS,
   INTRO_OUT_CLASS,
   INTRO_OUT_MS,
   INTRO_SCRIPT,
+  INTRO_START_SCRIPT,
   playNativeIntro,
 } from "@/lib/native-intro";
 
-type W = { Capacitor?: unknown; __onyxIntroImage?: unknown };
+type W = { Capacitor?: unknown; __onyxIntroImage?: unknown; __onyxIntroLiveAt?: unknown };
 
 afterEach(() => {
   delete (window as W).Capacitor;
   delete (window as W).__onyxIntroImage;
+  delete (window as W).__onyxIntroLiveAt;
   sessionStorage.clear();
   document.documentElement.className = "";
   vi.useRealTimers();
@@ -48,6 +50,30 @@ describe("заставка: скрипт в <head>", () => {
   });
 });
 
+describe("заставка: старт до скриптов страницы", () => {
+  it("картинка готова — сфера крутится и нативная заставка гаснет сразу", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => setTimeout(() => cb(0), 16));
+    const nativePromise = vi.fn(() => Promise.resolve());
+    (window as W).Capacitor = { isNativePlatform: () => true, nativePromise };
+    new Function(INTRO_SCRIPT)();
+    (window as W).__onyxIntroImage = { complete: true };
+    new Function(INTRO_START_SCRIPT)();
+    await vi.advanceTimersByTimeAsync(40);
+    expect(root().contains(INTRO_LIVE_CLASS)).toBe(true);
+    expect(nativePromise).toHaveBeenCalledWith("SplashScreen", "hide", { fadeOutDuration: 180 });
+    vi.unstubAllGlobals();
+  });
+
+  it("без класса (браузер) — ничего не делает", () => {
+    const nativePromise = vi.fn(() => Promise.resolve());
+    (window as W).Capacitor = { isNativePlatform: () => false, nativePromise };
+    new Function(INTRO_START_SCRIPT)();
+    expect(nativePromise).not.toHaveBeenCalled();
+    expect(root().contains(INTRO_LIVE_CLASS)).toBe(false);
+  });
+});
+
 describe("заставка: проигрывание", () => {
   it("без класса — только скрыть нативную заставку", async () => {
     const hide = vi.fn(() => Promise.resolve());
@@ -56,7 +82,7 @@ describe("заставка: проигрывание", () => {
     expect(root().contains(INTRO_LIVE_CLASS)).toBe(false);
   });
 
-  it("с классом — скрыть нативную, оживить, раствориться, убрать классы", async () => {
+  it("страница готова — минимум крутится, растворяется, убирает классы", async () => {
     vi.useFakeTimers();
     root().add(INTRO_CLASS);
     const hide = vi.fn(() => Promise.resolve());
@@ -64,7 +90,8 @@ describe("заставка: проигрывание", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(hide).toHaveBeenCalledTimes(1);
     expect(root().contains(INTRO_LIVE_CLASS)).toBe(true);
-    await vi.advanceTimersByTimeAsync(INTRO_LIVE_MS);
+    expect(root().contains(INTRO_OUT_CLASS)).toBe(false);
+    await vi.advanceTimersByTimeAsync(INTRO_MIN_MS);
     expect(root().contains(INTRO_OUT_CLASS)).toBe(true);
     await vi.advanceTimersByTimeAsync(INTRO_OUT_MS);
     await done;
@@ -73,11 +100,23 @@ describe("заставка: проигрывание", () => {
     expect(root().contains(INTRO_OUT_CLASS)).toBe(false);
   });
 
-  it("нативная заставка не скрылась (ошибка) — анимация всё равно уходит", async () => {
+  it("уже крутилась дольше минимума — растворяется сразу", async () => {
+    vi.useFakeTimers();
+    root().add(INTRO_CLASS, INTRO_LIVE_CLASS);
+    (window as W).__onyxIntroLiveAt = Date.now() - 2000;
+    const done = playNativeIntro(() => Promise.resolve());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(root().contains(INTRO_OUT_CLASS)).toBe(true);
+    await vi.advanceTimersByTimeAsync(INTRO_OUT_MS);
+    await done;
+    expect(root().contains(INTRO_CLASS)).toBe(false);
+  });
+
+  it("нативная заставка не отвечает — слой всё равно уходит", async () => {
     vi.useFakeTimers();
     root().add(INTRO_CLASS);
-    const done = playNativeIntro(() => Promise.reject(new Error("no plugin")));
-    await vi.advanceTimersByTimeAsync(INTRO_LIVE_MS + INTRO_OUT_MS);
+    const done = playNativeIntro(() => new Promise<void>(() => {}));
+    await vi.advanceTimersByTimeAsync(600 + INTRO_MIN_MS + INTRO_OUT_MS);
     await done;
     expect(root().contains(INTRO_CLASS)).toBe(false);
   });
