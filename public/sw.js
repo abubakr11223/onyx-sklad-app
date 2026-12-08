@@ -10,7 +10,10 @@
 //  • /_next/static/* — CacheFirst (имена с хешем, не меняются);
 //  • картинки — StaleWhileRevalidate, не больше IMAGE_MAX записей;
 //  • страницы, открытые без перезагрузки (клиентская навигация Next), клиент
-//    сообщает сообщением {type:"page"} — SW один раз скачивает их HTML.
+//    сообщает сообщением {type:"page"} — SW один раз скачивает их HTML;
+//  • разделы приложения (ссылки меню и хабов) клиент присылает заранее
+//    {type:"prefetch", urls} — SW сохраняет их вместе с файлами сборки, чтобы
+//    без интернета открывались и ещё не открытые разделы.
 //
 // Чего НЕ делает никогда: не трогает POST и server actions, /api/* (кроме
 // неизменяемых картинок /api/photo и /api/texture-preview), вход/выход
@@ -33,18 +36,27 @@ const KEEP = [STATIC_CACHE, PAGES_CACHE, IMAGES_CACHE, META_CACHE];
 const OFFLINE_URL = "/offline.html";
 const PRECACHE = [OFFLINE_URL, "/icon-192.png"];
 
-/** Сервер не ответил за это время — показать сохранённую копию; страница сама
- *  подтянет свежие данные (OfflineBanner → router.refresh). */
-const NAV_TIMEOUT_MS = 1500;
-/** Запуск приложения (открытых окон нет): заставку не держим — копия быстрее.
- *  Тёплый сервер (~0,3 с) всё равно успевает первым. */
-const LAUNCH_NAV_TIMEOUT_MS = 400;
+/** Сеть не ответила за это время — показать сохранённую копию (если есть).
+ *  Срок большой намеренно: копия при живой сети бывает от прошлой сборки
+ *  сайта, и её скрипты в iOS-приложении обрывали загрузку («Onyx не
+ *  открылся»). Копия — для плохой связи и офлайна, а не для скорости. */
+const NAV_TIMEOUT_MS = 4000;
+/** Запуск приложения (открытых окон нет) — чуть короче, заставка уже видна. */
+const LAUNCH_NAV_TIMEOUT_MS = 3000;
+/** Дольше не ждём вовсе: копия или страница «нет связи» — навигация не виснет. */
+const NAV_GIVE_UP_MS = 15000;
 const PAGES_MAX = 60;
 const STATIC_MAX = 400;
 const IMAGE_MAX = 200;
 const IMAGE_MAX_BYTES = 8 * 1024 * 1024;
 /** Повторно качать HTML страницы после клиентской навигации не чаще раза в 2 мин. */
 const WARM_MIN_AGE_MS = 2 * 60 * 1000;
+/** Разделы, сохраняемые заранее (ещё не открытые), — не чаще раза в 30 мин. */
+const PREFETCH_MIN_AGE_MS = 30 * 60 * 1000;
+/** Не больше стольких разделов за одно сообщение клиента. */
+const PREFETCH_MAX = 24;
+/** Не больше стольких файлов сборки на одну страницу. */
+const ASSETS_MAX = 120;
 
 const UID_KEY = "/__onyx/uid";
 const UID_HEADER = "x-onyx-uid";
@@ -56,6 +68,11 @@ const BLOB_HOST_SUFFIX = ".public.blob.vercel-storage.com";
 /** Сколько ждать сеть, прежде чем показать сохранённую копию. */
 function navTimeoutMs(isLaunch) {
   return isLaunch ? LAUNCH_NAV_TIMEOUT_MS : NAV_TIMEOUT_MS;
+}
+
+/** Перезагрузка страницы (location.reload) — нужна свежая, не копия по таймауту. */
+function wantsFreshPage(cacheMode) {
+  return cacheMode === "reload" || cacheMode === "no-cache";
 }
 
 /** Пути, которые нельзя сохранять ни при каких условиях. */
@@ -97,9 +114,27 @@ function extractUid(html) {
   return m ? m[1] : "";
 }
 
-/** Метка «показано из сохранённого» — её читает OfflineBanner. */
+/**
+ * Файлы сборки (/_next/static: js, css, шрифты), на которые ссылается HTML
+ * страницы — в тегах и во встроенных данных Next. Без них сохранённая
+ * страница офлайн открылась бы без скриптов.
+ */
+function extractStaticAssets(html) {
+  const out = new Set();
+  const re = /\/_next\/static\/[A-Za-z0-9_\-.\/~%]+\.(?:js|css|woff2?)(?:\?dpl=[A-Za-z0-9_\-]+)?/g;
+  let m;
+  while ((m = re.exec(html)) && out.size < ASSETS_MAX) out.add(m[0]);
+  return Array.from(out);
+}
+
+/**
+ * Метка «показано из сохранённого» — её читает OfflineBanner. Имя новое
+ * (было data-onyx-cached): старые копии страниц несут старый код, который по
+ * прежней метке сразу обновлял страницу и в iOS-приложении обрывал загрузку.
+ * Старый код новую метку не узнаёт и ничего не делает.
+ */
 function markCached(html) {
-  return html.replace(/<html(\s|>)/i, '<html data-onyx-cached="1"$1');
+  return html.replace(/<html(\s|>)/i, '<html data-onyx-copy="1"$1');
 }
 
 /** Ответ на навигацию, который можно сохранить: 200, свой origin, HTML, без редиректа. */
@@ -110,7 +145,9 @@ function isStorablePageResponse(res) {
 }
 
 self.__onyxSw = {
+  extractStaticAssets,
   navTimeoutMs,
+  wantsFreshPage,
   isNeverCachePath,
   isCacheablePageUrl,
   isCacheableImageUrl,
@@ -234,26 +271,45 @@ async function handleNavigation(event) {
     if (hit) return hit;
   }
 
+  // Перезагрузка (в т.ч. ради новой сборки сайта) — ждать сеть; копия только
+  // если сети нет совсем. Иначе снова открылась бы копия старой сборки.
+  if (wantsFreshPage(req.cache)) {
+    try {
+      return await network;
+    } catch {
+      return (await cachedPage(key)) || (await offlinePage());
+    }
+  }
+
   let timer;
+  let giveUpTimer;
   const wait = navTimeoutMs(await isLaunchNavigation());
   const timeout = new Promise((resolve) => {
     timer = setTimeout(() => resolve("timeout"), wait);
+  });
+  const giveUp = new Promise((_, reject) => {
+    giveUpTimer = setTimeout(() => reject(new Error("timeout")), NAV_GIVE_UP_MS);
   });
   try {
     const first = await Promise.race([network, timeout]);
     if (first !== "timeout") return first;
     // Сеть медленная: есть копия — показать её, нет — ждать сеть дальше.
     const hit = await cachedPage(key);
-    return hit || (await network);
+    return hit || (await Promise.race([network, giveUp]));
   } catch {
     return (await cachedPage(key)) || (await offlinePage());
   } finally {
     clearTimeout(timer);
+    clearTimeout(giveUpTimer);
   }
 }
 
-/** Клиентская навигация Next не идёт через навигацию SW — докачать HTML один раз. */
-async function warmPage(rawUrl) {
+/**
+ * Скачать и сохранить HTML страницы вместе с её файлами сборки, чтобы она
+ * открывалась без интернета. Клиентская навигация Next не идёт через
+ * навигацию SW (minAge 2 мин), разделы — заранее (minAge 30 мин).
+ */
+async function warmPage(rawUrl, minAge = WARM_MIN_AGE_MS) {
   let url;
   try {
     url = new URL(rawUrl, self.location.origin);
@@ -264,15 +320,35 @@ async function warmPage(rawUrl) {
   const key = pageKey(url.toString());
   const prev = await (await caches.open(PAGES_CACHE)).match(key, { ignoreVary: true });
   const at = prev ? Number(prev.headers.get(CACHED_AT_HEADER) || 0) : 0;
-  if (Date.now() - at < WARM_MIN_AGE_MS) return;
+  if (Date.now() - at < minAge) return;
   try {
     const res = await fetch(key, {
       credentials: "same-origin",
       headers: { accept: "text/html" },
     });
-    await storePage(key, res);
+    const copy = res.clone();
+    if (await storePage(key, res)) await cacheAssets(await copy.text());
   } catch {
     // нет сети — ничего
+  }
+}
+
+/** Файлы сборки страницы — в кэш (по одному, уже сохранённые пропускаются). */
+async function cacheAssets(html) {
+  for (const path of extractStaticAssets(html)) {
+    try {
+      await cacheFirstStatic(new Request(new URL(path, self.location.origin).toString()));
+    } catch {
+      // нет сети или файла — пропускаем
+    }
+  }
+}
+
+/** Разделы приложения — заранее, по одному, чтобы не нагружать сервер. */
+async function prefetchPages(urls) {
+  for (const u of urls.slice(0, PREFETCH_MAX)) {
+    if (self.navigator && self.navigator.onLine === false) return;
+    await warmPage(u, PREFETCH_MIN_AGE_MS);
   }
 }
 
@@ -364,6 +440,8 @@ self.addEventListener("message", (event) => {
     event.waitUntil(setCurrentUid(data.uid));
   } else if (data.type === "page" && typeof data.url === "string") {
     event.waitUntil(warmPage(data.url));
+  } else if (data.type === "prefetch" && Array.isArray(data.urls)) {
+    event.waitUntil(prefetchPages(data.urls.filter((u) => typeof u === "string")));
   }
 });
 

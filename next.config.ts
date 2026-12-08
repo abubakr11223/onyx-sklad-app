@@ -6,7 +6,15 @@ const SHARP_LINUX_FILES = [
   "./node_modules/@img/sharp-linux-x64/**/*",
 ];
 
+/**
+ * Id сборки (src/lib/app-version.ts): один и тот же в клиенте и в /api/version
+ * этой сборки. На Vercel — id деплоя, иначе коммит; локально — "dev" (проверка выключена).
+ */
+const BUILD_ID =
+  process.env.VERCEL_DEPLOYMENT_ID || process.env.VERCEL_GIT_COMMIT_SHA || "dev";
+
 const nextConfig: NextConfig = {
+  env: { NEXT_PUBLIC_BUILD_ID: BUILD_ID },
   // Prod uchun kichik runtime image: `.next/standalone/server.js` yaratadi.
   output: "standalone",
   // Sirlar va zaxira tarballari build artefaktiga (.next/standalone) tushmasin.

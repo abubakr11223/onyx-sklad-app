@@ -4,9 +4,9 @@
 // без сети (OfflineSubmitGuard) и аппаратная «Назад» в приложении Android.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import OfflineSubmitGuard, { shouldBlockOfflineSubmit } from "@/components/OfflineSubmitGuard";
-import OfflineBanner, { bannerMode, isOfflineView } from "@/components/OfflineBanner";
+import OfflineBanner, { bannerMode, cachedCopyAction, isOfflineView } from "@/components/OfflineBanner";
 import { backAction } from "@/components/NativeAppBridge";
 import { LocaleProvider } from "@/lib/i18n/client";
 import offline from "@/i18n/offline";
@@ -32,7 +32,7 @@ function formStub(attrs: Record<string, string>) {
 afterEach(() => {
   cleanup();
   setOnline(true);
-  delete document.documentElement.dataset.onyxCached;
+  delete document.documentElement.dataset.onyxCopy;
   window.history.replaceState({}, "", "/");
 });
 
@@ -140,24 +140,33 @@ describe("OfflineBanner", () => {
 
   it("нет сети и страница из сохранённых — полоса «нет интернета» (RU), без обновления", () => {
     setOnline(false);
-    document.documentElement.dataset.onyxCached = "1";
+    document.documentElement.dataset.onyxCopy = "1";
     refresh.mockClear();
     render(<OfflineBanner />);
     expect(screen.getByRole("status").textContent).toBe(offline.ru.banner);
     expect(refresh).not.toHaveBeenCalled();
-    delete document.documentElement.dataset.onyxCached;
+    delete document.documentElement.dataset.onyxCopy;
   });
 
   it("сеть есть, страница из сохранённых (сервер был медленным) — подтягивает свежее и убирает полосу", async () => {
     setOnline(true);
-    document.documentElement.dataset.onyxCached = "1";
+    document.documentElement.dataset.onyxCopy = "1";
     refresh.mockClear();
     await act(async () => {
       render(<OfflineBanner />);
     });
-    expect(refresh).toHaveBeenCalledTimes(1);
-    expect(document.documentElement.dataset.onyxCached).toBeUndefined();
+    // Обновление — только после полной загрузки страницы (+AFTER_LOAD_MS).
+    expect(screen.getByRole("status").textContent).toBe(offline.ru.refreshing);
+    await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(document.documentElement.dataset.onyxCopy).toBeUndefined());
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("cachedCopyAction: та же сборка — обновить, новая — перезагрузить, нет ответа — ждать", () => {
+    expect(cachedCopyAction("a", "a")).toBe("refresh");
+    expect(cachedCopyAction("a", "b")).toBe("reload");
+    expect(cachedCopyAction("a", null)).toBe("wait");
+    expect(cachedCopyAction("dev", null)).toBe("refresh");
   });
 
   it("сеть пропала — полоса появляется (UZ), вернулась — исчезает", () => {

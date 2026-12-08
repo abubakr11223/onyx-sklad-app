@@ -12,10 +12,12 @@ const ORIGIN = "https://onyx.test";
 
 type Rules = {
   navTimeoutMs(isLaunch: boolean): number;
+  wantsFreshPage(cacheMode: string): boolean;
   isNeverCachePath(p: string): boolean;
   isCacheablePageUrl(u: URL): boolean;
   isCacheableImageUrl(u: URL, origin: string, destination: string): boolean;
   extractUid(html: string): string;
+  extractStaticAssets(html: string): string[];
   markCached(html: string): string;
   isStorablePageResponse(res: Response): boolean;
 };
@@ -177,9 +179,27 @@ describe("sw.js — правила", () => {
   const { rules } = loadSw();
   const u = (p: string) => new URL(p, ORIGIN);
 
-  it("ожидание сети: при запуске приложения короче, иначе 1,5 с", () => {
-    expect(rules.navTimeoutMs(true)).toBe(400);
-    expect(rules.navTimeoutMs(false)).toBe(1500);
+  it("ожидание сети до копии: запуск 3 с, иначе 4 с (копия — для плохой связи, не для скорости)", () => {
+    expect(rules.navTimeoutMs(true)).toBe(3000);
+    expect(rules.navTimeoutMs(false)).toBe(4000);
+  });
+
+  it("файлы сборки из HTML страницы: теги и встроенные данные Next, без дублей", () => {
+    const h = `<script src="/_next/static/chunks/a-1.js?dpl=dpl_9"></script><link href="/_next/static/css/b.css">` +
+      `<script>self.__next_f.push([1,"\\"/_next/static/chunks/c.js\\""])</script><script src="/_next/static/chunks/a-1.js?dpl=dpl_9"></script>` +
+      `<link rel="preload" href="/_next/static/media/f.woff2"><img src="/logo.png">`;
+    expect(rules.extractStaticAssets(h)).toEqual([
+      "/_next/static/chunks/a-1.js?dpl=dpl_9",
+      "/_next/static/css/b.css",
+      "/_next/static/chunks/c.js",
+      "/_next/static/media/f.woff2",
+    ]);
+  });
+
+  it("перезагрузка страницы — ждёт сеть, а не копию старой сборки", () => {
+    expect(rules.wantsFreshPage("reload")).toBe(true);
+    expect(rules.wantsFreshPage("no-cache")).toBe(true);
+    expect(rules.wantsFreshPage("default")).toBe(false);
   });
 
   it("не сохраняет вход, выход, API, Telegram-вход, токены и RSC", () => {
@@ -213,9 +233,11 @@ describe("sw.js — правила", () => {
     expect(rules.extractUid("<html><body>x</body></html>")).toBe("");
   });
 
-  it("метка data-onyx-cached ставится на <html>, а не на DOCTYPE", () => {
+  it("метка data-onyx-copy ставится на <html>, а не на DOCTYPE; старой метки нет", () => {
     const out = rules.markCached(html("u1", "x"));
-    expect(out.startsWith('<!DOCTYPE html><html data-onyx-cached="1" lang="ru">')).toBe(true);
+    expect(out.startsWith('<!DOCTYPE html><html data-onyx-copy="1" lang="ru">')).toBe(true);
+    // Старый код копий реагировал на data-onyx-cached и обрывал загрузку в iOS.
+    expect(out).not.toContain("data-onyx-cached");
   });
 
   it("сохраняется только 200 / basic / без редиректа / text/html", () => {
@@ -242,7 +264,7 @@ describe("sw.js — офлайн-просмотр и разделение пол
     const cached = await sw.navigate("/otgruzki");
     const body = await cached!.text();
     expect(body).toContain("отгрузки A");
-    expect(body).toContain('data-onyx-cached="1"');
+    expect(body).toContain('data-onyx-copy="1"');
   });
 
   it("не открытая раньше страница офлайн → /offline.html", async () => {
@@ -306,6 +328,23 @@ describe("sw.js — офлайн-просмотр и разделение пол
     expect(sw.net.calls.filter((c) => c === ORIGIN + "/kamen/1")).toHaveLength(1);
     sw.net.online = false;
     expect(await (await sw.navigate("/kamen/1"))!.text()).toContain("камень");
+  });
+
+  it("{type:'prefetch'} заранее сохраняет разделы с их файлами сборки — офлайн открываются", async () => {
+    const withAssets = (text: string) =>
+      page(html("u1", text).replace("</body>", '<script src="/_next/static/chunks/app.js"></script></body>'));
+    sw.net.pages.set(ORIGIN + "/klienty", () => withAssets("клиенты"));
+    sw.net.pages.set(ORIGIN + "/hub/kamni", () => withAssets("камни"));
+    sw.net.pages.set(ORIGIN + "/_next/static/chunks/app.js", () => page("js"));
+    await sw.message({ type: "prefetch", urls: ["/klienty", "/hub/kamni", "/login", "https://evil.example/x"] });
+    expect(sw.net.calls).not.toContain(ORIGIN + "/login");
+    expect(sw.net.calls.filter((c) => c.endsWith("/_next/static/chunks/app.js"))).toHaveLength(1);
+    // повторно (раньше 30 мин) — не качает
+    await sw.message({ type: "prefetch", urls: ["/klienty"] });
+    expect(sw.net.calls.filter((c) => c === ORIGIN + "/klienty")).toHaveLength(1);
+    sw.net.online = false;
+    expect(await (await sw.navigate("/klienty"))!.text()).toContain("клиенты");
+    expect(await (await sw.navigate("/hub/kamni"))!.text()).toContain("камни");
   });
 
   it("{type:'page'} не трогает чужой origin и запрещённые пути", async () => {
