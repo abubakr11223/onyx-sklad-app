@@ -5,7 +5,8 @@
 // подгружаются динамически, только если страница открыта в приложении
 // (Capacitor сам добавляет window.Capacitor).
 //
-//  • убирает заставку, как только страница готова;
+//  • убирает заставку, как только страница готова, и при запуске проигрывает
+//    анимацию сферы (src/lib/native-intro.ts);
 //  • аппаратная «Назад» на Android: назад по истории; на главной и на /login —
 //    выход из приложения; на другой странице без истории — на главную;
 //  • F1: значки строки состояния под фон: в iOS-оболочке (body[data-shell])
@@ -13,6 +14,7 @@
 //    публичные страницы, полоса onyx-950) — светлые, как раньше.
 import { useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { playNativeIntro } from "@/lib/native-intro";
 
 type CapacitorGlobal = { isNativePlatform?: () => boolean; getPlatform?: () => string };
 
@@ -50,9 +52,10 @@ export default function NativeAppBridge() {
     let removed = false;
     let remove: (() => void) | undefined;
 
-    import("@capacitor/splash-screen")
-      .then(({ SplashScreen }) => SplashScreen.hide())
-      .catch(() => {});
+    // Нативная заставка гаснет, под ней — анимированная (src/lib/native-intro.ts).
+    void playNativeIntro(() =>
+      import("@capacitor/splash-screen").then(({ SplashScreen }) => SplashScreen.hide()),
+    ).catch(() => {});
 
     if (platform === "android") {
       import("@capacitor/app")
