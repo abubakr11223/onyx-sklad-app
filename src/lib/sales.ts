@@ -48,6 +48,7 @@ import {
   formatLocationsShort,
   loadPatternStock,
   patternsOfBatch,
+  physicalBatchFree,
   takeFromLocationsInTx,
   type LocationAllocation,
   type PatternStock,
@@ -1599,7 +1600,7 @@ export async function sellBatchVolume(
       const customerContact = input.customerContact?.trim() || null;
       const payment = validateSalePayment(input, price, customerContact);
       const batch = await loadBatchForVolume(tx, input.batchId, input.locale);
-      const free = batchFreeRemainder(batch);
+      const rawFree = batchFreeRemainder(batch);
       // ТЗ №19 B1 — у смешанной партии путь «объём из партии» закрыт: продажа
       // не может обойти узор (иначе остатки узоров снова разойдутся с партией).
       const locations = await loadBatchStockLocations(tx, batch.id);
@@ -1612,6 +1613,11 @@ export async function sellBatchVolume(
       }
       const qtySlabs = input.qtySlabs ?? null;
       const unitAreaM2 = homogeneousUnitAreaM2(batch);
+      // §2 п.4 (QA D): продажа «только м²» уносит плиты с мест (floor(м²/S)),
+      // но slabsSoldDirect не трогает — охрана считает плиты не больше
+      // floor(свободно м² / S). Раньше после «10 м²» из 4 плит по 5 м² проходила
+      // продажа всех 4 плит (площадь молча срезалась до остатка).
+      const free = physicalBatchFree(rawFree, [], unitAreaM2);
       // ТЗ №21 А1 — продажа плитами списывает и площадь (как у узора, §2 п.4):
       // N × площадь плиты, усечение до 3 знаков, не больше свободной площади.
       // Раньше площадь партии при продаже плитами не уменьшалась.
@@ -1801,7 +1807,15 @@ export async function sellWholeBatch(
       const customerContact = input.customerContact?.trim() || null;
       const payment = validateSalePayment(input, price, customerContact);
       const batch = await loadBatchForVolume(tx, input.batchId, input.locale);
-      const free = batchFreeRemainder(batch);
+      // §2 п.4 (QA D): плиты, ушедшие продажей «только м²», не продаются второй
+      // раз «целиком» — однородная партия: floor(м²/S), смешанная: минус то, что
+      // узоры уже потеряли по площади (иначе — фантом «не разнесено»).
+      const stock = patternsOfBatch(await loadPatternStock(tx, [batch.id], now), batch.id);
+      const free = physicalBatchFree(
+        batchFreeRemainder(batch),
+        stock,
+        homogeneousUnitAreaM2(batch),
+      );
       // W1-T1: «целиком» = весь остаток БЕЗ занятого бронями/образцами.
       // Раньше qty = весь free, а свои брони молча гасились; теперь hold'ы
       // (кроме явно погашаемой своей) остаются в силе и в выкуп не входят.
@@ -1828,9 +1842,9 @@ export async function sellWholeBatch(
       const split = await planWholeBatchSplit(
         tx,
         batch,
+        stock,
         whole,
         input.consumeReservationId,
-        now,
         input.locale,
       );
       return executeVolumeSale(tx, {
@@ -1867,9 +1881,9 @@ export async function sellWholeBatch(
 async function planWholeBatchSplit(
   tx: Prisma.TransactionClient,
   batch: BatchForVolume,
+  stock: readonly PatternStock[],
   whole: { qtySlabs: number | null; qtyAreaM2: number | null },
   consumeReservationId: string | null | undefined,
-  now: Date,
   locale: Locale = "ru",
 ): Promise<{
   patternParts?: { pattern: PatternForSale; qtySlabs: number | null; qtyAreaM2: number | null }[];
@@ -1877,7 +1891,6 @@ async function planWholeBatchSplit(
   locationTakes: { allocations: LocationAllocation[]; unitAreaM2: number }[];
 }> {
   const t = T(locale);
-  const stock = patternsOfBatch(await loadPatternStock(tx, [batch.id], now), batch.id);
   if (stock.length === 0) {
     const unitAreaM2 = homogeneousUnitAreaM2(batch);
     const plan = planVolumeLines({

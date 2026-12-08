@@ -446,7 +446,7 @@ export type FormatPatternStock = Pick<
   PatternStock,
   "batchId" | "lengthMm" | "widthMm" | "thicknessMm" | "availableSlabs"
 > &
-  Partial<Pick<PatternStock, "slabsFree" | "areaFreeM2" | "hold">>;
+  Partial<Pick<PatternStock, "slabsFree" | "areaFreeM2" | "hold" | "areaShortSlabs">>;
 
 /**
  * ТЗ №21 А1 + F1 — итог вида в карточке Поиска («плит ~N», «≈ M м²»).
@@ -461,7 +461,7 @@ export type FormatPatternStock = Pick<
  */
 export type ReconcilePatternStock = Pick<
   PatternStock,
-  "batchId" | "slabsFree" | "areaFreeM2" | "hold"
+  "batchId" | "slabsFree" | "areaFreeM2" | "hold" | "areaShortSlabs"
 >;
 
 export function reconcileTypeWithPatterns<
@@ -639,7 +639,13 @@ function unassignedSlabsOf(
   const patterns: ReconcilePatternStock[] = [];
   for (const p of pats) {
     if (p.slabsFree === undefined || p.areaFreeM2 === undefined || !p.hold) return 0;
-    patterns.push({ batchId: p.batchId, slabsFree: p.slabsFree, areaFreeM2: p.areaFreeM2, hold: p.hold });
+    patterns.push({
+      batchId: p.batchId,
+      slabsFree: p.slabsFree,
+      areaFreeM2: p.areaFreeM2,
+      hold: p.hold,
+      areaShortSlabs: p.areaShortSlabs, // §2 п.4 — без фантома «не разнесено»
+    });
   }
   const split = splitBatchByPatterns({
     batchFree: s.free ?? { slabs: s.slabs, areaM2: s.areaM2 },
