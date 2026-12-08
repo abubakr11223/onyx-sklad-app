@@ -75,10 +75,27 @@
   document.getElementById("b").textContent = app ? t.appErrorBody : t.pageBody;
   var r = document.getElementById("r");
   r.textContent = t.retry;
-  r.addEventListener("click", function () {
-    if (app && app.retryUrl) location.replace(app.retryUrl);
-    else location.reload();
-  });
+  function retry() {
+    if (!app || !app.retryUrl) return location.reload();
+    // Назад — на страницу, где человек был (сорвался переход с неё); при
+    // запуске истории нет — на сайт.
+    if (history.length > 1) history.back();
+    else location.replace(app.retryUrl);
+  }
+  r.addEventListener("click", retry);
+  // Приложение: сеть есть — сбой обычно мгновенный (сервер моргнул, переход
+  // прервался), повторяем сами. Не больше 2 раз за минуту — без вечного круга.
+  if (app && navigator.onLine !== false) {
+    try {
+      var K = "onyx-error-retries", now = Date.now();
+      var tries = JSON.parse(sessionStorage.getItem(K) || "[]").filter(function (t) { return now - t < 60000; });
+      if (tries.length < 2) {
+        tries.push(now);
+        sessionStorage.setItem(K, JSON.stringify(tries));
+        setTimeout(retry, 1200);
+      }
+    } catch (e) {}
+  }
   // Связь вернулась — открыть страницу заново без нажатия.
   window.addEventListener("online", function () { r.click(); });
 })();

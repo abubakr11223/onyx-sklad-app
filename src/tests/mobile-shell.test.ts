@@ -19,6 +19,11 @@ describe("public/offline.html", () => {
       }
     });
   }
+  it("приложение: сам повторяет (не больше 2 раз в минуту), назад — на прежнюю страницу", () => {
+    expect(html).toContain("onyx-error-retries");
+    expect(html).toContain("tries.length < 2");
+    expect(html).toContain("history.back()");
+  });
   it("без внешних файлов (работает без сети)", () => {
     expect(html).not.toMatch(/<(link|script)[^>]+(href|src)=/i);
   });

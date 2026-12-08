@@ -476,6 +476,18 @@ body:not([data-shell="ios"]) {
   }
 }
 
+/* ─── В приложении (html.onyx-app, src/lib/native-intro.ts) ведём себя как
+   приложение, а не как браузер: долгое нажатие на ссылку, картинку или кнопку
+   не открывает меню Safari (превью, «Открыть», «Добавить в список»…), нет
+   серой подсветки нажатия. Текст по-прежнему можно выделить и скопировать. */
+html.onyx-app a,
+html.onyx-app img,
+html.onyx-app button,
+html.onyx-app [role="button"] {
+  -webkit-touch-callout: none;
+}
+html.onyx-app { -webkit-tap-highlight-color: transparent; }
+
 /* ─── Заставка с анимацией в приложении (src/lib/native-intro.ts) ───────────
    Сфера — того же размера и на том же месте, что в нативной заставке iOS:
    LaunchScreen растягивает квадрат 2732 «по большей стороне» (aspect fill),
