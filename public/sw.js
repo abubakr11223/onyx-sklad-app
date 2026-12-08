@@ -53,6 +53,8 @@ const IMAGE_MAX_BYTES = 8 * 1024 * 1024;
 const WARM_MIN_AGE_MS = 2 * 60 * 1000;
 /** Разделы, сохраняемые заранее (ещё не открытые), — не чаще раза в 30 мин. */
 const PREFETCH_MIN_AGE_MS = 30 * 60 * 1000;
+/** Пауза между разделами при сохранении заранее. */
+const PREFETCH_GAP_MS = 400;
 /** Не больше стольких разделов за одно сообщение клиента. */
 const PREFETCH_MAX = 24;
 /** Не больше стольких файлов сборки на одну страницу. */
@@ -349,6 +351,8 @@ async function prefetchPages(urls) {
   for (const u of urls.slice(0, PREFETCH_MAX)) {
     if (self.navigator && self.navigator.onLine === false) return;
     await warmPage(u, PREFETCH_MIN_AGE_MS);
+    // Пауза: запросы пользователя идут первыми, связь не забивается.
+    await new Promise((r) => setTimeout(r, PREFETCH_GAP_MS));
   }
 }
 
