@@ -16,6 +16,8 @@
 export const INTRO_IMAGE = "/logo/onyx-intro.webp";
 const SESSION_KEY = "onyx-intro";
 
+/** Класс на <html>: страница открыта в приложении (всегда, не только при запуске). */
+export const APP_CLASS = "onyx-app";
 /** Класс на <html>: слой виден (ставит INTRO_SCRIPT до первой отрисовки). */
 export const INTRO_CLASS = "onyx-intro";
 /** Сфера крутится (нативная заставка уже скрыта). */
@@ -28,7 +30,7 @@ export const INTRO_MIN_MS = 450;
 export const INTRO_OUT_MS = 320;
 
 /** В <head>, до первой отрисовки: в приложении при запуске — класс на <html>. */
-export const INTRO_SCRIPT = `(function(){try{var C=window.Capacitor;if(!C||!C.isNativePlatform||!C.isNativePlatform())return;var K=${JSON.stringify(SESSION_KEY)};if(sessionStorage.getItem(K))return;sessionStorage.setItem(K,"1");document.documentElement.classList.add(${JSON.stringify(INTRO_CLASS)});var i=new Image();i.src=${JSON.stringify(INTRO_IMAGE)};window.__onyxIntroImage=i}catch(e){}})();`;
+export const INTRO_SCRIPT = `(function(){try{var C=window.Capacitor;if(!C||!C.isNativePlatform||!C.isNativePlatform())return;document.documentElement.classList.add(${JSON.stringify(APP_CLASS)});var K=${JSON.stringify(SESSION_KEY)};if(sessionStorage.getItem(K))return;sessionStorage.setItem(K,"1");document.documentElement.classList.add(${JSON.stringify(INTRO_CLASS)});var i=new Image();i.src=${JSON.stringify(INTRO_IMAGE)};window.__onyxIntroImage=i}catch(e){}})();`;
 
 /**
  * Сразу после слоя в <body>: картинка загружена и кадр нарисован — сфера

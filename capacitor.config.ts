@@ -72,6 +72,8 @@ const config: CapacitorConfig = {
     // Service worker в WKWebView работает только для App-Bound Domains
     // (WKAppBoundDomains в Info.plist ставит scripts/cap-sync.ts).
     limitsNavigationsToAppBoundDomains: true,
+    // Долгое нажатие на ссылку не открывает превью Safari — это приложение.
+    allowsLinkPreview: false,
   },
   plugins: {
     SplashScreen: {

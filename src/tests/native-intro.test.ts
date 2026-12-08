@@ -5,6 +5,7 @@
 // заставку и убирает за собой все классы.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  APP_CLASS,
   INTRO_CLASS,
   INTRO_LIVE_CLASS,
   INTRO_MIN_MS,
@@ -41,6 +42,20 @@ describe("заставка: скрипт в <head>", () => {
     document.documentElement.className = "";
     new Function(INTRO_SCRIPT)();
     expect(root().contains(INTRO_CLASS)).toBe(false);
+  });
+
+  it("класс приложения — при каждой загрузке, не только при запуске", () => {
+    (window as W).Capacitor = { isNativePlatform: () => true };
+    new Function(INTRO_SCRIPT)();
+    document.documentElement.className = "";
+    new Function(INTRO_SCRIPT)();
+    expect(root().contains(APP_CLASS)).toBe(true);
+    expect(root().contains(INTRO_CLASS)).toBe(false);
+  });
+
+  it("в браузере класса приложения нет", () => {
+    new Function(INTRO_SCRIPT)();
+    expect(root().contains(APP_CLASS)).toBe(false);
   });
 
   it("Capacitor в браузере (не нативная платформа) — ничего", () => {
