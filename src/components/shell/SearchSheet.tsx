@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import Modal from "@/components/ui/Modal";
+import { createPortal } from "react-dom";
 import Badge from "@/components/ui/Badge";
 import { ListRow, ListSection, RowIcon } from "@/components/ui/List";
 import { QrIcon, SearchIcon } from "@/components/shell/hub-icons";
@@ -31,12 +31,67 @@ export function openGlobalSearch() {
   window.dispatchEvent(new Event(OPEN_SEARCH_EVENT));
 }
 
+// Telefon: butun ekran, maydon TEPADA (iOS qidiruvi kabi). Pastdan chiqadigan
+// varaq (Modal) yaroqsiz edi: varaq siljib chiqayotganda maydonga fokus
+// berilsa, iPhone klaviatura uchun sahifani noto'g'ri suradi va maydon ekran
+// tepasidan chiqib ketadi (TestFlight'da oq ekran). Planshet/kompyuter —
+// tepaga yaqin oyna (⌘K palitrasi kabi).
 export default function SearchSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  if (!open || typeof document === "undefined") return null;
+  return createPortal(<SearchPanel onClose={onClose} />, document.body);
+}
+
+function SearchPanel({ onClose }: { onClose: () => void }) {
   const t = hubsDict[useLocale()].search;
+  const panelRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCloseRef.current();
+    };
+    document.addEventListener("keydown", onKey);
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    // Klaviatura balandligi: ro'yxat oxiri klaviatura ostida qolib ketmasin.
+    const vv = window.visualViewport;
+    const syncKb = () => {
+      if (!vv || !panelRef.current) return;
+      const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+      panelRef.current.style.setProperty("--onyx-kb", `${Math.round(kb)}px`);
+    };
+    vv?.addEventListener("resize", syncKb);
+    vv?.addEventListener("scroll", syncKb);
+    syncKb();
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = prevOverflow;
+      vv?.removeEventListener("resize", syncKb);
+      vv?.removeEventListener("scroll", syncKb);
+    };
+  }, []);
+
   return (
-    <Modal open={open} onClose={onClose} title={t.title} labelledById="onyx-search-title" size="lg">
-      {open && <SearchBody onClose={onClose} />}
-    </Modal>
+    <div
+      className="onyx-modal-layer fixed inset-0 z-[60] flex justify-center md:items-start md:p-6 md:pt-[10vh]"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 hidden bg-black/40 md:block" />
+      <div
+        ref={panelRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t.title}
+        className="relative flex h-full w-full flex-col bg-travertine text-ink md:h-auto md:max-h-[75vh] md:max-w-[640px] md:rounded-card md:bg-marble md:shadow-pop"
+      >
+        <SearchBody onClose={onClose} />
+      </div>
+    </div>
   );
 }
 
@@ -73,6 +128,10 @@ function SearchBody({ onClose }: { onClose: () => void }) {
   const [recent] = useState<string[]>(readRecent);
   const [attempt, setAttempt] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
 
   const trimmed = q.trim();
   const tooShort = trimmed.length < MIN_QUERY_LENGTH;
@@ -118,11 +177,11 @@ function SearchBody({ onClose }: { onClose: () => void }) {
   const variants = nameVariantsOf(trimmed);
 
   return (
-    <div className="min-h-[60dvh] md:min-h-[420px]">
-      {/* Qidiruv maydoni — ro'yxat aylansa ham tepada qoladi. */}
+    <>
+      {/* Qidiruv maydoni — doim tepada; ro'yxat uning ostida aylanadi. */}
       <form
         role="search"
-        className="sticky top-0 z-10 -mt-1 bg-marble pt-1 pb-3"
+        className="shrink-0 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2 md:px-5 md:pt-5"
         onSubmit={(e) => {
           e.preventDefault();
           if (first) go(first);
@@ -131,7 +190,8 @@ function SearchBody({ onClose }: { onClose: () => void }) {
         <label htmlFor={inputId} className="sr-only">
           {t.placeholder}
         </label>
-        <div className="relative">
+        <div className="flex items-center gap-2">
+        <div className="relative min-w-0 flex-1">
           <SearchIcon className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-ink-3" />
           <input
             ref={inputRef}
@@ -167,12 +227,20 @@ function SearchBody({ onClose }: { onClose: () => void }) {
             </button>
           )}
         </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-11 shrink-0 px-1 text-[17px] text-honey-ink active:opacity-50 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-honey/40 desk:min-h-10 desk:text-[15px]"
+          >
+            {t.cancel}
+          </button>
+        </div>
         <div aria-live="polite" className="min-h-5 pt-1.5 text-[13px] text-ink-2">
           {tooShort ? (trimmed === "" ? t.hint : t.typeMore) : status === "loading" ? t.loading : ""}
         </div>
       </form>
 
-      <div className="pb-2">
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-2 pb-[calc(var(--onyx-kb,0px)+env(safe-area-inset-bottom)+1.5rem)] md:px-5 md:pb-5">
         {tooShort && trimmed === "" && recent.length > 0 && (
           <div className="flex flex-wrap gap-2 pb-4">
             {recent.map((r) => (
@@ -322,13 +390,13 @@ function SearchBody({ onClose }: { onClose: () => void }) {
           </div>
         )}
       </div>
-    </div>
+    </>
   );
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <ListSection as="div" title={title} className="mb-5" listClassName="bg-travertine">
+    <ListSection as="div" title={title} className="mb-5" listClassName="md:bg-travertine">
       {children}
     </ListSection>
   );
