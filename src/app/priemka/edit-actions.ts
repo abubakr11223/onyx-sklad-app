@@ -428,6 +428,21 @@ export async function submitBatchEdit(
     return { errors: { form: ea.checkDims } };
   }
 
+  // ТЗ №16 B / §106 — «фото партии должно быть доступно и в редактировании».
+  // Отбираем годные файлы ДО доменной правки: фото партии — само по себе
+  // изменение, и правка «только фото» не должна упираться в NO_CHANGES.
+  const batchPhotoFiles = formData
+    .getAll("batchPhoto")
+    .filter(
+      (f): f is File =>
+        f instanceof File &&
+        f.size > 0 &&
+        f.type.startsWith("image/") &&
+        f.size <= MAX_PATTERN_PHOTO_BYTES,
+    )
+    .slice(0, MAX_BATCH_PHOTOS);
+  let photoOnly = false;
+
   try {
     const result = await applyBatchEdit({
       batchId,
@@ -464,27 +479,29 @@ export async function submitBatchEdit(
       actorId,
       canEditQuantity,
       locale,
+    }).catch((e: unknown) => {
+      // Поля не менялись, но есть новое фото партии — это валидная правка:
+      // домен всё проверил и ничего не записал (TX откатилась), фото сохраним ниже.
+      if (
+        e instanceof BatchEditError &&
+        e.code === "NO_CHANGES" &&
+        batchPhotoFiles.length > 0
+      ) {
+        photoOnly = true;
+        return { batchId, changes: [] };
+      }
+      throw e;
     });
 
-    // ТЗ №16 B / §106 — «фото партии должно быть доступно и в редактировании».
     // ПОСЛЕ доменной транзакции: партия уже изменена, а загрузка в Blob — сеть,
     // и её сбой не должен откатывать правку. Фото только добавляются: §1.9
     // «фото хранится вечно, DELETE нет».
-    const batchPhotoFiles = formData
-      .getAll("batchPhoto")
-      .filter((f): f is File => f instanceof File && f.size > 0)
-      .slice(0, MAX_BATCH_PHOTOS);
+    let storedPhotos = 0;
     if (batchPhotoFiles.length > 0) {
       const { storePhotoBlob } = await import("@/lib/photo-blob");
       const now = new Date();
       for (let i = 0; i < batchPhotoFiles.length; i++) {
         const file = batchPhotoFiles[i];
-        if (
-          !file.type.startsWith("image/") ||
-          file.size > MAX_PATTERN_PHOTO_BYTES
-        ) {
-          continue;
-        }
         try {
           await storePhotoBlob({
             pathPrefix: `batches/${batchId}/${now.getTime()}-${i}`,
@@ -495,10 +512,16 @@ export async function submitBatchEdit(
             takenById: actorId,
             batchId,
           });
+          storedPhotos++;
         } catch (err) {
           console.error("[priemka/edit] фото партии загрузка упала:", err);
         }
       }
+    }
+
+    // Правка «только фото», а ни одно фото не сохранилось — это не успех.
+    if (photoOnly && storedPhotos === 0) {
+      return { errors: { form: ea.batchPhotoUpload } };
     }
 
     // ТЗ №20 C — правка количества меняет остаток: пересчитать порог вида.
@@ -506,8 +529,10 @@ export async function submitBatchEdit(
     // ТЗ №20 K (§12.1) — новое фото узора → признаки (в фоне, после ответа).
     scheduleTraitsRefresh([batchId]);
 
+    // Фото партии считается одним изменённым полем.
+    const changedN = result.changes.length + (storedPhotos > 0 ? 1 : 0);
     redirect(
-      `/priemka?edited=1&list=1&batch=${encodeURIComponent(result.batchId)}&n=${result.changes.length}`,
+      `/priemka?edited=1&list=1&batch=${encodeURIComponent(result.batchId)}&n=${changedN}`,
     );
   } catch (e) {
     if (e instanceof BatchEditError) {

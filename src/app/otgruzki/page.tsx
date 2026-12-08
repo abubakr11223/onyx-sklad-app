@@ -5,7 +5,11 @@ import Tabs from "@/components/ui/Tabs";
 import EmptyState from "@/components/ui/EmptyState";
 import { db } from "@/lib/db";
 import { getCapabilities, currentActorId } from "@/lib/session";
-import { formatTashkentDate, formatTashkentDateTime } from "@/lib/datetime";
+import {
+  formatTashkentDate,
+  formatTashkentDateTime,
+  tashkentDateTimeInputs,
+} from "@/lib/datetime";
 import {
   listShipmentsPage,
   shipmentsListWhere,
@@ -722,12 +726,16 @@ export default async function OtgruzkiPage({
                               name="plannedDate"
                               aria-label={s.plannedAt ? t.changeDate : t.setDate}
                               className={inputClass + " w-40"}
+                              // Текущая дата в поле: смена только способа не стирает её;
+                              // очистить поле — значит снять дату.
+                              defaultValue={tashkentDateTimeInputs(s.plannedAt, s.plannedHasTime).date}
                             />
                             <input
                               type="time"
                               name="plannedTime"
                               aria-label={t.pickup}
                               className={inputClass + " w-28"}
+                              defaultValue={tashkentDateTimeInputs(s.plannedAt, s.plannedHasTime).time}
                             />
                             <select
                               name="deliveryMode"

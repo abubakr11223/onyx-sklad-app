@@ -26,9 +26,45 @@ import {
 } from "./stone-traits";
 
 /** Та же vision-модель, что у ИИ-чертежа (ТЗ №20 §12.4). */
-export const AI_VISION_MODEL = process.env.AI_VISION_MODEL || "claude-opus-4-8";
+export const AI_VISION_MODEL = process.env.AI_VISION_MODEL || "claude-opus-5-5";
 /** Ответ ИИ ждём до 10 секунд (§12.4). */
 export const AI_TIMEOUT_MS = 10_000;
+
+/**
+ * Глубина размышления (output_config.effort). На Opus 5.5 thinking выключить
+ * нельзя, по умолчанию там `medium` — для распознавания фото/фразы в 10 с
+ * берём `low`. Переопределяется env AI_VISION_EFFORT.
+ */
+const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+type Effort = (typeof EFFORTS)[number];
+export const AI_VISION_EFFORT: Effort = (EFFORTS as readonly string[]).includes(
+  process.env.AI_VISION_EFFORT ?? "",
+)
+  ? (process.env.AI_VISION_EFFORT as Effort)
+  : "low";
+
+/** Модель, которая доделывает запрос, если основная откажет (refusal). */
+export const AI_FALLBACK_MODEL = "claude-opus-4-8";
+const FALLBACK_BETA = "server-side-fallback-2026-06-01";
+/** Модели, у которых есть серверный fallback при отказе. */
+const FALLBACK_MODELS = new Set(["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2"]);
+
+/**
+ * Общие поля запроса для всех vision-вызовов: effort + (для Opus 5.5 и т.п.)
+ * серверный fallback на Opus 4.8, если основная модель откажет.
+ */
+export function visionRequestExtras(model: string = AI_VISION_MODEL): Record<string, unknown> {
+  if (!FALLBACK_MODELS.has(model)) return {};
+  return { betas: [FALLBACK_BETA], fallbacks: [{ model: AI_FALLBACK_MODEL }] };
+}
+
+/**
+ * Реальный клиент. Берём beta-неймспейс: там же `messages.parse`, но он
+ * принимает `betas` / `fallbacks`. Ключ — из env (ANTHROPIC_API_KEY).
+ */
+export function createAnthropicVisionClient(): VisionClient {
+  return new Anthropic().beta as unknown as VisionClient;
+}
 
 /** Минимальная форма клиента — тесты подсовывают mock. */
 export interface VisionClient {
@@ -50,7 +86,7 @@ function clientOrNull(deps: VisionDeps): VisionClient | null {
     console.warn("[ai-vision] ANTHROPIC_API_KEY не задан — ИИ-поиск выключен, обычный поиск.");
     return null;
   }
-  return new Anthropic() as unknown as VisionClient;
+  return createAnthropicVisionClient();
 }
 
 const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: "null" }] });
@@ -147,9 +183,11 @@ export async function aiParseQuery(
     const res = await client.messages.parse(
       {
         model: AI_VISION_MODEL,
-        max_tokens: 1024,
+        // thinking на Opus 5.5 всегда включён и тратит из max_tokens — запас.
+        max_tokens: 4096,
         messages: [{ role: "user", content: [{ type: "text", text: textPrompt(text, vocab) }] }],
-        output_config: { format: filtersSchema(vocab) },
+        output_config: { format: filtersSchema(vocab), effort: AI_VISION_EFFORT },
+        ...visionRequestExtras(),
       },
       { timeout: AI_TIMEOUT_MS, maxRetries: 0 },
     );
@@ -246,7 +284,7 @@ export async function aiAnalyzeStonePhoto(
     const res = await client.messages.parse(
       {
         model: AI_VISION_MODEL,
-        max_tokens: 1024,
+        max_tokens: 4096,
         messages: [
           {
             role: "user",
@@ -263,7 +301,8 @@ export async function aiAnalyzeStonePhoto(
             ],
           },
         ],
-        output_config: { format: photoSchema(vocab) },
+        output_config: { format: photoSchema(vocab), effort: AI_VISION_EFFORT },
+        ...visionRequestExtras(),
       },
       { timeout: opts.timeoutMs ?? AI_TIMEOUT_MS, maxRetries: 0 },
     );

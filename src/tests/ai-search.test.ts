@@ -142,6 +142,9 @@ describe("вызов ИИ (mock): модель, таймаут 10 с, отказ
     expect(f).toMatchObject({ rock: "Оникс", tone: "LIGHT", lengthCm: 300, widthCm: 160 });
     const [args, opts] = parse.mock.calls[0] as unknown as [Record<string, unknown>, Record<string, unknown>];
     expect(args.model).toBe(AI_VISION_MODEL);
+    expect(AI_VISION_MODEL).toBe("claude-opus-5-5");
+    expect(args.output_config).toMatchObject({ effort: "low" });
+    expect(args.fallbacks).toEqual([{ model: "claude-opus-4-8" }]);
     expect(opts).toEqual({ timeout: AI_TIMEOUT_MS, maxRetries: 0 });
     expect(AI_TIMEOUT_MS).toBe(10_000);
   });

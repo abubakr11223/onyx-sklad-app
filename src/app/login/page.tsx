@@ -2,11 +2,8 @@
 // LoginPageClient'da (statik logo + forma, animatsiyasiz). Behavior avvalgidek.
 import { redirect } from "next/navigation";
 import { getRealSessionUser } from "@/lib/session";
+import { safeLocalPath } from "@/lib/safe-path";
 import { LoginPageClient } from "./LoginPageClient";
-
-function safeNext(raw: string): string {
-  return raw.startsWith("/") && !raw.startsWith("//") ? raw : "/";
-}
 
 export default async function LoginPage({
   searchParams,
@@ -14,7 +11,9 @@ export default async function LoginPage({
   searchParams: Promise<{ next?: string; error?: string }>;
 }) {
   const sp = await searchParams;
-  const next = safeNext(typeof sp.next === "string" ? sp.next : "/");
+  // Тот же фильтр, что у серверного действия входа: «/\host», «//host»,
+  // «%5C» и т.п. → «/» (иначе вошедший пользователь уходит на чужой сайт).
+  const next = safeLocalPath(sp.next, "/");
   const magicError = sp.error === "magic";
   const loginError = sp.error === "login";
   // Аудит 2026-08-10 — отдельная причина: пароль может быть ВЕРНЫМ, дело в

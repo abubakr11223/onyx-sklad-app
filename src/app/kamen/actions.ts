@@ -28,6 +28,7 @@ import { parsePositiveDecimal, parsePositiveInt } from "@/lib/validators/intake"
 import { formatThreshold } from "@/lib/min-stock";
 import { formatPriceHint, parsePriceHint } from "@/lib/price-hint";
 import { checkMinStockSafe } from "@/lib/min-stock-hook";
+import { safeLocalPath } from "@/lib/safe-path";
 import { getLocale } from "@/lib/i18n/server";
 import kamen from "@/i18n/kamen";
 import {
@@ -47,15 +48,10 @@ import {
 
 /**
  * Куда вернуться после правки. По умолчанию /poisk (как и в poisk/actions).
- * Защита от open-redirect: путь локальный (начинается с «/», но не «//» и не
- * «/\» — иначе браузер трактует как внешний хост).
+ * Защита от open-redirect — общий `safeLocalPath` (только локальный путь).
  */
 function safeNext(raw: unknown): string {
-  const s = String(raw ?? "").trim();
-  if (!s.startsWith("/") || s.startsWith("//") || s.startsWith("/\\")) {
-    return "/poisk";
-  }
-  return s;
+  return safeLocalPath(raw, "/poisk");
 }
 
 export async function updateLocation(formData: FormData): Promise<void> {

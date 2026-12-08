@@ -216,9 +216,11 @@ describe("submitBreak — фото и контур куска", () => {
 
   it("фото без контура (ИИ недоступен) → кусок по размерам, фото всё равно привязано", async () => {
     await expectRedirect(() => submitBreak(EMPTY, fd([{ photo: PHOTO }])));
-    const call = M.registerDirectPiecesMany.mock.calls[0][0];
-    expect(call.rows[0].drawingUrl).toBeUndefined();
-    expect(call.rows[0].sidesMm).toEqual([118, 64, 118, 64]);
+    // QA C: и один кусок из партии — разбитая плита (её площадь уходит из партии).
+    expect(M.registerDirectPiecesMany).not.toHaveBeenCalled();
+    const call = M.breakSlabFromBatch.mock.calls[0][0];
+    expect(call.pieces[0].drawingUrl).toBeUndefined();
+    expect(call.pieces[0].sidesMm).toEqual([118, 64, 118, 64]);
     expect(M.photoCreate).toHaveBeenCalledTimes(1);
   });
 
@@ -228,14 +230,14 @@ describe("submitBreak — фото и контур куска", () => {
       fd([{ sides: "118, 64, , 61", outline: serializeOutline(QUAD) }]),
     );
     expect(state.errors["p-0-sidesMm"]).toMatch(/каждой стороны \(4\)/);
-    expect(M.registerDirectPiecesMany).not.toHaveBeenCalled();
+    expect(M.breakSlabFromBatch).not.toHaveBeenCalled();
 
     const state2 = await submitBreak(
       EMPTY,
       fd([{ sides: "118, 64, 95", outline: serializeOutline(QUAD) }]),
     );
     expect(state2.errors["p-0-sidesMm"]).toBeDefined();
-    expect(M.registerDirectPiecesMany).not.toHaveBeenCalled();
+    expect(M.breakSlabFromBatch).not.toHaveBeenCalled();
   });
 
   it("подменённый ключ фото или битый контур → ошибка фото у куска", async () => {
@@ -243,7 +245,7 @@ describe("submitBreak — фото и контур куска", () => {
     expect(s1.errors["p-0-photo"]).toMatch(/Фото не найдено/);
     const s2 = await submitBreak(EMPTY, fd([{ outline: "[1,2" }]));
     expect(s2.errors["p-0-photo"]).toMatch(/Контур/);
-    expect(M.registerDirectPiecesMany).not.toHaveBeenCalled();
+    expect(M.breakSlabFromBatch).not.toHaveBeenCalled();
   });
 
   it("Photo не записалось → кусок сохранён, но экран успеха честный (photoWarn=1)", async () => {
@@ -252,7 +254,7 @@ describe("submitBreak — фото и контур куска", () => {
     const url = await expectRedirect(() =>
       submitBreak(EMPTY, fd([{ photo: PHOTO }])),
     );
-    expect(M.registerDirectPiecesMany).toHaveBeenCalledTimes(1);
+    expect(M.breakSlabFromBatch).toHaveBeenCalledTimes(1);
     expect(url).toMatch(/photoWarn=1/);
     err.mockRestore();
   });
@@ -286,23 +288,23 @@ describe("submitBreak — двойная отправка (mutationId)", () => {
     const first = await expectRedirect(() => submitBreak(EMPTY, fd([{}])));
     const second = await expectRedirect(() => submitBreak(EMPTY, fd([{}])));
     expect(second).toBe(first);
-    expect(M.registerDirectPiecesMany).toHaveBeenCalledTimes(1);
+    expect(M.breakSlabFromBatch).toHaveBeenCalledTimes(1);
   });
 
   it("доменная ошибка → заявка снята: исправленный повтор записывается", async () => {
-    M.registerDirectPiecesMany.mockRejectedValueOnce(
+    M.breakSlabFromBatch.mockRejectedValueOnce(
       new BreakError("INSUFFICIENT_REMAINDER", "В партии не осталось свободных плит"),
     );
     const state = await submitBreak(EMPTY, fd([{}]));
     expect(state.errors.form).toMatch(/не осталось/);
 
     await expectRedirect(() => submitBreak(EMPTY, fd([{}])));
-    expect(M.registerDirectPiecesMany).toHaveBeenCalledTimes(2);
+    expect(M.breakSlabFromBatch).toHaveBeenCalledTimes(2);
   });
 
   it("без mutationId → отказ, запись не идёт", async () => {
     const state = await submitBreak(EMPTY, fd([{}], { mutationId: "" }));
     expect(state.errors.form).toMatch(/обновите/);
-    expect(M.registerDirectPiecesMany).not.toHaveBeenCalled();
+    expect(M.breakSlabFromBatch).not.toHaveBeenCalled();
   });
 });

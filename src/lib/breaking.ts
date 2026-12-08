@@ -1046,6 +1046,10 @@ export interface RegisterDirectPiecesManyResult {
  *    получит форму, наполовину сохранённую, и не задублирует при повторе.
  * Поведение registerDirectPiece НЕ меняется — у него свои вызывающие (в т.ч.
  * §5.5b singan), которым нужна одна строка на транзакцию.
+ *
+ * QA C: прямой кусок по §3 списывает 1 плиту, но лишь СВОЮ площадь — для «плита
+ * разбилась» это завышает свободные м². /razbit «Из партии» поэтому идёт через
+ * breakSlabFromBatch (списывает площадь плиты); здесь — только кусок без плиты.
  */
 export async function registerDirectPiecesMany(
   params: RegisterDirectPiecesManyParams,
@@ -1225,6 +1229,11 @@ export interface BreakSlabFromBatchResult extends BreakSlabResult {
  *  2. плита сразу уходит в BROKEN_OFFCUT (как обычный бой плиты);
  *  3. куски пишутся с originSlabId = эта плита ⇒ в формуле §3 не участвуют.
  * Итог: −1 плита, N кусков, каждый со своим размером.
+ *
+ * QA C: плите сразу пишется её площадь (recordSlabArea) — S узора, иначе средняя
+ * плита партии; раньше areaM2 = null ⇒ партия списывала среднюю по партии, а не
+ * площадь плиты узора. N ≥ 1: «Из партии» с одним куском тоже идёт сюда (прямой
+ * бой списывал 1 плиту, но только площадь куска — «0 плит / 33,66 м²»).
  */
 export async function breakSlabFromBatch(
   params: BreakSlabFromBatchParams,
@@ -1266,6 +1275,9 @@ export async function breakSlabFromBatch(
         separatedById: params.byUserId,
         photoRequestId: null,
         requirePattern: stock.length > 0,
+        // QA C: плита разбита — замера не будет; её площадь (S узора / средняя
+        // партии) уходит из свободных м², куски несут свою (originSlabId ⇒ вне §3).
+        recordSlabArea: true,
         locale,
       });
     } catch (e) {

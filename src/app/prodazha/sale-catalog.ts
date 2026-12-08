@@ -33,7 +33,9 @@ import {
   formatSourceLine,
   loadPatternStock,
   patternsOfBatch,
+  physicalBatchFree,
 } from "@/lib/pattern-stock";
+import { homogeneousUnitAreaM2 } from "@/lib/sales";
 import { formatLowStockShort, loadLowStock } from "@/lib/min-stock";
 import type { Capabilities } from "@/lib/permissions";
 import type { Locale } from "@/lib/i18n/locale";
@@ -372,7 +374,7 @@ export async function loadSaleCatalog(args: {
       const batches = st.batches.map((b) => {
         // §3: те же числа, что и раньше, но через SQL-агрегат (плиты любого статуса
         // + куски напрямую из партии originSlabId IS NULL) — без row-fetch.
-        const free = freeRemainderFromAggregate(
+        const rawFree = freeRemainderFromAggregate(
           {
             slabsTotal: b.slabsTotal,
             areaTotalM2: toNum(b.areaTotalM2),
@@ -382,6 +384,14 @@ export async function loadSaleCatalog(args: {
             areaSoldDirectM2: Number(b.areaSoldDirectM2),
           },
           remainders.get(b.id) ?? EMPTY_AGGREGATE,
+        );
+        // §2 п.4 (QA D) — то же число плит, что охраняет продажа: проданное
+        // «только м²» плиты физически унесло (однородная: floor(м²/S); смешанная:
+        // минус потерянное узорами по площади). Раньше «~14 пл.» при 11 на месте.
+        const free = physicalBatchFree(
+          rawFree,
+          patternsOfBatch(patternStock, b.id),
+          homogeneousUnitAreaM2(b),
         );
         // W1-T1: «свободно» = §3-остаток МИНУС активные брони и образцы
         // (единая формула volume-holds; та же, что в охране продажи/брони).

@@ -102,10 +102,14 @@ export function patternLabel(p: StonePattern, locale: Locale = "ru"): string {
   return (locale === "uz" ? PATTERN_UZ : PATTERN_RU)[p] ?? p;
 }
 
-/** Цвет признака на языке интерфейса; незнакомое значение — как есть. */
+/**
+ * Цвет признака на языке интерфейса; незнакомое значение — как есть.
+ * Сравнение без регистра и «ё/е» («черный», «Бежевый» — тоже из палитры).
+ */
 export function traitColorLabel(color: string, locale: Locale = "ru"): string {
   if (locale !== "uz") return color;
-  return isTraitColor(color) ? TRAIT_COLOR_UZ[color] : color;
+  const hit = TRAIT_COLORS.find((c) => normColor(c) === normColor(color));
+  return hit ? TRAIT_COLOR_UZ[hit] : color;
 }
 
 export function isTone(v: unknown): v is StoneTone {
