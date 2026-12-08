@@ -63,6 +63,22 @@ describe("clientSearchOrFilters — shared name + phone", () => {
     expect(or).toContainEqual({ phone: { contains: "99890123" } });
   });
 
+  it("phone fragment «66 69» → phoneDigits contains (formatted numbers match)", () => {
+    expect(clientSearchOrFilters("66 69")).toContainEqual({ phoneDigits: { contains: "6669" } });
+    expect(clientSearchOrFilters("6669")).toContainEqual({ phoneDigits: { contains: "6669" } });
+  });
+
+  it("name with digits is not treated as a phone", () => {
+    const or = clientSearchOrFilters("Склад 12");
+    expect(or.some((c) => "phoneDigits" in c)).toBe(false);
+  });
+
+  it("latin query also searches the cyrillic spelling", () => {
+    expect(clientSearchOrFilters("timur")).toContainEqual({
+      name: { contains: "тимур", mode: "insensitive" },
+    });
+  });
+
   it("extra spaces collapsed before name contains", () => {
     const or = clientSearchOrFilters("  Иван   Петров ");
     expect(or[0]).toEqual({

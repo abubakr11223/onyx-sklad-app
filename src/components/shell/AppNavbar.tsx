@@ -10,14 +10,14 @@
 // (открыли по ссылке) — на родительский раздел/центр (lib/hubs parentHref).
 // От 768px разделы — строки бокового меню, поэтому у самих разделов «Назад»
 // нет (как в split view iPad), у их подстраниц — есть.
-// Справа — QR (кладовщик, зав. складом, менеджер) и аватар (лист профиля).
+// Справа — поиск и QR (кладовщик, зав. складом, менеджер, владелец) и аватар.
 // Безопасная зона сверху (вырез iPhone, строка состояния) — внутри панели.
 
 import NextLink from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Navbar } from "konsta/react";
-import { BackChevron, QrIcon } from "@/components/shell/hub-icons";
+import { BackChevron, QrIcon, SearchIcon } from "@/components/shell/hub-icons";
 import { Avatar, type ShellUser } from "@/components/shell/shared";
 import { isRootPath, parentHref, type HubPlacement } from "@/lib/hubs";
 import { useLocale } from "@/lib/i18n/client";
@@ -109,14 +109,18 @@ export default function AppNavbar({
   user,
   placement,
   showQr,
+  showSearch,
   onOpenProfile,
   onOpenQr,
+  onOpenSearch,
 }: {
   user: ShellUser;
   placement: HubPlacement[];
   showQr: boolean;
+  showSearch: boolean;
   onOpenProfile: () => void;
   onOpenQr: () => void;
+  onOpenSearch: () => void;
 }) {
   const locale = useLocale();
   const t = hubsDict[locale];
@@ -167,6 +171,17 @@ export default function AppNavbar({
       }
       right={
         <div className="flex items-center">
+          {showSearch && (
+            <button
+              type="button"
+              onClick={onOpenSearch}
+              aria-label={t.search.open}
+              title={`${t.search.open} (⌘K)`}
+              className={glassBtn}
+            >
+              <SearchIcon />
+            </button>
+          )}
           {showQr && (
             <button type="button" onClick={onOpenQr} aria-label={t.qrOpen} title={t.qrOpen} className={glassBtn}>
               <QrIcon />

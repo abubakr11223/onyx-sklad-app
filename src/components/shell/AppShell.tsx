@@ -7,16 +7,17 @@
 //                          без нижней панели;
 //   десктоп (≥1280)      — то же, контент не шире 1200px (формы — 760px
 //                          задают сами страницы).
-// Лист профиля (язык, тема, выход, «Управление» владельца) и QR — здесь же.
+// Лист профиля (язык, тема, выход, «Управление» владельца), QR и поиск — здесь же.
 // Страницы остаются серверными: приходят сюда как children.
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import Nav from "@/components/Nav";
 import BottomTabBar from "@/components/BottomTabBar";
 import AppNavbar from "@/components/shell/AppNavbar";
 import ProfileSheet from "@/components/shell/ProfileSheet";
 import QrSheet from "@/components/shell/QrSheet";
+import SearchSheet, { OPEN_SEARCH_EVENT } from "@/components/shell/SearchSheet";
 import { useRoleHubs, type ShellUser } from "@/components/shell/shared";
 import { QR_ROLES } from "@/lib/hubs";
 import type { Capabilities } from "@/lib/permissions";
@@ -34,14 +35,40 @@ export default function AppShell({
   const pathname = usePathname();
   const [profileOpen, setProfileOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [openedAt, setOpenedAt] = useState(pathname);
+  const staff = QR_ROLES.includes(user.role);
 
   // Переход по ссылке из листа — лист закрывается (адрес сменился).
   if (openedAt !== pathname) {
     setOpenedAt(pathname);
     if (profileOpen) setProfileOpen(false);
     if (qrOpen) setQrOpen(false);
+    if (searchOpen) setSearchOpen(false);
   }
+
+  // Qidiruv: «Сегодня»dagi qator (hodisa), ⌘K / Ctrl+K va «/» (klaviatura bilan).
+  useEffect(() => {
+    if (!staff) return;
+    const open = () => setSearchOpen(true);
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      const typing = !!el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        open();
+      } else if (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        open();
+      }
+    };
+    window.addEventListener(OPEN_SEARCH_EVENT, open);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener(OPEN_SEARCH_EVENT, open);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [staff]);
 
   return (
     <>
@@ -50,9 +77,11 @@ export default function AppShell({
         <AppNavbar
           user={user}
           placement={placement}
-          showQr={QR_ROLES.includes(user.role)}
+          showQr={staff}
+          showSearch={staff}
           onOpenProfile={() => setProfileOpen(true)}
           onOpenQr={() => setQrOpen(true)}
+          onOpenSearch={() => setSearchOpen(true)}
         />
         <div className="mx-auto w-full max-w-[1200px] flex-1">{children}</div>
       </div>
@@ -64,6 +93,7 @@ export default function AppShell({
         profileHubs={hubs.filter((h) => !h.tab && h.key !== "today")}
       />
       <QrSheet open={qrOpen} onClose={() => setQrOpen(false)} />
+      {staff && <SearchSheet open={searchOpen} onClose={() => setSearchOpen(false)} />}
     </>
   );
 }

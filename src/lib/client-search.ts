@@ -12,7 +12,12 @@ import {
   type ClientType,
 } from "@/lib/clients";
 
+import { nameVariantsOf } from "@/lib/global-search-query";
+
 type Db = PrismaClient | Prisma.TransactionClient;
+
+/** Faqat raqam va telefon belgilari — telefon qidiruvi deb olinadi. */
+const PHONE_LIKE = /^[+\d\s()\-.]+$/;
 
 /** Hard cap — no unbounded findMany (project rule). */
 export const CLIENT_SEARCH_MAX_TAKE = 50;
@@ -64,6 +69,15 @@ export function clientSearchOrFilters(
   ];
   if (digits.length >= 3) {
     or.push({ phone: { contains: digits } });
+  }
+  // Formatlangan raqam («+998 90 111-66-69») ichidan istalgan qism — «6669»,
+  // «66 69»: phoneDigits — faqat raqamlar (generated ustun, trigram indeks).
+  if (digits.length >= 2 && PHONE_LIKE.test(q)) {
+    or.push({ phoneDigits: { contains: digits } });
+  }
+  // «timur» → «Тимур» va aksincha (kirill ⇄ lotin).
+  for (const v of nameVariantsOf(q)) {
+    if (v !== q) or.push({ name: { contains: v, mode: "insensitive" } });
   }
   return or;
 }
