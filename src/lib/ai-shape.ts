@@ -8,17 +8,21 @@
 // Rasm o'lchami baytlardan (PNG IHDR / JPEG SOF) o'qiladi; noma'lum — null.
 // Chaqiruv: timeout 20 s, 1 qayta urinish (server action uzoq osilib qolmasin).
 //
-// Bu — SDK'ni import qiladigan YAGONA fayl. chertyoj.ts SOF qoladi va biz undan
+// SDK'ni bevosita import qilmaydi — client ai-vision.ts'dan olinadi. chertyoj.ts SOF qoladi va biz undan
 // validatePolygon/sideCount'ni import qilamiz (teskarisi emas).
 //
 // Deps-inyeksiya (photo-requests.ts / telegram-webhook.ts uslubida): test mock
 // `deps.client` uzatadi — real API kalitisiz ishlaydi. Kalit yo'q bo'lsa — модуль
 // НЕ падает: console.warn + null qaytaradi (signMagicLinkToken bo'sh-sekret uslubi).
 
-import Anthropic from "@anthropic-ai/sdk";
 import { sideCount, validatePolygon } from "@/lib/chertyoj";
 // ТЗ №20 K — одна vision-модель на ИИ-чертёж и ИИ-поиск.
-import { AI_VISION_MODEL } from "@/lib/ai-vision";
+import {
+  AI_VISION_EFFORT,
+  AI_VISION_MODEL,
+  createAnthropicVisionClient,
+  visionRequestExtras,
+} from "@/lib/ai-vision";
 
 // ──────────────────── Tiplar / Типы ────────────────────
 
@@ -217,8 +221,8 @@ export async function analyzeBrokenStoneShape(
       );
       return null;
     }
-    // new Anthropic() — nol-argumentli konstruktor kalitni env'dan oladi.
-    client = new Anthropic() as unknown as MinimalAnthropicClient;
+    // createAnthropicVisionClient() — kalitni env'dan oladi (beta: fallback uchun).
+    client = createAnthropicVisionClient() as MinimalAnthropicClient;
   }
 
   // Telegram-manbali base64'da yangi qator/probellar uchrashi mumkin — API
@@ -239,7 +243,8 @@ export async function analyzeBrokenStoneShape(
     const response = await client.messages.parse(
       {
         model: AI_VISION_MODEL,
-        max_tokens: 2048,
+        // Opus 5.5: thinking har doim yoqiq va max_tokens'dan sarflaydi — zaxira.
+        max_tokens: 8192,
         messages: [
           {
             role: "user",
@@ -252,7 +257,8 @@ export async function analyzeBrokenStoneShape(
             ],
           },
         ],
-        output_config: { format: SHAPE_JSON_SCHEMA },
+        output_config: { format: SHAPE_JSON_SCHEMA, effort: AI_VISION_EFFORT },
+        ...visionRequestExtras(),
       },
       SHAPE_REQUEST_OPTIONS,
     );

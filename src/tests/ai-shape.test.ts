@@ -65,8 +65,13 @@ describe("analyzeBrokenStoneShape — §5.5a", () => {
 
     // Vision-blok + structured-output sxemasi to'g'ri uzatilganini tekshiramiz.
     const args = parse.mock.calls[0][0];
-    expect(args.model).toBe("claude-opus-4-8");
+    expect(args.model).toBe("claude-opus-5-5");
     expect(args.output_config.format.type).toBe("json_schema");
+    // Opus 5.5: effort low (thinking o'chmaydi) + rad etilsa Opus 4.8 ga fallback.
+    expect(args.output_config.effort).toBe("low");
+    expect(args.max_tokens).toBe(8192);
+    expect(args.betas).toEqual(["server-side-fallback-2026-06-01"]);
+    expect(args.fallbacks).toEqual([{ model: "claude-opus-4-8" }]);
     const content = args.messages[0].content;
     expect(content[0]).toMatchObject({
       type: "image",
