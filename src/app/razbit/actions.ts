@@ -19,7 +19,6 @@ import {
   breakSlabFromBatch,
   parseBreakCause,
   parsePieceRow,
-  registerDirectPiecesMany,
   splitSlab,
   type BreakCause,
   type PieceInput,
@@ -277,28 +276,12 @@ export async function submitBreak(
     const batchPatternId = str("batchPatternId") || null;
 
     run = async (cause) => {
-      // Элёр (в.3): одна плита из партии → N кусков, у каждого свой размер.
-      // Один кусок — прежний прямой бой (−1 плита); несколько — выделяем
-      // плиту и бьём её: тоже −1 плита, а не −N.
-      if (pieces.length > 1) {
-        const result = await breakSlabFromBatch({
-          pieces,
-          batchId,
-          batchPatternId,
-          byUserId,
-          cause,
-          locale,
-        });
-        return {
-          action: "break",
-          label: result.slabLabel,
-          pieceIds: result.pieceIds,
-          cancelledReservationId: null,
-          minStock: { batchIds: [batchId] },
-        };
-      }
-      const result = await registerDirectPiecesMany({
-        rows: pieces,
+      // Элёр (в.3): одна плита из партии → N кусков, у каждого свой размер:
+      // выделяем плиту и бьём её — −1 плита, а не −N.
+      // QA C: и при ОДНОМ куске — прямой бой списывал плиту, но только площадь
+      // куска, и свободные м² партии завышались («0 плит / 33,66 м²»).
+      const result = await breakSlabFromBatch({
+        pieces,
         batchId,
         batchPatternId,
         byUserId,
@@ -306,8 +289,8 @@ export async function submitBreak(
         locale,
       });
       return {
-        action: "direct",
-        label: null,
+        action: "break",
+        label: result.slabLabel,
         pieceIds: result.pieceIds,
         cancelledReservationId: null,
         // ТЗ №20 C — бой из партии списывает плиту: проверить порог вида.
