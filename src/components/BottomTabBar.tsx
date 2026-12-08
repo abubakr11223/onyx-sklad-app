@@ -13,7 +13,15 @@
 // владельца — из листа профиля (аватар в верхней панели).
 //
 // ⚠️ R2 — навигация КОСМЕТИЧНА. Реальная защита — гейты страниц и actions.
+//
+// Konsta 5.6 (iOS-подсветка вкладок, use-ios-tabbar-highlight.js): по касанию
+// сама вызывает link.click() (переход Next.js), а следующий настоящий клик
+// пальца только останавливает (stopPropagation), но не отменяет. Браузер
+// выполнял его как обычную ссылку — полная перезагрузка на каждое касание
+// вкладки: медленно, а в iOS-приложении — «Onyx не открылся». Отменяем этот
+// второй клик (blockNativeTabClick).
 
+import { useEffect, useRef } from "react";
 import NextLink from "next/link";
 import { Tabbar, TabbarLink, ToolbarPane } from "konsta/react";
 import { HUB_ICONS } from "@/components/shell/hub-icons";
@@ -22,13 +30,41 @@ import { useLocale } from "@/lib/i18n/client";
 import hubsDict from "@/i18n/hubs";
 import type { Capabilities } from "@/lib/permissions";
 
+/** Настоящий клик сразу после программного клика Konsta — дубль, отменить. */
+export const DOUBLE_CLICK_WINDOW_MS = 1000;
+
+export function blockNativeTabClick(isTrusted: boolean, now: number, syntheticAt: number): boolean {
+  return isTrusted && now - syntheticAt < DOUBLE_CLICK_WINDOW_MS;
+}
+
 export default function BottomTabBar({ caps, user }: { caps: Capabilities; user: ShellUser }) {
   const locale = useLocale();
+  const navRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    let syntheticAt = -Infinity;
+    // Перехват на document (фаза захвата) — раньше, чем Konsta остановит событие.
+    const onClick = (e: MouseEvent) => {
+      const nav = navRef.current;
+      if (!nav || !(e.target instanceof Node) || !nav.contains(e.target)) return;
+      const now = performance.now();
+      if (!e.isTrusted) {
+        syntheticAt = now;
+        return;
+      }
+      if (blockNativeTabClick(true, now, syntheticAt)) {
+        e.preventDefault();
+        syntheticAt = -Infinity;
+      }
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, []);
   const { hubs, active } = useRoleHubs(caps, user.role);
   const tabs = hubs.filter((h) => h.tab && h.href);
 
   return (
-    <nav aria-label={hubsDict[locale].hubNav} className="onyx-shell-chrome md:hidden">
+    <nav ref={navRef} aria-label={hubsDict[locale].hubNav} className="onyx-shell-chrome md:hidden">
       <Tabbar labels icons className="fixed! bottom-0 left-0 z-40">
         <ToolbarPane>
           {tabs.map((h) => {
