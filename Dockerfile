@@ -9,6 +9,9 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
   && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
+# package.json'dagi `postinstall` (prisma generate) sxemani qidiradi — usiz
+# `npm ci` yiqiladi. Shuning uchun sxema npm ci'dan OLDIN keladi.
+COPY prisma ./prisma
 RUN npm ci
 
 # ─────────────────────────── 2) build: prisma generate + next build ─────────────────
@@ -36,7 +39,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-cert
 
 # `prisma migrate deploy` runtime'da ishlashi uchun Prisma CLI kerak.
 # Versiya @prisma/client (package.json) bilan mos bo'lsin — yangilaganda shu yerni ham yangilang.
-RUN npm install -g prisma@6.19.3 && npm cache clean --force
+# `prisma --version` — engine'larni BUILD paytida yuklab qo'yadi (npm 11 global
+# o'rnatishda postinstall'ni o'tkazib yuboradi; aks holda migratsiya har ishga
+# tushishda internetdan engine qidiradi).
+RUN npm install -g prisma@6.19.3 && prisma --version >/dev/null && npm cache clean --force
 
 # Next.js standalone chiqishi: server.js + minimal traced node_modules (Prisma client + engine ichida).
 COPY --from=build /app/.next/standalone ./

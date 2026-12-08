@@ -900,6 +900,9 @@ model Client {
   name          String // ФИО или название компании
   type          ClientType
   phone         String // обязателен; дубли мягко ловятся в коде (этап 2)
+  /// Только цифры телефона — считает САМА база (GENERATED … STORED, миграция
+  /// 20261208090000). Поиск по любой части номера: «6669», «66 69». Не писать.
+  phoneDigits   String?    @default(dbgenerated("regexp_replace(phone, '[^0-9]'::text, ''::text, 'g'::text)"))
   extraContacts String? // доп. контакты (свободный текст)
   comment       String?
   /// Язык документов клиента: накладная (/otgruzki/[id]) печатается на нём,

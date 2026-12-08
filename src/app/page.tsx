@@ -17,6 +17,8 @@ import { db } from "@/lib/db";
 import { homeRoleOf, loadHomeTasks, type HomeTask, type HomeTaskKey } from "@/lib/home-tasks";
 import { formatCurrencySummaryLine } from "@/lib/debts-ui";
 import PageHeader from "@/components/ui/PageHeader";
+import SearchLauncher from "@/components/shell/SearchLauncher";
+import { QR_ROLES } from "@/lib/hubs";
 import { ListRow, ListSection } from "@/components/ui/List";
 import { buttonClass } from "@/components/ui/Button";
 import Badge from "@/components/ui/Badge";
@@ -122,6 +124,7 @@ export default async function Home() {
   return (
     <main className="max-w-[1200px] p-4 pb-12 md:p-6 xl:p-8">
       <PageHeader title={hubsDict[locale].hubs.today.title} />
+      {user && QR_ROLES.includes(user.role) && <SearchLauncher />}
 
       <div className="grid items-start gap-x-8 xl:grid-cols-2">
         <div className="min-w-0">

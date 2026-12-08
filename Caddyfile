@@ -7,26 +7,17 @@
 # ── Global sozlamalar ──────────────────────────────────────────────
 {
 	# ACME (Let's Encrypt) ro'yxatdan o'tish uchun email — muddat tugashi ogohlantirishlari.
-	email {$ACME_EMAIL}
+	email {$ACME_EMAIL:admin@example.com}
 }
 
 # ─────────────────────────────────────────────────────────────────
-# VARIANT A — DOMEN BILAN (tavsiya etiladi). Avto-HTTPS yoqiladi.
-# .env.production'da DOMAIN=onyx.example.com va ACME_EMAIL to'ldirilgan bo'lsin,
-# hamda DNS A-yozuvi shu domenni server IP'siga yo'naltirsin.
+# SITE_ADDRESS — .env.production'dan (scripts/server-install.sh o'zi yozadi):
+#   onyx.example.uz → domen bilan, avto-HTTPS (Let's Encrypt). DNS A-yozuvi
+#                     shu domenni server IP'siga yo'naltirgan bo'lishi shart.
+#   :80             → domensiz, faqat IP orqali (HTTPS YO'Q — vaqtincha).
+# Caddyfile'ni qo'lda tahrirlash shart emas: rejim faqat env bilan almashadi.
 # ─────────────────────────────────────────────────────────────────
-{$DOMAIN} {
+{$SITE_ADDRESS} {
 	encode gzip zstd
 	reverse_proxy app:3000
 }
-
-# ─────────────────────────────────────────────────────────────────
-# VARIANT B — DOMENSIZ / faqat IP bilan test (HTTPS YO'Q).
-# Domen hali yo'q bo'lsa: yuqoridagi VARIANT A blokini izohga oling (# bilan),
-# quyidagi blokdagi # larni olib tashlang. So'ng http://<server-ip> ochiladi.
-# Diqqat: TLS bo'lmaydi — parol ochiq kanaldan ketadi, faqat vaqtincha test uchun.
-# ─────────────────────────────────────────────────────────────────
-# :80 {
-# 	encode gzip zstd
-# 	reverse_proxy app:3000
-# }
