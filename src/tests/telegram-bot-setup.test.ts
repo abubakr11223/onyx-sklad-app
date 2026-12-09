@@ -27,4 +27,14 @@ describe("вебхук бота — callback_query", () => {
     expect(isOurWebhookUrl("https://onyx-sklad-app.vercel.app/other", hosts)).toBe(false);
     expect(isOurWebhookUrl("", hosts)).toBe(false);
   });
+  it("свой домен основным — старый vercel.app остаётся нашим", () => {
+    const hosts = appHosts({
+      PUBLIC_BASE_URL: "https://onyxstone.uz",
+      APP_BASE_URL: "https://onyxstone.uz",
+      VERCEL_PROJECT_PRODUCTION_URL: "onyxstone.uz",
+    });
+    expect(hosts).toEqual(["onyxstone.uz", "onyx-sklad-app.vercel.app"]);
+    expect(isOurWebhookUrl("https://onyx-sklad-app.vercel.app/api/telegram/webhook", hosts)).toBe(true);
+    expect(isOurWebhookUrl("https://onyxstone.uz/api/telegram/webhook", hosts)).toBe(true);
+  });
 });
