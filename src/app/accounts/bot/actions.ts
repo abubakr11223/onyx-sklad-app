@@ -8,8 +8,15 @@
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { getRealSessionUser } from "@/lib/session";
-import { getWebhookInfo, setWebhookUpdates } from "@/lib/telegram";
-import { isOurWebhookUrl, mergedUpdates, missingUpdates } from "@/lib/telegram-bot-setup";
+import { getWebhookInfo, setMenuWebApp, setWebhookUpdates } from "@/lib/telegram";
+import {
+  isOurWebhookUrl,
+  mergedUpdates,
+  missingUpdates,
+  primaryWebhookUrl,
+  webhookNeedsMove,
+} from "@/lib/telegram-bot-setup";
+import { publicBaseUrl } from "@/lib/domains";
 import { appHosts } from "./hosts";
 
 export async function fixBotUpdates(): Promise<void> {
@@ -39,4 +46,43 @@ export async function fixBotUpdates(): Promise<void> {
     },
   });
   redirect("/accounts/bot?ok=fixed");
+}
+
+/**
+ * Переезд на свой домен: перенести вебхук со старого нашего адреса на
+ * основной (PUBLIC_BASE_URL). Секрет — тот же, из окружения; типы обновлений
+ * сохраняются (и дополняются нужными). Только владелец.
+ */
+export async function moveBotWebhook(): Promise<void> {
+  const me = await getRealSessionUser();
+  if (!me || me.role !== "OWNER") redirect("/accounts/bot?err=denied");
+
+  const info = await getWebhookInfo();
+  if (!info.ok || !info.result) redirect("/accounts/bot?err=info");
+  const current = info.result!;
+  const base = publicBaseUrl();
+  if (!isOurWebhookUrl(current.url, appHosts())) redirect("/accounts/bot?err=foreign");
+  if (!webhookNeedsMove(current.url, base, appHosts())) redirect("/accounts/bot?ok=alreadyMoved");
+
+  const secret = (process.env.TELEGRAM_WEBHOOK_SECRET ?? "").trim();
+  if (!secret) redirect("/accounts/bot?err=nosecret");
+
+  const url = primaryWebhookUrl(base);
+  const allowed = mergedUpdates(current.allowed_updates);
+  const res = await setWebhookUpdates({ url, secretToken: secret, allowedUpdates: allowed });
+  if (!res.ok) redirect("/accounts/bot?err=set");
+  // Кнопка меню «Открыть склад» — тоже на основной домен (не критично:
+  // вебхук уже перенесён, старый адрес Mini App продолжает работать).
+  const menu = await setMenuWebApp(`${base}/tg`);
+
+  await db.auditLog.create({
+    data: {
+      userId: me!.id,
+      action: "STATUS_CHANGE",
+      entityType: "TelegramBot",
+      entityId: "webhook",
+      payload: { kind: "bot.webhook_url", from: current.url, to: url, menuButton: menu.ok },
+    },
+  });
+  redirect("/accounts/bot?ok=moved");
 }

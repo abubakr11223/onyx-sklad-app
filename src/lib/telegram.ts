@@ -408,3 +408,10 @@ export async function setWebhookUpdates(args: {
     allowed_updates: args.allowedUpdates,
   });
 }
+
+/** Кнопка меню бота «Открыть склад» → Mini App по адресу url (§5.9). */
+export async function setMenuWebApp(url: string, text = "Открыть склад"): Promise<ApiResult<boolean>> {
+  return apiPost<boolean>("setChatMenuButton", {
+    menu_button: { type: "web_app", text, web_app: { url } },
+  });
+}

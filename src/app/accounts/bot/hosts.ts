@@ -1,5 +1,5 @@
 // Домены нашего приложения: вебхук бота должен вести на один из них.
-import { DEFAULT_PUBLIC_BASE_URL, publicBaseUrl } from "@/lib/qr";
+import { DEFAULT_PUBLIC_BASE_URL, LEGACY_BASE_URL, publicBaseUrl } from "@/lib/domains";
 
 export function appHosts(env: Record<string, string | undefined> = process.env): string[] {
   const out = new Set<string>();
@@ -19,5 +19,6 @@ export function appHosts(env: Record<string, string | undefined> = process.env):
   // Старый адрес остаётся рабочим (на нём приложения и вебхук бота),
   // даже когда основным стал свой домен.
   add(DEFAULT_PUBLIC_BASE_URL);
+  add(LEGACY_BASE_URL);
   return [...out];
 }

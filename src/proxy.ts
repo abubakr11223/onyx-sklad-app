@@ -17,9 +17,26 @@ import {
   isProxyPublicPath,
   stripClientGatedHeader,
 } from "@/lib/gated-request";
+import { publicBaseUrl } from "@/lib/domains";
+import { legacyRedirectTarget } from "@/lib/legacy-domain";
 
 export async function proxy(req: NextRequest) {
   const pathname = req.nextUrl.pathname;
+
+  // Старый адрес (vercel.app) в браузере → тот же путь на основном домене.
+  const moved = legacyRedirectTarget(
+    {
+      host: req.headers.get("host") ?? req.nextUrl.host,
+      method: req.method,
+      pathname,
+      search: req.nextUrl.search,
+      headers: req.headers,
+    },
+    publicBaseUrl(),
+  );
+  // 307, не 308: браузер не запоминает навсегда — переезд можно откатить.
+  if (moved) return NextResponse.redirect(moved, 307);
+
   // Always start from request headers and drop any client-supplied stamp.
   const headers = new Headers(req.headers);
   stripClientGatedHeader(headers);

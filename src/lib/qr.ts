@@ -15,17 +15,8 @@ import { normalizeStoneCode, type StoneCodeKind } from "./stone-code";
 import type { Locale } from "@/lib/i18n/locale";
 import stockLabels from "@/i18n/stock-labels";
 
-/** Текущий домен приложения (§8.2). Можно переопределить env PUBLIC_BASE_URL. */
-export const DEFAULT_PUBLIC_BASE_URL = "https://onyx-sklad-app.vercel.app";
-
-/** База ссылки на этикетке, без хвостового «/». */
-export function publicBaseUrl(
-  env: Record<string, string | undefined> = process.env,
-): string {
-  const raw = (env.PUBLIC_BASE_URL ?? "").trim();
-  const base = /^https?:\/\/[^\s]+$/i.test(raw) ? raw : DEFAULT_PUBLIC_BASE_URL;
-  return base.replace(/\/+$/, "");
-}
+export { DEFAULT_PUBLIC_BASE_URL, LEGACY_BASE_URL, publicBaseUrl } from "@/lib/domains";
+import { publicBaseUrl } from "@/lib/domains";
 
 /** https://<домен>/k/ONX-XXXXX */
 export function stoneCodeUrl(code: string, base: string = publicBaseUrl()): string {

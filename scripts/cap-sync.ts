@@ -20,7 +20,7 @@ const platform = args.find((a) => a === "android" || a === "ios");
 if (release && !process.env.CAP_SERVER_URL?.trim()) {
   console.error(
     "CAP_SERVER_URL не задан. Для релизной сборки укажите адрес сайта, например:\n" +
-      "  CAP_SERVER_URL=https://onyx-sklad-app.vercel.app npm run android:apk",
+      "  CAP_SERVER_URL=https://onyxstone.uz npm run android:apk",
   );
   process.exit(1);
 }

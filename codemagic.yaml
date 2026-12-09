@@ -21,7 +21,7 @@ workflows:
         bundle_identifier: uz.onyx.sklad
       vars:
         # Адрес сайта, который открывает приложение.
-        CAP_SERVER_URL: https://onyx-sklad-app.vercel.app
+        CAP_SERVER_URL: https://onyxstone.uz
         # Apple ID приложения: App Store Connect → приложение → App Information → Apple ID.
         APP_STORE_APPLE_ID: "6844165352"
       node: 22
@@ -59,7 +59,7 @@ workflows:
       android_signing:
         - onyx_release_keystore
       vars:
-        CAP_SERVER_URL: https://onyx-sklad-app.vercel.app
+        CAP_SERVER_URL: https://onyxstone.uz
       node: 22
       java: 21
     scripts:
