@@ -33,7 +33,7 @@ TestFlight (см. ниже).
 ## Адрес сайта (`CAP_SERVER_URL`)
 
 Приложение открывает сайт по адресу из переменной `CAP_SERVER_URL`. Без неё —
-`https://onyx-sklad-app.vercel.app` (то же, что печатается в QR-этикетках).
+`https://onyxstone.uz` (то же, что печатается в QR-этикетках).
 Адрес должен быть `https://`. Приложение ходит только на этот сайт; остальные
 ссылки открываются в браузере телефона.
 
@@ -87,7 +87,7 @@ npm ci
 export CM_KEYSTORE_PATH=/надёжное/место/onyx-release.jks
 export CM_KEYSTORE_PASSWORD=...  CM_KEY_ALIAS=onyx  CM_KEY_PASSWORD=...
 export ANDROID_VERSION_CODE=2     # каждая новая APK — номер больше прежнего
-CAP_SERVER_URL=https://onyx-sklad-app.vercel.app npm run android:apk
+CAP_SERVER_URL=https://onyxstone.uz npm run android:apk
 # готово: android/app/build/outputs/apk/release/app-release.apk
 ```
 
@@ -216,7 +216,7 @@ keytool -genkeypair -v -keystore onyx-release.jks -alias onyx \
   `limitsNavigationsToAppBoundDomains` в `capacitor.config.ts`): без этого
   в WKWebView не работает service worker, то есть офлайн-просмотр.
   Хост берётся из `CAP_SERVER_URL` при `npm run cap:sync` (в git лежит
-  `onyx-sklad-app.vercel.app`).
+  `onyxstone.uz`).
 - Тексты разрешений камеры и фото (`NSCameraUsageDescription`,
   `NSPhotoLibraryUsageDescription`), `ITSAppUsesNonExemptEncryption = false`
   (Apple не спрашивает про шифрование при каждой загрузке).

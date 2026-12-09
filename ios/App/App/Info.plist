@@ -79,7 +79,7 @@
 	     адрес встроенных страниц Capacitor. -->
 	<key>WKAppBoundDomains</key>
 	<array>
-		<string>onyx-sklad-app.vercel.app</string>
+		<string>onyxstone.uz</string>
 		<string>localhost</string>
 	</array>
 </dict>

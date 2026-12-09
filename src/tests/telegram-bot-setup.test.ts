@@ -20,7 +20,7 @@ describe("вебхук бота — callback_query", () => {
   });
   it("адрес: только наш маршрут на нашем домене", () => {
     const hosts = appHosts({ PUBLIC_BASE_URL: "https://onyx-sklad-app.vercel.app", VERCEL_URL: "x-abc.vercel.app" });
-    expect(hosts).toEqual(["onyx-sklad-app.vercel.app", "x-abc.vercel.app"]);
+    expect(hosts).toEqual(["onyx-sklad-app.vercel.app", "x-abc.vercel.app", "onyxstone.uz"]);
     expect(isOurWebhookUrl("https://onyx-sklad-app.vercel.app/api/telegram/webhook", hosts)).toBe(true);
     expect(isOurWebhookUrl("https://evil.example/api/telegram/webhook", hosts)).toBe(false);
     expect(isOurWebhookUrl("http://onyx-sklad-app.vercel.app/api/telegram/webhook", hosts)).toBe(false);

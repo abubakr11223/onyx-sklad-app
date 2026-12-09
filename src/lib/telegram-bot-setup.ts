@@ -31,3 +31,21 @@ export function isOurWebhookUrl(url: string, appHosts: readonly string[]): boole
     return false;
   }
 }
+
+/** Адрес вебхука на основном домене (https://<домен>/api/telegram/webhook). */
+export function primaryWebhookUrl(primaryBase: string): string {
+  return `${primaryBase.replace(/\/+$/, "")}/api/telegram/webhook`;
+}
+
+/**
+ * Вебхук наш, но смотрит на другой наш домен (например, старый vercel.app) —
+ * можно перенести на основной. Чужой адрес не трогаем.
+ */
+export function webhookNeedsMove(url: string, primaryBase: string, appHosts: readonly string[]): boolean {
+  if (!isOurWebhookUrl(url, appHosts)) return false;
+  try {
+    return new URL(url).host !== new URL(primaryBase).host;
+  } catch {
+    return false;
+  }
+}

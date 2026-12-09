@@ -1,5 +1,5 @@
 // §5.9 — one-time: ставит кнопку меню бота «Открыть склад», открывающую Mini App.
-// Запуск: TELEGRAM_BOT_TOKEN=... APP_BASE_URL=https://onyx-sklad-app.vercel.app \
+// Запуск: TELEGRAM_BOT_TOKEN=... APP_BASE_URL=https://onyxstone.uz \
 //         npm run tg:menu
 // Идемпотентно — можно запускать повторно. Печатает ответ Telegram.
 async function main(): Promise<void> {
