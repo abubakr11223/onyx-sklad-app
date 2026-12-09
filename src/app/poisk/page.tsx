@@ -32,6 +32,7 @@ import AiSearchBox from "@/components/public/AiSearchBox";
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import Link from "next/link";
+import qrPrint from "@/i18n/qr-print";
 import { db } from "@/lib/db";
 import { getCapabilities } from "@/lib/session";
 import { CUTTING_MARGIN_MM } from "@/lib/inventory";
@@ -1093,6 +1094,16 @@ export default async function PoiskPage({
                 {m.printChecked}
               </SubmitButton>
             </form>
+          )}
+          {/* Перепечатать всё разом (например, после смены домена). */}
+          {caps.canPrintQr && (
+            <Link
+              href="/qr/print?all=1&format=a4"
+              target="_blank"
+              className="inline-flex min-h-11 items-center rounded-full bg-ink/[0.06] px-4 text-[15px] font-semibold text-honey-ink active:bg-ink/[0.1] desk:min-h-9"
+            >
+              {qrPrint[locale].allButton}
+            </Link>
           )}
         </div>
         {/* «Ничего не найдено.» va «Показать ещё» BIRGA chiqishi — aynan shu
