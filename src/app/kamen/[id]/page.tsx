@@ -37,6 +37,8 @@ import {
 import { getCapabilities, getRealSessionUser } from "@/lib/session";
 import { formatTashkentDate } from "@/lib/datetime";
 import { formatPriceHint } from "@/lib/price-hint";
+import { formatMoney, moneyInputValue } from "@/lib/money";
+import { loadCostCurrency } from "@/lib/reports/sales";
 import { recordPassiveView } from "@/lib/leads";
 import { requestPhoto } from "@/app/poisk/actions";
 import { requestLead } from "./lead-actions";
@@ -129,10 +131,6 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 const m2Fmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
-const priceFmt = new Intl.NumberFormat("ru-RU", {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
 
 // Стиль узкого инлайн-поля склада (SK-1) — бренд-токены, но фиксированная
 // ширина под горизонтальную форму (Field даёт w-full/столбец). min-h-11 —
@@ -841,6 +839,10 @@ export default async function KamenPage({
   const minLow = minThreshold && minLevel ? isBelowThreshold(minThreshold, minLevel) : false;
 
   const basePrice = toNum(st.basePrice);
+  // Цены вида (продажная / закупочная) ведутся в валюте каталога (настройка
+  // AppConfig, по умолчанию $) — показываем единым видом денег: «$205 за м²».
+  const priceCur = await loadCostCurrency(db);
+  const pricePerM2 = (n: number) => `${formatMoney(n, priceCur, locale)} ${m.perM2}`;
   // §5.8: закупочная цена + маржа — только для canSeePurchasePrice (OWNER;
   // менеджер — лишь если явно разрешено User.canSeePurchasePrice). Маржа =
   // продажная − закупочная, считается только когда известны ОБЕ цены.
@@ -937,7 +939,7 @@ export default async function KamenPage({
                 title={m.priceTitle}
                 after={
                   <span className="font-semibold text-ink">
-                    {priceFmt.format(basePrice)} {m.perM2}
+                    {pricePerM2(basePrice)}
                   </span>
                 }
               />
@@ -945,11 +947,11 @@ export default async function KamenPage({
             {caps.canSeePurchasePrice && purchasePrice !== null && (
               <ListRow
                 title={noColon(m.pricePurchase)}
-                after={`${priceFmt.format(purchasePrice)} ${m.perM2}`}
+                after={pricePerM2(purchasePrice)}
               />
             )}
             {caps.canSeePrices && caps.canSeePurchasePrice && margin !== null && (
-              <ListRow title={noColon(m.priceMargin)} after={`${priceFmt.format(margin)} ${m.perM2}`} />
+              <ListRow title={noColon(m.priceMargin)} after={pricePerM2(margin)} />
             )}
             {hintText && <ListRow title={m.hintTitle} after={hintText} />}
             {!caps.canSeeExactRemainder ? (
@@ -1796,7 +1798,7 @@ export default async function KamenPage({
                       id="priceHintUzsM2"
                       name="priceHintUzsM2"
                       inputMode="decimal"
-                      defaultValue={st.priceHintUzsM2 !== null ? String(st.priceHintUzsM2) : ""}
+                      defaultValue={moneyInputValue(st.priceHintUzsM2)}
                       placeholder={m.notSetPh}
                       className={ROW_INPUT + " tnum"}
                     />
@@ -1807,7 +1809,7 @@ export default async function KamenPage({
                       id="priceHintUsdM2"
                       name="priceHintUsdM2"
                       inputMode="decimal"
-                      defaultValue={st.priceHintUsdM2 !== null ? String(st.priceHintUsdM2) : ""}
+                      defaultValue={moneyInputValue(st.priceHintUsdM2)}
                       placeholder={m.notSetPh}
                       className={ROW_INPUT + " tnum"}
                     />
@@ -2203,7 +2205,7 @@ export default async function KamenPage({
                     <input
                       name="basePrice"
                       inputMode="decimal"
-                      defaultValue={basePrice ?? ""}
+                      defaultValue={moneyInputValue(basePrice)}
                       placeholder="95"
                       className={ROW_INPUT + " tnum"}
                     />
@@ -2213,7 +2215,7 @@ export default async function KamenPage({
                     <input
                       name="purchasePrice"
                       inputMode="decimal"
-                      defaultValue={purchasePrice ?? ""}
+                      defaultValue={moneyInputValue(purchasePrice)}
                       placeholder="60"
                       className={ROW_INPUT + " tnum"}
                     />
