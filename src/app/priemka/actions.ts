@@ -8,7 +8,8 @@ import { parseSupplierChoice } from "@/lib/suppliers";
 import specsDict from "@/i18n/specs";
 import { scheduleTraitsRefresh } from "@/lib/traits-hook";
 import { Prisma } from "@prisma/client";
-import { redirect } from "next/navigation";
+import { redirect, RedirectType } from "next/navigation";
+import { purgeRouterCache } from "@/lib/router-cache";
 import { db } from "@/lib/db";
 import { getCapabilities, currentActorId } from "@/lib/session";
 import { sendMessage } from "@/lib/telegram";
@@ -391,8 +392,12 @@ export async function submitIntake(
   scheduleTraitsRefresh([summary.batchId]);
 
   // T-17 — поштучная партия: сразу список заведённых плит (массовая правка).
+  // «Назад» после записи не должен показывать форму из кэша роутера (плита
+  // уже разбита / партия уже принята): кэш сбрасываем, а запись истории с
+  // формой заменяем итогом.
+  purgeRouterCache("/priemka");
   if (summary.trackedSlabs !== null) {
-    redirect(`/priemka/plity/${summary.batchId}?new=${summary.trackedSlabs}`);
+    redirect(`/priemka/plity/${summary.batchId}?new=${summary.trackedSlabs}`, RedirectType.replace);
   }
 
   // W7-A — id партии: баннер успеха ведёт в карточку камня и к печати QR.
@@ -406,5 +411,5 @@ export async function submitIntake(
   if (totals.slabsTotal !== null) params.set("slabs", String(totals.slabsTotal));
   if (totals.areaTotalM2 !== null) params.set("area", String(totals.areaTotalM2));
   if (totals.separate.length > 0) params.set("sep", String(totals.separate.length));
-  redirect(`/priemka?${params.toString()}`);
+  redirect(`/priemka?${params.toString()}`, RedirectType.replace);
 }

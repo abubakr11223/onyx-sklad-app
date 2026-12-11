@@ -78,6 +78,7 @@ vi.mock("@/lib/breaking", async (importOriginal) => {
 });
 
 vi.mock("next/navigation", () => ({
+  RedirectType: { push: "push", replace: "replace" },
   redirect: (url: string) => {
     const err = new Error(`NEXT_REDIRECT:${url}`);
     (err as { digest?: string }).digest = `NEXT_REDIRECT;replace;${url}`;

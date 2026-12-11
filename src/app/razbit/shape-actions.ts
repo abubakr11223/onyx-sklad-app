@@ -6,7 +6,8 @@
 // форма — склад (canManageWarehouse); разрез — склад, а продажа части —
 // только canSell. Двойное касание разреза гасится квитанцией mutationId.
 
-import { redirect } from "next/navigation";
+import { redirect, RedirectType } from "next/navigation";
+import { purgeRouterCache } from "@/lib/router-cache";
 import { db } from "@/lib/db";
 import { currentActorId, getCapabilities } from "@/lib/session";
 import { ShapeOpError, cutUnit, saveUnitShape, type CutSaleInput } from "@/lib/razbit-shape";
@@ -115,7 +116,7 @@ export async function cutAction(_prev: CutFormState, formData: FormData): Promis
   if (!byUserId) return { errors: { form: t.rez.errDenied } };
 
   const claim = await claimBreak(db, { mutationId, userId: byUserId });
-  if (claim.status === "done") redirect(claim.result.successUrl);
+  if (claim.status === "done") redirect(claim.result.successUrl, RedirectType.replace);
   if (claim.status === "in_flight") return { errors: { form: t.rez.errInFlight } };
 
   let result: Awaited<ReturnType<typeof cutUnit>>;
@@ -148,5 +149,9 @@ export async function cutAction(_prev: CutFormState, formData: FormData): Promis
     await notifyWarehouseSafe(result.sale.shipmentId, byUserId);
     await checkMinStockSafe({ saleRecordIds: [result.sale.saleId] });
   }
-  redirect(url);
+  // «Назад» после записи не должен показывать форму из кэша роутера (плита
+  // уже разбита / партия уже принята): кэш сбрасываем, а запись истории с
+  // формой заменяем итогом.
+  purgeRouterCache("/razbit/rez");
+  redirect(url, RedirectType.replace);
 }

@@ -10,7 +10,8 @@
 // записью Photo(PIECE) сразу после неё. Двойная отправка гасится квитанцией
 // mutationId (break-receipt.ts), как раньше в «Бое по фото».
 
-import { redirect } from "next/navigation";
+import { redirect, RedirectType } from "next/navigation";
+import { purgeRouterCache } from "@/lib/router-cache";
 import { db } from "@/lib/db";
 import { getCapabilities, currentActorId } from "@/lib/session";
 import {
@@ -326,7 +327,7 @@ export async function submitBreak(
 
   // ── Идемпотентность: двойное касание не должно записать бой дважды ──
   const claim = await claimBreak(db, { mutationId, userId: byUserId });
-  if (claim.status === "done") redirect(claim.result.successUrl);
+  if (claim.status === "done") redirect(claim.result.successUrl, RedirectType.replace);
   if (claim.status === "in_flight") {
     return {
       errors: { form: m.errInFlight },
@@ -370,7 +371,11 @@ export async function submitBreak(
   }
 
   await checkMinStockSafe(outcome.minStock);
-  redirect(url);
+  // «Назад» после записи не должен показывать форму из кэша роутера (плита
+  // уже разбита / партия уже принята): кэш сбрасываем, а запись истории с
+  // формой заменяем итогом.
+  purgeRouterCache("/razbit");
+  redirect(url, RedirectType.replace);
 }
 
 function successUrl(args: {

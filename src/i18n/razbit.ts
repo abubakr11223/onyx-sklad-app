@@ -183,6 +183,8 @@ const ru = {
     batchNoFree: "В партии не осталось свободных плит — бой списать не из чего",
     areaOverFree: "Площадь боя больше свободного остатка партии",
     batchNotEnough: "В партии не осталось столько свободных плит — бой списать не из чего",
+    piecesExceedSlab: (pieces: string, slab: string) =>
+      `Куски вместе — ${pieces} м², а в плите всего ${slab} м². Проверьте размеры кусков.`,
     areaSumOverFree: "Суммарная площадь боя больше свободного остатка партии",
   },
 };
@@ -356,6 +358,8 @@ const uz: typeof ru = {
     batchNoFree: "Partiyada bo‘sh plita qolmadi — siniqni hisobdan chiqarib bo‘lmaydi",
     areaOverFree: "Siniq maydoni partiyaning bo‘sh qoldig‘idan katta",
     batchNotEnough: "Partiyada buncha bo‘sh plita qolmadi — siniqni hisobdan chiqarib bo‘lmaydi",
+    piecesExceedSlab: (pieces: string, slab: string) =>
+      `Bo‘laklar jami ${pieces} m², plitada esa atigi ${slab} m². Bo‘laklar o‘lchamini tekshiring.`,
     areaSumOverFree: "Siniqning umumiy maydoni partiyaning bo‘sh qoldig‘idan katta",
   },
 };

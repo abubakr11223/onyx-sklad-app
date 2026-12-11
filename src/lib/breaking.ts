@@ -50,6 +50,7 @@ export type BreakErrorCode =
   | "NO_PIECES"
   | "INVALID_PIECE"
   | "INVALID_CAUSE" // TZ §5.6: причина боя/распила
+  | "PIECES_EXCEED_SLAB" // сумма площадей кусков больше площади плиты (опечатка)
   | "INSUFFICIENT_REMAINDER"; // §3: свободный остаток ушёл бы в минус
 
 /** Ошибка домена «разбить камень» — код для бота/UI + русское сообщение. */
@@ -64,6 +65,57 @@ export class BreakError extends Error {
 }
 
 // ───────────────────────── Чистые функции (без БД) ─────────────────────────
+
+/**
+ * Куски не могут дать больше камня, чем было в плите. Допуск 5 % — на замер
+ * рулеткой и округление; сверх него это опечатка («1200» вместо «120»), а не бой.
+ */
+export const PIECES_AREA_TOLERANCE = 0.05;
+
+/** Площадь плиты для сверки: записанная, иначе длина × ширина (см); null — неизвестна. */
+export function slabSourceAreaM2(slab: {
+  areaM2: number | null;
+  lengthMm: number | null;
+  widthMm: number | null;
+}): number | null {
+  if (slab.areaM2 !== null && slab.areaM2 > 0) return slab.areaM2;
+  if (slab.lengthMm && slab.widthMm && slab.lengthMm > 0 && slab.widthMm > 0) {
+    return (slab.lengthMm * slab.widthMm) / 10_000;
+  }
+  return null;
+}
+
+/**
+ * Сумма площадей кусков против площади плиты. Куски без площади в сумму не
+ * входят; площадь плиты неизвестна — сверять не с чем (ok). `exceeds` — сумма
+ * больше площади плиты более чем на PIECES_AREA_TOLERANCE.
+ */
+export function checkPiecesAreaAgainstSlab(
+  slabAreaM2: number | null,
+  pieces: readonly { areaM2: number | null }[],
+): { exceeds: boolean; piecesAreaM2: number; slabAreaM2: number | null } {
+  const piecesAreaM2 = pieces.reduce((sum, p) => sum + (p.areaM2 !== null && p.areaM2 > 0 ? p.areaM2 : 0), 0);
+  const exceeds =
+    slabAreaM2 !== null &&
+    slabAreaM2 > 0 &&
+    piecesAreaM2 > slabAreaM2 * (1 + PIECES_AREA_TOLERANCE) + 1e-9;
+  return { exceeds, piecesAreaM2, slabAreaM2 };
+}
+
+/** Бросает PIECES_EXCEED_SLAB с понятным текстом (ru / uz). */
+function assertPiecesFitSlab(
+  slabAreaM2: number | null,
+  pieces: readonly { areaM2: number | null }[],
+  locale: Locale,
+): void {
+  const r = checkPiecesAreaAgainstSlab(slabAreaM2, pieces);
+  if (!r.exceeds || r.slabAreaM2 === null) return;
+  const fmt = (v: number) => v.toFixed(2).replace(".", ",");
+  throw new BreakError(
+    "PIECES_EXCEED_SLAB",
+    razbit[locale].dom.piecesExceedSlab(fmt(r.piecesAreaM2), fmt(r.slabAreaM2)),
+  );
+}
 
 /** Минимум сторон у куска: треугольник (data-model.md §1.5 — форма неровная). */
 export const MIN_SIDES = 3;
@@ -455,6 +507,8 @@ interface SlabForBreak {
   stoneTypeId: string;
   label: string;
   status: UnitStatus;
+  /** Площадь плиты для сверки с кусками (slabSourceAreaM2); null — неизвестна. */
+  sourceAreaM2: number | null;
 }
 
 interface TransitionResult {
@@ -477,11 +531,32 @@ async function transitionSlabToBroken(
   locale: Locale = "ru",
 ): Promise<TransitionResult> {
   const d = razbit[locale].dom;
-  const slab = await tx.slab.findUnique({
+  const row = await tx.slab.findUnique({
     where: { id: slabId },
-    select: { id: true, batchId: true, stoneTypeId: true, label: true, status: true },
+    select: {
+      id: true,
+      batchId: true,
+      stoneTypeId: true,
+      label: true,
+      status: true,
+      areaM2: true,
+      lengthMm: true,
+      widthMm: true,
+    },
   });
-  if (!slab) throw new BreakError("SLAB_NOT_FOUND", d.slabNotFound);
+  if (!row) throw new BreakError("SLAB_NOT_FOUND", d.slabNotFound);
+  const slab: SlabForBreak = {
+    id: row.id,
+    batchId: row.batchId,
+    stoneTypeId: row.stoneTypeId,
+    label: row.label,
+    status: row.status,
+    sourceAreaM2: slabSourceAreaM2({
+      areaM2: row.areaM2 == null ? null : Number(row.areaM2),
+      lengthMm: row.lengthMm ?? null,
+      widthMm: row.widthMm ?? null,
+    }),
+  };
 
   const decision = canBreak(slab.status, locale);
   if (!decision.allowed) throw new BreakError(decision.code, decision.message);
@@ -618,6 +693,7 @@ export async function breakSlab(params: BreakSlabParams): Promise<BreakSlabResul
         `камень разбит (${params.cause.labelRu})`,
         locale,
       );
+    assertPiecesFitSlab(slab.sourceAreaM2, params.pieces, locale);
 
     const pieceIds = await createSlabPieces(tx, slab, params.pieces, params.byUserId);
 
@@ -710,6 +786,7 @@ export async function splitSlab(params: SplitSlabParams): Promise<SplitSlabResul
         `камень распилен (${params.cause.labelRu})`,
         locale,
       );
+    assertPiecesFitSlab(slab.sourceAreaM2, params.remainderPieces, locale);
 
     const pieceIds = await createSlabPieces(
       tx,
@@ -1332,6 +1409,9 @@ export async function breakSlabFromBatch(
       }).areaM2,
     }));
 
+    // Плита из партии получила площадь при выделении (recordSlabArea) — куски
+    // не могут дать больше неё (та же сверка, что у боя отдельной плиты).
+    assertPiecesFitSlab(slab.sourceAreaM2, pieces, locale);
     const pieceIds = await createSlabPieces(tx, slab, pieces, params.byUserId);
 
     await tx.auditLog.create({

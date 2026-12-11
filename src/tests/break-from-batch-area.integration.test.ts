@@ -25,6 +25,7 @@ vi.mock("@/lib/warehouse-grid", async (importOriginal) => {
 });
 vi.mock("@/lib/min-stock-hook", () => ({ checkMinStockSafe: vi.fn(async () => null) }));
 vi.mock("next/navigation", () => ({
+  RedirectType: { push: "push", replace: "replace" },
   redirect: (url: string) => {
     throw Object.assign(new Error("NEXT_REDIRECT"), { url });
   },
