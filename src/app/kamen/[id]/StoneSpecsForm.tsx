@@ -99,18 +99,13 @@ export default function StoneSpecsForm({
   // Выбранные теги видны всегда — иначе фильтр «спрятал» бы отмеченное.
   // Длинный справочник не вываливаем стеной чипов: отмеченные + первые
   // TAG_SHOWN_MAX подходящих, остальное — через фильтр.
-  let quota = TAG_SHOWN_MAX;
-  let hiddenTags = 0;
-  const shownTags = allTags.filter((tag) => {
-    if (v.tagIds.includes(tag.id)) return true;
-    if (q && !tag.name.toLowerCase().includes(q)) return false;
-    if (quota > 0) {
-      quota -= 1;
-      return true;
-    }
-    hiddenTags += 1;
-    return false;
-  });
+  const picked = allTags.filter((tag) => v.tagIds.includes(tag.id));
+  const others = allTags.filter(
+    (tag) => !v.tagIds.includes(tag.id) && (!q || tag.name.toLowerCase().includes(q)),
+  );
+  const shownIds = new Set([...picked, ...others.slice(0, TAG_SHOWN_MAX)].map((tag) => tag.id));
+  const shownTags = allTags.filter((tag) => shownIds.has(tag.id));
+  const hiddenTags = Math.max(0, others.length - TAG_SHOWN_MAX);
 
   return (
     <section id="specs" className="mb-6 scroll-mt-20">
