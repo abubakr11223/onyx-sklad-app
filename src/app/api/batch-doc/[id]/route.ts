@@ -1,6 +1,9 @@
 // Тендер ТЗ §4.3.1 (T-21) — скачать документ поставки партии.
-// ТОЛЬКО сотрудники (canSeeExactRemainder: владелец, менеджер, склад; не
-// партнёр и не клиент без входа). Байты отдаём сами (Blob-URL наружу не
+// ТОЛЬКО те, кто работает с партией: склад (canManageWarehouse — он же их
+// прикладывает) и роли с ценой закупки (canSeePurchasePrice: владелец,
+// менеджер с допуском). В накладных и инвойсах — цены закупки, поэтому
+// менеджер без допуска, партнёр и гость документ не получают даже по прямой
+// ссылке. Байты отдаём сами (Blob-URL наружу не
 // светим): файл — из того же хранилища, что и фото (Vercel Blob или диск).
 import { db } from "@/lib/db";
 import { getCapabilities } from "@/lib/session";
@@ -11,7 +14,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const caps = await getCapabilities();
-  if (!caps.canSeeExactRemainder) {
+  if (!caps.canManageWarehouse && !caps.canSeePurchasePrice) {
     return new Response("forbidden", { status: 403 });
   }
   const { id } = await params;
