@@ -9,6 +9,8 @@ import { formatPatternGabarit, type SlabSize } from "@/lib/slab-sizes";
 import { formatQtyParts, patternSummaryLine } from "@/lib/list-summary";
 import type { Locale } from "@/lib/i18n/locale";
 import priemka from "@/i18n/priemka";
+import slabsDict from "@/i18n/slabs";
+import Badge from "@/components/ui/Badge";
 import common from "@/i18n/common";
 import CollapsibleList from "@/components/ui/CollapsibleList";
 import { ListRow, ListSection, sectionTitleClass } from "@/components/ui/List";
@@ -28,6 +30,8 @@ export type BatchListItem = {
   supplierNote: string | null;
   /** Тендер ТЗ T-21 — поставщик из справочника (старые партии — только supplierNote). */
   supplierName?: string | null;
+  /** T-17 — партия ведётся поштучно. */
+  tracked?: boolean;
   /** Узоры партии, как приняты (не остаток). Пусто — однородная партия. */
   patterns: BatchListPattern[];
 };
@@ -117,12 +121,16 @@ export default function BatchList({
   batches,
   q,
   locale = "ru",
+  moreHref = null,
 }: {
   batches: BatchListItem[];
   q: string;
   locale?: Locale;
+  /** Есть ещё партии — ссылка «Показать ещё» (тот же поиск, больше строк). */
+  moreHref?: string | null;
 }) {
   const m = priemka[locale];
+  const trackedBadge = <Badge variant="info">{slabsDict[locale].trackedBadge}</Badge>;
   const c = common[locale];
   return (
     <>
@@ -166,7 +174,10 @@ export default function BatchList({
                     return (
                       <tr key={b.id} className="align-top">
                         <td className="py-2 pl-3 pr-2">
-                          <p className="font-medium text-ink">{b.stoneName}</p>
+                          <p className="font-medium text-ink">
+                            {b.stoneName}
+                            {b.tracked && <span className="ml-2 align-middle">{trackedBadge}</span>}
+                          </p>
                           {b.supplierName && (
                             <p className="max-w-xs truncate text-xs text-ink">{b.supplierName}</p>
                           )}
@@ -218,6 +229,7 @@ export default function BatchList({
                           {patternLine(p, locale)}
                         </span>
                       ))}
+                      {b.tracked && <span>{trackedBadge}</span>}
                       {b.supplierName && <span className="truncate text-[13px] text-ink">{b.supplierName}</span>}
                       {b.supplierNote && <span className="truncate text-[13px]">{b.supplierNote}</span>}
                       <span className="sr-only">{m.edit}</span>
@@ -227,6 +239,13 @@ export default function BatchList({
               );
             })}
           </ListSection>
+          {moreHref && (
+            <div className="mt-4 flex justify-center">
+              <Link href={moreHref} scroll={false} className={buttonClass("secondary", "md")}>
+                {m.showMore}
+              </Link>
+            </div>
+          )}
         </>
       )}
     </>

@@ -55,6 +55,9 @@ export default async function PriemkaPage({
   const q = (first(sp.q) ?? "").trim();
   // U2 — список партий отдельно от формы приёмки (форма короче на телефоне).
   const listView = first(sp.list) === "1";
+  // Партий сотни — список порциями: «Показать ещё» увеличивает ?n=.
+  const LIST_STEP = 80;
+  const listTake = Math.min(2000, Math.max(LIST_STEP, Number(first(sp.show)) || LIST_STEP));
 
   const [stoneTypes, gridBlocks, batchRows, suppliers, placeHints] = await Promise.all([
     db.stoneType.findMany({
@@ -69,8 +72,8 @@ export default async function PriemkaPage({
     }),
     // Список грузим только для его вида — форме он не нужен.
     !listView ? Promise.resolve([]) : db.batch.findMany({
-      orderBy: { arrivedAt: "desc" },
-      take: 80,
+      orderBy: [{ arrivedAt: "desc" }, { id: "desc" }],
+      take: listTake + 1,
       where: q
         ? {
             OR: [
@@ -90,6 +93,7 @@ export default async function PriemkaPage({
         lengthMm: true,
         widthMm: true,
         thicknessMm: true,
+        trackSlabs: true,
         stoneType: { select: { name: true } },
         // W1-B — узоры для строки-сводки и раскрывающегося списка в «Ранее
         // принятых партиях» (только отображение, без расчёта остатка).
@@ -179,8 +183,10 @@ export default async function PriemkaPage({
 
   const today = todayTashkentISO();
 
-  const listItems: BatchListItem[] = batchRows.map((b) => ({
+  const listHasMore = batchRows.length > listTake;
+  const listItems: BatchListItem[] = batchRows.slice(0, listTake).map((b) => ({
     id: b.id,
+    tracked: b.trackSlabs,
     stoneName: b.stoneType.name,
     arrivedAt: b.arrivedAt,
     slabsTotal: b.slabsTotal,
@@ -222,7 +228,16 @@ export default async function PriemkaPage({
             {changeN ? m.changedFields(changeN) : null}
           </Alert>
         )}
-        <BatchList batches={listItems} q={q} locale={locale} />
+        <BatchList
+          batches={listItems}
+          q={q}
+          locale={locale}
+          moreHref={
+            listHasMore
+              ? `/priemka?list=1${q ? `&q=${encodeURIComponent(q)}` : ""}&show=${listTake + LIST_STEP}`
+              : null
+          }
+        />
       </main>
     );
   }
