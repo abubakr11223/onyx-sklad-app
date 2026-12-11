@@ -56,8 +56,7 @@ import Card from "@/components/ui/Card";
 import Field, { inputClass, labelClass } from "@/components/ui/Field";
 import Alert from "@/components/ui/Alert";
 import WarehouseGridDatalists from "@/components/WarehouseGridDatalists";
-import { formatArea2, formatGabarit } from "@/lib/dimensions";
-import { formatLocation } from "@/lib/locations";
+import { formatArea2 } from "@/lib/dimensions";
 import WarehouseLocationSelect from "@/components/WarehouseLocationSelect";
 import ShapeEditor from "@/components/shape/ShapeEditor";
 import {
@@ -69,6 +68,8 @@ import {
 } from "@/components/shape/shape-draft";
 import { gabaritIntCm } from "@/lib/geometry";
 import shapeDict from "@/i18n/shape";
+import StonePickerField, { type StonePick } from "@/components/stone-picker/StonePickerField";
+import { loadBreakBatch, loadBreakSlab } from "./source-actions";
 
 export interface SlabOption {
   id: string;
@@ -171,26 +172,14 @@ function Req() {
   return <span className="text-carnelian">*</span>;
 }
 
-function groupBy<T>(items: T[], key: (item: T) => string): Map<string, T[]> {
-  const map = new Map<string, T[]>();
-  for (const item of items) {
-    const k = key(item);
-    const group = map.get(k);
-    if (group) group.push(item);
-    else map.set(k, [item]);
-  }
-  return map;
-}
-
 export default function BreakForm({
-  slabs,
-  batches,
   blocks = [],
   before,
+  initialQuery,
 }: {
-  slabs: SlabOption[];
-  batches: BatchOption[];
   blocks?: BlockOption[];
+  /** Запрос, с которым открывается выбор камня (?q= с карточки камня). */
+  initialQuery?: string;
   /** Содержимое над формой (баннер успеха, фильтр) — вне <form>. */
   before?: ReactNode;
 }) {
@@ -207,6 +196,12 @@ export default function BreakForm({
   const [batchId, setBatchId] = useState("");
   const [batchPatternId, setBatchPatternId] = useState("");
   const [slabId, setSlabId] = useState("");
+  // Выбор — единый выбор камня; данные выбранного (карточка плиты, толщина,
+  // узоры партии) дозагружаются по id. Ответ не про текущий выбор — игнор.
+  const [slabPick, setSlabPick] = useState<StonePick | null>(null);
+  const [batchPick, setBatchPick] = useState<StonePick | null>(null);
+  const [slabInfo, setSlabInfo] = useState<SlabOption | null>(null);
+  const [batchInfo, setBatchInfo] = useState<BatchOption | null>(null);
   const [breakCause, setBreakCause] = useState("");
   // Строки кусков — одним состоянием: ИИ-обрез меняет порядок и значения
   // разом, а ответ фото приходит асинхронно (функциональное обновление не
@@ -266,7 +261,7 @@ export default function BreakForm({
       area: isRect ? (rectArea(prev.len, prev.width) ?? prev.area) : prev.area,
     }));
 
-  const selectedSlab = slabs.find((s) => s.id === slabId) ?? null;
+  const selectedSlab = slabInfo && slabInfo.id === slabId ? slabInfo : null;
 
   // CRIT-01 (ТЗ №4): при ошибке ВЫХОДИМ из шага подтверждения, чтобы ошибки
   // полей стали видны. «Adjusting state when props change» — в рендере, не в effect.
@@ -346,9 +341,7 @@ export default function BreakForm({
   // (как раньше: снимок без контура тоже сохраняется у куска).
   const photoRowIdx = rowIds.some((id) => rows[id]?.cut !== undefined) ? -1 : 0;
 
-  const slabGroups = groupBy(slabs, (s) => s.stoneName);
-  const batchGroups = groupBy(batches, (b) => b.stoneName);
-  const selectedBatch = batches.find((b) => b.id === batchId) ?? null;
+  const selectedBatch = batchInfo && batchInfo.id === batchId ? batchInfo : null;
 
   // U2 — «Продолжить» не бывает молча: тап с пустым обязательным полем →
   // сообщение у этого поля и фокус на нём (паттерн брони/продажи). Сообщение
@@ -429,10 +422,14 @@ export default function BreakForm({
     mode === "slab"
       ? selectedSlab
         ? `${selectedSlab.stoneName} · ${selectedSlab.label}`
-        : null
+        : slabPick?.unit
+          ? `${slabPick.type.name} · ${slabPick.unit.title}`
+          : null
       : selectedBatch
         ? `${selectedBatch.stoneName} · ${selectedBatch.arrived}`
-        : null;
+        : batchPick?.unit
+          ? `${batchPick.type.name} · ${batchPick.unit.title}`
+          : null;
   const summaryCause = BREAK_CAUSES.some((x) => x.code === breakCause)
     ? breakCauseLabel(breakCause, locale)
     : null;
@@ -486,117 +483,58 @@ export default function BreakForm({
         />
 
         {mode === "slab" ? (
-          slabs.length === 0 ? (
-            <p className="text-sm text-ink-2">
-              {m.noSlabs}
-            </p>
-          ) : (
             <>
           <Field id="slabId" label={m.slab} required error={e.slabId}>
-            <select
+            <input type="hidden" name="slabId" value={slabId} />
+            <StonePickerField
+              context="breakSlab"
+              level="unit"
               id="slabId"
-              name="slabId"
-              className={inputClass}
-              value={slabId}
-              onChange={(ev) => setSlabId(ev.target.value)}
-              aria-invalid={e.slabId ? true : undefined}
-              aria-describedby={e.slabId ? "slabId-error" : undefined}
-            >
-              <option value="" disabled>
-                {m.pickSlab}
-              </option>
-              {[...slabGroups.entries()].map(([stone, group]) => (
-                <optgroup key={stone} label={stone}>
-                  {group.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.label} — {formatLocation(s.block, s.landmark, locale)}
-                      {s.reserved ? m.reservedTag : ""}
-                    </option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
+              placeholder={m.pickSlab}
+              initialQuery={initialQuery}
+              value={slabPick}
+              onChange={(p) => {
+                const id = p?.unit?.id ?? "";
+                setSlabPick(p);
+                setSlabId(id);
+                if (id) void loadBreakSlab(id).then(setSlabInfo);
+              }}
+              invalid={Boolean(e.slabId)}
+              describedBy={e.slabId ? "slabId-error" : undefined}
+            />
           </Field>
-          {selectedSlab && (
-            /* ТЗ №20 §7.5 — карточка камня: фото 72×72 слева, справа вид,
-               плита, габарит и локация моно, бронь — бейджем. */
-            <div className="mt-3 flex gap-3 rounded-field bg-ink/[0.04] p-3 text-sm text-ink">
-              {selectedSlab.photoId ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={"/api/photo/" + selectedSlab.photoId}
-                  alt={selectedSlab.label}
-                  className="h-[72px] w-[72px] shrink-0 rounded-field object-cover"
-                />
-              ) : (
-                <div className="flex h-[72px] w-[72px] shrink-0 items-center justify-center rounded-field bg-stone-100 text-center text-xs text-ink-2">
-                  {m.noPhoto}
-                </div>
-              )}
-              <div className="min-w-0">
-                <p className="font-medium">{selectedSlab.stoneName}</p>
-                <p className="mt-0.5 font-mono text-xs text-ink-2">
-                  {selectedSlab.label}
-                </p>
-                <p className="mt-1 text-ink-2">
-                  {m.gabarit}{" "}
-                  <span className="font-mono text-ink">
-                    {formatGabarit(
-                      selectedSlab.lengthMm,
-                      selectedSlab.widthMm,
-                      selectedSlab.thicknessMm,
-                      locale,
-                    )}
-                  </span>
-                  {selectedSlab.areaM2 != null
-                    ? ` · ${formatArea2(selectedSlab.areaM2)} ${c.m2}`
-                    : ""}
-                </p>
-                <p className="mt-0.5 text-ink-2">
-                  {m.location}{" "}
-                  <span className="font-mono text-ink">
-                    {formatLocation(selectedSlab.block, selectedSlab.landmark, locale)}
-                  </span>
-                </p>
-                {selectedSlab.reserved && (
-                  <Badge variant="warning" className="mt-1.5">{m.reservedBadge}</Badge>
-                )}
-              </div>
-            </div>
+          {/* Карточка плиты (фото, габарит, место) — в самом поле выбора;
+              здесь остаётся только предупреждение о брони. */}
+          {selectedSlab?.reserved && (
+            <Badge variant="warning" className="mt-2 self-start">{m.reservedBadge}</Badge>
           )}
             </>
-          )
         ) : (
           <div className="flex flex-col gap-4">
             <Field id="batchId" label={m.batch} required error={e.batchId}>
-              <select
+              <input type="hidden" name="batchId" value={batchId} />
+              <StonePickerField
+                context="breakBatch"
+                level="unit"
                 id="batchId"
-                name="batchId"
-                className={inputClass}
-                value={batchId}
-                onChange={(ev) => {
-                  setBatchId(ev.target.value);
+                placeholder={m.pickBatch}
+                initialQuery={initialQuery}
+                value={batchPick}
+                onChange={(p) => {
+                  const id = p?.unit?.id ?? "";
+                  setBatchPick(p);
+                  setBatchId(id);
                   setBatchPatternId("");
-                  // ТЗ №19 B3 — толщина куска из партии (редактируемая).
-                  const b = batches.find((x) => x.id === ev.target.value);
-                  if (b && !b.patterns?.length) fillThickness(b.thicknessMm ?? null);
+                  if (!id) return;
+                  void loadBreakBatch(id).then((b) => {
+                    setBatchInfo(b);
+                    // ТЗ №19 B3 — толщина куска из партии (редактируемая).
+                    if (b && !b.patterns?.length) fillThickness(b.thicknessMm ?? null);
+                  });
                 }}
-                aria-invalid={e.batchId ? true : undefined}
-                aria-describedby={e.batchId ? "batchId-error" : undefined}
-              >
-                <option value="" disabled>
-                  {m.pickBatch}
-                </option>
-                {[...batchGroups.entries()].map(([stone, group]) => (
-                  <optgroup key={stone} label={stone}>
-                    {group.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {m.batchOption(b.stoneName, b.arrived, b.qty)}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
+                invalid={Boolean(e.batchId)}
+                describedBy={e.batchId ? "batchId-error" : undefined}
+              />
             </Field>
             {/* ТЗ №19 B3 — смешанная партия: бой списывается из узора. */}
             {(selectedBatch?.patterns?.length ?? 0) > 0 && (
