@@ -32,6 +32,9 @@ import { sortBlockOptions, sortLandmarks } from "@/lib/warehouse-grid";
 import { getLocale } from "@/lib/i18n/server";
 import priemka from "@/i18n/priemka";
 import BatchExtras, { type BatchExtrasFlags } from "./BatchExtras";
+import slabsDict from "@/i18n/slabs";
+import Badge from "@/components/ui/Badge";
+import { ListRow, ListSection } from "@/components/ui/List";
 
 export const dynamic = "force-dynamic";
 
@@ -80,6 +83,7 @@ export default async function PriemkaEditBatchPage({
       slabsTotal: true,
       areaTotalM2: true,
       areaManual: true,
+      trackSlabs: true,
       slabsAdjusted: true,
       areaAdjustedM2: true,
       slabsSoldDirect: true,
@@ -214,6 +218,15 @@ export default async function PriemkaEditBatchPage({
           </Link>
         }
       />
+      {batch.trackSlabs && (
+        <ListSection>
+          <ListRow
+            href={`/priemka/plity/${batch.id}`}
+            title={slabsDict[locale].openList}
+            after={<Badge variant="info">{slabsDict[locale].trackedBadge}</Badge>}
+          />
+        </ListSection>
+      )}
 
       <BatchEditForm
         batchId={batch.id}
@@ -231,6 +244,7 @@ export default async function PriemkaEditBatchPage({
           batch.areaTotalM2 === null ? null : Number(batch.areaTotalM2)
         }
         areaManual={batch.areaManual}
+        tracked={batch.trackSlabs}
         goneSlabs={goneSlabs}
         goneArea={goneArea}
         slabsSoldDirect={batch.slabsSoldDirect}
