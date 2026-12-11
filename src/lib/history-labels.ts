@@ -42,6 +42,8 @@ export const ACTION_VARIANT: Record<string, HistoryBadgeVariant> = {
   // чтобы чужая строчка в журнале сразу бросалась в глаза.
   EXPORT: "warning",
   IMPORT: "success",
+  // Тендер T-09 — выгрузка отчёта в Excel/PDF.
+  REPORT_EXPORT: "neutral",
 };
 
 /** Подпись действия; неизвестное — как есть (лучше сырой код, чем пустота). */

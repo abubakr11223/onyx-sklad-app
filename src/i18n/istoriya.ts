@@ -51,11 +51,13 @@ const ru = {
     BACKUP: "Резервная копия",
     EXPORT: "Выгрузка базы",
     IMPORT: "Импорт из Excel",
+    REPORT_EXPORT: "Выгрузка отчёта",
   },
 
   // AuditLog.entityType → подпись сущности.
   entity: {
     Backup: "Резервная копия",
+    Report: "Отчёт",
     Batch: "Партия",
     Slab: "Плита",
     Piece: "Бой/остаток",
@@ -202,10 +204,12 @@ const uz: typeof ru = {
     BACKUP: "Zaxira nusxa",
     EXPORT: "Bazani eksport qilish",
     IMPORT: "Excel’dan import",
+    REPORT_EXPORT: "Hisobotni yuklab olish",
   },
 
   entity: {
     Backup: "Zaxira nusxa",
+    Report: "Hisobot",
     Batch: "Partiya",
     Slab: "Plita",
     Piece: "Siniq/qoldiq",
