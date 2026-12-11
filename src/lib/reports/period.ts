@@ -163,8 +163,36 @@ export function parseReportPeriod(
   return makePeriod(gran, d.fromISO, d.toExclISO);
 }
 
-/** Предыдущий период той же длины, вплотную перед текущим. */
+/** Сдвиг даты на N месяцев назад; день обрезается по длине месяца (31 марта → 28 февраля). */
+function shiftMonthsClamped(iso: string, months: number): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const first = new Date(Date.UTC(y, m - 1 + months, 1));
+  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  first.setUTCDate(Math.min(d, last));
+  return first.toISOString().slice(0, 10);
+}
+
+/**
+ * Период для сравнения. Календарный период «с начала года / квартала / месяца»
+ * сравнивается с теми же датами прошлого года / квартала / месяца (1–11 декабря
+ * против 1–11 ноября). Произвольный диапазон — с таким же по длине вплотную перед ним.
+ */
 export function previousPeriod(p: ReportPeriod): ReportPeriod {
+  const [fy, fm, fd] = p.fromISO.split("-").map(Number);
+  const [ty, tm] = p.toISO.split("-").map(Number);
+  if (fd === 1 && fy === ty) {
+    const back =
+      fm === 1 && tm > 3
+        ? 12
+        : (fm - 1) % 3 === 0 && tm !== fm && Math.floor((tm - 1) / 3) === Math.floor((fm - 1) / 3)
+          ? 3
+          : tm === fm
+            ? 1
+            : 0;
+    if (back) {
+      return makePeriod(p.gran, shiftMonthsClamped(p.fromISO, -back), addDaysISO(shiftMonthsClamped(p.toISO, -back), 1));
+    }
+  }
   const len = daysBetween(p.fromISO, p.toExclISO);
   return makePeriod(p.gran, addDaysISO(p.fromISO, -len), p.fromISO);
 }
