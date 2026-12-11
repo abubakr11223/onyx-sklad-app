@@ -230,9 +230,6 @@ export default async function QrStonePage({
             </div>
           )}
 
-          {view.mediaMode === "warehouse_photos_only" && (
-            <p className="mt-2 text-[13px] text-ink-2">{t.warehousePhotosOnly}</p>
-          )}
         </div>
 
         <div className="min-w-0">

@@ -29,6 +29,8 @@ const CHECK_CHIP = chipClass(
 
 /** С какого числа тегов показывать фильтр над чипами. */
 const TAG_FILTER_FROM = 16;
+/** Сколько неотмеченных тегов показывать сразу (остальные — через фильтр). */
+const TAG_SHOWN_MAX = 24;
 
 type SpecField = "country" | "density" | "water" | "frost";
 const SPEC_FIELDS = new Set<string>(["country", "density", "water", "frost"]);
@@ -57,6 +59,17 @@ export default function StoneSpecsForm({
   const [state, action] = useActionState(saveStoneSpecs, EMPTY_FORM_STATE);
   const [v, setV] = useState(initial);
   const [tagQuery, setTagQuery] = useState("");
+  // React 19 после каждого вызова действия делает form.reset(): у управляемых
+  // чекбоксов DOM-галочка откатывается к состоянию на момент монтирования, а
+  // React-состояние — нет (чип выглядит снятым, следующее «Сохранить» теряет
+  // выбор). Перемонтируем чипы на каждый ответ сервера — их «исходное»
+  // состояние снова совпадает с выбранным.
+  const [seenState, setSeenState] = useState(state);
+  const [epoch, setEpoch] = useState(0);
+  if (seenState !== state) {
+    setSeenState(state);
+    setEpoch((n) => n + 1);
+  }
 
   const errField = state.error && SPEC_FIELDS.has(state.error) ? (state.error as SpecField) : null;
   const errText = state.error ? (t.edit.err[state.error] ?? t.edit.err.failed) : undefined;
@@ -84,9 +97,20 @@ export default function StoneSpecsForm({
 
   const q = tagQuery.trim().toLowerCase();
   // Выбранные теги видны всегда — иначе фильтр «спрятал» бы отмеченное.
-  const shownTags = q
-    ? allTags.filter((tag) => v.tagIds.includes(tag.id) || tag.name.toLowerCase().includes(q))
-    : allTags;
+  // Длинный справочник не вываливаем стеной чипов: отмеченные + первые
+  // TAG_SHOWN_MAX подходящих, остальное — через фильтр.
+  let quota = TAG_SHOWN_MAX;
+  let hiddenTags = 0;
+  const shownTags = allTags.filter((tag) => {
+    if (v.tagIds.includes(tag.id)) return true;
+    if (q && !tag.name.toLowerCase().includes(q)) return false;
+    if (quota > 0) {
+      quota -= 1;
+      return true;
+    }
+    hiddenTags += 1;
+    return false;
+  });
 
   return (
     <section id="specs" className="mb-6 scroll-mt-20">
@@ -165,7 +189,7 @@ export default function StoneSpecsForm({
             </div>
             <fieldset className="px-4 py-3">
               <legend className="mb-2 text-[15px] text-ink-2">{t.specs.applications}</legend>
-              <div className="flex flex-wrap gap-2">
+              <div key={epoch} className="flex flex-wrap gap-2">
                 {STONE_APPLICATIONS.map((a) => (
                   <label key={a} className={CHECK_CHIP}>
                     <input
@@ -181,7 +205,7 @@ export default function StoneSpecsForm({
                 ))}
               </div>
             </fieldset>
-            <fieldset className="px-4 py-3">
+            <fieldset className="min-w-0 px-4 py-3">
               <legend className="mb-2 text-[15px] text-ink-2">{t.specs.tags}</legend>
               {allTags.length >= TAG_FILTER_FROM && (
                 <input
@@ -199,9 +223,9 @@ export default function StoneSpecsForm({
               ) : shownTags.length === 0 ? (
                 <p className="text-[15px] text-ink-2">{t.tagsPage.noMatch}</p>
               ) : (
-                <div className="flex flex-wrap gap-2">
+                <div key={epoch} className="flex flex-wrap gap-2">
                   {shownTags.map((tag) => (
-                    <label key={tag.id} className={CHECK_CHIP}>
+                    <label key={tag.id} className={CHECK_CHIP + " max-w-full"}>
                       <input
                         type="checkbox"
                         name="tagIds"
@@ -210,11 +234,12 @@ export default function StoneSpecsForm({
                         onChange={() => toggle("tagIds", tag.id)}
                         className="sr-only"
                       />
-                      {tag.name}
+                      <span className="truncate">{tag.name}</span>
                     </label>
                   ))}
                 </div>
               )}
+              {hiddenTags > 0 && <p className="mt-2 text-[13px] text-ink-2">{t.edit.tagsMore(hiddenTags)}</p>}
               {/* Отмеченные, но скрытые фильтром теги всё равно уходят формой. */}
               {v.tagIds
                 .filter((id) => !shownTags.some((tag) => tag.id === id))

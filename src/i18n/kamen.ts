@@ -145,7 +145,7 @@ const ru = {
   thresholdColon: "Порог:",
   slabsAbbr: " пл.",
   freeLower: "свободно",
-  minNotSet: "Не задан. Ниже порога владелец получит сообщение в Telegram.",
+  minHint: "Ниже порога владелец получит сообщение в Telegram.",
   minOk: "Минимальный остаток сохранён.",
   minErr: {
     denied: "Порог задают только владелец и зав. складом.",
@@ -484,7 +484,7 @@ const uz: typeof ru = {
   thresholdColon: "Chegara:",
   slabsAbbr: " plita",
   freeLower: "bo‘sh",
-  minNotSet: "Belgilanmagan. Qoldiq chegaradan tushsa, egasi Telegram’da xabar oladi.",
+  minHint: "Qoldiq chegaradan tushsa, egasi Telegram’da xabar oladi.",
   minOk: "Minimal qoldiq saqlandi.",
   minErr: {
     denied: "Chegarani faqat egasi va ombor mudiri belgilaydi.",

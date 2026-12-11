@@ -69,6 +69,7 @@ import { buttonClass } from "@/components/ui/Button";
 import SubmitButton from "@/components/ui/SubmitButton";
 import { DisclosureChevron, SearchIcon, summaryClass } from "@/components/ui/Icons";
 import PageHeader from "@/components/ui/PageHeader";
+import InfoHint from "@/components/InfoHint";
 import { ListRow, ListSection } from "@/components/ui/List";
 import { ROWS, SEARCH_INPUT, SearchGlyph, Section } from "@/app/kamen/_ui/ios-blocks";
 import { formatThickness, thicknessToNumber } from "@/lib/dimensions";
@@ -263,7 +264,10 @@ function SearchForm({
       </div>
 
       <fieldset className="min-w-0">
-        <legend className="px-4 pb-2 text-[15px] font-semibold text-ink-2">{m.sizeLegend}</legend>
+        <legend className="flex w-full items-center justify-between px-4 pb-1 text-[15px] font-semibold text-ink-2">
+          {m.sizeLegend}
+          <InfoHint text={m.marginHint(CUTTING_MARGIN_MM)} className="-my-2 -me-2.5 font-normal desk:-me-1" />
+        </legend>
         <div className="flex items-center rounded-card bg-marble">
           <input
             name="l"
@@ -291,7 +295,6 @@ function SearchForm({
             className="tnum min-h-12 min-w-0 flex-1 bg-transparent px-4 text-[17px] text-ink placeholder:text-ink-3 focus:outline-none desk:min-h-11 desk:text-[15px]"
           />
         </div>
-        <p className="px-4 pt-2 text-[13px] text-ink-2">{m.marginHint(CUTTING_MARGIN_MM)}</p>
       </fieldset>
 
       <OrderShapeField initial={fs} />

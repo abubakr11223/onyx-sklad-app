@@ -902,10 +902,7 @@ export default async function KamenPage({
               canSeePrices (OWNER/MANAGER); §5.8: закупочную и маржу — только
               canSeePurchasePrice (маржа — под ОБОИМИ флагами). §6.7: точные
               остатки — canSeeExactRemainder, остальным — наличие словом. */}
-          <ListSection
-            footer={hintText && !canSetHint ? m.hintBody : undefined}
-            className="mb-2"
-          >
+          <ListSection className="mb-2">
             {caps.canSeePrices && basePrice !== null && (
               <ListRow
                 title={m.priceTitle}
@@ -1632,7 +1629,7 @@ export default async function KamenPage({
         {/* 8. Запросить объём (A1, TZ §6.8) — партнёрский флоу (PARTNER,
             requestsRouteToManager). Каждый запрос → Lead(NEW) для менеджера. */}
         {caps.requestsRouteToManager && (
-          <Section title={m.reqVolTitle} footer={m.reqVolBody} flush>
+          <Section title={m.reqVolTitle} flush>
             <form action={requestLead}>
               <input type="hidden" name="stoneTypeId" value={st.id} />
               <input type="hidden" name="next" value={back} />
@@ -1668,9 +1665,10 @@ export default async function KamenPage({
           <Section
             title={m.minTitle}
             titleAfter={minLow ? <Badge variant="warning">{m.runningLow}</Badge> : undefined}
+            hint={m.minHint}
             flush
           >
-            <div className="px-4 py-3 text-[17px] text-ink">
+            <div className={"px-4 py-3 text-[17px] text-ink" + (!minThreshold && canSetMin ? " hidden" : "")}>
               {minThreshold ? (
                 <>
                   {m.thresholdColon}{" "}
@@ -1689,7 +1687,7 @@ export default async function KamenPage({
                   )}
                 </>
               ) : (
-                <span className="text-ink-2">{m.minNotSet}</span>
+                <span className="text-ink-2">{m.notSet}</span>
               )}
             </div>
             {(minOk || minErr) && (
@@ -1701,7 +1699,7 @@ export default async function KamenPage({
               </div>
             )}
             {canSetMin && (
-              <form action={setMinStock} className="border-t border-line">
+              <form action={setMinStock} className={minThreshold ? "border-t border-line" : ""}>
                 <input type="hidden" name="stoneTypeId" value={st.id} />
                 <input type="hidden" name="next" value={back} />
                 <div className={ROWS}>
@@ -1742,7 +1740,7 @@ export default async function KamenPage({
         {/* ТЗ №20 H — «Ориентир цены»: подсказка для продажи, не цена. Значение —
             в блоке сверху; здесь — правка (только владелец). */}
         {caps.canSeePriceHint && (canSetHint || hintOk || hintErr) && (
-          <Section title={m.hintTitle} footer={m.hintBody} flush>
+          <Section title={m.hintTitle} hint={m.hintBody} flush>
             {(hintOk || hintErr) && (
               <div className="p-4 pb-0">
                 {hintOk && <Alert variant="success">{m.hintOk}</Alert>}
@@ -1751,7 +1749,7 @@ export default async function KamenPage({
                 )}
               </div>
             )}
-            {!hintText && <p className="px-4 pt-3 text-[15px] text-ink-2">{m.notSet}</p>}
+            {!hintText && !canSetHint && <p className="px-4 py-3 text-[15px] text-ink-2">{m.notSet}</p>}
             {canSetHint && (
               <form action={setPriceHint}>
                 <input type="hidden" name="stoneTypeId" value={st.id} />
@@ -1800,15 +1798,7 @@ export default async function KamenPage({
                 {st.showInCatalog ? m.catShown : m.catHidden}
               </Badge>
             }
-            footer={
-              <>
-                {m.catBodyPre}{" "}
-                <Link href="/katalog" className="font-semibold text-honey-ink underline">
-                  {m.catBodyLink}
-                </Link>{" "}
-                {m.catBodyPost}
-              </>
-            }
+            hint={`${m.catBodyPre} ${m.catBodyLink} ${m.catBodyPost}`}
             className={canToggleCat || catOk || catErr ? "" : "[&>div:nth-child(2)]:hidden"}
           >
             {catOk && <Alert variant="success" className="mb-3">{m.catOk}</Alert>}
@@ -1832,7 +1822,7 @@ export default async function KamenPage({
 
         {/* §6.7 — публичная QR-ссылка для шоу-рума (страница за login-gate —
             видят все сотрудники). */}
-        <Section title={m.qrTitle} footer={m.qrBody} flush>
+        <Section title={m.qrTitle} flush>
           <Link
             href={`/q/${st.qrSlug}`}
             target="_blank"
@@ -1844,7 +1834,7 @@ export default async function KamenPage({
         </Section>
 
         {/* §6.7 «B» — AI-интерьеры камня (генерирует OWNER/MANAGER по фото). */}
-        <Section title={m.aiTitle} footer={m.aiBody}>
+        <Section title={m.aiTitle}>
           {aiOk && <Alert variant="success" className="mb-3">{m.aiCreated(aiOk)}</Alert>}
           {aiErr && (
             <Alert variant="danger" className="mb-3">
@@ -1887,7 +1877,7 @@ export default async function KamenPage({
         </Section>
 
         {/* ТЗ №20 J (§11.1) — «В интерьере»: фото/рендеры готовых работ. */}
-        <Section title={m.inInterior} footer={m.inInteriorBody(INTERIOR_MAX)} id="interior">
+        <Section title={m.inInterior} hint={m.inInteriorBody(INTERIOR_MAX)} id="interior">
           {intDel && <Alert variant="success" className="mb-3">{m.photoDeleted}</Alert>}
           {intErr && (
             <Alert variant="danger" className="mb-3">
@@ -1959,7 +1949,7 @@ export default async function KamenPage({
             <Section
               title={m.texTitle}
               id="texture"
-              footer={m.texHint}
+              hint={m.texHint}
               titleAfter={
                 any ? (
                   <Link href={`/k/${st.code}/3d`} target="_blank" className={buttonClass("ghost", "md", "-me-2")}>
@@ -2039,7 +2029,7 @@ export default async function KamenPage({
           const trOk = firstParam(sp.trOk) === "1";
           const trErr = firstParam(sp.trErr);
           return (
-            <Section title={m.trTitle} footer={m.trBody} id="traits" flush>
+            <Section title={m.trTitle} hint={m.trBody} id="traits" flush>
               {(trOk || trErr) && (
                 <div className="p-4 pb-1">
                   {trOk && <Alert variant="success">{m.trOk}</Alert>}

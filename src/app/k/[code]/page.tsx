@@ -875,7 +875,7 @@ export default async function StoneByCodePage({
         )}
 
         {view.viewer === "client" && (
-          <Section title={t.leaveRequest} footer={t.leaveRequestHint} id="zayavka">
+          <Section title={t.leaveRequest} id="zayavka">
             <CardLeadForm
               code={view.code}
               t={{
