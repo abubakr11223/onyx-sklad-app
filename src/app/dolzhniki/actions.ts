@@ -19,6 +19,18 @@ import { todayTashkentISO } from "@/lib/datetime";
 import { getLocale } from "@/lib/i18n/server";
 import dolzhniki from "@/i18n/dolzhniki";
 
+/**
+ * День платежа из формы: не позже сегодняшнего (Ташкент). Платёж «из
+ * будущего» — опечатка в дате; он уехал бы в чужой период отчётов.
+ */
+function parsePaymentDay(raw: unknown): Date | null {
+  const today = todayTashkentISO();
+  const day = parseTashkentDayStart(String(raw ?? "").trim() || today);
+  const max = parseTashkentDayStart(today);
+  if (!day || !max || day.getTime() > max.getTime()) return null;
+  return day;
+}
+
 function safeReturnTo(raw: unknown): string {
   const s = String(raw ?? "").trim();
   if (!s.startsWith("/dolzhniki") || s.startsWith("//")) return "/dolzhniki";
@@ -44,10 +56,7 @@ export async function repayDebtAction(formData: FormData): Promise<void> {
     redirect("/dolzhniki?err=notfound");
   }
 
-  const dateRaw = String(formData.get("repaidAt") ?? "").trim();
-  const day = dateRaw
-    ? parseTashkentDayStart(dateRaw)
-    : parseTashkentDayStart(todayTashkentISO());
+  const day = parsePaymentDay(formData.get("repaidAt"));
   if (!day) {
     redirect("/dolzhniki?err=date");
   }
@@ -93,7 +102,7 @@ export async function addDebtPaymentAction(formData: FormData): Promise<void> {
   const debtId = String(formData.get("debtId") ?? "").trim();
   const amount = Number(String(formData.get("amount") ?? "").replace(/\s/g, "").replace(",", "."));
   const method = String(formData.get("method") ?? "");
-  const day = parseTashkentDayStart(String(formData.get("paidAt") ?? "") || todayTashkentISO());
+  const day = parsePaymentDay(formData.get("paidAt"));
   if (!debtId) redirect(`${back}${join}err=notfound`);
   if (!day) redirect(`${back}${join}err=date`);
   if (!Number.isFinite(amount) || amount <= 0 || !isPayMethod(method)) {
@@ -136,7 +145,7 @@ export async function applyClientPaymentAction(formData: FormData): Promise<void
   const clientId = String(formData.get("clientId") ?? "").trim();
   const currency = String(formData.get("currency") ?? "") === "USD" ? "USD" : "UZS";
   const method = String(formData.get("method") ?? "");
-  const day = parseTashkentDayStart(String(formData.get("paidAt") ?? "") || todayTashkentISO());
+  const day = parsePaymentDay(formData.get("paidAt"));
   const back = `/dolzhniki/klient/${encodeURIComponent(clientId)}?currency=${currency}`;
   const lines: { debtId: string; amountCents: number }[] = [];
   for (const [k, v] of formData.entries()) {

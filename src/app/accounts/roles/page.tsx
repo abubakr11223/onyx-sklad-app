@@ -110,14 +110,14 @@ export default async function RolesPage({
       </form>
       <div className="mb-4 flex gap-2">
         <Link href={href({ archived: false })} className={chipClass(!archived)} aria-current={!archived || undefined}>
-          {t.tabRoles} <span className="tnum">{activeCount}</span>
+          {t.tabRoles} <span className="tnum ml-1">{activeCount}</span>
         </Link>
         <Link
           href={q ? `/accounts/roles?q=${encodeURIComponent(q)}&archived=1` : "/accounts/roles?archived=1"}
           className={chipClass(archived)}
           aria-current={archived || undefined}
         >
-          {t.archivedSection} <span className="tnum">{archivedCount}</span>
+          {t.archivedSection} <span className="tnum ml-1">{archivedCount}</span>
         </Link>
       </div>
 

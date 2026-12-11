@@ -51,7 +51,9 @@ export async function saveRoleState(_prev: RoleFormState, formData: FormData): P
     else id = await createRoleDefinition(actorId, parsed.value, undefined, mutationId);
   } catch (e) {
     if (isUniqueViolation(e)) return { errors: { name: "name_taken" } };
-    if (e instanceof RoleEditError) return { errors: { form: e.code } };
+    if (e instanceof RoleEditError) {
+      return { errors: e.code === "name_taken" ? { name: "name_taken" } : { form: e.code } };
+    }
     throw e;
   }
   revalidatePath("/accounts/roles");

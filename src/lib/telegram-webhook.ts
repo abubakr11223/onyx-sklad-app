@@ -199,7 +199,9 @@ export interface WebhookDeps {
       // Bog'lash (telegramId) yoki bot tilini saqlash (/til tugmalari → locale).
       update(args: {
         where: { id: string };
-        data: { telegramId: string | null } | { locale: Locale };
+        data:
+          | { telegramId: string | null; twoFactorEnabled?: boolean }
+          | { locale: Locale };
       }): Promise<unknown>;
       // Foto oqimi (TG-B2): yuboruvchini telegramId bo'yicha topish.
       // W11-B: also used to find who currently holds a chat id (isActive any).
@@ -1049,7 +1051,9 @@ async function handleContact(
     try {
       await deps.db.user.update({
         where: { id: holder.id },
-        data: { telegramId: null },
+        // T-16: без Telegram код входа прийти не может — снимаем и его, иначе
+        // прежний владелец чата не войдёт вовсе («Telegram не привязан»).
+        data: { telegramId: null, twoFactorEnabled: false },
       });
       await deps.db.user.update({
         where: { id: match.id },

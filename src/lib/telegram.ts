@@ -183,6 +183,9 @@ async function apiPost<T = unknown>(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
+      // Telegram недоступен (блокировка, обрыв) — не держим вход с кодом и
+      // продажу в ожидании минутами: через 15 с это обычная ошибка сети.
+      signal: AbortSignal.timeout(15_000),
     });
   } catch (e) {
     // §8: aloqa uzilishi — throw QILMAYMIZ, natijaga o'raymiz (qayta urinish uchun).

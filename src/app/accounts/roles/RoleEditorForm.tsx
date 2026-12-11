@@ -4,15 +4,20 @@
 // onyx-ui): при ошибке введённое остаётся, ошибка — у своего поля, кнопка
 // заблокирована на время отправки, повторное создание отсекает mutationId.
 
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState, type FormEvent } from "react";
 import { FormRow, FormSection, SelectChevrons, Toggle, rowInputClass, rowSelectClass } from "@/app/_ui-office/ios";
-import SubmitButton from "@/components/ui/SubmitButton";
+import Button from "@/components/ui/Button";
 import BottomActionBar from "@/components/ui/BottomActionBar";
 import Alert from "@/components/ui/Alert";
 import InfoHint from "@/components/InfoHint";
 import { useLocale } from "@/lib/i18n/client";
 import { roleLabel } from "@/lib/role-labels";
-import { CUSTOM_BASE_ROLES, type CustomBaseRole } from "@/lib/permissions";
+import {
+  CUSTOM_BASE_ROLES,
+  capabilitiesFor,
+  overridableCapabilities,
+  type CustomBaseRole,
+} from "@/lib/permissions";
 import customRoles from "@/i18n/custom-roles";
 import { ROLE_FORM_INITIAL } from "./role-form-state";
 import { saveRoleState } from "./actions";
@@ -38,7 +43,7 @@ export default function RoleEditorForm({
 }) {
   const t = customRoles[useLocale()];
   const locale = useLocale();
-  const [state, action] = useActionState(saveRoleState, ROLE_FORM_INITIAL);
+  const [state, action, pending] = useActionState(saveRoleState, ROLE_FORM_INITIAL);
   const [name, setName] = useState(initialName);
   const [base, setBase] = useState<CustomBaseRole>(initialBase);
   const [checked, setChecked] = useState<Set<string>>(() => new Set(initialChecked));
@@ -53,8 +58,25 @@ export default function RoleEditorForm({
       return next;
     });
 
+  // Смена базовой роли: галочки — как у новой базы (иначе «Складчик» остался
+  // бы с правами менеджера и без склада). Дальше владелец правит их сам.
+  const changeBase = (next: CustomBaseRole) => {
+    setBase(next);
+    const caps = capabilitiesFor(next, { canSeePurchasePrice: false });
+    setChecked(new Set(overridableCapabilities().filter((k) => caps[k])));
+  };
+
+  // Не `action={action}`: React после экшена сбрасывает форму, и галочки
+  // на экране возвращались к исходным при любой ошибке (паттерн ReserveForm).
+  const handleSubmit = (ev: FormEvent<HTMLFormElement>) => {
+    ev.preventDefault();
+    if (pending) return;
+    const fd = new FormData(ev.currentTarget);
+    startTransition(() => action(fd));
+  };
+
   return (
-    <form action={action}>
+    <form onSubmit={handleSubmit} noValidate>
       {roleId && <input type="hidden" name="roleId" value={roleId} />}
       <input type="hidden" name="mutationId" value={mutationId} />
       {state.errors.form && (
@@ -71,7 +93,6 @@ export default function RoleEditorForm({
             onChange={(e) => setName(e.target.value)}
             placeholder={t.namePlaceholder}
             maxLength={60}
-            required
             disabled={readOnly}
             aria-invalid={state.errors.name ? true : undefined}
             className={rowInputClass}
@@ -91,7 +112,7 @@ export default function RoleEditorForm({
             id="role-base"
             name="baseRole"
             value={base}
-            onChange={(e) => setBase(e.target.value as CustomBaseRole)}
+            onChange={(e) => changeBase(e.target.value as CustomBaseRole)}
             disabled={readOnly}
             className={rowSelectClass}
           >
@@ -128,9 +149,9 @@ export default function RoleEditorForm({
 
       {!readOnly && (
         <BottomActionBar>
-          <SubmitButton size="lg" className="flex-1">
+          <Button type="submit" size="lg" className="flex-1" pending={pending}>
             {roleId ? t.save : t.create}
-          </SubmitButton>
+          </Button>
         </BottomActionBar>
       )}
     </form>

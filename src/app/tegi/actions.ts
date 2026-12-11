@@ -9,7 +9,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { getRealSessionUser } from "@/lib/session";
-import { capabilitiesFor } from "@/lib/permissions";
+import { capabilitiesForUser } from "@/lib/permissions";
 import { normalizeTagName } from "@/lib/stone-specs";
 import { formError, formOk, type ActionFormState } from "@/lib/action-form-state";
 
@@ -22,7 +22,7 @@ function fail(code: string): never {
 /** id владельца по реальной сессии или null (нет права). */
 async function tagManagerId(): Promise<string | null> {
   const me = await getRealSessionUser();
-  if (!me || !capabilitiesFor(me.role, { canSeePurchasePrice: false }).canManageTags) return null;
+  if (!me || !capabilitiesForUser(me).canManageTags) return null;
   return me.id;
 }
 

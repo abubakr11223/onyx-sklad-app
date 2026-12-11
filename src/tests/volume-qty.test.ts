@@ -102,3 +102,15 @@ describe("failState-equivalent: conflict codes surface remainder errors", () => 
     expect(CONFLICT_CODES.has("INSUFFICIENT_REMAINDER")).toBe(true);
   });
 });
+
+describe("площадь округляется до 0,001 м² до проверки", () => {
+  it("0,0004 м² (округлилось бы до 0) отклоняется", () => {
+    const r = parseVolumeQtyFields("", "0,0004");
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.qtyAreaM2).toBeTruthy();
+  });
+
+  it("12,3456 сохраняется как 12,346", () => {
+    expect(parseVolumeQtyFields("", "12,3456")).toEqual({ ok: true, qtySlabs: null, qtyAreaM2: 12.346 });
+  });
+});

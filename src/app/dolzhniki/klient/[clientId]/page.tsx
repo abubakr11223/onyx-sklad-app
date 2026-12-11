@@ -203,6 +203,7 @@ export default async function ClientPaymentPage({
                         type="date"
                         name="paidAt"
                         defaultValue={todayTashkentISO()}
+                        max={todayTashkentISO()}
                         className={rowInputClass}
                       />
                     </FormRow>

@@ -302,7 +302,7 @@ export function checkVolumeSaleGuard(
   }
   if (qtyAreaM2 !== null && free.areaFreeM2 !== null) {
     if (qtyAreaM2 + input.othersReservedAreaM2 > free.areaFreeM2 + AREA_EPS) {
-      const freeTxt = free.areaFreeM2.toFixed(3).replace(/\.?0+$/, "");
+      const freeTxt = free.areaFreeM2.toFixed(3).replace(/\.?0+$/, "").replace(".", ",");
       return fail(
         "INSUFFICIENT_REMAINDER",
         t.batchShortArea(freeTxt, input.othersReservedAreaM2, detail),
@@ -333,7 +333,7 @@ export function checkPatternSaleGuard(input: {
     );
   }
   if (input.qtyAreaM2 !== null && input.qtyAreaM2 > input.remainingArea + AREA_EPS) {
-    const remTxt = input.remainingArea.toFixed(3).replace(/\.?0+$/, "");
+    const remTxt = input.remainingArea.toFixed(3).replace(/\.?0+$/, "").replace(".", ",");
     return fail("INSUFFICIENT_REMAINDER", t.patternShortArea(remTxt));
   }
   return { ok: true };

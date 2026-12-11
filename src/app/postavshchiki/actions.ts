@@ -9,7 +9,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { getRealSessionUser } from "@/lib/session";
-import { capabilitiesFor } from "@/lib/permissions";
+import { capabilitiesForUser } from "@/lib/permissions";
 import { validateSupplier } from "@/lib/suppliers";
 import { formError, formOk, type ActionFormState } from "@/lib/action-form-state";
 
@@ -22,7 +22,7 @@ function fail(code: string, anchor = ""): never {
 /** id по реальной сессии или null (нет права). */
 async function supplierManagerId(): Promise<string | null> {
   const me = await getRealSessionUser();
-  if (!me || !capabilitiesFor(me.role, { canSeePurchasePrice: false }).canManageSuppliers) return null;
+  if (!me || !capabilitiesForUser(me).canManageSuppliers) return null;
   return me.id;
 }
 

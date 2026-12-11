@@ -99,6 +99,8 @@ const ru = {
 
   // Список аккаунтов.
   thisIsYou: "(это вы)",
+  searchPlaceholder: "Имя, логин или телефон",
+  nothingFound: "Никого не найдено.",
   noLogin: "нет логина",
   noPhoneWarehouse: "нет телефона — Telegram не привяжется",
   noPhone: "нет телефона",
@@ -261,6 +263,8 @@ const uz: typeof ru = {
   reject: "Rad etish",
 
   thisIsYou: "(siz)",
+  searchPlaceholder: "Ism, login yoki telefon",
+  nothingFound: "Hech kim topilmadi.",
   noLogin: "login yo‘q",
   noPhoneWarehouse: "telefon yo‘q — Telegram bog‘lanmaydi",
   noPhone: "telefon yo‘q",

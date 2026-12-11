@@ -144,6 +144,21 @@ export class RoleEditError extends Error {
   }
 }
 
+/**
+ * Название занято другой ролью (без учёта регистра: «Кассир» и «кассир» в
+ * списке не различить). Уникальный индекс БД ловит только точное совпадение.
+ */
+async function assertNameFree(tx: Tx, name: string, exceptId?: string): Promise<void> {
+  const clash = await tx.roleDefinition.findFirst({
+    where: {
+      name: { equals: name, mode: "insensitive" },
+      ...(exceptId ? { id: { not: exceptId } } : {}),
+    },
+    select: { id: true },
+  });
+  if (clash) throw new RoleEditError("name_taken");
+}
+
 export const ROLE_CREATE_RECEIPT_KIND = "ROLE_CREATE";
 
 /**
@@ -170,6 +185,7 @@ export async function createRoleDefinition(
   if (done) return done;
   try {
     return await database.$transaction(async (tx) => {
+      await assertNameFree(tx, value.name);
       const row = await tx.roleDefinition.create({
         data: { name: value.name, baseRole: value.baseRole, overrides: value.overrides },
         select: { id: true },
@@ -214,6 +230,7 @@ export async function updateRoleDefinition(
     });
     if (!prev) throw new RoleEditError("notfound");
     if (prev.isArchived) throw new RoleEditError("archived");
+    await assertNameFree(tx, value.name, id);
     await tx.roleDefinition.update({
       where: { id },
       data: { name: value.name, baseRole: value.baseRole, overrides: value.overrides },

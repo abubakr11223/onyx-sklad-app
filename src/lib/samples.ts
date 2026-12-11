@@ -101,7 +101,7 @@ export function checkSampleVolumeAgainstFree(args: {
   if (qa != null && qa > 0 && args.freeAreaM2 != null) {
     const avail = args.freeAreaM2 - args.holdAreaM2;
     if (qa > avail + 1e-6) {
-      const freeTxt = Math.max(0, avail).toFixed(3).replace(/\.?0+$/, "");
+      const freeTxt = Math.max(0, avail).toFixed(3).replace(/\.?0+$/, "").replace(".", ",");
       return {
         ok: false,
         message: t.shortArea(freeTxt, args.holdAreaM2 > 0),

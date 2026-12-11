@@ -53,6 +53,7 @@ import {
   FormRow,
   FormSection,
   RichRow,
+  SearchBar,
   SelectChevrons,
   rowInputClass,
   rowInputWideClass,
@@ -60,6 +61,9 @@ import {
 } from "@/app/_ui-office/ios";
 
 export const dynamic = "force-dynamic";
+
+/** С какого числа сотрудников над списком появляется поиск. */
+const SEARCH_FROM = 8;
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: accountsDict[await getLocale()].metaTitle };
@@ -71,7 +75,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function AccountsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ ok?: string; error?: string }>;
+  searchParams: Promise<{ ok?: string; error?: string; q?: string }>;
 }) {
   // ⚠️ XAVFSIZLIK GATE'i — ПЕРВЫМ делом. ТОЛЬКО реальная сессия (getRealSessionUser),
   // а НЕ demo-shim. Демо-роль `onyx_demo_role=OWNER` больше НЕ открывает эту страницу.
@@ -113,6 +117,20 @@ export default async function AccountsPage({
       roleDefinition: { select: { name: true } }, // T-14 — своя роль
     },
   });
+
+  // Поиск по списку (имя, логин, телефон, роль) — когда сотрудников много.
+  const q = (sp.q ?? "").trim().slice(0, 60);
+  const needle = q.toLowerCase();
+  const digits = q.replace(/\D/g, "");
+  const shownUsers = needle
+    ? users.filter(
+        (u) =>
+          u.name.toLowerCase().includes(needle) ||
+          (u.email ?? "").toLowerCase().includes(needle) ||
+          (digits.length >= 3 && (u.phone ?? "").replace(/\D/g, "").includes(digits)) ||
+          (u.roleDefinition?.name ?? roleLabel(u.role as Role, locale)).toLowerCase().includes(needle),
+      )
+    : users;
 
   // T-16 — кому код обязателен по политике, но Telegram не привязан (код не придёт).
   const twoFactorUncovered = users.filter(
@@ -283,8 +301,16 @@ export default async function AccountsPage({
 
       {/* ── Список сотрудников: строка = ссылка на карточку ── */}
       <section className="mb-6">
-        <ul className={LIST_BLOCK}>
-          {users.map((u) => {
+        {(users.length > SEARCH_FROM || q) && (
+          <form method="get" action="/accounts" className="mb-3">
+            <SearchBar defaultValue={q} placeholder={m.searchPlaceholder} label={m.searchPlaceholder} submitLabel={c.search} />
+          </form>
+        )}
+        {shownUsers.length === 0 && (
+          <p className="rounded-card bg-marble px-4 py-6 text-center text-ink-2">{m.nothingFound}</p>
+        )}
+        <ul className={shownUsers.length === 0 ? "hidden" : LIST_BLOCK}>
+          {shownUsers.map((u) => {
             const isSelf = u.id === me.id;
             // Предупреждение — только складским ролям: им идут фотозапросы
             // (без телефона Telegram тоже не привяжется — подробно в карточке).

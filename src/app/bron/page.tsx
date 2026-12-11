@@ -63,6 +63,7 @@ import { formatLocation } from "@/lib/locations";
 import { getLocale } from "@/lib/i18n/server";
 import type { Locale } from "@/lib/i18n/locale";
 import bronDict from "@/i18n/bron";
+import obraztsyDict from "@/i18n/obraztsy";
 import common from "@/i18n/common";
 import salesLabels from "@/i18n/sales-labels";
 import {
@@ -548,6 +549,19 @@ export default async function BronPage({
                     : null;
               const picker = extendDatePicker(r, defaultDays);
               const label = stoneLabel(r, locale);
+              const saleTarget = r.slabId
+                ? `slab=${r.slabId}`
+                : r.pieceId
+                  ? `piece=${r.pieceId}`
+                  : r.batchPatternId
+                    ? `pattern=${r.batchPatternId}`
+                    : r.batchId
+                      ? `batch=${r.batchId}`
+                      : null;
+              const saleHref =
+                caps.canSell && saleTarget && (r.managerId === actor?.id || caps.canSeeAllReservations)
+                  ? `/prodazha?${saleTarget}`
+                  : null;
               return (
                 <SheetRow
                   key={r.id}
@@ -574,6 +588,13 @@ export default async function BronPage({
                       after={soonBadge ? <Badge variant="warning">{soonBadge}</Badge> : undefined}
                     />
                   </ListSection>
+                  {/* Бронь → продажа: форма продажи с уже выбранным камнем
+                      (своя бронь закрывается этой продажей). */}
+                  {saleHref && (
+                    <Link href={saleHref} className={buttonClass("primary", "lg", "mb-4 w-full")}>
+                      {obraztsyDict[locale].sellTitle}
+                    </Link>
+                  )}
                   {/* Продление — как «Продлить срок» у образцов: день по
                       умолчанию = текущий срок + срок брони из настроек. */}
                   {picker && (

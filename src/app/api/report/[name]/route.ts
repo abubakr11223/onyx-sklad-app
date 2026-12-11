@@ -12,7 +12,7 @@ import type { NextRequest } from "next/server";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { getLocale } from "@/lib/i18n/server";
-import { capabilitiesFor } from "@/lib/permissions";
+import { capabilitiesForUser } from "@/lib/permissions";
 import otchety from "@/i18n/otchety";
 import { canSeeReport, isReportName, loadReportDoc } from "@/lib/report-export/registry";
 import { exportFileName, gateReport } from "@/lib/report-export/types";
@@ -30,7 +30,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ name: strin
 
   const user = await getCurrentUser();
   if (!user) return new Response("Unauthorized", { status: 401 });
-  const caps = capabilitiesFor(user.role, { canSeePurchasePrice: user.canSeePurchasePrice });
+  const caps = capabilitiesForUser(user);
   if (!canSeeReport(name, caps)) return new Response("Forbidden", { status: 403 });
 
   const q = req.nextUrl.searchParams;

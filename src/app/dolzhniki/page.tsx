@@ -148,6 +148,7 @@ function DebtPaymentForm({
             type="date"
             name="paidAt"
             defaultValue={todayTashkentISO()}
+            max={todayTashkentISO()}
             className={rowInputClass}
             required
           />

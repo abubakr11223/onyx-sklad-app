@@ -527,9 +527,10 @@ export default async function ProdazhaPage({
   const volResolved = resolveSaleVolumePreselect({ canSell: caps.canSell, query: volQ, row: volRow, locale });
   if (volResolved.ok && catalogQ === "") catalogQ = volResolved.stoneName;
 
-  const [catalog, leadPrefill, preUnit] = await Promise.all([
-    loadSaleCatalog({ caps, actorId, locale, catalogQ, now }),
-    loadLeadSalePrefill(db, first(sp.fromLead)),
+  // Плита/остаток по ссылке ?slab=/?piece= читается ДО каталога: вид камня
+  // становится фильтром (как у ?batch=), иначе при обрезанном каталоге
+  // (150 видов) камень не попадал в список и форма не открывалась.
+  const preUnit = await (
     preKind === "SLAB" && preId
       ? db.slab.findUnique({
           where: { id: preId },
@@ -564,7 +565,13 @@ export default async function ProdazhaPage({
               },
             },
           })
-        : Promise.resolve(null),
+        : Promise.resolve(null)
+  );
+  if (preUnit && catalogQ === "") catalogQ = preUnit.stoneType.name;
+
+  const [catalog, leadPrefill] = await Promise.all([
+    loadSaleCatalog({ caps, actorId, locale, catalogQ, now }),
+    loadLeadSalePrefill(db, first(sp.fromLead)),
   ]);
 
   // Deep-link preselect (sof resolve). Parametr yo'q → form oddiy ochiladi.

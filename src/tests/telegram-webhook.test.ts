@@ -422,7 +422,7 @@ describe("kontakt → foydalanuvchini bog'lash", () => {
     expect(update).toHaveBeenCalledTimes(2);
     expect(update).toHaveBeenNthCalledWith(1, {
       where: { id: "demo-wh" },
-      data: { telegramId: null },
+      data: { telegramId: null, twoFactorEnabled: false },
     });
     expect(update).toHaveBeenNthCalledWith(2, {
       where: { id: "real-wh" },
@@ -467,7 +467,7 @@ describe("kontakt → foydalanuvchini bog'lash", () => {
     );
     expect(update).toHaveBeenNthCalledWith(1, {
       where: { id: "stale-demo" },
-      data: { telegramId: null },
+      data: { telegramId: null, twoFactorEnabled: false },
     });
     expect(update).toHaveBeenNthCalledWith(2, {
       where: { id: "real-wh" },

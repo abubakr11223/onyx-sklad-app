@@ -204,6 +204,10 @@ function fakeDb(state: {
         const r = state.roles.find((x) => x.id === where.id);
         return r ? { ...r } : null;
       },
+      findFirst: async ({ where }: { where: { name: { equals: string }; id?: { not: string } } }) =>
+        state.roles.find(
+          (x) => x.name.toLowerCase() === where.name.equals.toLowerCase() && x.id !== where.id?.not,
+        ) ?? null,
       update: async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
         Object.assign(state.roles.find((r) => r.id === where.id)!, data);
       },
@@ -317,7 +321,7 @@ describe("создание роли — защита от двойного на�
     const receipts = new Map<string, { entityId: string; kind: string }>();
     let created = 0;
     const tx = {
-      roleDefinition: { create: async () => ({ id: `r${++created}` }) },
+      roleDefinition: { findFirst: async () => null, create: async () => ({ id: `r${++created}` }) },
       mutationReceipt: {
         create: async ({ data }: { data: { mutationId: string; entityId: string; kind: string } }) =>
           void receipts.set(data.mutationId, data),
@@ -335,5 +339,25 @@ describe("создание роли — защита от двойного на�
     const b = await createRoleDefinition("owner", value, database, "m-1");
     expect(a).toBe(b);
     expect(created).toBe(1);
+  });
+});
+
+describe("название роли уникально без учёта регистра", () => {
+  it("создание с именем, отличающимся только регистром, отклоняется", async () => {
+    const { createRoleDefinition, RoleEditError } = await import("@/lib/role-editor");
+    let created = 0;
+    const tx = {
+      roleDefinition: {
+        findFirst: async ({ where }: { where: { name: { equals: string; mode: string } } }) =>
+          where.name.mode === "insensitive" && where.name.equals.toLowerCase() === "кассир" ? { id: "r1" } : null,
+        create: async () => ({ id: `r${++created}` }),
+      },
+      auditLog: { create: async () => ({}) },
+    };
+    const database = { $transaction: (fn: (t: typeof tx) => unknown) => fn(tx) } as never;
+    await expect(
+      createRoleDefinition("owner", { name: "КАССИР", baseRole: "MANAGER", overrides: {} }, database),
+    ).rejects.toBeInstanceOf(RoleEditError);
+    expect(created).toBe(0);
   });
 });
