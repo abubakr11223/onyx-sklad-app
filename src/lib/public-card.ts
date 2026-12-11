@@ -492,7 +492,7 @@ export async function loadCardFacts(
         priceHintUsdM2: isStaff,
       },
     }),
-    loadQrLabels(db, [hit.code]),
+    loadQrLabels(db, [hit.code], locale),
     db.photo.findMany({
       where: {
         // Фото партии (BATCH, паллета при приёмке) — складское, только сотрудникам.
