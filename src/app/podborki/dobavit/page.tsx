@@ -4,6 +4,7 @@
 // (вид сотрудника) и в каталоге. Гейт: canManageCollections.
 import type { Metadata } from "next";
 import Link from "next/link";
+import PickStone from "./PickStone";
 import { db } from "@/lib/db";
 import { getCapabilities, currentActorId } from "@/lib/session";
 import { findByCode } from "@/lib/stone-code";
@@ -20,7 +21,6 @@ import BottomActionBar from "@/components/ui/BottomActionBar";
 import { sectionTitleClass } from "@/components/ui/List";
 import { BLOCK_INPUT, FORM_ROW, ROW_INPUT, ROW_SELECT, ROWS, Section } from "@/app/kamen/_ui/ios-blocks";
 import Alert from "@/components/ui/Alert";
-import { buttonClass } from "@/components/ui/Button";
 import SubmitButton from "@/components/ui/SubmitButton";
 
 import { getLocale } from "@/lib/i18n/server";
@@ -49,12 +49,16 @@ export default async function AddToCollectionPage({
   const t = podborki[locale];
   const hit = await findByCode(db, sp.code ?? "");
   if (!hit) {
+    const noCode = !(sp.code ?? "").trim();
     return (
       <main className="mx-auto w-full max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
-        <Alert variant="danger">{t.errors.stone}</Alert>
-        <Link href="/katalog" className={buttonClass("secondary", "md", "mt-4")}>
-          {t.openCatalog}
-        </Link>
+        <h1 className="mb-4 text-display font-bold text-ink">{t.addEyebrow}</h1>
+        {!noCode && (
+          <Alert variant="danger" className="mb-4">
+            {t.errors.stone}
+          </Alert>
+        )}
+        <PickStone />
       </main>
     );
   }
