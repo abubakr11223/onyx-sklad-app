@@ -26,6 +26,7 @@ import PageHeader from "@/components/ui/PageHeader";
 import { ListSection } from "@/components/ui/List";
 import { Avatar, LIST_MAIN, MoreLink, RichRow, SearchBar } from "@/app/_ui-office/ios";
 import FilterSelect from "@/app/_ui-office/FilterSelect";
+import { pageSizeFor } from "@/lib/device";
 
 export const dynamic = "force-dynamic";
 
@@ -82,7 +83,8 @@ export default async function KlientyPage({
       canSeeAllClients: caps.canSeeAllClients,
       actorId,
       cursor: after,
-      pageSize: CLIENTS_DIRECTORY_PAGE_SIZE,
+      // Телефон: строка клиента — 4–5 строк текста, первая страница короче.
+      pageSize: await pageSizeFor(CLIENTS_DIRECTORY_PAGE_SIZE, 15),
     }),
     caps.canSeeAllClients
       ? db.user.findMany({

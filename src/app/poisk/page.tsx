@@ -94,6 +94,7 @@ import { parseOrderShapeParam, parseShownShapeFits } from "@/lib/poisk-shape";
 import shapeDict from "@/i18n/shape";
 import NeedsCheckList from "./NeedsCheckList";
 import PhotoThumb from "./PhotoThumb";
+import { pageSizeFor } from "@/lib/device";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: poisk[await getLocale()].metaTitle };
@@ -433,7 +434,8 @@ export default async function PoiskPage({
       q,
       hasDims,
       after,
-      pageSize: PAGE_SIZE,
+      // Телефон: карточка вида с фото высокая — первая страница короче.
+      pageSize: await pageSizeFor(PAGE_SIZE, 12),
       spec: { tag: specTag, app: specApp },
     }),
     queryCode ? findByCode(db, queryCode) : Promise.resolve(null),

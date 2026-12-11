@@ -53,6 +53,7 @@ const ru = {
   colDebt: "Долг",
   clientsCount: (n: number) => `Клиентов: ${n}`,
   showAll: "показать всех",
+  expandAll: "Показать все",
   clientType: { B2C: "Частный", B2B: "Компания" },
 
   // Продажи по менеджерам.
@@ -168,6 +169,7 @@ const uz: typeof ru = {
   colDebt: "Qarz",
   clientsCount: (n: number) => `Mijozlar: ${n}`,
   showAll: "hammasini ko‘rsatish",
+  expandAll: "Hammasini ko‘rsatish",
   clientType: { B2C: "Xususiy", B2B: "Kompaniya" },
 
   managersTitle: "Menejerlar bo‘yicha sotuvlar",
