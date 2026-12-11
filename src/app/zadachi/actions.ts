@@ -17,6 +17,7 @@ import {
   validateTaskInput,
 } from "@/lib/manager-tasks";
 import { cleanMutationId } from "@/lib/mutation-once";
+import { CLIENT_SEARCH_SALE_TAKE, searchClients, type ClientSearchHit } from "@/lib/client-search";
 import zadachi from "@/i18n/zadachi";
 import { taskBackPath, withResult, type TaskFormState } from "./task-form-state";
 
@@ -104,4 +105,25 @@ export async function deleteTaskAction(formData: FormData): Promise<void> {
   if (!res.ok) redirect(withResult(back, "err", res.reason));
   revalidateTasks(String(formData.get("clientId") ?? "") || null);
   redirect(withResult(back, "ok", "deleted"));
+}
+
+/**
+ * Поиск клиента для задачи (по мере ввода). Тот же поиск, что в форме продажи
+ * (имя, телефон, e-mail, кириллица ⇄ латиница), но только среди клиентов,
+ * которых сотрудник видит (без attachAnyExisting).
+ */
+export async function searchClientsForTask(
+  query: string,
+): Promise<{ ok: true; clients: ClientSearchHit[] } | { ok: false; error: string }> {
+  const t = zadachi[await getLocale()];
+  const caps = await getCapabilities();
+  const actorId = await currentActorId();
+  if (!caps.canSeeClients || !actorId) return { ok: false, error: t.errors.denied };
+  const clients = await searchClients(db, {
+    q: String(query ?? "").slice(0, 100),
+    canSeeAllClients: caps.canSeeAllClients,
+    actorId,
+    take: CLIENT_SEARCH_SALE_TAKE,
+  });
+  return { ok: true, clients };
 }

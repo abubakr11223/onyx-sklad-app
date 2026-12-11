@@ -5,7 +5,12 @@
 // отправка preventDefault + startTransition, ошибки у полей, общая — в Alert,
 // двойной тап — блокировка кнопки + квитанция mutationId на сервере.
 
-import { startTransition, useActionState, useState, type FormEvent } from "react";
+import {
+  startTransition,
+  useActionState,
+  useState,
+  type FormEvent,
+} from "react";
 import Alert from "@/components/ui/Alert";
 import Button from "@/components/ui/Button";
 import BottomActionBar from "@/components/ui/BottomActionBar";
@@ -19,7 +24,9 @@ import {
 } from "@/app/prodazha/_ui/rows";
 import { useLocale } from "@/lib/i18n/client";
 import zadachi from "@/i18n/zadachi";
-import { saveTaskAction } from "./actions";
+import ClientPicker from "@/app/prodazha/ClientPicker";
+import type { ClientSearchHit } from "@/lib/client-search";
+import { saveTaskAction, searchClientsForTask } from "./actions";
 import { emptyTaskFormState } from "./task-form-state";
 
 export type TaskFormValues = {
@@ -34,7 +41,10 @@ export type TaskFormValues = {
 type Option = { id: string; name: string };
 
 function newMutationId(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
     return crypto.randomUUID();
   }
   return `m-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
@@ -44,24 +54,30 @@ export default function TaskForm({
   taskId,
   initial,
   assignees,
-  clients,
+  client: initialClient,
   back,
 }: {
   taskId?: string;
   initial: TaskFormValues;
   /** Владелец — список исполнителей; менеджер — пусто (только себе). */
   assignees: Option[];
-  clients: Option[];
+  /** Уже выбранный клиент (из карточки клиента или у задачи). */
+  client: ClientSearchHit | null;
   back: string;
 }) {
   const locale = useLocale();
   const t = zadachi[locale];
-  const [state, formAction, pending] = useActionState(saveTaskAction, emptyTaskFormState());
+  const [state, formAction, pending] = useActionState(
+    saveTaskAction,
+    emptyTaskFormState(),
+  );
   const [values, setValues] = useState<TaskFormValues>(initial);
   const [mutationId] = useState(newMutationId);
+  const [client, setClient] = useState<ClientSearchHit | null>(initialClient);
   const e = state.errors;
-  const set = (k: keyof TaskFormValues) => (ev: { target: { value: string } }) =>
-    setValues((v) => ({ ...v, [k]: ev.target.value }));
+  const set =
+    (k: keyof TaskFormValues) => (ev: { target: { value: string } }) =>
+      setValues((v) => ({ ...v, [k]: ev.target.value }));
 
   const handleSubmit = (ev: FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
@@ -83,7 +99,14 @@ export default function TaskForm({
       )}
 
       <ListSection as="div">
-        <FormRow label={t.titleLabel} htmlFor="tf-title" required stacked error={e.title} errorId="tf-title-error">
+        <FormRow
+          label={t.titleLabel}
+          htmlFor="tf-title"
+          required
+          stacked
+          error={e.title}
+          errorId="tf-title-error"
+        >
           <input
             id="tf-title"
             name="title"
@@ -96,7 +119,13 @@ export default function TaskForm({
             className={rowInputLeftClass}
           />
         </FormRow>
-        <FormRow label={t.dueDate} htmlFor="tf-date" required error={e.dueDate} errorId="tf-date-error">
+        <FormRow
+          label={t.dueDate}
+          htmlFor="tf-date"
+          required
+          error={e.dueDate}
+          errorId="tf-date-error"
+        >
           <input
             id="tf-date"
             name="dueDate"
@@ -113,7 +142,6 @@ export default function TaskForm({
           htmlFor="tf-time"
           error={e.dueTime}
           errorId="tf-time-error"
-          hint={values.dueTime ? undefined : t.dueTimeHint}
         >
           <input
             id="tf-time"
@@ -127,9 +155,27 @@ export default function TaskForm({
         </FormRow>
       </ListSection>
 
+      {/* Клиент — поиск по мере ввода (тот же, что в продаже), без создания. */}
+      <ClientPicker
+        value={client}
+        onChange={setClient}
+        inputId="tf-client"
+        title={t.client}
+        required={false}
+        error={e.clientId}
+        search={searchClientsForTask}
+        allowCreate={false}
+        recentList={false}
+      />
+
       <ListSection as="div">
         {assignees.length > 0 && (
-          <FormRow label={t.assignee} htmlFor="tf-assignee" error={e.assigneeId} errorId="tf-assignee-error">
+          <FormRow
+            label={t.assignee}
+            htmlFor="tf-assignee"
+            error={e.assigneeId}
+            errorId="tf-assignee-error"
+          >
             <RowSelect>
               <select
                 id="tf-assignee"
@@ -147,24 +193,6 @@ export default function TaskForm({
             </RowSelect>
           </FormRow>
         )}
-        <FormRow label={t.client} htmlFor="tf-client" error={e.clientId} errorId="tf-client-error">
-          <RowSelect>
-            <select
-              id="tf-client"
-              name="clientId"
-              value={values.clientId}
-              onChange={set("clientId")}
-              className={rowSelectClass}
-            >
-              <option value="">{t.noClient}</option>
-              {clients.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </RowSelect>
-        </FormRow>
         <FormRow label={t.comment} htmlFor="tf-comment" stacked>
           <textarea
             id="tf-comment"

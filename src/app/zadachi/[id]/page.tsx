@@ -65,7 +65,7 @@ export default async function TaskPage({
       </main>
     );
   }
-  const { assignees, clients } = await loadTaskFormOptions(actor, task.clientId);
+  const { assignees, client } = await loadTaskFormOptions(actor, task.clientId);
   const due = taskDueInputs(task.dueAt);
   const self = `/zadachi/${task.id}`;
   const okText = (t.ok as Record<string, string>)[first(sp.ok)];
@@ -116,7 +116,7 @@ export default async function TaskPage({
           clientId: task.clientId ?? "",
         }}
         assignees={assignees}
-        clients={clients}
+        client={client}
         back={self}
       />
 
