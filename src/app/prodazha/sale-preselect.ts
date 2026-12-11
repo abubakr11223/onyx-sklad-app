@@ -74,6 +74,12 @@ export function resolveSalePreselect(args: {
   requestedId: string;
   unit: SalePreselectUnitRow | null;
   locale?: Locale;
+  /**
+   * Владелец продаёт и камень в чужой брони (то же правило, что в домене —
+   * decideUnitSale: OWNER override). Раньше ссылка «Продать» отказывала
+   * владельцу, хотя из списка формы та же плита продавалась.
+   */
+  isOwner?: boolean;
 }): SalePreselectResult {
   const t = prodazhaDict[args.locale ?? "ru"].pre;
   if (!args.canSell) {
@@ -119,7 +125,7 @@ export function resolveSalePreselect(args: {
   if (unit.status === "RESERVED") {
     const holder = unit.activeReservationManagerId;
     // Faol bron boshqa menejerda — deep-link bilan «o'g'irlash» yo'q.
-    if (holder && args.actorId && holder !== args.actorId) {
+    if (holder && args.actorId && holder !== args.actorId && !args.isOwner) {
       return {
         ok: false,
         reason: "reserved_other",

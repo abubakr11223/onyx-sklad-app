@@ -133,6 +133,21 @@ describe("resolveSalePreselect — status branches", () => {
     }
   });
 
+  it("RESERVED у другого менеджера, продаёт владелец → можно (как в домене)", () => {
+    const r = resolveSalePreselect({
+      canSell: true,
+      actorId: "owner1",
+      isOwner: true,
+      kind: "SLAB",
+      requestedId: "slab1",
+      unit: baseUnit({
+        status: "RESERVED",
+        activeReservationManagerId: "mgrOTHER",
+      }),
+    });
+    expect(r.ok).toBe(true);
+  });
+
   it("RESERVED o'z bronim → ok", () => {
     const r = resolveSalePreselect({
       canSell: true,
