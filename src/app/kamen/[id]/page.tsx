@@ -836,8 +836,10 @@ export default async function KamenPage({
   // только когда есть что продать. Ссылки — те же, что у карточки /k
   // (public-card.ts: каталог продажи/брони, отфильтрованный по названию).
   const byName = encodeURIComponent(st.name);
-  const sellHref = caps.canSell && hasStock ? `/prodazha?catalogQ=${byName}` : null;
-  const reserveHref = caps.canReserve && hasStock ? `/bron?catalogQ=${byName}` : null;
+  // Архивного вида нет в списках продажи и брони — кнопки вели бы в пустой поиск.
+  const sellable = hasStock && !st.isArchived;
+  const sellHref = caps.canSell && sellable ? `/prodazha?catalogQ=${byName}` : null;
+  const reserveHref = caps.canReserve && sellable ? `/bron?catalogQ=${byName}` : null;
   const hintText = caps.canSeePriceHint
     ? formatPriceHint(st.priceHintUzsM2, st.priceHintUsdM2, locale)
     : null;

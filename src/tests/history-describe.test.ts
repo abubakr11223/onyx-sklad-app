@@ -305,3 +305,20 @@ describe("История — прочее", () => {
     expect(shortLocation("шоу-рум")).toBe("шоу-рум");
   });
 });
+
+describe("T-03 / T-21 — вид камня, тег, поставщик: видно, что именно сделали", () => {
+  const line = (action: string, payload: Record<string, unknown>) =>
+    historyLineRu({ action, entityType: "X", entityId: "x1", payload } as never);
+  it("архив вида, тег, поставщик", () => {
+    expect(line("STONE_EDIT", { kind: "stonetype.archive", name: "Оникс Париж" })).toBe(
+      "Правка вида камня · Оникс Париж · отправлен в архив",
+    );
+    expect(line("STONE_EDIT", { kind: "stonetype.unarchive", name: "Оникс Париж" })).toContain("возвращён из архива");
+    expect(line("STONE_EDIT", { kind: "tag.rename", name: "Люкс", from: "Премиум", to: "Люкс" })).toBe(
+      "Правка вида камня · Премиум → Люкс · тег переименован",
+    );
+    expect(line("SUPPLIER_EDIT", { kind: "supplier.archive", name: "Stone Co" })).toBe(
+      "Правка поставщика · Stone Co · отправлен в архив",
+    );
+  });
+});

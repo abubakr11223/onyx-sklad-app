@@ -823,7 +823,15 @@ export function describeHistoryEntry(
     case "STONE_EDIT":
     case "SUPPLIER_EDIT":
     case "BATCH_DOCUMENT":
-      d = { summary: join([str(p.name) ?? str(p.stoneName), str(p.fileName)]), changes: [] };
+      d = {
+        summary: join([
+          // Переименование тега: «Старый → Новый».
+          str(p.kind) === "tag.rename" && str(p.from) ? `${str(p.from)} → ${str(p.name)}` : (str(p.name) ?? str(p.stoneName)),
+          str(p.fileName),
+          t.refKind[str(p.kind) ?? ""] ?? null,
+        ]),
+        changes: [],
+      };
       break;
     default: {
       const { stoneName, unitLabel } = resolveUnit(row, p, lk, L);
