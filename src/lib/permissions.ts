@@ -182,6 +182,13 @@ export interface Capabilities {
    */
   canUploadTexture: boolean;
   /**
+   * Фото партии на карточке камня: добавить (камера/галерея) и убрать с сайта.
+   * Весь персонал — партию снимают на складе, а продажа замечает плохое фото.
+   * Партнёр — нет. Удаление убирает строку Photo, файл в хранилище остаётся,
+   * всё восстановимо по журналу (PHOTO_UPLOAD, deleted: true).
+   */
+  canEditBatchPhotos: boolean;
+  /**
    * ТЗ №20 J (§11.2, §15) — скачать ZIP текстуры. Весь персонал И партнёр;
    * клиент без входа — нет. Скачивание партнёром пишется в «Заявки».
    */
@@ -234,6 +241,7 @@ export interface Capabilities {
  * | canSeeAllCollections     | true  | false            | false     | false   |
  * | canUploadInterior        | true  | true             | false     | false   |
  * | canUploadTexture         | true  | true             | true      | false   |
+ * | canEditBatchPhotos       | true  | true             | true      | false   |
  * | canDownloadTexture       | true  | true             | true      | true    |
  * | canManagePartners        | true  | true             | false     | false   |
  * | canImportData            | true  | false            | false     | false   |
@@ -280,6 +288,7 @@ export const DENY_ALL: Capabilities = {
   canSeeAllCollections: false,
   canUploadInterior: false,
   canUploadTexture: false,
+  canEditBatchPhotos: false,
   canDownloadTexture: false,
   canManagePartners: false,
   canImportData: false,
@@ -323,6 +332,7 @@ export function capabilitiesFor(
         canSeeAllCollections: true, // владелец — все подборки
         canUploadInterior: true, // ТЗ №20 J
         canUploadTexture: true,
+        canEditBatchPhotos: true,
         canDownloadTexture: true,
         canManagePartners: true, // ТЗ №20 L
         canImportData: true, // импорт из Excel — только владелец
@@ -362,6 +372,7 @@ export function capabilitiesFor(
         canSeeAllCollections: false,
         canUploadInterior: true, // ТЗ №20 J — фото готовых работ
         canUploadTexture: true,
+        canEditBatchPhotos: true,
         canDownloadTexture: true,
         canManagePartners: true, // ТЗ №20 L — заводит партнёров, закрепляется
         canImportData: false,
@@ -407,6 +418,7 @@ export function capabilitiesFor(
         canSeeAllCollections: false,
         canUploadInterior: false, // ТЗ №20 §15 — интерьеры грузит продажа
         canUploadTexture: true, // ТЗ №20 J — складчик снимает плиту анфас
+        canEditBatchPhotos: true, // партию снимает склад
         canDownloadTexture: true,
         canManagePartners: false,
         canImportData: false,
@@ -444,6 +456,7 @@ export function capabilitiesFor(
         canSeeAllCollections: false,
         canUploadInterior: false,
         canUploadTexture: false,
+        canEditBatchPhotos: false,
         canDownloadTexture: true, // ТЗ №20 J — дизайнер закладывает камень в 3D-проект
         canManagePartners: false,
         canImportData: false,
