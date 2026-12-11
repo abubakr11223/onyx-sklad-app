@@ -7,6 +7,10 @@ import { pluralRu } from "@/lib/list-summary";
 const ru = {
   metaTitle: "Запросы на фото — Onyx",
   titleManage: "Запросы на фото",
+  newTitle: "Новый запрос",
+  newStone: "Камень",
+  newCommentPh: "Комментарий складу",
+  newSubmit: "Запросить фото",
   titleTasks: "Задачи на фото",
   introManage: "Запросы уходят складчикам в Telegram, фото приходят в бот.",
   introTasks: "Сфотографируйте камень здесь или отправьте фото в Telegram-бот.",
@@ -115,6 +119,10 @@ const ru = {
 const uz: typeof ru = {
   metaTitle: "Foto so‘rovlar — Onyx",
   titleManage: "Foto so‘rovlar",
+  newTitle: "Yangi so‘rov",
+  newStone: "Tosh",
+  newCommentPh: "Omborga izoh",
+  newSubmit: "Foto so‘rash",
   titleTasks: "Foto vazifalari",
   introManage: "So‘rovlar omborchilarga Telegramda boradi, foto botga keladi.",
   introTasks: "Toshni shu yerda suratga oling yoki suratni Telegram botga yuboring.",
