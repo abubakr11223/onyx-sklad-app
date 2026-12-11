@@ -259,7 +259,7 @@ export default function ClientPicker({
             <input type="hidden" name="clientId" value={value.id} />
             <Monogram name={value.name} />
             <div className="min-w-0 flex-1 py-3">
-              <p className="truncate text-[17px] font-semibold text-ink">{value.name}</p>
+              <p className="break-words text-[17px] font-semibold leading-snug text-ink">{value.name}</p>
               <p className="tnum text-[15px] text-ink-2">
                 {clientTypeLabel(value.type, locale)} · {value.phone}
               </p>
