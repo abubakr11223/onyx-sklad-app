@@ -17,6 +17,8 @@ import { formatArea2, thicknessToNumber, formatThickness } from "@/lib/dimension
 import { previewSlabTracking } from "@/lib/slab-tracking";
 import { EDITABLE_STATUSES } from "@/lib/slab-units";
 import slabsDict from "@/i18n/slabs";
+import priemka from "@/i18n/priemka";
+import { qrPrintHref } from "@/lib/qr";
 import common from "@/i18n/common";
 import NoAccess from "@/components/NoAccess";
 import PageHeader from "@/components/ui/PageHeader";
@@ -109,7 +111,7 @@ export default async function BatchSlabsPage({
         }
       : {}),
   };
-  const [slabsRaw, totals, filteredCount, preview] = await Promise.all([
+  const [slabsRaw, totals, filteredCount, preview, skipped] = await Promise.all([
     db.slab.findMany({
       where,
       orderBy: [{ createdAt: "asc" }, { id: "asc" }],
@@ -132,6 +134,18 @@ export default async function BatchSlabsPage({
     db.slab.aggregate({ where: { batchId }, _count: { _all: true }, _sum: { areaM2: true } }),
     filtered ? db.slab.count({ where: filter }) : Promise.resolve(null),
     caps.canEditBatchQuantity ? previewSlabTracking(db, batchId, locale) : Promise.resolve(null),
+    // Сколько плит до этой страницы — для «51–100 из 500».
+    cursor
+      ? db.slab.count({
+          where: {
+            AND: [filter],
+            OR: [
+              { createdAt: { lt: cursor.createdAt } },
+              { createdAt: cursor.createdAt, id: { lte: cursor.id } },
+            ],
+          },
+        })
+      : Promise.resolve(0),
   ]);
   const hasMore = slabsRaw.length > PAGE;
   const slabs = slabsRaw.slice(0, PAGE);
@@ -267,8 +281,21 @@ export default async function BatchSlabsPage({
           </form>
           <p className="tnum mb-2 px-4 text-[15px] text-ink-2">
             {t.totals(total, formatArea2(totalArea))}
-            {(hasMore || after || filtered) && ` · ${t.shownOf(slabs.length, shownTotal)}`}
+            {(hasMore || cursor || filtered) &&
+              slabs.length > 0 &&
+              ` · ${t.rangeOf(skipped + 1, skipped + slabs.length, shownTotal)}`}
           </p>
+          {/* Этикетки плит страницы (после приёмки их клеят на каждую плиту). */}
+          {caps.canManageWarehouse && slabs.length > 0 && (
+            <div className="mb-2 px-1">
+              <Link
+                href={qrPrintHref(slabs.map((x) => x.code))}
+                className={buttonClass("ghost", "md", "px-3")}
+              >
+                {priemka[locale].printQr} · {t.slabsN(slabs.length)}
+              </Link>
+            </div>
+          )}
           {slabs.length === 0 ? (
             <EmptyState title={t.filteredEmpty} />
           ) : (
@@ -279,11 +306,18 @@ export default async function BatchSlabsPage({
               canEdit={caps.canManageWarehouse}
             />
           )}
-          {nextHref && (
-            <div className="mt-4 flex justify-center">
-              <Link href={nextHref} className={buttonClass("secondary", "md")}>
-                {t.showMore}
-              </Link>
+          {(nextHref || cursor) && (
+            <div className="mt-4 flex justify-center gap-2">
+              {cursor && (
+                <Link href={qs({})} className={buttonClass("ghost", "md")}>
+                  {t.toStart}
+                </Link>
+              )}
+              {nextHref && (
+                <Link href={nextHref} className={buttonClass("secondary", "md")}>
+                  {t.showMore}
+                </Link>
+              )}
             </div>
           )}
         </>

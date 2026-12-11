@@ -55,17 +55,38 @@ export async function saveTrackedSlabs(
     block: blocks[i] ?? "",
     landmark: landmarks[i] ?? "",
   }));
+  // Место плиты, которое не трогали, не проверяем: у старых / переведённых
+  // партий оно бывает «?» или блоком не с карты — иначе одна такая строка не
+  // давала бы сохранить размер соседних плит страницы.
+  const current = new Map(
+    (
+      await db.slab.findMany({
+        where: { id: { in: ids }, batchId },
+        select: { id: true, block: true, landmark: true },
+      })
+    ).map((s) => [s.id, s]),
+  );
+  for (const r of raw) {
+    if (r.block.trim() === "" && current.get(r.slabId)?.block === "?") r.block = "?";
+  }
   const parsed = parseSlabEditRows(raw, locale);
   if (!parsed.ok) return { errors: { form: t.err.failed, ...parsed.errors }, saved: null };
 
-  // ТЗ №17 §6 — место только из карты склада (как приёмка и перенос).
-  const unknown = await findUnknownLocations(parsed.rows);
+  // ТЗ №17 §6 — новое место только из карты склада (как приёмка и перенос).
+  const moved = parsed.rows
+    .map((r, index) => ({ r, index }))
+    .filter(({ r }) => {
+      const cur = current.get(r.slabId);
+      return !cur || cur.block !== r.block || cur.landmark !== r.landmark;
+    });
+  const unknown = await findUnknownLocations(moved.map((x) => x.r));
   if (unknown.length > 0) {
     const c = common[locale];
     const errors: Record<string, string> = { form: t.err.failed };
     for (const u of unknown) {
-      if (u.reason === "block") errors[`row-${u.index}-block`] = c.locGridNoBlock(u.block);
-      else errors[`row-${u.index}-landmark`] = c.locGridNoLandmark(u.block, u.landmark);
+      const i = moved[u.index].index;
+      if (u.reason === "block") errors[`row-${i}-block`] = c.locGridNoBlock(u.block);
+      else errors[`row-${i}-landmark`] = c.locGridNoLandmark(u.block, u.landmark);
     }
     return { errors, saved: null };
   }

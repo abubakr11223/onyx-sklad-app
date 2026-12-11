@@ -608,6 +608,10 @@ export default async function StoneByCodePage({
 
   // U2-B — кнопки роли наверху карточки.
   const roleActions: RoleAction[] = [];
+  // Списанной / разделённой / проданной плиты на складе нет — её не переносят,
+  // не режут и форму не правят (сервер эти действия тоже отклоняет).
+  const unitGone =
+    facts.unitStatus === "WRITTEN_OFF" || facts.unitStatus === "SPLIT" || facts.unitStatus === "SOLD";
   if (view.viewer === "staff") {
     const bc = kamen[locale].byCode;
     const a = view.actions;
@@ -632,7 +636,7 @@ export default async function StoneByCodePage({
         // Перенос между местами — существующие формы склада в карточке вида:
         // «Локации» партии (перенос A→B) и локация плиты. У куска такой
         // формы нет — кнопки тоже нет.
-        if (facts.kind !== "PIECE") {
+        if (facts.kind !== "PIECE" && !unitGone) {
           roleActions.push({
             href: `/kamen/${facts.stoneTypeId}#${facts.kind === "SLAB" ? "slabs" : "locations"}`,
             label: bc.move,
@@ -641,7 +645,9 @@ export default async function StoneByCodePage({
       }
     }
     // Тендер T-18/T-19 — форма и разрез по чертежу (склад).
-    if (caps.canManageWarehouse) roleActions.push(...shapeCardLinks(facts.kind, facts.ids, locale, facts.unitStatus));
+    if (caps.canManageWarehouse && !unitGone) {
+      roleActions.push(...shapeCardLinks(facts.kind, facts.ids, locale, facts.unitStatus));
+    }
   }
   const photoRequest =
     view.viewer === "staff" && caps.canRequestPhoto
