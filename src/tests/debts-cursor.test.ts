@@ -454,11 +454,11 @@ describe("listDebts — объём покупки после частичног�
         returnedSlabs: 2,
         returnedAreaM2: new Prisma.Decimal("4.25"),
       },
-    } as DebtRow;
+    } as unknown as DebtRow;
     const plain = {
       ...row("r0", new Date(AT.getTime() - 1000)),
       saleRecord: { ...base.saleRecord, targetType: "BATCH_VOLUME", qtySlabs: 5, qtyAreaM2: new Prisma.Decimal("12.5") },
-    } as DebtRow;
+    } as unknown as DebtRow;
     const { db } = makeFakeDb([withReturn, plain]);
     const res = await listDebts(db, { now: NOW, pageSize: 10, cursor: null });
     const [a, b] = res.items;
