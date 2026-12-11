@@ -41,6 +41,10 @@ import CollapsibleList from "@/components/ui/CollapsibleList";
 import { getLocale } from "@/lib/i18n/server";
 import type { Locale } from "@/lib/i18n/locale";
 import istoriya from "@/i18n/istoriya";
+import common from "@/i18n/common";
+import Link from "next/link";
+import { buttonClass } from "@/components/ui/Button";
+import { isPhoneRequest } from "@/lib/device";
 import { SLAB_NAME_SELECT, slabName } from "@/lib/slab-name";
 
 export const dynamic = "force-dynamic";
@@ -51,6 +55,9 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /** Сколько последних записей показываем (v1 — без пагинации, TZ §9). */
 const HISTORY_LIMIT = 100;
+/** Первая страница на телефоне и потолок «Показать ещё». */
+const HISTORY_PHONE_PAGE = 30;
+const HISTORY_MAX = 500;
 
 const ids = (set: Set<string>) => [...set];
 const dec = (v: { toString(): string } | null | undefined): number | null =>
@@ -224,7 +231,11 @@ async function loadHistoryLookups(
   };
 }
 
-export default async function IstoriyaPage() {
+export default async function IstoriyaPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ n?: string | string[] }>;
+}) {
   // Ролевой гейт — ПЕРВЫМ делом (как /karta-sklada).
   const [caps, locale] = await Promise.all([getCapabilities(), getLocale()]);
   const m = istoriya[locale];
@@ -238,9 +249,16 @@ export default async function IstoriyaPage() {
 
   // Последние записи журнала + имя/роль актёра (userId может быть null —
   // системное действие, например cron RESERVE_EXPIRE).
-  const entries = await db.auditLog.findMany({
-    orderBy: { createdAt: "desc" },
-    take: HISTORY_LIMIT,
+  // Телефон: карточка записи высокая — первые 30, дальше «Показать ещё»
+  // (?n=, до HISTORY_MAX). Широкий экран — как раньше, последние 100.
+  const phone = await isPhoneRequest();
+  const nRaw = (await searchParams).n;
+  const asked = Number.parseInt((Array.isArray(nRaw) ? nRaw[0] : nRaw) ?? "", 10);
+  const base = phone ? HISTORY_PHONE_PAGE : HISTORY_LIMIT;
+  const limit = Math.min(HISTORY_MAX, Math.max(base, Number.isFinite(asked) ? asked : base));
+  const rowsPlus = await db.auditLog.findMany({
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: limit + 1,
     select: {
       id: true,
       action: true,
@@ -251,11 +269,13 @@ export default async function IstoriyaPage() {
       user: { select: { name: true, role: true } },
     },
   });
+  const entries = rowsPlus.slice(0, limit);
+  const hasMore = rowsPlus.length > limit && limit < HISTORY_MAX;
   const lookups = await loadHistoryLookups(entries, locale);
 
   return (
     <main className={LIST_MAIN}>
-      <PageHeader title={m.title} subtitle={m.intro(HISTORY_LIMIT)} />
+      <PageHeader title={m.title} subtitle={m.intro(entries.length)} />
       <ListSection>
         <ListRow href="/prodazha?view=history" tone="honey" title={m.salesArchive} />
       </ListSection>
@@ -331,6 +351,17 @@ export default async function IstoriyaPage() {
           </table>
         </div>
         </>
+      )}
+      {hasMore && (
+        <div className="mt-4">
+          <Link
+            href={`/istoriya?n=${limit + base}`}
+            scroll={false}
+            className={buttonClass("secondary", "md", "w-full sm:w-auto")}
+          >
+            {common[locale].showMore}
+          </Link>
+        </div>
       )}
     </main>
   );
