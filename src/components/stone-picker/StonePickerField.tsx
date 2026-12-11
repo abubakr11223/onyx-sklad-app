@@ -44,6 +44,7 @@ export default function StonePickerField({
   required = false,
   variant = "field",
   typeValue = "id",
+  initialQuery,
 }: {
   context: PickerContext;
   level: "type" | "unit";
@@ -61,8 +62,13 @@ export default function StonePickerField({
   describedBy?: string;
   /** Пустое поле блокирует отправку формы (нативная проверка браузера). */
   required?: boolean;
-  /** field — серая «таблетка» (Field); row — строка inset-списка (внутри <ul>). */
-  variant?: "field" | "row";
+  /**
+   * field — серая «таблетка» (Field); row — строка inset-списка (внутри <ul>);
+   * plain — без фона, внутри готовой ячейки (FormRow).
+   */
+  variant?: "field" | "row" | "plain";
+  /** Запрос, с которым открывается поиск, пока ничего не выбрано (?catalogQ=). */
+  initialQuery?: string;
   /** Что слать для level="type": id вида или его код ONX. */
   typeValue?: "id" | "code";
 }) {
@@ -83,10 +89,10 @@ export default function StonePickerField({
     <>
       <StoneThumb photoId={unit?.photoId ?? pick.type.photoId} />
       <span className="min-w-0 flex-1 text-left">
-        <span className="block truncate text-[17px] font-medium leading-snug text-ink desk:text-[15px]">
+        <span className="line-clamp-2 break-words text-[17px] font-medium leading-snug text-ink desk:text-[15px]">
           {unit ? `${pick.type.name} — ${unit.title}` : pick.type.name}
         </span>
-        <span className="tnum block truncate text-[15px] leading-snug text-ink-2 desk:text-[13px]">
+        <span className="tnum line-clamp-2 break-words text-[15px] leading-snug text-ink-2 desk:text-[13px]">
           {unit ? [unit.subtitle, unit.place].filter(Boolean).join(" · ") : pick.type.rockType}
         </span>
       </span>
@@ -119,7 +125,9 @@ export default function StonePickerField({
         "flex w-full min-w-0 items-center gap-3 text-left focus-visible:outline-none",
         variant === "field"
           ? "min-h-[60px] rounded-field border border-transparent bg-ink/[0.06] px-3 py-2 focus-visible:border-honey focus-visible:ring-[3px] focus-visible:ring-honey/25 data-[invalid=true]:border-carnelian data-[invalid=true]:ring-[3px] data-[invalid=true]:ring-carnelian/15"
-          : merge(LIST_ITEM.contentLink, "min-h-[60px] py-2 pe-4 focus-visible:bg-ink/[0.06] data-[invalid=true]:bg-carnelian-bg/40"),
+          : variant === "plain"
+            ? "min-h-[52px] rounded-lg py-1 focus-visible:ring-[3px] focus-visible:ring-honey/40"
+            : merge(LIST_ITEM.contentLink, "min-h-[60px] py-2 pe-4 focus-visible:bg-ink/[0.06] data-[invalid=true]:bg-carnelian-bg/40"),
       )}
     >
       {body}
@@ -153,6 +161,7 @@ export default function StonePickerField({
       level={level}
       startTypeId={level === "unit" ? (pick?.type.id ?? null) : null}
       selectedValue={level === "unit" ? (unit?.value ?? null) : (pick?.type.id ?? null)}
+      initialQuery={pick ? "" : initialQuery}
       onPickType={(type) => {
         set({ type, unit: null });
         setOpen(false);

@@ -20,6 +20,10 @@ vi.mock("@/app/prodazha/client-actions", () => ({
 vi.mock("@/app/k/actions", () => ({ submitCardLead: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("next/script", () => ({ default: () => null }));
+vi.mock("@/components/stone-picker/api", async () =>
+  (await import("./helpers/stone-picker-mock")).pickerApiMock(),
+);
+
 
 import { shipmentsListWhere } from "@/lib/shipments";
 import { buildCardView, type CardFacts } from "@/lib/public-card";
@@ -28,7 +32,7 @@ import { clientVisibleWhere } from "@/lib/clients";
 import { clientSearchWhere } from "@/lib/client-search";
 import { getClientDirectoryCard } from "@/lib/clients-directory";
 import { missingReserveFields } from "@/app/bron/reserve-form-values";
-import ReserveForm, { type StoneGroup } from "@/app/bron/ReserveForm";
+import ReserveForm from "@/app/bron/ReserveForm";
 import { saleTotalsFromGroups } from "@/lib/sale-history";
 import { formatSaleTotals } from "@/app/prodazha/format-sale-price";
 import { formatCurrencySummaryLine } from "@/lib/debts-ui";
@@ -261,21 +265,10 @@ describe("Q1-4 бронь — все пустые поля сразу", () => {
     ).toEqual([]);
   });
 
-  const STONES: StoneGroup[] = [
-    {
-      id: "st-1",
-      name: "Оникс Белый",
-      rockType: "оникс",
-      slabs: [{ value: "SLAB:s-1", label: "Плита №1" }],
-      pieces: [],
-      batches: [],
-    },
-  ];
-
   beforeEach(() => createReservation.mockReset());
 
   it("ReserveForm: один тап по пустой форме — ошибка у вида камня И у клиента", async () => {
-    render(<ReserveForm stones={STONES} defaultDays={7} />);
+    render(<ReserveForm defaultDays={7} />);
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /забронировать/i }));
     });

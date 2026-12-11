@@ -26,9 +26,10 @@ import { leftoverErrorMessages } from "@/lib/form-errors";
 import type { ReservationAlternative } from "@/lib/reservations";
 import Button from "@/components/ui/Button";
 import BottomActionBar from "@/components/ui/BottomActionBar";
-import { ListRow, ListSection } from "@/components/ui/List";
-import { merge } from "@/components/ui/ios";
-import { FormRow, RowSelect, rowInputClass, rowSelectClass } from "@/app/prodazha/_ui/rows";
+import { ListSection } from "@/components/ui/List";
+import { FormRow, rowInputClass } from "@/app/prodazha/_ui/rows";
+import StonePickerField, { type StonePick } from "@/components/stone-picker/StonePickerField";
+import { fetchPickerUnit } from "@/components/stone-picker/api";
 import salesUi from "@/i18n/sales-ui";
 import Alert from "@/components/ui/Alert";
 import ClientPicker from "@/app/prodazha/ClientPicker";
@@ -37,29 +38,6 @@ import bronDict from "@/i18n/bron";
 import common from "@/i18n/common";
 import salesLabels from "@/i18n/sales-labels";
 import type { ClientHit } from "@/app/prodazha/client-actions";
-
-export interface UnitOption {
-  /** "SLAB:<id>" | "PIECE:<id>" | "BATCH:<id>" | "PATTERN:<id>" (ТЗ №19) */
-  value: string;
-  label: string;
-}
-
-export interface BatchVolumeOption extends UnitOption {
-  /** null = нет данных по этому измерению (учёт отключён, §3). */
-  freeSlabs: number | null;
-  freeAreaM2: number | null;
-  /** ТЗ №19 E4 — партия «проверить»: видна, но бронь закрыта. */
-  disabled?: boolean;
-}
-
-export interface StoneGroup {
-  id: string;
-  name: string;
-  rockType: string;
-  slabs: UnitOption[];
-  pieces: UnitOption[];
-  batches: BatchVolumeOption[];
-}
 
 const initialState: ReserveFormState = { errors: {}, alternatives: [] };
 
@@ -75,11 +53,15 @@ function alternativeLine(a: ReservationAlternative): string {
 const m2Fmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
 
 export default function ReserveForm({
-  stones,
   defaultDays,
+  initialPick = null,
+  initialQuery = "",
 }: {
-  stones: StoneGroup[];
   defaultDays: number;
+  /** Камень из ссылки (?catalogQ= с точным названием) — поле уже заполнено. */
+  initialPick?: StonePick | null;
+  /** Запрос в поиске выбора камня (?catalogQ= без точного совпадения). */
+  initialQuery?: string;
 }) {
   const locale = useLocale();
   const t = bronDict[locale];
@@ -90,8 +72,11 @@ export default function ReserveForm({
     createReservation,
     initialState,
   );
-  const [stoneId, setStoneId] = useState("");
-  const [target, setTarget] = useState("");
+  // Единый выбор камня: вид и единица (плита / кусок / партия / узор) — одним
+  // полем; в форму уходит прежнее скрытое поле target («SLAB:<id>» …).
+  const [pick, setPick] = useState<StonePick | null>(initialPick);
+  const stoneId = pick?.type.id ?? "";
+  const target = pick?.unit?.value ?? "";
   // ТЗ №19 B2 — клиент из справочника (ТЗ №11), не свободный текст.
   const [client, setClient] = useState<ClientHit | null>(null);
   // W3-T1: управляемые поля — переживают отказ сервера (React 19 сбрасывает
@@ -106,7 +91,6 @@ export default function ReserveForm({
   }
   const setValue = (key: keyof ReserveValues) => (v: string) =>
     setValues((prev) => ({ ...prev, [key]: v }));
-  const stone = stones.find((s) => s.id === stoneId) ?? null;
   const isBatch = target.startsWith("BATCH:") || target.startsWith("PATTERN:");
 
   // U1-C — «Забронировать» не бывает молча серой (как «Далее» в продаже):
@@ -149,7 +133,8 @@ export default function ReserveForm({
       setMissingKeys(new Set(liveMissing.map((x) => x.key)));
       // Field не пробрасывает ref — фокус по стабильному id (как в IntakeForm).
       requestAnimationFrame(() => {
-        const el = document.getElementById(miss.fieldId);
+        // Камень и «что бронируем» — одно поле выбора (bron-stone).
+        const el = document.getElementById(miss.fieldId) ?? document.getElementById("bron-stone");
         if (!el) return;
         el.scrollIntoView?.({ block: "center" });
         el.focus({ preventScroll: true });
@@ -160,23 +145,13 @@ export default function ReserveForm({
     const fd = new FormData(ev.currentTarget);
     startTransition(() => formAction(fd));
   };
-  const batchOption = isBatch
-    ? (stone?.batches.find((b) => b.value === target) ?? null)
-    : null;
+  const batchOption = isBatch ? (pick?.unit ?? null) : null;
 
   const freeParts: string[] = [];
   if (batchOption?.freeSlabs != null)
     freeParts.push(t.approxSlabs(batchOption.freeSlabs));
   if (batchOption?.freeAreaM2 != null)
     freeParts.push(`≈${m2Fmt.format(batchOption.freeAreaM2)} ${sl.m2}`);
-
-  if (stones.length === 0) {
-    return (
-      <ListSection as="div">
-        <ListRow title={<span className="text-ink-2">{t.noStock}</span>} />
-      </ListSection>
-    );
-  }
 
   const alternatives = state.alternatives ?? [];
 
@@ -189,7 +164,7 @@ export default function ReserveForm({
   const mountLeftovers = leftoverErrorMessages(
     serverErrors,
     reserveRenderedKeys({
-      stoneSelected: Boolean(stone),
+      stoneSelected: Boolean(pick),
       isBatch,
     }),
   );
@@ -228,15 +203,17 @@ export default function ReserveForm({
                   type="button"
                   className="min-h-11 w-full rounded-field bg-marble px-3 py-2 text-left text-[15px] font-medium text-ink active:bg-honey-soft focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-honey/40"
                   onClick={() => {
-                    // target = "SLAB:id" | "PIECE:id" | "BATCH:id"
-                    const stone = stones.find(
-                      (s) =>
-                        s.slabs.some((o) => o.value === a.target) ||
-                        s.pieces.some((o) => o.value === a.target) ||
-                        s.batches.some((o) => o.value === a.target),
-                    );
-                    if (stone) setStoneId(stone.id);
-                    setTarget(a.target);
+                    // target = "SLAB:id" | "PIECE:id" | "BATCH:id" — подставляем
+                    // в поле выбора камня (данные единицы — с сервера).
+                    void fetchPickerUnit("reserve", a.target)
+                      .then((u) => {
+                        if (!u) return;
+                        setPick({
+                          type: { id: u.stoneTypeId, name: u.stoneName, rockType: "", photoId: null },
+                          unit: u,
+                        });
+                      })
+                      .catch(() => undefined);
                   }}
                 >
                   {alternativeLine(a)}
@@ -251,84 +228,27 @@ export default function ReserveForm({
           значение справа); id/name/подписи полей прежние. */}
       {/* ── Вид камня (клиентский фильтр — без name, не уходит на сервер) ── */}
       <ListSection title={ui.newReservation} as="div">
-        <FormRow label={c.stoneType} htmlFor="bron-stone" required error={e.stone} errorId="bron-stone-error">
-          <RowSelect>
-            <select
-              id="bron-stone"
-              className={rowSelectClass}
-              value={stoneId}
-              aria-invalid={e.stone ? true : undefined}
-              aria-describedby={e.stone ? "bron-stone-error" : undefined}
-              onChange={(ev) => {
-                setStoneId(ev.target.value);
-                setTarget("");
-              }}
-            >
-              <option value="" disabled>
-                {t.pickType}
-              </option>
-              {stones.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.rockType})
-                </option>
-              ))}
-            </select>
-          </RowSelect>
+        <FormRow
+          label={c.stoneType}
+          htmlFor="bron-stone"
+          required
+          stacked
+          error={e.stone ?? e.target}
+          errorId="bron-stone-error"
+        >
+          <StonePickerField
+            context="reserve"
+            level="unit"
+            name="target"
+            id="bron-stone"
+            variant="plain"
+            value={pick}
+            onChange={setPick}
+            invalid={Boolean(e.stone ?? e.target)}
+            describedBy={(e.stone ?? e.target) ? "bron-stone-error" : undefined}
+            initialQuery={initialQuery}
+          />
         </FormRow>
-
-        {stone && (
-          <FormRow
-            label={t.whatLabel}
-            htmlFor="bron-target"
-            required
-            stacked
-            error={e.target}
-            errorId="bron-target-error"
-          >
-            <RowSelect>
-              <select
-                id="bron-target"
-                name="target"
-                className={merge(rowSelectClass, "text-left text-ink [text-align-last:left]")}
-                value={target}
-                onChange={(ev) => setTarget(ev.target.value)}
-                aria-invalid={e.target ? true : undefined}
-                aria-describedby={e.target ? "bron-target-error" : undefined}
-              >
-                <option value="" disabled>
-                  {t.pickTarget}
-                </option>
-                {stone.slabs.length > 0 && (
-                  <optgroup label={t.groupSlabs}>
-                    {stone.slabs.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                {stone.pieces.length > 0 && (
-                  <optgroup label={t.groupPieces}>
-                    {stone.pieces.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-                {stone.batches.length > 0 && (
-                  <optgroup label={t.groupBatches}>
-                    {stone.batches.map((o) => (
-                      <option key={o.value} value={o.value} disabled={o.disabled}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </optgroup>
-                )}
-              </select>
-            </RowSelect>
-          </FormRow>
-        )}
       </ListSection>
 
       {/* Объём из партии — количество; свободный остаток — подписью секции. */}

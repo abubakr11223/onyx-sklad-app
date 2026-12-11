@@ -19,7 +19,13 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import ReserveForm, { type StoneGroup } from "@/app/bron/ReserveForm";
+import ReserveForm from "@/app/bron/ReserveForm";
+import { pickStoneUnit, setPickerFromStoneGroups, type StoneGroup } from "./helpers/stone-picker-mock";
+
+vi.mock("@/components/stone-picker/api", async () =>
+  (await import("./helpers/stone-picker-mock")).pickerApiMock(),
+);
+
 import SellSampleForm from "@/app/obraztsy/SellSampleForm";
 import type { ReserveFormState } from "@/app/bron/actions";
 
@@ -75,6 +81,7 @@ const tapReserve = async () => {
 beforeEach(() => {
   createReservation.mockReset();
   sellSampleAction.mockReset();
+  setPickerFromStoneGroups(STONES);
 });
 afterEach(() => cleanup());
 
@@ -85,9 +92,8 @@ describe("ReserveForm — отказ сервера не меняет выбра
       alternatives: [],
     } satisfies ReserveFormState);
 
-    render(<ReserveForm stones={STONES} defaultDays={7} />);
-    fireEvent.change(screen.getByLabelText(/вид камня/i), { target: { value: "st-1" } });
-    fireEvent.change(screen.getByLabelText(/что бронируем/i), { target: { value: "BATCH:b-1" } });
+    render(<ReserveForm defaultDays={7} />);
+    await pickStoneUnit("bron-stone", "BATCH:b-1");
     await pickClient();
     fireEvent.change(screen.getByLabelText(/сколько плит/i), { target: { value: "40" } });
 
@@ -96,12 +102,9 @@ describe("ReserveForm — отказ сервера не меняет выбра
       expect(screen.getByRole("alert").textContent).toContain("Не хватает свободного объёма"),
     );
 
-    const stone = screen.getByLabelText(/вид камня/i) as HTMLSelectElement;
-    const target = screen.getByLabelText(/что бронируем/i) as HTMLSelectElement;
-    // DOM (что видит менеджер) = состояние, а не первый пункт списка.
-    expect(stone.value).toBe("st-1");
-    expect(target.value).toBe("BATCH:b-1");
-    expect(target.options[target.selectedIndex].text).toBe("Партия 01.07");
+    // Что видит менеджер = состояние: поле камня и скрытое поле target.
+    expect(screen.getByText("Оникс Белый — Партия 01.07")).toBeTruthy();
+    expect((document.querySelector('input[name="target"]') as HTMLInputElement).value).toBe("BATCH:b-1");
     expect(screen.getByDisplayValue("40")).toBeTruthy();
     expect(screen.getByText("Иван Петров")).toBeTruthy();
 
@@ -116,13 +119,13 @@ describe("ReserveForm — отказ сервера не меняет выбра
 
 describe("ReserveForm — «Забронировать» никогда не серая молча", () => {
   it("кнопка активна на пустой форме", () => {
-    render(<ReserveForm stones={STONES} defaultDays={7} />);
+    render(<ReserveForm defaultDays={7} />);
     const btn = screen.getByRole("button", { name: /забронировать/i }) as HTMLButtonElement;
     expect(btn.disabled).toBe(false);
   });
 
   it("пустая форма → сообщение у вида камня, фокус на нём, экшен не зовётся", async () => {
-    render(<ReserveForm stones={STONES} defaultDays={7} />);
+    render(<ReserveForm defaultDays={7} />);
     await tapReserve();
     await waitFor(() =>
       expect(document.activeElement?.id).toBe("bron-stone"),
@@ -132,9 +135,8 @@ describe("ReserveForm — «Забронировать» никогда не с�
   });
 
   it("партия без количества → сообщение у «Сколько плит», фокус там", async () => {
-    render(<ReserveForm stones={STONES} defaultDays={7} />);
-    fireEvent.change(screen.getByLabelText(/вид камня/i), { target: { value: "st-1" } });
-    fireEvent.change(screen.getByLabelText(/что бронируем/i), { target: { value: "BATCH:b-1" } });
+    render(<ReserveForm defaultDays={7} />);
+    await pickStoneUnit("bron-stone", "BATCH:b-1");
     await pickClient();
     await tapReserve();
     await waitFor(() => expect(document.activeElement?.id).toBe("bron-qty-slabs"));
@@ -143,9 +145,8 @@ describe("ReserveForm — «Забронировать» никогда не с�
   });
 
   it("нет клиента → сообщение у поиска клиента, фокус там", async () => {
-    render(<ReserveForm stones={STONES} defaultDays={7} />);
-    fireEvent.change(screen.getByLabelText(/вид камня/i), { target: { value: "st-1" } });
-    fireEvent.change(screen.getByLabelText(/что бронируем/i), { target: { value: "SLAB:s-1" } });
+    render(<ReserveForm defaultDays={7} />);
+    await pickStoneUnit("bron-stone", "SLAB:s-1");
     await tapReserve();
     await waitFor(() => expect(document.activeElement?.id).toBe("bron-client-search"));
     expect(

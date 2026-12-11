@@ -76,3 +76,60 @@ export function pickerApiMock() {
     fetchPickerCode: async () => null,
   };
 }
+
+// ── Бронь: прежняя форма списков (вид → плиты / куски / партии) ──
+// Тесты ReserveForm описывают наличие этой короткой структурой; здесь она
+// превращается в данные единого выбора камня.
+export interface StoneGroup {
+  id: string;
+  name: string;
+  rockType: string;
+  slabs: { value: string; label: string }[];
+  pieces: { value: string; label: string }[];
+  batches: { value: string; label: string; freeSlabs: number | null; freeAreaM2: number | null; disabled?: boolean }[];
+}
+
+export function setPickerFromStoneGroups(stones: StoneGroup[]) {
+  const types = stones.map((s) => mockType(s.id, s.name, s.rockType));
+  data = { types, units: {} };
+  for (const s of stones) {
+    data.units[s.id] = [
+      ...s.batches.map((b) =>
+        mockUnit(s.id, b.value, b.label, {
+          freeSlabs: b.freeSlabs,
+          freeAreaM2: b.freeAreaM2,
+          disabledReason: b.disabled ? "Проверить" : null,
+        }),
+      ),
+      ...s.slabs.map((u) => mockUnit(s.id, u.value, u.label)),
+      ...s.pieces.map((u) => mockUnit(s.id, u.value, u.label)),
+    ];
+  }
+}
+
+/**
+ * Выбор камня в поле формы, как это делает человек: тап по полю → вид →
+ * (вкладка «Плиты» / «Куски», если единица там) → единица.
+ */
+export async function pickStoneUnit(fieldId: string, value: string) {
+  const { fireEvent, screen } = await import("@testing-library/react");
+  const stoneId = Object.keys(data.units).find((id) => data.units[id].some((u) => u.value === value));
+  const type = data.types.find((t) => t.id === stoneId);
+  const unit = stoneId ? data.units[stoneId].find((u) => u.value === value) : undefined;
+  if (!type || !unit) throw new Error(`pickStoneUnit: нет единицы ${value}`);
+  const field = document.getElementById(fieldId);
+  if (!field) throw new Error(`pickStoneUnit: нет поля #${fieldId}`);
+  fireEvent.click(field);
+  // Поле уже с камнем — лист открывается сразу на единицах этого вида.
+  const dialog = await screen.findByRole("dialog");
+  const { within } = await import("@testing-library/react");
+  const inDialog = within(dialog);
+  // Вид может стоять и в «Недавних», и в списке — берём строку списка.
+  const typeRows = await inDialog.findAllByRole("option", { name: new RegExp(type.name) }).catch(() => []);
+  if (typeRows.length > 0) fireEvent.click(typeRows[typeRows.length - 1]);
+  const tab = unit.kind === "SLAB" ? "Плиты" : unit.kind === "PIECE" ? "Куски" : "Партии";
+  await inDialog.findAllByRole("option");
+  const chip = inDialog.queryByRole("button", { name: new RegExp(`^${tab}`) });
+  if (chip && chip.getAttribute("aria-pressed") !== "true") fireEvent.click(chip);
+  fireEvent.click(await inDialog.findByRole("option", { name: new RegExp(unit.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }));
+}

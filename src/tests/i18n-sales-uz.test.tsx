@@ -27,10 +27,10 @@ vi.mock("@/components/stone-picker/api", async () =>
 );
 
 import { LocaleProvider } from "@/lib/i18n/client";
-import { mockType, mockUnit, setPickerData } from "./helpers/stone-picker-mock";
+import { mockType, setPickerData } from "./helpers/stone-picker-mock";
 import SaleForm, { type StoneTypeGroup } from "@/app/prodazha/SaleForm";
 import ReturnSaleForm from "@/app/prodazha/ReturnSaleForm";
-import ReserveForm, { type StoneGroup } from "@/app/bron/ReserveForm";
+import ReserveForm from "@/app/bron/ReserveForm";
 import SellSampleForm from "@/app/obraztsy/SellSampleForm";
 import { validateSellSampleFields } from "@/app/obraztsy/sell-sample-state";
 import { canReserveVolume } from "@/lib/reservations";
@@ -129,22 +129,11 @@ describe("ReturnSaleForm — uz", () => {
   });
 });
 
-const BRON_STONES: StoneGroup[] = [
-  {
-    id: "st-1",
-    name: "Оникс Белый",
-    rockType: "оникс",
-    slabs: [{ value: "SLAB:s-1", label: "Плита №1" }],
-    pieces: [],
-    batches: [],
-  },
-];
-
 describe("ReserveForm (/bron) — uz", () => {
   it("подписи формы и кнопка на узбекском", () => {
     render(
       <LocaleProvider locale="uz">
-        <ReserveForm stones={BRON_STONES} defaultDays={7} />
+        <ReserveForm defaultDays={7} />
       </LocaleProvider>,
     );
     expect(screen.getByText("Muddat, kun")).toBeTruthy();

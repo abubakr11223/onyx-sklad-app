@@ -479,7 +479,7 @@ export default function StonePicker({
           </svg>
           <StoneThumb photoId={unitsPage?.type.photoId ?? null} size={36} />
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-[17px] font-semibold text-ink">
+            <span className="line-clamp-2 break-words text-[17px] font-semibold text-ink">
               {unitsPage?.type.name ?? recents.find((r) => r.id === typeId)?.name ?? t.loading}
             </span>
             {unitsPage && <span className="block truncate text-[13px] text-ink-2">{unitsPage.type.rockType}</span>}
