@@ -23,7 +23,7 @@ import {
   requireCapabilityOrRedirect,
 } from "@/lib/session";
 import { validateStoneEdit } from "@/lib/stone-edit";
-import { capabilitiesFor } from "@/lib/permissions";
+import { capabilitiesForUser } from "@/lib/permissions";
 import { parsePositiveDecimal, parsePositiveInt } from "@/lib/validators/intake";
 import { formatThreshold } from "@/lib/min-stock";
 import { formatPriceHint, parsePriceHint } from "@/lib/price-hint";
@@ -589,7 +589,7 @@ export async function setMinStock(formData: FormData): Promise<void> {
   const me = await getRealSessionUser();
   if (
     !me ||
-    !capabilitiesFor(me.role, { canSeePurchasePrice: false }).canSetMinStock
+    !capabilitiesForUser(me).canSetMinStock
   ) {
     redirect(`${next}?minErr=denied`);
   }
@@ -668,7 +668,7 @@ export async function setPriceHint(formData: FormData): Promise<void> {
   const me = await getRealSessionUser();
   if (
     !me ||
-    !capabilitiesFor(me.role, { canSeePurchasePrice: false }).canSetPriceHint
+    !capabilitiesForUser(me).canSetPriceHint
   ) {
     redirect(`${next}?hintErr=denied`);
   }
@@ -725,7 +725,7 @@ export async function setShowInCatalog(formData: FormData): Promise<void> {
   const me = await getRealSessionUser();
   if (
     !me ||
-    !capabilitiesFor(me.role, { canSeePurchasePrice: false }).canToggleCatalog
+    !capabilitiesForUser(me).canToggleCatalog
   ) {
     redirect(`${next}?catErr=denied`);
   }
@@ -778,7 +778,8 @@ export async function generateInteriors(formData: FormData): Promise<void> {
   const me = await getRealSessionUser();
   const stoneTypeId = String(formData.get("stoneTypeId") ?? "");
   const back = stoneTypeId ? `/kamen/${stoneTypeId}` : "/poisk";
-  if (!me || (me.role !== "OWNER" && me.role !== "MANAGER")) {
+  // T-14 — интерьеры (в т.ч. AI) — право canUploadInterior (OWNER/MANAGER в базе).
+  if (!me || !capabilitiesForUser(me).canUploadInterior) {
     redirect(`${back}?aiErr=denied`);
   }
   if (!stoneTypeId) redirect(`${back}?aiErr=notfound`);

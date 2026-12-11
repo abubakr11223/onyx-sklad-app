@@ -6,7 +6,7 @@
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
 import { createShowroomShipment } from "@/lib/shipments";
-import { isWarehouseRole } from "@/lib/permissions";
+import { capabilitiesForUser, isWarehouseRole } from "@/lib/permissions";
 import {
   SlabSeparationError,
   separateSlabInTx,
@@ -61,12 +61,13 @@ async function loadSender(
 ): Promise<{ id: string; role: string }> {
   const actor = await tx.user.findUnique({
     where: { id: actorId },
-    select: { id: true, role: true, isActive: true },
+    select: { id: true, role: true, isActive: true, roleDefinition: { select: { baseRole: true, overrides: true, isArchived: true } } },
   });
   if (!actor?.isActive) {
     throw new ShowroomError("FORBIDDEN_ROLE", "Пользователь не найден");
   }
-  if (!roleCanSendToShowroom(actor.role)) {
+  // T-14 — право по эффективным capabilities (базовая роль + настраиваемая).
+  if (!capabilitiesForUser(actor).canSendToShowroom) {
     throw new ShowroomError(
       "FORBIDDEN_ROLE",
       "В шоу-рум отправляет менеджер, складчик или владелец",
@@ -412,12 +413,13 @@ export async function returnFromShowroom(args: {
     return await db.$transaction(async (tx) => {
       const actor = await tx.user.findUnique({
         where: { id: args.actorId },
-        select: { id: true, role: true, isActive: true },
+        select: { id: true, role: true, isActive: true, roleDefinition: { select: { baseRole: true, overrides: true, isArchived: true } } },
       });
       if (!actor?.isActive) {
         throw new ShowroomError("FORBIDDEN_ROLE", "Пользователь не найден");
       }
-      if (!roleCanReturnFromShowroom(actor.role)) {
+      // T-14 — возврат из шоу-рума: то же право, что и отправка.
+      if (!capabilitiesForUser(actor).canSendToShowroom) {
         throw new ShowroomError(
           "FORBIDDEN_ROLE",
           "Вернуть из шоу-рума может менеджер, складчик или владелец",

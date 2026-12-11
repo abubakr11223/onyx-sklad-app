@@ -17,7 +17,7 @@ import { getLocale } from "@/lib/i18n/server";
 import common from "@/i18n/common";
 import accountsDict from "@/i18n/accounts";
 import { roleLabel } from "@/lib/role-labels";
-import { isWarehouseRole } from "@/lib/permissions";
+import { capabilitiesForUser, isWarehouseRole } from "@/lib/permissions";
 import type { Role } from "@/lib/permissions";
 import { CREATABLE_ROLES, MIN_PASSWORD_LENGTH } from "@/lib/accounts";
 import {
@@ -31,6 +31,7 @@ import {
   readTwoFactorPolicy,
 } from "@/lib/two-factor";
 import twoFactorDict from "@/i18n/two-factor";
+import AccountsTabs from "./roles/AccountsTabs";
 import { setTwoFactorPolicyAction } from "./two-factor-actions";
 import { mapFlashCode, mapOkFlash } from "@/lib/form-errors";
 import {
@@ -74,7 +75,8 @@ export default async function AccountsPage({
   // ⚠️ XAVFSIZLIK GATE'i — ПЕРВЫМ делом. ТОЛЬКО реальная сессия (getRealSessionUser),
   // а НЕ demo-shim. Демо-роль `onyx_demo_role=OWNER` больше НЕ открывает эту страницу.
   const me = await getRealSessionUser();
-  if (!me || me.role !== "OWNER") {
+  // T-14 — canManageAccounts: право владельца, ролью не выдаётся (OWNER_ONLY).
+  if (!me || !capabilitiesForUser(me).canManageAccounts) {
     return (
       <main className={FORM_MAIN}>
         <NoAccess />
@@ -107,6 +109,7 @@ export default async function AccountsPage({
       phone: true,
       telegramId: true,
       canSeePurchasePrice: true,
+      roleDefinition: { select: { name: true } }, // T-14 — своя роль
     },
   });
 
@@ -150,6 +153,8 @@ export default async function AccountsPage({
   return (
     <main className={FORM_MAIN}>
       <PageHeader title={m.title} />
+      {/* T-14 — вкладки «Сотрудники | Роли». */}
+      <AccountsTabs active="staff" locale={locale} />
 
       {okMsg && (
         <Alert variant="success" className="mb-4">
@@ -298,7 +303,7 @@ export default async function AccountsPage({
                 after={!u.isActive ? <Badge variant="warning">{m.deactivated}</Badge> : undefined}
                 subtitle={
                   <>
-                    {roleLabel(u.role as Role, locale)}
+                    {u.roleDefinition?.name ?? roleLabel(u.role as Role, locale)}
                     {u.isActive && <> · {m.active}</>}
                     {warn && <span className="block text-amber">{warn}</span>}
                   </>

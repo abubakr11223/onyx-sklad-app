@@ -229,7 +229,9 @@ export async function changeRole(formData: FormData): Promise<void> {
   if (target.role === role) redirect(`${back}?ok=role`); // no-op
 
   await db.$transaction(async (tx) => {
-    await tx.user.update({ where: { id: userId }, data: { role } });
+    // T-14: ручная смена базовой роли снимает настраиваемую (иначе роль
+    // и её baseRole разошлись бы — переопределения всё равно отбросились бы).
+    await tx.user.update({ where: { id: userId }, data: { role, roleDefinitionId: null } });
     await logAccountAction(tx, actorId, userId, {
       kind: "account.role",
       from: target.role,

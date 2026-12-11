@@ -101,7 +101,7 @@ import { formatThickness, thicknessToNumber } from "@/lib/dimensions";
 import { formatPatternGabarit, slabSizesFromJson } from "@/lib/slab-sizes";
 import { formatLocation } from "@/lib/locations";
 import { qrPrintHref } from "@/lib/qr";
-import { capabilitiesFor } from "@/lib/permissions";
+import { capabilitiesForUser } from "@/lib/permissions";
 import {
   formatStockQty,
   formatThreshold,
@@ -638,22 +638,23 @@ export default async function KamenPage({
   // ТЗ №20 C (§15): порог задают владелец и зав. складом (реальная сессия,
   // как и сервер-гейт setMinStock); менеджер видит, но не меняет.
   const canSetMin =
-    !!me && capabilitiesFor(me.role, { canSeePurchasePrice: false }).canSetMinStock;
+    !!me && capabilitiesForUser(me).canSetMinStock;
   // ТЗ №20 H (§15): ориентир задаёт только владелец — по реальной сессии.
   // ТЗ №20 I (§15): флаг «Показывать в каталоге» — только владелец.
   const canToggleCat =
-    !!me && capabilitiesFor(me.role, { canSeePurchasePrice: false }).canToggleCatalog;
+    !!me && capabilitiesForUser(me).canToggleCatalog;
   const canSetHint =
-    !!me && capabilitiesFor(me.role, { canSeePurchasePrice: false }).canSetPriceHint;
+    !!me && capabilitiesForUser(me).canSetPriceHint;
   // §6.7 «B»: интерьеры генерируют OWNER/MANAGER (стоит денег — B2C-маркетинг).
-  const canGenAI = me?.role === "OWNER" || me?.role === "MANAGER";
+  // T-14 — то же право, что у серверного generateInteriors.
+  const canGenAI = !!me && capabilitiesForUser(me).canUploadInterior;
   // TZ §5.3: фото старше N месяцев → пометка «возможно, переснять» (default 6).
   const photoStaleMonths = parsePhotoStaleMonthsConfig(photoCfg?.value);
 
   // W8-A / §6.8.5 — passive interest: identified PARTNER opened this stone card.
   // One call per navigation (not per list tile). No anonymous / non-PARTNER.
   // Failures must not break the card (manager queue is secondary to browsing).
-  if (st && me?.role === "PARTNER") {
+  if (st && me && capabilitiesForUser(me).requestsRouteToManager) {
     try {
       await recordPassiveView(db, {
         createdById: me.id,

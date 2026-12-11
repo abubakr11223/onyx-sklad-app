@@ -11,13 +11,31 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { SESSION_COOKIE, verifySessionToken } from "@/lib/auth";
-import { DENY_ALL, capabilitiesFor, type Capabilities, type Role } from "@/lib/permissions";
+import {
+  DENY_ALL,
+  capabilitiesForUser,
+  type Capabilities,
+  type Role,
+  type RoleDefinitionLike,
+} from "@/lib/permissions";
+
+/**
+ * T-14 — настраиваемая роль читается ВМЕСТЕ с пользователем (тот же запрос),
+ * чтобы права никогда не считались по «полу-пользователю». Поле
+ * необязательное в типе: моки/старые вызывающие без него получают обычную
+ * матрицу базовой роли.
+ */
+const ROLE_DEFINITION_SELECT = {
+  select: { baseRole: true, overrides: true, isArchived: true },
+} as const;
 
 export interface CurrentUser {
   id: string;
   name: string;
   role: Role;
   canSeePurchasePrice: boolean;
+  /** T-14 — настраиваемая роль (null — только базовая). */
+  roleDefinition?: RoleDefinitionLike | null;
 }
 
 /** Faqat haqiqiy sessiya foydalanuvchisi (demo-shim'siz). */
@@ -25,6 +43,9 @@ export interface RealSessionUser {
   id: string;
   name: string;
   role: Role;
+  /** T-14 — для capabilitiesForUser(me) по реальной сессии. */
+  canSeePurchasePrice?: boolean;
+  roleDefinition?: RoleDefinitionLike | null;
 }
 
 /**
@@ -51,14 +72,27 @@ export async function getRealSessionUser(): Promise<RealSessionUser | null> {
 
   const real = await db.user.findFirst({
     where: { id: res.userId, isActive: true },
-    select: { id: true, name: true, role: true, tokenVersion: true },
+    select: {
+      id: true,
+      name: true,
+      role: true,
+      tokenVersion: true,
+      canSeePurchasePrice: true,
+      roleDefinition: ROLE_DEFINITION_SELECT,
+    },
   });
   if (!real) return null;
   // «Log out everywhere» / password change: DB tokenVersion oshirilgan bo'lsa —
   // cookie'даги eski version endi yaroqsiz.
   if (real.tokenVersion !== res.tokenVersion) return null;
 
-  return { id: real.id, name: real.name, role: real.role as Role };
+  return {
+    id: real.id,
+    name: real.name,
+    role: real.role as Role,
+    canSeePurchasePrice: real.canSeePurchasePrice === true,
+    roleDefinition: real.roleDefinition ?? null,
+  };
 }
 
 
@@ -90,6 +124,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
           role: true,
           canSeePurchasePrice: true,
           tokenVersion: true,
+          roleDefinition: ROLE_DEFINITION_SELECT,
         },
       });
       if (real && real.tokenVersion === res.tokenVersion) {
@@ -98,6 +133,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
           name: real.name,
           role: real.role as Role,
           canSeePurchasePrice: real.canSeePurchasePrice,
+          roleDefinition: real.roleDefinition ?? null,
         };
       }
       // Token yaroqli, ammo user o'chirilgan/nofaol yoki tokenVersion oshirilgan →
@@ -135,9 +171,8 @@ export async function getCapabilities(): Promise<Capabilities> {
   // qoldirardi. Ochiq sahifalar (/q) faqat canSeeExactRemainder'ga qaraydi —
   // u ikkalasida ham false, shuning uchun QR-showroom o'zgarmaydi.
   if (!user) return DENY_ALL;
-  return capabilitiesFor(user.role, {
-    canSeePurchasePrice: user.canSeePurchasePrice,
-  });
+  // T-14 — базовая матрица + переопределения настраиваемой роли.
+  return capabilitiesForUser(user);
 }
 
 /**
@@ -191,7 +226,7 @@ export async function requireWarehouseMapEditor(
   deniedRedirect: string,
 ): Promise<string> {
   const me = await getRealSessionUser();
-  if (!me || !capabilitiesFor(me.role, { canSeePurchasePrice: false }).canEditWarehouseMap) {
+  if (!me || !capabilitiesForUser(me).canEditWarehouseMap) {
     redirect(deniedRedirect);
   }
   return me.id;

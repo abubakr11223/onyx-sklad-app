@@ -6,6 +6,7 @@ import { PaymentError, settleSaleInTx } from "./payments";
 import { checkPatternAvailable, loadPatternStock, patternsOfBatch } from "./pattern-stock";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
+import { capabilitiesForUser } from "@/lib/permissions";
 import { lockBatchForUpdate } from "@/lib/batch-lock";
 import { computeFreeRemainder } from "@/lib/inventory";
 import { checkVolumeSaleGuard } from "@/lib/sales";
@@ -172,7 +173,7 @@ async function loadActor(tx: Db, managerId: string, locale: Locale = "ru") {
   const t = salesLabels[locale].sample;
   const u = await tx.user.findUnique({
     where: { id: managerId },
-    select: { id: true, role: true, isActive: true },
+    select: { id: true, role: true, isActive: true, roleDefinition: { select: { baseRole: true, overrides: true, isArchived: true } } },
   });
   if (!u || !u.isActive) {
     throw new SampleLogicError({
@@ -180,7 +181,8 @@ async function loadActor(tx: Db, managerId: string, locale: Locale = "ru") {
       message: t.managerNotFound,
     });
   }
-  if (u.role !== "OWNER" && u.role !== "MANAGER") {
+  // T-14 — образцы ведёт продажа (раздел /obraztsy — canSell), с учётом роли.
+  if (!capabilitiesForUser(u).canSell) {
     throw new SampleLogicError({
       code: "FORBIDDEN_ROLE",
       message: t.forbiddenRole,

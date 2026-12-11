@@ -11,7 +11,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { getRealSessionUser } from "@/lib/session";
-import { capabilitiesFor } from "@/lib/permissions";
+import { capabilitiesForUser } from "@/lib/permissions";
 import { hashUserPassword } from "@/lib/password";
 import { isValidPassword, validateNewAccount } from "@/lib/accounts";
 import { isPartnerType } from "@/lib/partners";
@@ -24,7 +24,7 @@ function fail(code: string): never {
 
 async function requirePartnerManager(): Promise<string> {
   const me = await getRealSessionUser();
-  if (!me || !capabilitiesFor(me.role, { canSeePurchasePrice: false }).canManagePartners) {
+  if (!me || !capabilitiesForUser(me).canManagePartners) {
     fail("denied");
   }
   return me.id;

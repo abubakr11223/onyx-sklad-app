@@ -21,7 +21,7 @@ import Link from "next/link";
 import { cookies, headers } from "next/headers";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
-import { DENY_ALL, capabilitiesFor } from "@/lib/permissions";
+import { DENY_ALL, capabilitiesForUser } from "@/lib/permissions";
 import { viewerForRole } from "@/lib/public-card";
 import {
   catalogQueryString,
@@ -92,7 +92,7 @@ export default async function CatalogPage({
   ]);
   const viewer = viewerForRole(user?.role);
   const caps = user
-    ? capabilitiesFor(user.role, { canSeePurchasePrice: user.canSeePurchasePrice })
+    ? capabilitiesForUser(user)
     : DENY_ALL;
   // Сотрудник — язык интерфейса (cookie → User.locale), как на /poisk.
   const locale: PublicLocale =

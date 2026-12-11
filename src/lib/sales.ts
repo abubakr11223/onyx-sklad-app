@@ -8,6 +8,7 @@
 // отдельно и тестируются без БД (src/tests/sales.test.ts).
 
 import { db } from "./db";
+import { capabilitiesForUser } from "./permissions";
 import { computeFreeRemainder, type FreeRemainder } from "./inventory";
 import { lockBatchForUpdate } from "./batch-lock";
 import { MAX_DECIMAL_FIELD, MAX_INT_FIELD } from "./validators/intake";
@@ -138,6 +139,11 @@ export interface UnitSaleDecisionInput {
   expiredReservationPresent?: boolean;
   actingManagerId: string;
   actingRole: ActorRole;
+  /**
+   * T-14 — эффективное право canSell актёра (настраиваемая роль). Не передано
+   * — решает базовая роль (roleCanSell), как до T-14.
+   */
+  canSell?: boolean;
   /** Язык сообщения об отказе (по умолчанию русский). */
   locale?: Locale;
 }
@@ -165,7 +171,7 @@ export function roleCanSell(role: ActorRole): boolean {
  */
 export function decideUnitSale(input: UnitSaleDecisionInput): UnitSaleDecision {
   const t = T(input.locale);
-  if (!roleCanSell(input.actingRole)) {
+  if (!(input.canSell ?? roleCanSell(input.actingRole))) {
     return fail("FORBIDDEN_ROLE", t.forbiddenRole);
   }
   if (input.needsCheck) {
@@ -372,11 +378,13 @@ export function computeWholeBatchSale(
  */
 export function decideReturn(input: {
   actingRole: ActorRole;
+  /** T-14 — эффективное canSell; не передано — базовая роль. */
+  canSell?: boolean;
   alreadyReturned: boolean;
   locale?: Locale;
 }): { ok: true } | SaleFail {
   const t = T(input.locale);
-  if (!roleCanSell(input.actingRole)) {
+  if (!(input.canSell ?? roleCanSell(input.actingRole))) {
     return fail("FORBIDDEN_ROLE", t.returnForbidden);
   }
   if (input.alreadyReturned) {
@@ -392,11 +400,13 @@ export function decideReturn(input: {
  */
 export function decideConfirmReturn(input: {
   actingRole: ActorRole;
+  /** T-14 — эффективное canSell; не передано — базовая роль. */
+  canSell?: boolean;
   unitStatus: SellableUnitStatus;
   locale?: Locale;
 }): { ok: true } | SaleFail {
   const t = T(input.locale);
-  if (!roleCanSell(input.actingRole)) {
+  if (!(input.canSell ?? roleCanSell(input.actingRole))) {
     return fail("FORBIDDEN_ROLE", t.confirmForbidden);
   }
   if (input.unitStatus !== "RETURNED") {
@@ -526,6 +536,8 @@ function toNum(d: { toString(): string } | null): number | null {
 interface ActorRow {
   id: string;
   role: ActorRole;
+  /** T-14 — эффективное canSell (базовая роль + настраиваемая). */
+  canSell?: boolean;
 }
 
 async function loadActor(
@@ -536,7 +548,7 @@ async function loadActor(
   const t = T(locale);
   const actor = await tx.user.findUnique({
     where: { id: managerId },
-    select: { id: true, role: true, isActive: true },
+    select: { id: true, role: true, isActive: true, roleDefinition: { select: { baseRole: true, overrides: true, isArchived: true } } },
   });
   if (!actor || !actor.isActive) {
     throw new SaleLogicError({
@@ -544,13 +556,15 @@ async function loadActor(
       message: t.userNotFound,
     });
   }
-  if (!roleCanSell(actor.role)) {
+  // T-14 — право продажи с учётом настраиваемой роли (не только enum).
+  const canSell = capabilitiesForUser(actor).canSell;
+  if (!canSell) {
     throw new SaleLogicError({
       code: "FORBIDDEN_ROLE",
       message: t.forbiddenRole,
     });
   }
-  return { id: actor.id, role: actor.role };
+  return { id: actor.id, role: actor.role, canSell };
 }
 
 function validateCustomer(customerName: string, locale: Locale = "ru"): string {
@@ -834,6 +848,7 @@ export async function sellUnit(input: SellUnitInput): Promise<SellUnitOk | SaleF
         expiredReservationPresent: expiredReservations.length > 0,
         actingManagerId: actor.id,
         actingRole: actor.role,
+        canSell: actor.canSell,
         locale: input.locale,
       });
       if (!decision.ok) throw new SaleLogicError(decision.error);
@@ -2038,12 +2053,14 @@ export async function returnSale(
 
       const decision = decideReturn({
         actingRole: actor.role,
+        canSell: actor.canSell,
         alreadyReturned: sale.returnedAt !== null,
         locale: input.locale,
       });
       if (!decision.ok) throw new SaleLogicError(decision.error);
       const access = decideReturnAccess({
         actingRole: actor.role,
+        canSell: actor.canSell,
         actingUserId: actor.id,
         saleManagerId: sale.managerId,
         locale: input.locale,
@@ -2054,7 +2071,7 @@ export async function returnSale(
         // ТЗ №20 F — та же логика, что у частичного возврата: «вернуть всё».
         const r = await returnVolumeInTx(tx, {
           saleId: sale.id,
-          actor: { id: actor.id, role: actor.role },
+          actor: { id: actor.id, role: actor.role, canSell: actor.canSell },
           opts: {
             qtySlabs: null,
             qtyAreaM2: null,
@@ -2261,6 +2278,7 @@ export async function confirmReturnedUnit(
 
       const decision = decideConfirmReturn({
         actingRole: actor.role,
+        canSell: actor.canSell,
         unitStatus: unit.status,
         locale: input.locale,
       });

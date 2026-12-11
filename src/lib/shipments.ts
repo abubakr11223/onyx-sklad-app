@@ -4,7 +4,7 @@
 
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
-import { isWarehouseRole } from "@/lib/permissions";
+import { capabilitiesForUser } from "@/lib/permissions";
 import { THICKNESS_UNKNOWN_LABEL, formatArea2, formatGabarit, thicknessToNumber } from "@/lib/dimensions";
 import {
   parseTashkentDayEnd,
@@ -417,12 +417,13 @@ async function confirmShipmentOnce(
   return await db.$transaction(async (tx) => {
     const actor = await tx.user.findUnique({
       where: { id: args.actorId },
-      select: { id: true, role: true, isActive: true },
+      select: { id: true, role: true, isActive: true, roleDefinition: { select: { baseRole: true, overrides: true, isArchived: true } } },
     });
     if (!actor?.isActive) {
       throw new ShipmentError("FORBIDDEN", "Пользователь не найден");
     }
-    if (actor.role !== "OWNER" && !isWarehouseRole(actor.role)) {
+    // T-14 — canConfirmShipment (OWNER + склад в базовой матрице) с учётом роли.
+    if (!capabilitiesForUser(actor).canConfirmShipment) {
       throw new ShipmentError(
         "FORBIDDEN",
         "Отгрузку подтверждает складчик или владелец",

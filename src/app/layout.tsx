@@ -18,7 +18,7 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/session";
 import { GATED_REQUEST_HEADER } from "@/lib/auth";
 import { staleSessionLoginHref } from "@/lib/gated-request";
-import { capabilitiesFor } from "@/lib/permissions";
+import { capabilitiesFor, capabilitiesForUser } from "@/lib/permissions";
 import { getLocale } from "@/lib/i18n/server";
 import { LocaleProvider } from "@/lib/i18n/client";
 import { htmlLang } from "@/lib/i18n/locale";
@@ -116,7 +116,7 @@ export default async function RootLayout({
   // (redirect above on gated paths; public pages hide Nav via `user ?`).
   // Keep PARTNER-shaped shell only for the rare null-user shell path without stamp.
   const caps = user
-    ? capabilitiesFor(user.role, { canSeePurchasePrice: user.canSeePurchasePrice })
+    ? capabilitiesForUser(user)
     : capabilitiesFor("PARTNER", { canSeePurchasePrice: false });
 
   return (

@@ -7,7 +7,7 @@
 // /api — вне login-gate (gated-request), поэтому сессию и право проверяем тут.
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
 import { getCurrentUser } from "@/lib/session";
-import { capabilitiesFor } from "@/lib/permissions";
+import { capabilitiesForUser } from "@/lib/permissions";
 import { TEXTURE_MAX_BYTES, TEXTURE_UPLOAD_PREFIX } from "@/lib/textures";
 
 export async function POST(request: Request): Promise<Response> {
@@ -23,7 +23,7 @@ export async function POST(request: Request): Promise<Response> {
     return Response.json({ error: "unsupported" }, { status: 400 });
   }
   const user = await getCurrentUser();
-  if (!user || !capabilitiesFor(user.role, { canSeePurchasePrice: false }).canUploadTexture) {
+  if (!user || !capabilitiesForUser(user).canUploadTexture) {
     return Response.json({ error: "denied" }, { status: 403 });
   }
   try {

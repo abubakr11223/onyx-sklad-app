@@ -1,0 +1,87 @@
+"use server";
+
+// T-14 — «Сотрудники» → «Роли»: создание, правка, архив настраиваемых ролей и
+// назначение роли сотруднику. ТОЛЬКО владелец с реальной сессией (тот же
+// requireOwner, что у accounts/actions.ts); права роли ещё раз чистит
+// permissions.sanitizeRoleOverrides — права владельца не выдать даже
+// подделанной формой.
+
+import { Prisma } from "@prisma/client";
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { requireOwner } from "@/lib/session";
+import {
+  RoleEditError,
+  assignRoleDefinition,
+  createRoleDefinition,
+  parseRoleForm,
+  setRoleArchived,
+  updateRoleDefinition,
+} from "@/lib/role-editor";
+
+const DENIED = "/accounts/roles?error=denied";
+
+function isUniqueViolation(e: unknown): boolean {
+  return e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
+}
+
+/** Создать (нет roleId) или сохранить роль. */
+export async function saveRole(formData: FormData): Promise<void> {
+  const actorId = await requireOwner(DENIED);
+  const roleId = String(formData.get("roleId") ?? "");
+  const back = roleId ? `/accounts/roles/${encodeURIComponent(roleId)}` : "/accounts/roles/new";
+  const parsed = parseRoleForm({
+    name: String(formData.get("name") ?? ""),
+    baseRole: String(formData.get("baseRole") ?? ""),
+    caps: formData.getAll("cap").map(String),
+  });
+  if (!parsed.ok) redirect(`${back}?error=${parsed.error}`);
+
+  let id = roleId;
+  try {
+    if (roleId) await updateRoleDefinition(actorId, roleId, parsed.value);
+    else id = await createRoleDefinition(actorId, parsed.value);
+  } catch (e) {
+    if (isUniqueViolation(e)) redirect(`${back}?error=name_taken`);
+    if (e instanceof RoleEditError) redirect(`${back}?error=${e.code}`);
+    throw e;
+  }
+  revalidatePath("/accounts/roles");
+  revalidatePath("/accounts");
+  redirect(`/accounts/roles/${encodeURIComponent(id)}?ok=${roleId ? "saved" : "created"}`);
+}
+
+/** В архив / из архива (value=archive|unarchive). */
+export async function archiveRole(formData: FormData): Promise<void> {
+  const actorId = await requireOwner(DENIED);
+  const roleId = String(formData.get("roleId") ?? "");
+  const archive = String(formData.get("value") ?? "") === "archive";
+  if (!roleId) redirect("/accounts/roles?error=notfound");
+  try {
+    await setRoleArchived(actorId, roleId, archive);
+  } catch (e) {
+    if (e instanceof RoleEditError) redirect(`/accounts/roles?error=${e.code}`);
+    throw e;
+  }
+  revalidatePath("/accounts/roles");
+  revalidatePath("/accounts");
+  redirect(`/accounts/roles?ok=${archive ? "archived" : "unarchived"}`);
+}
+
+/** Карточка сотрудника: назначить/снять свою роль (пусто — снять). */
+export async function assignRole(formData: FormData): Promise<void> {
+  const actorId = await requireOwner("/accounts?error=denied");
+  const userId = String(formData.get("userId") ?? "");
+  const roleDefinitionId = String(formData.get("roleDefinitionId") ?? "") || null;
+  const back = userId ? `/accounts/${encodeURIComponent(userId)}` : "/accounts";
+  if (!userId) redirect("/accounts?error=notfound");
+  try {
+    await assignRoleDefinition(actorId, userId, roleDefinitionId);
+  } catch (e) {
+    if (e instanceof RoleEditError) redirect(`${back}?error=customrole_${e.code}`);
+    throw e;
+  }
+  revalidatePath("/accounts");
+  revalidatePath("/accounts/roles");
+  redirect(`${back}?ok=customrole`);
+}

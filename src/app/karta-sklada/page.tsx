@@ -10,6 +10,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { getCapabilities, getRealSessionUser } from "@/lib/session";
+import { capabilitiesForUser } from "@/lib/permissions";
 import NoAccess from "@/components/NoAccess";
 import PageHeader from "@/components/ui/PageHeader";
 import { Section } from "@/app/kamen/_ui/ios-blocks";
@@ -178,8 +179,9 @@ export default async function KartaSkladaPage({
 
   // ТЗ №17 §6 — размечать карту может владелец ИЛИ зав. складом: блоки заводит
   // не складчик, но и не только владелец — иначе приёмка встанет в очередь к нему.
-  const canEditMap =
-    me?.role === "OWNER" || me?.role === "WAREHOUSE_LEAD";
+  // T-14 — по праву canEditWarehouseMap (учитывает настраиваемую роль),
+  // тот же критерий, что у серверного requireWarehouseMapEditor.
+  const canEditMap = !!me && capabilitiesForUser(me).canEditWarehouseMap;
   const editMode = canEditMap && sp.edit === "1";
   const okMsg = sp.ok ? m.ok[sp.ok] : undefined;
   const errMsg = sp.err ? (m.errors[sp.err] ?? m.errFallback) : undefined;

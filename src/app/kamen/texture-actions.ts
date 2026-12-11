@@ -15,7 +15,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
-import { capabilitiesFor } from "@/lib/permissions";
+import { capabilitiesForUser } from "@/lib/permissions";
 import { isOwnBlobUrl, readStorageBytes } from "@/lib/storage/photo-storage";
 import { resolveTextureTarget, saveTexture, TextureError } from "@/lib/texture-store";
 import {
@@ -41,7 +41,7 @@ export type TextureActionResult =
 async function textureActor(): Promise<string | null> {
   const user = await getCurrentUser();
   if (!user) return null;
-  return capabilitiesFor(user.role, { canSeePurchasePrice: false }).canUploadTexture
+  return capabilitiesForUser(user).canUploadTexture
     ? user.id
     : null;
 }
@@ -114,7 +114,7 @@ function back(stoneTypeId: string, q: string): never {
 async function interiorActor(): Promise<string | null> {
   const user = await getCurrentUser();
   if (!user) return null;
-  return capabilitiesFor(user.role, { canSeePurchasePrice: false }).canUploadInterior
+  return capabilitiesForUser(user).canUploadInterior
     ? user.id
     : null;
 }

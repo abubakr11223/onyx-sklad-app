@@ -22,7 +22,7 @@ import { cookies, headers } from "next/headers";
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
-import { DENY_ALL, capabilitiesFor } from "@/lib/permissions";
+import { DENY_ALL, capabilitiesForUser } from "@/lib/permissions";
 import { findByCode, stoneCodeKindLabel, type StoneCodeKind } from "@/lib/stone-code";
 import {
   buildCardView,
@@ -545,7 +545,7 @@ export default async function StoneByCodePage({
   ]);
   const viewer = viewerForRole(user?.role);
   const caps = user
-    ? capabilitiesFor(user.role, { canSeePurchasePrice: user.canSeePurchasePrice })
+    ? capabilitiesForUser(user)
     : DENY_ALL;
   // Сотруднику — язык интерфейса сотрудника (cookie → User.locale), публичным
   // видам — cookie → язык браузера.

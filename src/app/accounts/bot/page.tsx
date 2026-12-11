@@ -7,6 +7,7 @@ import PageHeader from "@/components/ui/PageHeader";
 import { ListRow, ListSection } from "@/components/ui/List";
 import { FORM_MAIN, RichRow } from "@/app/_ui-office/ios";
 import { getRealSessionUser } from "@/lib/session";
+import { capabilitiesForUser } from "@/lib/permissions";
 import { db } from "@/lib/db";
 import { maskTelegramId } from "@/lib/public-lead";
 import { getWebhookInfo } from "@/lib/telegram";
@@ -34,7 +35,8 @@ export default async function BotPage({
   searchParams: Promise<{ ok?: string; err?: string }>;
 }) {
   const me = await getRealSessionUser();
-  if (!me || me.role !== "OWNER") {
+  // T-14 — canManageAccounts: право владельца, ролью не выдаётся (OWNER_ONLY).
+  if (!me || !capabilitiesForUser(me).canManageAccounts) {
     return (
       <main className={FORM_MAIN}>
         <NoAccess />

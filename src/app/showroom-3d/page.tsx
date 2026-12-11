@@ -19,6 +19,7 @@ import StoneViewer3D from "@/components/three/StoneViewer3D";
 import Link from "next/link";
 import { buttonClass } from "@/components/ui/Button";
 import { getCurrentUser } from "@/lib/session";
+import { capabilitiesForUser } from "@/lib/permissions";
 
 export const dynamic = "force-dynamic";
 
@@ -72,7 +73,7 @@ export default async function Showroom3DPage() {
   const [stones, user] = await Promise.all([showroomStones(), getCurrentUser().catch(() => null)]);
   // Q1 — выход назад: сотрудник — в «Шоу-рум» (оттуда открывают этот режим),
   // гость на планшете — в публичный каталог.
-  const back = { href: user && user.role !== "PARTNER" ? "/shourum" : "/katalog", label: t.back };
+  const back = { href: user && capabilitiesForUser(user).canSeeShowroom ? "/shourum" : "/katalog", label: t.back };
 
   return (
     <main lang={htmlLangOf(locale)} className="min-h-[100dvh] bg-travertine">

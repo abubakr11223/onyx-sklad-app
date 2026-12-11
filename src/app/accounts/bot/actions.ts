@@ -8,6 +8,7 @@
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { getRealSessionUser } from "@/lib/session";
+import { capabilitiesForUser } from "@/lib/permissions";
 import { getWebhookInfo, setMenuWebApp, setWebhookUpdates } from "@/lib/telegram";
 import {
   isOurWebhookUrl,
@@ -21,7 +22,7 @@ import { appHosts } from "./hosts";
 
 export async function fixBotUpdates(): Promise<void> {
   const me = await getRealSessionUser();
-  if (!me || me.role !== "OWNER") redirect("/accounts/bot?err=denied");
+  if (!me || !capabilitiesForUser(me).canManageAccounts) redirect("/accounts/bot?err=denied");
 
   const info = await getWebhookInfo();
   if (!info.ok || !info.result) redirect("/accounts/bot?err=info");
@@ -55,7 +56,7 @@ export async function fixBotUpdates(): Promise<void> {
  */
 export async function moveBotWebhook(): Promise<void> {
   const me = await getRealSessionUser();
-  if (!me || me.role !== "OWNER") redirect("/accounts/bot?err=denied");
+  if (!me || !capabilitiesForUser(me).canManageAccounts) redirect("/accounts/bot?err=denied");
 
   const info = await getWebhookInfo();
   if (!info.ok || !info.result) redirect("/accounts/bot?err=info");

@@ -8,14 +8,14 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
-import { capabilitiesFor } from "@/lib/permissions";
+import { capabilitiesForUser } from "@/lib/permissions";
 import { parseManualTraits, saveManualTraits, type TraitsTarget } from "@/lib/traits-store";
 
 export async function saveTraitsAction(formData: FormData): Promise<void> {
   const stoneTypeId = String(formData.get("stoneTypeId") ?? "");
   const back = (q: string): never => redirect(`/kamen/${encodeURIComponent(stoneTypeId)}?${q}#traits`);
   const user = await getCurrentUser();
-  if (!user || !capabilitiesFor(user.role, { canSeePurchasePrice: false }).canUploadTexture) {
+  if (!user || !capabilitiesForUser(user).canUploadTexture) {
     back("trErr=denied");
   }
   const value = parseManualTraits({

@@ -145,7 +145,8 @@ export default async function FotozaprosPage({
   }
 
   const canManageRequests = caps.canRequestPhoto;
-  const isOwner = actor?.role === "OWNER";
+  // «Отвязать Telegram» — действие управления аккаунтами (unlinkTelegram).
+  const isOwner = caps.canManageAccounts;
   const listWhere = photoTasksListWhere({
     canRequestPhoto: canManageRequests,
     actorId: actor?.id ?? null,

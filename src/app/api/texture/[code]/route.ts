@@ -8,7 +8,7 @@
 // функции ограничен 4,5 МБ, а оригинал больше). На своём сервере — байтами.
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
-import { capabilitiesFor } from "@/lib/permissions";
+import { capabilitiesForUser } from "@/lib/permissions";
 import { loadTextureZip } from "@/lib/texture-store";
 import { notifyPartnerLeadSafe } from "@/lib/partners";
 import { recordTextureDownload } from "@/lib/leads";
@@ -23,7 +23,7 @@ export async function GET(
   const { code } = await params;
   const user = await getCurrentUser();
   if (!user) return new Response("login required", { status: 401 });
-  const caps = capabilitiesFor(user.role, { canSeePurchasePrice: user.canSeePurchasePrice });
+  const caps = capabilitiesForUser(user);
   if (!caps.canDownloadTexture) return new Response("forbidden", { status: 403 });
 
   const zip = await loadTextureZip(db, code);
@@ -39,7 +39,7 @@ export async function GET(
     });
   }
 
-  if (user.role === "PARTNER") {
+  if (caps.requestsRouteToManager) {
     try {
       // Один открытый интерес на (партнёр, текстура): повторный клик не плодит
       // строки в «Заявках» и сообщения менеджеру.
