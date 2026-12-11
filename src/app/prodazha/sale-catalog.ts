@@ -118,6 +118,8 @@ export async function loadSaleCatalog(args: {
                 isAreaEstimated: true,
                 block: true,
                 landmark: true,
+                // T-17 — бейдж «Дефект» в пикере.
+                _count: { select: { defects: true } },
                 reservations: {
                   where: { status: "ACTIVE" },
                   select: { manager: { select: { name: true } } },
@@ -162,6 +164,7 @@ export async function loadSaleCatalog(args: {
             areaM2: true,
             block: true,
             landmark: true,
+            _count: { select: { defects: true } },
             reservations: {
               where: { status: "ACTIVE" },
               select: {
@@ -339,6 +342,7 @@ export async function loadSaleCatalog(args: {
             place: formatLocation(s.block, s.landmark, locale),
             photoId: s.photos[0]?.id ?? null,
             reservedBy: s.reservations[0]?.manager.name ?? null,
+            defects: s._count?.defects ?? 0,
           })),
       );
 
@@ -356,6 +360,7 @@ export async function loadSaleCatalog(args: {
             id: p.id,
             kindRu: sl.pieceKind[p.kind] ?? p.kind,
             needsCheck: p.needsCheck,
+            defects: p._count?.defects ?? 0,
             detail: [
               t.gabarit(sl.dims(p.boundingLengthMm, p.boundingWidthMm)),
               p.areaM2 !== null && `≈${m2Fmt.format(Number(p.areaM2))} ${sl.m2}`,

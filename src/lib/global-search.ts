@@ -58,6 +58,8 @@ export interface SizeHit {
   count: number | null;
   exact: boolean;
   href: string;
+  /** T-17 — guruhdagi nechta plitada nuqson belgilangan (faqat «slab»). */
+  defects?: number;
 }
 
 export interface PieceHit {
@@ -238,6 +240,8 @@ async function searchSizes(
         widthMm: true,
         thicknessMm: true,
         stoneType: { select: { name: true } },
+        // T-17 — nuqson belgisi (ro'yxat bilan bitta so'rovda, COUNT subquery).
+        _count: { select: { defects: true } },
       },
       take: 60,
     }),
@@ -268,8 +272,10 @@ async function searchSizes(
   for (const s of slabs) {
     const k = `s-${s.stoneTypeId}-${s.lengthMm}-${s.widthMm}`;
     const prev = grouped.get(k);
+    const hasDefect = (s._count?.defects ?? 0) > 0 ? 1 : 0;
     if (prev) {
       prev.count = (prev.count ?? 0) + 1;
+      prev.defects = (prev.defects ?? 0) + hasDefect;
       continue;
     }
     const dist = sizeDistance(size, s.lengthMm, s.widthMm);
@@ -285,6 +291,7 @@ async function searchSizes(
       exact: dist === 0,
       href: `/kamen/${s.stoneTypeId}`,
       dist,
+      defects: hasDefect,
     });
   }
   for (const g of grouped.values()) {

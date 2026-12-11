@@ -19,6 +19,7 @@ import { MIN_QUERY_LENGTH, nameVariantsOf } from "@/lib/global-search-query";
 import type { GlobalSearchResult } from "@/lib/global-search";
 import hubsDict from "@/i18n/hubs";
 import salesLabels from "@/i18n/sales-labels";
+import slabsDict from "@/i18n/slabs";
 
 const DEBOUNCE_MS = 220;
 const RECENT_KEY = "onyx-search-recent";
@@ -319,6 +320,12 @@ function SearchBody({ onClose }: { onClose: () => void }) {
                       <>
                         {s.kind === "batch" ? t.batch : t.slab}
                         {s.count !== null && <> · {t.slabsFree(s.count)}</>}
+                        {(s.defects ?? 0) > 0 && (
+                          <>
+                            {" "}
+                            <Badge variant="danger">{slabsDict[locale].defectBadge(s.defects ?? 0)}</Badge>
+                          </>
+                        )}
                       </>
                     }
                     after={

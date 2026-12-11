@@ -57,6 +57,7 @@ import {
 import { siteTypeLabel, type SiteType } from "@/lib/clients";
 import { useLocale } from "@/lib/i18n/client";
 import prodazhaDict from "@/i18n/prodazha";
+import slabsDict from "@/i18n/slabs";
 import common from "@/i18n/common";
 import salesLabels from "@/i18n/sales-labels";
 import salesUi from "@/i18n/sales-ui";
@@ -103,12 +104,16 @@ export interface SlabOption {
   reservedBy: string | null;
   /** F2-B — фото плиты (последний снимок) для миниатюры; null — заглушка. */
   photoId?: string | null;
+  /** T-17 — сколько дефектов отмечено (бейдж «Дефект»). */
+  defects?: number;
 }
 
 export interface PieceOption {
   id: string;
   kindRu: string;
   needsCheck: boolean;
+  /** T-17 — сколько дефектов отмечено. */
+  defects?: number;
   detail: string;
   areaText?: string | null;
   place: string;
@@ -226,6 +231,11 @@ const PAY_ICON: Record<PayMode, ReactNode> = {
   CREDIT: <HandCoinsIcon />,
   SPLIT: <SplitIcon />,
 };
+
+// T-17 — у плиты / куска отмечены дефекты (видно до выбора).
+function DefectBadge({ n }: { n: number }) {
+  return <Badge variant="danger">{slabsDict[useLocale()].defectBadge(n)}</Badge>;
+}
 
 // «требует проверки» — предупреждение (ЯНТАРНЫЙ), а не ошибка (TZ §7.1, аудит).
 function NeedsCheckBadge() {
@@ -918,6 +928,7 @@ export default function SaleForm({
                     <Badge variant="warning">{t.reservedBy(s.reservedBy)}</Badge>
                   )}
                   {s.needsCheck && <NeedsCheckBadge />}
+                  {(s.defects ?? 0) > 0 && <DefectBadge n={s.defects ?? 0} />}
                 </>
               );
               return (
@@ -968,10 +979,11 @@ export default function SaleForm({
                 title={<span className={p.needsCheck ? "text-ink-3" : "font-medium"}>{p.kindRu}</span>}
                 subtitle={`${p.detail} · ${p.place}`}
                 after={
-                  p.reservedFor || p.needsCheck ? (
+                  p.reservedFor || p.needsCheck || (p.defects ?? 0) > 0 ? (
                     <>
                       {p.reservedFor && <Badge variant="warning">{t.reservedFor(p.reservedFor)}</Badge>}
                       {p.needsCheck && <NeedsCheckBadge />}
+                      {(p.defects ?? 0) > 0 && <DefectBadge n={p.defects ?? 0} />}
                     </>
                   ) : undefined
                 }

@@ -1,0 +1,116 @@
+// T-17 — блок сотрудника на карточке плиты / куска: дефекты (список, добавить,
+// удалить) и «Списать». Server component: дефекты грузятся здесь, формы —
+// клиентские (UnitForms). Права: дефекты — склад, списание — владелец / зав. складом
+// (те же гейты повторены в server actions).
+
+import { db } from "@/lib/db";
+import type { Capabilities } from "@/lib/permissions";
+import type { Locale } from "@/lib/i18n/locale";
+import { formatTashkentDate } from "@/lib/datetime";
+import { WRITE_OFF_FROM, type UnitKind } from "@/lib/slab-units";
+import slabsDict from "@/i18n/slabs";
+import Alert from "@/components/ui/Alert";
+import Badge from "@/components/ui/Badge";
+import ConfirmSubmitButton from "@/components/ConfirmSubmitButton";
+import { Section } from "@/app/kamen/_ui/ios-blocks";
+import { removeDefect } from "../unit-actions";
+import { DefectAddForm, WriteOffForm } from "./UnitForms";
+
+export default async function UnitPanel({
+  unitKind,
+  unitId,
+  code,
+  status,
+  caps,
+  locale,
+  notice,
+}: {
+  unitKind: UnitKind;
+  unitId: string;
+  code: string;
+  status: string | null;
+  caps: Pick<Capabilities, "canManageWarehouse" | "canEditBatchQuantity">;
+  locale: Locale;
+  /** ?def= / ?defErr= после удаления дефекта. */
+  notice: { ok: boolean; text: string } | null;
+}) {
+  const t = slabsDict[locale];
+  const defects = await db.slabDefect.findMany({
+    where: unitKind === "SLAB" ? { slabId: unitId } : { pieceId: unitId },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: 50,
+    select: {
+      id: true,
+      kind: true,
+      note: true,
+      photoUrl: true,
+      createdAt: true,
+      createdBy: { select: { name: true } },
+    },
+  });
+  const canWriteOff =
+    caps.canEditBatchQuantity && status !== null && (WRITE_OFF_FROM as readonly string[]).includes(status);
+
+  return (
+    <>
+      <Section
+        title={t.defectsTitle}
+        id="defects"
+        titleAfter={defects.length > 0 ? <Badge variant="danger">{t.defectBadge(defects.length)}</Badge> : null}
+        flush
+      >
+        {notice && (
+          <div className="px-4 pt-3">
+            <Alert variant={notice.ok ? "success" : "danger"}>{notice.text}</Alert>
+          </div>
+        )}
+        {defects.length === 0 ? (
+          <p className="px-4 py-3 text-[15px] text-ink-2">{t.defectsEmpty}</p>
+        ) : (
+          <ul>
+            {defects.map((d) => (
+              <li key={d.id} className="flex items-start justify-between gap-3 border-b border-line px-4 py-3">
+                <div className="min-w-0">
+                  <p className="text-[17px] font-semibold text-ink desk:text-[15px]">{t.defectKind[d.kind]}</p>
+                  {d.note && <p className="mt-0.5 text-[15px] text-ink [overflow-wrap:anywhere]">{d.note}</p>}
+                  <p className="mt-0.5 text-[13px] text-ink-2">
+                    {[formatTashkentDate(d.createdAt), d.createdBy.name].filter(Boolean).join(" · ")}
+                    {d.photoUrl && (
+                      <>
+                        {" · "}
+                        <a href={d.photoUrl} target="_blank" rel="noreferrer" className="text-honey-ink">
+                          {t.defectPhotoOpen}
+                        </a>
+                      </>
+                    )}
+                  </p>
+                </div>
+                {caps.canManageWarehouse && (
+                  <form action={removeDefect} className="shrink-0">
+                    <input type="hidden" name="defectId" value={d.id} />
+                    <input type="hidden" name="code" value={code} />
+                    <ConfirmSubmitButton message={t.defectRemoveConfirm} variant="ghost" size="sm">
+                      {t.defectRemove}
+                    </ConfirmSubmitButton>
+                  </form>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {caps.canManageWarehouse && (
+          <div className="px-4 py-4">
+            <h3 className="mb-2 text-[15px] font-semibold text-ink-2">{t.defectAdd}</h3>
+            <DefectAddForm unitKind={unitKind} unitId={unitId} code={code} />
+          </div>
+        )}
+      </Section>
+
+      {canWriteOff && (
+        <Section title={t.writeOffTitle} footer={t.writeOffHint} id="write-off">
+          <WriteOffForm unitKind={unitKind} unitId={unitId} code={code} />
+        </Section>
+      )}
+    </>
+  );
+}

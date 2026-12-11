@@ -54,6 +54,7 @@ import {
 } from "@/app/kamen/actions";
 import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
+import slabsDict from "@/i18n/slabs";
 import {
   clampPatternRemainder,
   patternStatus,
@@ -480,6 +481,8 @@ export default async function KamenPage({
             code: true,
             arrivedAt: true,
             needsCheck: true,
+            // T-17 — партия ведётся поштучно (бейдж + ссылка на список плит).
+            trackSlabs: true,
             slabsTotal: true,
             areaTotalM2: true,
             lengthMm: true,
@@ -525,10 +528,16 @@ export default async function KamenPage({
             // Показываем только плиты «в наличии» (SOLD/RESERVED не рендерим).
             slabs: {
               where: { status: "AVAILABLE" },
+              // T-17 — поштучная партия бывает на тысячи плит: здесь — первые,
+              // весь список — «Плиты партии» (/priemka/plity/<id>, постранично).
+              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+              take: 300,
               select: {
                 id: true,
                 code: true,
                 label: true,
+                // T-17 — бейдж «Дефект» в списке плит.
+                _count: { select: { defects: true } },
                 lengthMm: true,
                 widthMm: true,
                 thicknessMm: true,
@@ -990,6 +999,11 @@ export default async function KamenPage({
                                 <span className="text-[17px] font-semibold text-ink">{s.label}</span>
                                 <CodeTag code={s.code} />
                                 {s.needsCheck && <NeedsCheckBadge m={m} />}
+                                {s._count.defects > 0 && (
+                                  <Link href={`/k/${s.code}#defects`}>
+                                    <Badge variant="danger">{slabsDict[locale].defectBadge(s._count.defects)}</Badge>
+                                  </Link>
+                                )}
                                 {caps.canPrintQr && <QrLink codes={[s.code]} />}
                               </div>
                               <p className="tnum mt-0.5 text-[15px] text-ink-2">
@@ -1177,7 +1191,17 @@ export default async function KamenPage({
                       <CodeTag code={b.code} />
                       {b.needsCheck && <NeedsCheckBadge m={m} />}
                       {caps.canPrintQr && <QrLink codes={[b.code]} />}
+                      {b.trackSlabs && <Badge variant="info">{slabsDict[locale].trackedBadge}</Badge>}
                     </div>
+                    {/* T-17 — плиты партии (массовая правка) / перевод в поштучный учёт. */}
+                    {(b.trackSlabs ? caps.canManageWarehouse || caps.canEditBatchQuantity : caps.canEditBatchQuantity) && (
+                      <Link
+                        href={`/priemka/plity/${b.id}`}
+                        className="mt-1 inline-flex min-h-11 items-center text-[15px] text-honey-ink desk:min-h-8"
+                      >
+                        {b.trackSlabs ? slabsDict[locale].openList : slabsDict[locale].convertButton}
+                      </Link>
+                    )}
                     {b.lengthMm != null && b.widthMm != null && (
                       <p className="tnum mt-0.5 text-ink-2">
                         {m.slabColon} {b.lengthMm}×{b.widthMm}

@@ -9,6 +9,7 @@ import { formatDim } from "@/lib/dimensions";
 import { formatTashkentDate } from "@/lib/datetime";
 import kamen from "@/i18n/kamen";
 import common from "@/i18n/common";
+import slabsDict from "@/i18n/slabs";
 
 /** Сколько строк узоров/партий видно сразу; остальное — под «Все узоры (N)». */
 export const STAFF_ROWS_VISIBLE = 3;
@@ -38,6 +39,11 @@ export function unitNote(
         return { text: m.unitBroken, tone: "danger" };
       case "RETURNED":
         return { text: m.unitReturned, tone: "danger" };
+      // T-17 / T-19 — списана / разделена: в наличии нет, в истории остаётся.
+      case "WRITTEN_OFF":
+        return { text: slabsDict[locale].writtenOffNote, tone: "danger" };
+      case "SPLIT":
+        return { text: slabsDict[locale].splitNote, tone: "danger" };
       case "AVAILABLE":
         return view.unitNeedsCheck ? { text: m.unitNeedsCheck, tone: "danger" } : null;
       default:

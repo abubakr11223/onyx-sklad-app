@@ -1,0 +1,209 @@
+"use client";
+
+// T-17 — §4.2.2 «массовое добавление»: таблица плит поштучной партии. На
+// телефоне — блок на плиту (две колонки полей), с 1280px — строка таблицы.
+// Контракт форм (onyx-ui §4): значения в одном состоянии, ответ сервера их не
+// сбрасывает; ошибки — под своим полем; успех — только из ответа сервера.
+
+import Link from "next/link";
+import { useActionState, useState } from "react";
+import Alert from "@/components/ui/Alert";
+import Badge from "@/components/ui/Badge";
+import Button from "@/components/ui/Button";
+import BottomActionBar from "@/components/ui/BottomActionBar";
+import SubmitButton from "@/components/ui/SubmitButton";
+import { errorClass, inputClass } from "@/components/ui/Field";
+import { useLocale } from "@/lib/i18n/client";
+import slabsDict from "@/i18n/slabs";
+import { saveTrackedSlabs, type SlabsBulkState } from "./actions";
+
+export interface BulkSlabRow {
+  id: string;
+  code: string;
+  label: string;
+  status: string;
+  editable: boolean;
+  lengthMm: string;
+  widthMm: string;
+  thicknessMm: string;
+  block: string;
+  landmark: string;
+  areaText: string;
+  defects: number;
+}
+
+type RowValues = Pick<BulkSlabRow, "lengthMm" | "widthMm" | "thicknessMm" | "block" | "landmark">;
+
+const INITIAL: SlabsBulkState = { errors: {}, saved: null };
+
+const cell = inputClass + " tnum px-2";
+
+export default function SlabsBulkForm({
+  batchId,
+  rows,
+  canEdit,
+}: {
+  batchId: string;
+  rows: BulkSlabRow[];
+  canEdit: boolean;
+}) {
+  const t = slabsDict[useLocale()];
+  const [state, action] = useActionState(saveTrackedSlabs, INITIAL);
+  const [values, setValues] = useState<Record<string, RowValues>>(() =>
+    Object.fromEntries(
+      rows.map((r) => [
+        r.id,
+        {
+          lengthMm: r.lengthMm,
+          widthMm: r.widthMm,
+          thicknessMm: r.thicknessMm,
+          block: r.block,
+          landmark: r.landmark,
+        },
+      ]),
+    ),
+  );
+  const editable = rows.filter((r) => r.editable);
+  // Индекс строки в отправке = индекс среди редактируемых (ключи ошибок row-{i}-…).
+  const sendIndex = new Map(editable.map((r, i) => [r.id, i]));
+  const e = state.errors;
+
+  const set = (id: string, field: keyof RowValues) => (ev: React.ChangeEvent<HTMLInputElement>) => {
+    const v = ev.target.value;
+    setValues((x) => ({ ...x, [id]: { ...x[id], [field]: v } }));
+  };
+  const applyFirstToAll = () => {
+    const first = editable[0];
+    if (!first) return;
+    const src = values[first.id];
+    setValues((x) => {
+      const out = { ...x };
+      for (const r of editable) {
+        out[r.id] = { ...out[r.id], lengthMm: src.lengthMm, widthMm: src.widthMm, thicknessMm: src.thicknessMm };
+      }
+      return out;
+    });
+  };
+
+  const input = (
+    r: BulkSlabRow,
+    field: keyof RowValues,
+    errKey: string,
+    label: string,
+    mode: "numeric" | "decimal" | "text",
+  ) => {
+    const i = sendIndex.get(r.id);
+    const err = i === undefined ? undefined : e[`row-${i}-${errKey}`];
+    const id = `${r.id}-${field}`;
+    return (
+      <label className="flex min-w-0 flex-col gap-1" htmlFor={id}>
+        <span className="text-[13px] font-medium text-ink-2 xl:sr-only">{label}</span>
+        <input
+          id={id}
+          name={r.editable && canEdit ? field : undefined}
+          inputMode={mode === "text" ? undefined : mode}
+          autoComplete="off"
+          value={values[r.id]?.[field] ?? ""}
+          onChange={set(r.id, field)}
+          disabled={!r.editable || !canEdit}
+          aria-invalid={err ? true : undefined}
+          aria-describedby={err ? `${id}-error` : undefined}
+          className={cell}
+        />
+        {err && (
+          <span id={`${id}-error`} className={errorClass}>
+            {err}
+          </span>
+        )}
+      </label>
+    );
+  };
+
+  return (
+    <form action={action} noValidate>
+      <input type="hidden" name="batchId" value={batchId} />
+      {state.saved !== null && Object.keys(e).length === 0 && (
+        <Alert variant="success" className="mb-3">
+          {t.savedN(state.saved)}
+        </Alert>
+      )}
+      {e.form && (
+        <Alert variant="danger" className="mb-3">
+          {e.form}
+        </Alert>
+      )}
+      {canEdit && editable.length > 1 && (
+        <div className="mb-3 flex justify-end">
+          <Button type="button" variant="ghost" size="md" onClick={applyFirstToAll} title={t.applyAllHint}>
+            {t.applyAll}
+          </Button>
+        </div>
+      )}
+
+      {/* Заголовок колонок — только в табличном виде (≥1280). */}
+      <div
+        aria-hidden
+        className="hidden grid-cols-[minmax(160px,1.4fr)_repeat(5,minmax(0,1fr))_minmax(90px,auto)] gap-2 px-4 pb-2 text-[13px] font-medium text-ink-2 xl:grid"
+      >
+        <span>{t.colSlab}</span>
+        <span>{t.colLength}</span>
+        <span>{t.colWidth}</span>
+        <span>{t.colThickness}</span>
+        <span>{t.colBlock}</span>
+        <span>{t.colLandmark}</span>
+        <span>{t.colDefects}</span>
+      </div>
+
+      <ul className="overflow-hidden rounded-card bg-marble">
+        {rows.map((r) => (
+          <li
+            key={r.id}
+            className="grid grid-cols-2 gap-x-3 gap-y-2 border-b border-line px-4 py-3 last:border-b-0 xl:grid-cols-[minmax(160px,1.4fr)_repeat(5,minmax(0,1fr))_minmax(90px,auto)] xl:items-center xl:gap-2"
+          >
+            <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 xl:col-span-1">
+              <Link href={`/k/${r.code}`} className="text-[17px] font-semibold text-honey-ink desk:text-[15px]">
+                {r.label}
+              </Link>
+              <span className="font-mono text-[13px] text-ink-2">{r.code}</span>
+              {r.status !== "AVAILABLE" && (
+                <Badge variant={r.status === "WRITTEN_OFF" || r.status === "SOLD" ? "neutral" : "warning"}>
+                  {(t.status as Record<string, string>)[r.status] ?? r.status}
+                </Badge>
+              )}
+              {r.areaText && <span className="tnum text-[13px] text-ink-2">{r.areaText}</span>}
+              {r.editable && canEdit && <input type="hidden" name="slabId" value={r.id} />}
+            </div>
+            {input(r, "lengthMm", "length", t.colLength, "numeric")}
+            {input(r, "widthMm", "width", t.colWidth, "numeric")}
+            {input(r, "thicknessMm", "thickness", t.colThickness, "decimal")}
+            {input(r, "block", "block", t.colBlock, "text")}
+            {input(r, "landmark", "landmark", t.colLandmark, "text")}
+            <div className="flex items-center xl:justify-end">
+              {r.defects > 0 ? (
+                <Link href={`/k/${r.code}#defects`}>
+                  <Badge variant="danger">{t.defectBadge(r.defects)}</Badge>
+                </Link>
+              ) : (
+                <Link href={`/k/${r.code}#defects`} className="text-[15px] text-honey-ink desk:text-[13px]">
+                  {t.defectAdd}
+                </Link>
+              )}
+            </div>
+            {!r.editable && (
+              <p className="col-span-2 text-[13px] text-ink-2 xl:col-span-7">{t.notEditableRow}</p>
+            )}
+          </li>
+        ))}
+      </ul>
+
+      {canEdit && editable.length > 0 && (
+        <BottomActionBar>
+          <SubmitButton size="lg" className="flex-1">
+            {t.save}
+          </SubmitButton>
+        </BottomActionBar>
+      )}
+      {!canEdit && <p className="mt-3 px-4 text-[13px] text-ink-2">{t.readOnlyHint}</p>}
+    </form>
+  );
+}

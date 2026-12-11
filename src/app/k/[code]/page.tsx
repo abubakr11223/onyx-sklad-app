@@ -55,6 +55,9 @@ import LocaleSwitch from "@/components/public/LocaleSwitch";
 import CardLeadForm from "./CardLeadForm";
 import PartnerRequestForm, { type PartnerRequestTexts } from "./PartnerRequestForm";
 import SimilarStones from "./SimilarStones";
+import UnitPanel from "./UnitPanel";
+import slabsDict from "@/i18n/slabs";
+import Badge from "@/components/ui/Badge";
 import { STAFF_ROWS_VISIBLE, allRowsLabel, rowsSummary, unitNote } from "./staff-card-text";
 import { buttonClass } from "@/components/ui/Button";
 import { CameraIcon, DisclosureChevron, summaryClass } from "@/components/ui/Icons";
@@ -643,6 +646,22 @@ export default async function StoneByCodePage({
         }
       : null;
 
+  // T-17 — плита / кусок (дефекты, списание) и партия (список её плит).
+  const unitId =
+    facts.kind === "SLAB" ? facts.ids.slabId : facts.kind === "PIECE" ? facts.ids.pieceId : null;
+  const batchSlabs =
+    view.viewer === "staff" &&
+    facts.kind === "BATCH" &&
+    facts.ids.batchId &&
+    (caps.canManageWarehouse || caps.canEditBatchQuantity)
+      ? await db.batch
+          .findUnique({
+            where: { id: facts.ids.batchId },
+            select: { id: true, trackSlabs: true, _count: { select: { slabs: true } } },
+          })
+          .then((b) => (b ? { id: b.id, trackSlabs: b.trackSlabs, count: b._count.slabs } : null))
+      : null;
+
   // /api/texture вернул сюда: файла текстуры нет в хранилище.
   const textureMissing = sp.tex === "missing";
   const kLabel = kindLabel(view.kind, t);
@@ -754,6 +773,36 @@ export default async function StoneByCodePage({
         <Facts view={view} t={t} />
 
         {view.viewer === "staff" && <StaffBlock view={view} locale={locale} />}
+
+        {/* T-17 — дефекты и списание плиты / куска; у партии — её плиты. */}
+        {view.viewer === "staff" && unitId && (facts.kind === "SLAB" || facts.kind === "PIECE") && (
+          <UnitPanel
+            unitKind={facts.kind}
+            unitId={unitId}
+            code={facts.code}
+            status={facts.unitStatus}
+            caps={caps}
+            locale={locale}
+            notice={
+              sp.def === "removed"
+                ? { ok: true, text: slabsDict[locale].defectRemoved }
+                : typeof sp.defErr === "string"
+                  ? { ok: false, text: sp.defErr }
+                  : null
+            }
+          />
+        )}
+        {batchSlabs && (
+          <ListSection>
+            <ListRow
+              href={`/priemka/plity/${batchSlabs.id}`}
+              title={batchSlabs.count > 0 ? slabsDict[locale].openListN(batchSlabs.count) : slabsDict[locale].openList}
+              after={
+                batchSlabs.trackSlabs ? <Badge variant="info">{slabsDict[locale].trackedBadge}</Badge> : undefined
+              }
+            />
+          </ListSection>
+        )}
 
         {/* ТЗ №20 J (§11.1) — «В интерьере» (когда основные фото — фото узора). */}
         {view.interiorPhotoIds.length > 0 && (
