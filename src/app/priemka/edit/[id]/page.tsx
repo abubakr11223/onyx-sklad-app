@@ -31,8 +31,23 @@ import { homogeneousUnitAreaM2 } from "@/lib/sales";
 import { sortBlockOptions, sortLandmarks } from "@/lib/warehouse-grid";
 import { getLocale } from "@/lib/i18n/server";
 import priemka from "@/i18n/priemka";
+import BatchExtras, { type BatchExtrasFlags } from "./BatchExtras";
 
 export const dynamic = "force-dynamic";
+
+/** ?docOk / ?docDel / ?docErr — флаги блока «Документы поставки». */
+function extrasFlags(sp: Record<string, string | string[] | undefined>): BatchExtrasFlags {
+  const one = (k: string) => {
+    const v = sp[k];
+    return ((Array.isArray(v) ? v[0] : v) ?? "").trim();
+  };
+  const n = Number.parseInt(one("docOk"), 10);
+  return {
+    docOk: Number.isFinite(n) && n > 0 ? n : 0,
+    docDel: one("docDel") === "1",
+    docErr: one("docErr"),
+  };
+}
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: priemka[await getLocale()].editMetaTitle };
@@ -40,8 +55,10 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function PriemkaEditBatchPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const [caps, locale] = await Promise.all([getCapabilities(), getLocale()]);
   const m = priemka[locale];
@@ -265,6 +282,9 @@ export default async function PriemkaEditBatchPage({
         }))}
         blocks={blocks}
       />
+
+      {/* Тендер ТЗ T-21 — поставщик из справочника и документы поставки. */}
+      <BatchExtras batchId={batch.id} locale={locale} flags={extrasFlags(await (searchParams ?? Promise.resolve({})))} />
     </main>
   );
 }

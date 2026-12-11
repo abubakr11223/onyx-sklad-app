@@ -4,6 +4,8 @@
 // Вся запись — ОДНОЙ транзакцией: StoneType (если новый) + Batch +
 // BatchLocation[] + AuditLog(INTAKE) — правило data-model.md §1.10.
 
+import { parseSupplierChoice } from "@/lib/suppliers";
+import specsDict from "@/i18n/specs";
 import { scheduleTraitsRefresh } from "@/lib/traits-hook";
 import { Prisma } from "@prisma/client";
 import { redirect } from "next/navigation";
@@ -165,6 +167,17 @@ export async function submitIntake(
   // ТЗ №17 §6 — локация только из карты склада. Форма даёт селекты, но прямой
   // POST их обходит: без этой проверки справочник по-прежнему засорялся бы
   // блоками-опечатками, которые приёмка создаёт сама.
+  // Тендер ТЗ T-21 — поставщик из справочника или «+ новый поставщик».
+  const supplierChoice = parseSupplierChoice(
+    String(formData.get("supplierId") ?? ""),
+    String(formData.get("newSupplierName") ?? ""),
+  );
+  if (!supplierChoice.ok) {
+    return {
+      errors: ensureFormError({ supplierId: specsDict[locale].picker.newErr }, undefined, locale),
+    };
+  }
+
   const gridErrors = await validateLocationsAgainstGrid(data.locations, locale);
   if (Object.keys(gridErrors).length > 0) {
     return { errors: ensureFormError(gridErrors, undefined, locale) };
@@ -207,6 +220,7 @@ export async function submitIntake(
           randomSuffix,
           locale,
           trackSlabs,
+          supplier: supplierChoice.value,
         }),
       // T-17 — поштучная партия: тысячи плит одной транзакцией.
       trackSlabs ? { timeout: 60_000, maxWait: 10_000 } : undefined,

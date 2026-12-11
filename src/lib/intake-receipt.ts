@@ -5,6 +5,8 @@
 //
 // Pure helpers + transactional create are unit-tested with a fake tx (no DB).
 
+import { resolveSupplierChoice, type SupplierChoice } from "./suppliers";
+import specsDict from "@/i18n/specs";
 import type { Locale } from "@/lib/i18n/locale";
 import priemka from "@/i18n/priemka";
 import { Prisma, type PrismaClient } from "@prisma/client";
@@ -91,6 +93,8 @@ export interface CreateIntakeWithReceiptArgs {
   locale?: Locale;
   /** T-17 — «Учёт поштучно»: каждая плита партии — свой Slab сразу при приёмке. */
   trackSlabs?: boolean;
+  /** Тендер ТЗ T-21 — поставщик из справочника / новый по имени (нет — без поставщика). */
+  supplier?: SupplierChoice;
 }
 
 function summaryFromReceipt(
@@ -229,6 +233,16 @@ export async function createIntakeWithReceipt(
     throw new IntakeFieldError("form", priemka[args.locale ?? "ru"].receipt.noActor);
   }
 
+  // Тендер ТЗ T-21 — поставщик: тот же tx, что и партия (новый заводится здесь).
+  let supplierId: string | null = null;
+  if (args.supplier && args.supplier.kind !== "none") {
+    const sup = await resolveSupplierChoice(tx, args.supplier);
+    if (!sup) {
+      throw new IntakeFieldError("supplierId", specsDict[args.locale ?? "ru"].picker.gone);
+    }
+    supplierId = sup.id;
+  }
+
   // ТЗ №18 — узоры создаются ДО локаций: строке локации нужен batchPatternId
   // («Что здесь»). patternIdx плана выровнен с plan.patterns → allPatternIds.
   const batch = await tx.batch.create({
@@ -236,6 +250,7 @@ export async function createIntakeWithReceipt(
       stoneTypeId,
       arrivedAt: data.arrivedAt,
       supplierNote: data.supplierNote,
+      supplierId,
       slabsTotal: plan.slabsTotal,
       areaTotalM2: plan.areaTotalM2 === null ? null : String(plan.areaTotalM2),
       areaManual: plan.areaManual,
@@ -356,6 +371,7 @@ export async function createIntakeWithReceipt(
         ...(trackedSlabs !== null ? { trackSlabs: true, trackedSlabs } : {}),
         locationBlocks: intakeLocationBlocks(data.locations),
         supplierNote: data.supplierNote,
+        ...(supplierId ? { supplierId } : {}),
         arrivedAt: data.arrivedAt.toISOString(),
         locations: plan.locations.map((loc, li) => ({
           id: locationIds[li] ?? null,

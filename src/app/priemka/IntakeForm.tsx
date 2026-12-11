@@ -37,6 +37,10 @@ import Field, { inputClass } from "@/components/ui/Field";
 import Alert from "@/components/ui/Alert";
 import { orderedErrorMessages } from "@/lib/form-errors";
 import WarehouseLocationSelect from "@/components/WarehouseLocationSelect";
+// Тендер ТЗ T-21 — поставщик из справочника и подсказка места.
+import SupplierPicker, { type SupplierOption } from "./SupplierPicker";
+import LocationSuggest from "./LocationSuggest";
+import type { PlaceHints } from "@/lib/location-suggest";
 import {
   autoAreaM2Text,
   formatArea2,
@@ -278,6 +282,8 @@ export default function IntakeForm({
   defaultDate,
   blocks = [],
   canSeePrices = false,
+  suppliers = [],
+  placeHints,
 }: {
   stoneTypes: StoneTypeOption[];
   defaultDate: string;
@@ -288,6 +294,10 @@ export default function IntakeForm({
    * WAREHOUSE цен не видит (§3); сервер тоже игнорирует поле без этого флага.
    */
   canSeePrices?: boolean;
+  /** Тендер ТЗ T-21 — справочник поставщиков (не в архиве). */
+  suppliers?: SupplierOption[];
+  /** Тендер ТЗ T-21 — где уже лежит камень / где есть место. */
+  placeHints?: PlaceHints;
 }) {
   const [state, formAction, pending] = useActionState(submitIntake, initialState);
   // W10-A — фото ужимаются в браузере сразу после выбора (лимит запроса).
@@ -354,7 +364,7 @@ export default function IntakeForm({
   const [detailsOpen, setDetailsOpen] = useState(false);
   // Для восстановления черновика при монтировании (эффект без зависимостей).
   const defaultDateRef = useRef(defaultDate);
-  const detailsShown = detailsOpen || Boolean(e.arrivedAt || e.photos);
+  const detailsShown = detailsOpen || Boolean(e.arrivedAt || e.photos || e.supplierId);
   // Mint once per mount; restore may overwrite. Not in save-effect deps —
   // otherwise empty mount would write a draft (breaks hydrated-gate tests).
   const [mutationId, setMutationId] = useState(newMutationId);
@@ -2011,6 +2021,18 @@ export default function IntakeForm({
             <CrossError msg={e.locations} />
           </div>
         )}
+        {/* Тендер ТЗ T-21 — «Куда положить»: тап подставляет место в первую строку. */}
+        <LocationSuggest
+          hints={placeHints}
+          stoneTypeId={isNewType ? "__new__" : values.stoneTypeId}
+          lengthCm={patternsEnabled ? "" : values.lengthMm}
+          widthCm={patternsEnabled ? "" : values.widthMm}
+          currentBlock={locs[rowIds[0]]?.block ?? ""}
+          currentLandmark={locs[rowIds[0]]?.landmark ?? ""}
+          onPick={(block, landmark) =>
+            setLocs((m) => ({ ...m, [rowIds[0]]: { ...(m[rowIds[0]] ?? emptyLoc()), block, landmark: landmark ?? "" } }))
+          }
+        />
         <div className="flex flex-col gap-4">
           {rowIds.map((id, idx) => {
             const loc = locs[id] ?? emptyLoc();
@@ -2310,6 +2332,7 @@ export default function IntakeForm({
             label={tr.arrivedAt}
             error={e.arrivedAt}
           />
+          <SupplierPicker suppliers={suppliers} error={e.supplierId} />
           <Field
             id="supplierNote"
             name="supplierNote"

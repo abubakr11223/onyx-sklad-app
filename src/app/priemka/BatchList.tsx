@@ -26,6 +26,8 @@ export type BatchListItem = {
   widthMm: number | null;
   thicknessMm: number | null;
   supplierNote: string | null;
+  /** Тендер ТЗ T-21 — поставщик из справочника (старые партии — только supplierNote). */
+  supplierName?: string | null;
   /** Узоры партии, как приняты (не остаток). Пусто — однородная партия. */
   patterns: BatchListPattern[];
 };
@@ -165,6 +167,9 @@ export default function BatchList({
                       <tr key={b.id} className="align-top">
                         <td className="py-2 pl-3 pr-2">
                           <p className="font-medium text-ink">{b.stoneName}</p>
+                          {b.supplierName && (
+                            <p className="max-w-xs truncate text-xs text-ink">{b.supplierName}</p>
+                          )}
                           {b.supplierNote && (
                             <p className="max-w-xs truncate text-xs text-ink-2">{b.supplierNote}</p>
                           )}
@@ -213,6 +218,7 @@ export default function BatchList({
                           {patternLine(p, locale)}
                         </span>
                       ))}
+                      {b.supplierName && <span className="truncate text-[13px] text-ink">{b.supplierName}</span>}
                       {b.supplierNote && <span className="truncate text-[13px]">{b.supplierNote}</span>}
                       <span className="sr-only">{m.edit}</span>
                     </span>

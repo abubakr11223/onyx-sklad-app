@@ -21,6 +21,7 @@ import { getLocale } from "@/lib/i18n/server";
 import priemka from "@/i18n/priemka";
 import common from "@/i18n/common";
 import { sortBlockOptions, sortLandmarks } from "@/lib/warehouse-grid";
+import { loadPlaceHints } from "@/lib/location-suggest";
 
 export const dynamic = "force-dynamic";
 
@@ -55,7 +56,7 @@ export default async function PriemkaPage({
   // U2 — список партий отдельно от формы приёмки (форма короче на телефоне).
   const listView = first(sp.list) === "1";
 
-  const [stoneTypes, gridBlocks, batchRows] = await Promise.all([
+  const [stoneTypes, gridBlocks, batchRows, suppliers, placeHints] = await Promise.all([
     db.stoneType.findMany({
       where: { isArchived: false },
       orderBy: { name: "asc" },
@@ -75,6 +76,7 @@ export default async function PriemkaPage({
             OR: [
               { stoneType: { name: { contains: q, mode: "insensitive" } } },
               { supplierNote: { contains: q, mode: "insensitive" } },
+              { supplier: { name: { contains: q, mode: "insensitive" } } },
             ],
           }
         : undefined,
@@ -82,6 +84,7 @@ export default async function PriemkaPage({
         id: true,
         arrivedAt: true,
         supplierNote: true,
+        supplier: { select: { name: true } },
         slabsTotal: true,
         areaTotalM2: true,
         lengthMm: true,
@@ -106,6 +109,16 @@ export default async function PriemkaPage({
         },
       },
     }),
+    // Тендер ТЗ T-21 — справочник поставщиков и подсказки места (только форме).
+    listView
+      ? Promise.resolve([])
+      : db.supplier.findMany({
+          where: { isArchived: false },
+          orderBy: { name: "asc" },
+          take: 2000,
+          select: { id: true, name: true },
+        }),
+    listView ? Promise.resolve(undefined) : loadPlaceHints(db),
   ]);
 
   // ТЗ №17 §6 — ориентиры в селекте по возрастанию номера: строковая сортировка
@@ -177,6 +190,7 @@ export default async function PriemkaPage({
     widthMm: b.widthMm,
     thicknessMm: thicknessToNumber(b.thicknessMm),
     supplierNote: b.supplierNote,
+    supplierName: b.supplier?.name ?? null,
     patterns: b.patterns.map((p) => ({
       id: p.id,
       description: p.description,
@@ -269,6 +283,8 @@ export default async function PriemkaPage({
         defaultDate={today}
         blocks={blocks}
         canSeePrices={caps.canSeePrices}
+        suppliers={suppliers}
+        placeHints={placeHints}
       />
     </main>
   );
