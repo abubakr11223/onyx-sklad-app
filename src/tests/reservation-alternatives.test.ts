@@ -154,9 +154,11 @@ describe("findReservationAlternatives", () => {
     );
     expect(alts).toEqual([]);
     expect(M.slabFindMany).toHaveBeenCalled();
-    // Bound: take must not exceed cap
+    // Bound: чтение ограничено (естественный порядок номеров считается в
+    // памяти, поэтому читаем больше, чем показываем, но не без предела).
     const call = M.slabFindMany.mock.calls[0][0] as { take: number };
-    expect(call.take).toBeLessThanOrEqual(MAX_RESERVATION_ALTERNATIVES);
+    expect(call.take).toBeGreaterThanOrEqual(MAX_RESERVATION_ALTERNATIVES);
+    expect(call.take).toBeLessThanOrEqual(500);
   });
 
   it("alternatives exist → same type units, failure not reserved", async () => {
@@ -191,7 +193,9 @@ describe("findReservationAlternatives", () => {
     expect(alts).toHaveLength(1);
     expect(alts[0].target).toBe("SLAB:s2");
     expect(alts[0].place).toBe("Блок Б · ориентир 3");
-    expect(alts[0].kindRu).toBe("Плита №2");
+    // Имя плиты — как в бронях и долгах: номер · размер (· код).
+    expect(alts[0].kindRu).toBe("Плита №2 · 2100×1100 см");
+    expect(alts[0].detail).toBeNull();
     // where: exclude failed + AVAILABLE only
     const where = (M.slabFindMany.mock.calls[0][0] as { where: Record<string, unknown> })
       .where;
@@ -295,3 +299,37 @@ type PrismaLike = {
   status?: string;
   stoneTypeId?: string;
 };
+
+describe("похожие плиты — естественный порядок номеров и предел", () => {
+  it("«№2» раньше «№10»; показываем не больше предела; код плиты — в имени", async () => {
+    M.slabFindUnique.mockResolvedValue({
+      id: "s0",
+      lengthMm: 2000,
+      widthMm: 1000,
+      stoneTypeId: "st1",
+      stoneType: { name: "Мрамор" },
+    });
+    // БД отдаёт строковый порядок: №1, №10, №11, №12, №2, №3, №4.
+    M.slabFindMany.mockResolvedValue(
+      ["1", "10", "11", "12", "2", "3", "4"].map((n) => ({
+        id: `s${n}`,
+        label: `Плита №${n}`,
+        code: `ONX-AAA${n.padStart(2, "2")}`,
+        lengthMm: 276,
+        widthMm: 148,
+        block: "A",
+        landmark: "1",
+        stoneType: { name: "Мрамор" },
+      })),
+    );
+    const alts = await findReservationAlternatives(
+      { targetType: "SLAB", unitId: "s0", canSeeExactRemainder: true },
+      { db: mockDb() },
+    );
+    expect(alts).toHaveLength(MAX_RESERVATION_ALTERNATIVES);
+    expect(alts.map((a) => a.target)).toEqual(["SLAB:s1", "SLAB:s2", "SLAB:s3", "SLAB:s4", "SLAB:s10"]);
+    expect(alts[1].kindRu).toBe("Плита №2 · 276×148 см · ONX-AAA22");
+    // Место занято плитами — куски не добираем.
+    expect(M.pieceFindMany).not.toHaveBeenCalled();
+  });
+});

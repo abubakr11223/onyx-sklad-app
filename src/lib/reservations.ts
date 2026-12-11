@@ -17,6 +17,8 @@ import {
 import { lockBatchForUpdate } from "@/lib/batch-lock";
 import { MAX_DECIMAL_FIELD, MAX_INT_FIELD } from "@/lib/validators/intake";
 import { formatLocation } from "@/lib/locations";
+import { compareNatural } from "@/lib/natural-sort";
+import { slabName } from "@/lib/slab-name";
 import { computeBatchVolumeHolds } from "@/lib/volume-holds";
 import { areaForSlabs, checkPatternAvailable, loadPatternStock } from "@/lib/pattern-stock";
 import type { Locale } from "@/lib/i18n/locale";
@@ -1003,6 +1005,47 @@ export function presentReservationAlternatives(
   return raws.map((r) => presentReservationAlternative(r, canSeeExactRemainder, locale));
 }
 
+/**
+ * Сколько свободных плит вида читаем, чтобы выбрать первые по НОМЕРУ: ORDER BY
+ * label в БД строковый («№1, №10, №2»), естественный порядок считаем в памяти.
+ */
+const ALT_SLAB_SCAN = 500;
+
+type AltSlabRow = {
+  id: string;
+  label: string;
+  code?: string | null;
+  lengthMm: number | null;
+  widthMm: number | null;
+  block: string;
+  landmark: string;
+  stoneType: { name: string };
+};
+
+/** Первые `take` плит в естественном порядке номеров («№2» раньше «№10»). */
+export function naturalSlabs<T extends { id: string; label: string }>(rows: readonly T[], take: number): T[] {
+  return [...rows]
+    .sort((a, b) => compareNatural(a.label, b.label) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .slice(0, Math.max(0, take));
+}
+
+/**
+ * Плита как «похожий вариант»: имя — тем же slabName, что в бронях и долгах
+ * («Плита №3 · 276×148 см · ONX-…»), чтобы её отличили от соседней.
+ */
+function slabAlternative(s: AltSlabRow, locale: Locale | undefined): ReservationAlternativeRaw {
+  return {
+    target: `SLAB:${s.id}`,
+    kind: "SLAB",
+    stoneTypeName: s.stoneType.name,
+    kindRu: slabName(s, locale ?? "ru"),
+    // Размер уже в имени плиты.
+    detail: null,
+    place: formatLocation(s.block, s.landmark, locale),
+    freeText: null,
+  };
+}
+
 type AltDb = {
   slab: {
     findUnique: (args: unknown) => Promise<{
@@ -1012,17 +1055,7 @@ type AltDb = {
       stoneTypeId: string;
       stoneType: { name: string };
     } | null>;
-    findMany: (args: unknown) => Promise<
-      Array<{
-        id: string;
-        label: string;
-        lengthMm: number | null;
-        widthMm: number | null;
-        block: string;
-        landmark: string;
-        stoneType: { name: string };
-      }>
-    >;
+    findMany: (args: unknown) => Promise<AltSlabRow[]>;
   };
   piece: {
     findUnique: (args: unknown) => Promise<{
@@ -1098,10 +1131,11 @@ export async function findReservationAlternatives(
         id: { not: failed.id },
       },
       orderBy: { label: "asc" },
-      take: limit,
+      take: ALT_SLAB_SCAN,
       select: {
         id: true,
         label: true,
+        code: true,
         lengthMm: true,
         widthMm: true,
         block: true,
@@ -1109,19 +1143,8 @@ export async function findReservationAlternatives(
         stoneType: { select: { name: true } },
       },
     });
-    for (const s of slabs) {
-      raws.push({
-        target: `SLAB:${s.id}`,
-        kind: "SLAB",
-        stoneTypeName: s.stoneType.name,
-        kindRu: s.label,
-        detail:
-          s.lengthMm != null && s.widthMm != null
-            ? L.dims(s.lengthMm, s.widthMm)
-            : null,
-        place: formatLocation(s.block, s.landmark, args.locale),
-        freeText: null,
-      });
+    for (const s of naturalSlabs(slabs, limit)) {
+      raws.push(slabAlternative(s, args.locale));
     }
 
     // 2) Joy bo'sh qolsa — mos boy/qoldiq (poisk gabarit).
@@ -1207,10 +1230,11 @@ export async function findReservationAlternatives(
           stoneTypeId: failed.stoneTypeId,
         },
         orderBy: { label: "asc" },
-        take: rest,
+        take: ALT_SLAB_SCAN,
         select: {
           id: true,
           label: true,
+          code: true,
           lengthMm: true,
           widthMm: true,
           block: true,
@@ -1218,19 +1242,8 @@ export async function findReservationAlternatives(
           stoneType: { select: { name: true } },
         },
       });
-      for (const s of slabs) {
-        raws.push({
-          target: `SLAB:${s.id}`,
-          kind: "SLAB",
-          stoneTypeName: s.stoneType.name,
-          kindRu: s.label,
-          detail:
-            s.lengthMm != null && s.widthMm != null
-              ? L.dims(s.lengthMm, s.widthMm)
-              : null,
-          place: formatLocation(s.block, s.landmark, args.locale),
-          freeText: null,
-        });
+      for (const s of naturalSlabs(slabs, rest)) {
+        raws.push(slabAlternative(s, args.locale));
       }
     }
   } else {
@@ -1254,10 +1267,11 @@ export async function findReservationAlternatives(
         stoneTypeId: failed.stoneTypeId,
       },
       orderBy: { label: "asc" },
-      take: limit,
+      take: ALT_SLAB_SCAN,
       select: {
         id: true,
         label: true,
+        code: true,
         lengthMm: true,
         widthMm: true,
         block: true,
@@ -1265,19 +1279,8 @@ export async function findReservationAlternatives(
         stoneType: { select: { name: true } },
       },
     });
-    for (const s of slabs) {
-      raws.push({
-        target: `SLAB:${s.id}`,
-        kind: "SLAB",
-        stoneTypeName: s.stoneType.name,
-        kindRu: s.label,
-        detail:
-          s.lengthMm != null && s.widthMm != null
-            ? L.dims(s.lengthMm, s.widthMm)
-            : null,
-        place: formatLocation(s.block, s.landmark, args.locale),
-        freeText: null,
-      });
+    for (const s of naturalSlabs(slabs, limit)) {
+      raws.push(slabAlternative(s, args.locale));
     }
 
     const rest = limit - raws.length;

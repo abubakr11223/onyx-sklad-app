@@ -296,7 +296,9 @@ function resolveUnit(
     const s = lk.slabs?.get(slabId);
     if (s) {
       stoneName ??= s.stoneName;
-      unitLabel ??= s.label;
+      // Справочник знает плиту целиком («Плита №3 · 276×148 см · ONX-…») —
+      // он важнее голого номера из payload (номера повторяются между партиями).
+      unitLabel = s.label;
     }
   }
   if (pieceId) {
