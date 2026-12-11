@@ -61,6 +61,7 @@ const GROUPS: { key: Exclude<CapabilityGroupKey, "other">; caps: CapabilityKey[]
       "canSendToShowroom",
       "canUploadInterior",
       "canUploadTexture",
+      "canEditBatchPhotos",
       "canDownloadTexture",
     ],
   },

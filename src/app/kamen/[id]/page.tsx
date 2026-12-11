@@ -33,6 +33,8 @@ import {
   PHOTO_STALE_MONTHS_KEY,
   isPhotoStale,
   parsePhotoStaleMonthsConfig,
+  MAX_BATCH_PHOTOS,
+  MAX_BATCH_PHOTOS_TOTAL,
 } from "@/lib/photos";
 import { getCapabilities, getRealSessionUser } from "@/lib/session";
 import { formatTashkentDate } from "@/lib/datetime";
@@ -99,6 +101,9 @@ import InteriorUploader from "./InteriorUploader";
 import StoneSpecsSection from "../_ui/StoneSpecsSection";
 import { OwnerStoneSpecsPanel } from "./StoneSpecsEditor";
 import specsDict from "@/i18n/specs";
+import BatchPhotoForm from "../BatchPhotoForm";
+import { deleteBatchPhoto, uploadBatchPhotos } from "../batch-photo-actions";
+import ConfirmSubmitButton from "@/components/ConfirmSubmitButton";
 import { deleteInteriorPhoto } from "../texture-actions";
 import { resolveDriver } from "@/lib/storage/photo-storage";
 import { INTERIOR_MAX } from "@/lib/textures";
@@ -443,6 +448,11 @@ export default async function KamenPage({
   const intDel = firstParam(sp.intDel) === "1";
   const intErr = firstParam(sp.intErr);
   const hintErr = firstParam(sp.hintErr);
+  // Фото партии на карточке: добавлено / убрано / ошибка (batch-photo-actions).
+  const bph = firstParam(sp.bph);
+  const bphN = Number(firstParam(sp.n) ?? "0") || 0;
+  const bphErr = firstParam(sp.bphErr);
+  const bphTarget = firstParam(sp.b);
   // ТЗ №20 I: результат переключения «Показывать в каталоге».
   const catOk = firstParam(sp.catOk) === "1";
   const catErr = firstParam(sp.catErr);
@@ -528,7 +538,7 @@ export default async function KamenPage({
               where: { kind: "BATCH" },
               select: { id: true, takenAt: true },
               orderBy: { createdAt: "desc" },
-              take: 4,
+              take: MAX_BATCH_PHOTOS_TOTAL,
             },
             // ТЗ №3 — узор-подгруппы партии + их фото (образец узора, kind SAMPLE).
             // Для B2C: менеджер показывает клиенту конкретный узор с готовым фото.
@@ -857,11 +867,19 @@ export default async function KamenPage({
   // `now` определён выше (общий для бронь-фильтра и «свежести» фото, TZ §5.3).
   // Фото → сериализуемые пропсы для клиентского лайтбокса (id/caption/stale).
   // «Свежесть» (TG-C, §5.3) считается на сервере — как и раньше.
-  const photoItems: LightboxPhoto[] = st.photos.map((p) => ({
-    id: p.id,
-    caption: m.photoTaken(formatTashkentDate(p.takenAt)),
-    stale: isPhotoStale(p.takenAt, now, photoStaleMonths),
-  }));
+  // Видео зав. склада (2026-12): «Фото пока нет», хотя партию сняли —
+  // галерея брала только фото вида. Теперь и общие фото партий (новые сверху),
+  // подпись с кодом партии. /kamen — только персонал (партнёр уходит на /k).
+  const photoItems: LightboxPhoto[] = [
+    ...st.photos.map((p) => ({ p, code: null as string | null })),
+    ...st.batches.flatMap((b) => b.photos.map((p) => ({ p, code: b.code }))),
+  ]
+    .sort((x, y) => y.p.takenAt.getTime() - x.p.takenAt.getTime())
+    .map(({ p, code }) => ({
+      id: p.id,
+      caption: m.photoTaken(formatTashkentDate(p.takenAt)) + (code ? ` · ${code}` : ""),
+      stale: isPhotoStale(p.takenAt, now, photoStaleMonths),
+    }));
 
   // F2-A — главное действие внизу (как /k): «Продать» / «Бронь» по правам и
   // только когда есть что продать. Ссылки — те же, что у карточки /k
@@ -1253,7 +1271,7 @@ export default async function KamenPage({
             ) : (
               <ul className={ROWS}>
                 {st.batches.map((b) => (
-                  <li key={b.id} className="px-4 py-3 text-[15px]">
+                  <li key={b.id} id={`batch-${b.id}`} className="scroll-mt-24 px-4 py-3 text-[15px]">
                     <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
                       <span className="text-[17px] font-semibold text-ink">
                         {m.batchFromCap(formatTashkentDate(b.arrivedAt))}
@@ -1402,25 +1420,69 @@ export default async function KamenPage({
                     {caps.canManageWarehouse && <AddLocationForm batchId={b.id} backTo={back} m={m} c={c} />}
 
                     {/* ТЗ №16 B — общее фото партии (как пришла). Снаружи узоров:
-                        однородная партия без узоров иначе «слепая». */}
-                    {b.photos.length > 0 && (
+                        однородная партия без узоров иначе «слепая». Персонал
+                        (canEditBatchPhotos) добавляет и убирает фото прямо здесь. */}
+                    {(b.photos.length > 0 || caps.canEditBatchPhotos) && (
                       <div className="mt-3">
                         <p className="mb-2 text-[13px] font-semibold text-ink-2">{m.batchPhotos}</p>
-                        <ul className="grid grid-cols-4 gap-2 md:grid-cols-6 xl:grid-cols-4">
-                          {b.photos.map((ph) => (
-                            <li key={ph.id}>
-                              <a
-                                href={"/api/photo/" + ph.id}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="block aspect-square overflow-hidden rounded-xl bg-stone-100"
-                              >
-                                <PhotoImg src={"/api/photo/" + ph.id} alt={m.batchPhotos} code={b.code} small />
-                              </a>
-                              <p className="tnum mt-1 text-[11px] text-ink-2">{formatTashkentDate(ph.takenAt)}</p>
-                            </li>
-                          ))}
-                        </ul>
+                        {bphTarget === b.id && bph === "ok" && (
+                          <Alert variant="success" className="mb-2">{m.batchPhotoAdded(bphN)}</Alert>
+                        )}
+                        {bphTarget === b.id && bph === "del" && (
+                          <Alert variant="success" className="mb-2">{m.batchPhotoDeleted}</Alert>
+                        )}
+                        {bphTarget === b.id && bphErr && (
+                          <Alert variant="danger" className="mb-2">
+                            {bphErr === "limit"
+                              ? m.batchPhotoErr.limit(MAX_BATCH_PHOTOS, MAX_BATCH_PHOTOS_TOTAL)
+                              : (m.batchPhotoErr[bphErr as Exclude<keyof typeof m.batchPhotoErr, "limit">] ??
+                                m.batchPhotoErr.failed)}
+                          </Alert>
+                        )}
+                        {b.photos.length > 0 ? (
+                          <ul className="grid grid-cols-3 gap-2 md:grid-cols-6 xl:grid-cols-4">
+                            {b.photos.map((ph) => (
+                              <li key={ph.id} className="relative">
+                                <a
+                                  href={"/api/photo/" + ph.id}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="block aspect-square overflow-hidden rounded-xl bg-stone-100"
+                                >
+                                  <PhotoImg src={"/api/photo/" + ph.id} alt={m.batchPhotos} code={b.code} small />
+                                </a>
+                                <p className="tnum mt-1 text-[11px] text-ink-2">{formatTashkentDate(ph.takenAt)}</p>
+                                {caps.canEditBatchPhotos && (
+                                  <form action={deleteBatchPhoto} className="absolute right-1 top-1">
+                                    <input type="hidden" name="stoneTypeId" value={st.id} />
+                                    <input type="hidden" name="batchId" value={b.id} />
+                                    <input type="hidden" name="photoId" value={ph.id} />
+                                    <input type="hidden" name="confirm" value="yes" />
+                                    <ConfirmSubmitButton
+                                      message={m.batchPhotoDeleteConfirm(b.code)}
+                                      size="md"
+                                      className="h-11 w-11 min-w-0 bg-marble p-0"
+                                      title={m.batchPhotoDelete}
+                                    >
+                                      <span aria-hidden="true">✕</span>
+                                      <span className="sr-only">{m.batchPhotoDelete}</span>
+                                    </ConfirmSubmitButton>
+                                  </form>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="text-[15px] text-ink-2">{m.batchNoPhotos}</p>
+                        )}
+                        {caps.canEditBatchPhotos && (
+                          <BatchPhotoForm
+                            stoneTypeId={st.id}
+                            batchId={b.id}
+                            remaining={MAX_BATCH_PHOTOS_TOTAL - b.photos.length}
+                            action={uploadBatchPhotos}
+                          />
+                        )}
                       </div>
                     )}
 
