@@ -1,10 +1,4 @@
 // TZ №15 Slice 3 — «Шоу-рум»: list + send + return / sell / sample.
-import {
-  formatLocationsShort,
-  formatSourceLine,
-  loadPatternStock,
-  patternsOfBatch,
-} from "@/lib/pattern-stock";
 import type { Metadata } from "next";
 import Link from "next/link";
 import EmptyState from "@/components/ui/EmptyState";
@@ -13,9 +7,6 @@ import { clientVisibleWhere } from "@/lib/clients";
 import { getCapabilities, currentActorId } from "@/lib/session";
 import { formatTashkentDateTime } from "@/lib/datetime";
 import { listShowroom, MAX_SHOWROOM_PAGE } from "@/lib/showroom";
-import { computeFreeRemainder } from "@/lib/inventory";
-import { formatGabarit } from "@/lib/dimensions";
-import { formatLocation } from "@/lib/locations";
 import { qrPrintHref } from "@/lib/qr";
 import { parseShowroomSellParam, pickShowroomSellItem } from "@/lib/showroom-sell-link";
 import NoAccess from "@/components/NoAccess";
@@ -37,6 +28,8 @@ import {
 import PendingSubmit from "@/app/_components/PendingSubmit";
 import ShowroomSellDialog from "./ShowroomSellDialog";
 import SendSourceSwitch from "./SendSourceSwitch";
+import StonePickerField, { type StonePick } from "@/components/stone-picker/StonePickerField";
+import { resolvePickerUnit, type PickerUnit } from "@/lib/stone-picker";
 import { getLocale } from "@/lib/i18n/server";
 import shourum, { shourumMessage } from "@/i18n/shourum";
 import common from "@/i18n/common";
@@ -69,7 +62,6 @@ export default async function ShourumPage({
   const locale = await getLocale();
   const t = shourum[locale];
   const c = common[locale];
-  const loc = (block: string, landmark: string | null) => formatLocation(block, landmark, locale);
   const sp = await searchParams;
   const ok = first(sp.ok);
   const err = first(sp.err);
@@ -103,144 +95,36 @@ export default async function ShourumPage({
   const sellPick = pickShowroomSellItem(items, parseShowroomSellParam(sp.sell), caps.canSell);
   const sellOpenId = sellPick.state === "open" ? sellPick.item.placementId : null;
 
-  // Bounded picker: AVAILABLE units for «Отправить в шоу-рум».
-  // ТЗ №16 §4 — плюс партии: основной источник, поимённых плит на складе почти
-  // нет (ADR-004), поэтому раньше витрине было нечего показывать.
-  const [availSlabs, availPieces, clients, batchRows] = await Promise.all([
-    caps.canSendToShowroom
-      ? db.slab.findMany({
-          where: { status: "AVAILABLE", needsCheck: false },
-          orderBy: [{ stoneType: { name: "asc" } }, { label: "asc" }],
-          take: 100,
-          select: {
-            id: true,
-            label: true,
-            block: true,
-            landmark: true,
-            stoneType: { select: { name: true } },
-          },
-        })
-      : Promise.resolve([]),
-    caps.canSendToShowroom
-      ? db.piece.findMany({
-          where: { status: "AVAILABLE", needsCheck: false },
-          orderBy: [{ stoneType: { name: "asc" } }, { id: "asc" }],
-          take: 100,
-          select: {
-            id: true,
-            kind: true,
-            block: true,
-            landmark: true,
-            stoneType: { select: { name: true } },
-          },
-        })
-      : Promise.resolve([]),
-    caps.canSell
-      ? db.client.findMany({
-          // Q1 — то же правило видимости, что у «Клиентов».
-          where: clientVisibleWhere({ canSeeAllClients: caps.canSeeAllClients, actorId }),
-          orderBy: { name: "asc" },
-          take: 100,
-          select: { id: true, name: true },
-        })
-      : Promise.resolve([]),
-    caps.canSendToShowroom
-      ? db.batch.findMany({
-          where: { needsCheck: false },
-          orderBy: [
-            { stoneType: { name: "asc" } },
-            { arrivedAt: "desc" },
-            { id: "desc" },
-          ],
-          take: 100,
-          select: {
-            id: true,
-            slabsTotal: true,
-            areaTotalM2: true,
-            slabsSoldDirect: true,
-            areaSoldDirectM2: true,
-            slabsAdjusted: true,
-            areaAdjustedM2: true,
-            lengthMm: true,
-            widthMm: true,
-            stoneType: { select: { name: true } },
-            slabs: { select: { areaM2: true } },
-            pieces: { where: { originSlabId: null }, select: { areaM2: true } },
-          },
-        })
-      : Promise.resolve([]),
-  ]);
-
-  // ТЗ №19 B4 — плита на витрину выделяется ИЗ УЗОРА: у неё сразу размер,
-  // толщина и фото узора, остаток узора и его места −1.
-  const patternStock = await loadPatternStock(
-    db,
-    batchRows.map((b) => b.id),
-  );
-  // Свободный остаток считаем той же формулой §3, что и домен (ADR-005) —
-  // партия без свободных плит в списке не нужна: выделение всё равно откажет.
-  const batches = batchRows
-    .flatMap((b) => {
-      const pats = patternsOfBatch(patternStock, b.id);
-      if (pats.length > 0) {
-        return pats.map((ps) => ({
-          id: `${b.id}:${ps.id}`,
-          stoneName: b.stoneType.name,
-          slabsFree: ps.availableSlabs as number | null,
-          label: formatSourceLine({
-            stoneName: b.stoneType.name,
-            description: ps.description,
-            lengthMm: ps.lengthMm,
-            widthMm: ps.widthMm,
-            thicknessMm: ps.thicknessMm,
-            slabsFree: ps.availableSlabs,
-            areaFreeM2: null,
-            locationText: formatLocationsShort(ps.locations, locale),
-            locale,
-          }),
-        }));
-      }
-      const free = computeFreeRemainder(
-        {
-          slabsTotal: b.slabsTotal,
-          areaTotalM2: b.areaTotalM2 == null ? null : Number(b.areaTotalM2),
-          slabsAdjusted: b.slabsAdjusted,
-          areaAdjustedM2: Number(b.areaAdjustedM2),
-          slabsSoldDirect: b.slabsSoldDirect,
-          areaSoldDirectM2: Number(b.areaSoldDirectM2),
-        },
-        b.slabs.map((s) => ({ areaM2: s.areaM2 == null ? null : Number(s.areaM2) })),
-        b.pieces.map((p) => ({ areaM2: p.areaM2 == null ? null : Number(p.areaM2) })),
-      );
-      const gabarit = formatGabarit(b.lengthMm, b.widthMm, undefined, locale);
-      return [
-        {
-          id: b.id,
-          stoneName: b.stoneType.name,
-          slabsFree: free.slabsFree,
-          label: `${b.stoneType.name}${gabarit !== "—" ? ` · ${gabarit}` : ""} · ${
-            free.slabsFree === null ? t.freeUnknown : t.freeSlabs(free.slabsFree)
-          }`,
-        },
-      ];
-    })
-    .filter((b) => b.slabsFree === null || b.slabsFree > 0);
+  const clients = caps.canSell
+    ? await db.client.findMany({
+        // Q1 — то же правило видимости, что у «Клиентов».
+        where: clientVisibleWhere({ canSeeAllClients: caps.canSeeAllClients, actorId }),
+        orderBy: { name: "asc" },
+        take: 100,
+        select: { id: true, name: true },
+      })
+    : [];
 
   // ТЗ №20 H — «В шоу-рум» с карточки по QR: ?batch=<партия>[:<узор>] или
   // ?unit=SLAB:<id> / PIECE:<id> выбирает камень в форме. Значение берём,
-  // только если оно есть в списке (иначе форма открывается как обычно);
-  // партия с узорами — первый её узор со свободными плитами.
+  // только если камень сейчас можно отправить (иначе форма открывается как
+  // обычно); партия с узорами — первый её узор со свободными плитами.
   const preBatchRaw = first(sp.batch);
-  const preBatch =
-    batches.find((b) => b.id === preBatchRaw)?.id ??
-    batches.find((b) => preBatchRaw !== "" && b.id.startsWith(`${preBatchRaw}:`))?.id ??
-    "";
   const preUnitRaw = first(sp.unit);
-  const preUnit =
-    availSlabs.some((x) => `SLAB:${x.id}` === preUnitRaw) ||
-    availPieces.some((x) => `PIECE:${x.id}` === preUnitRaw)
-      ? preUnitRaw
-      : "";
+  const preUnitContext = preUnitRaw.startsWith("PIECE:") ? "showroomPiece" : "showroomSlab";
+  const [preBatchUnit, preUnitUnit] = caps.canSendToShowroom
+    ? await Promise.all([
+        preBatchRaw
+          ? resolvePickerUnit(db, { context: "showroomBatch", value: preBatchRaw, locale })
+          : null,
+        preUnitRaw ? resolvePickerUnit(db, { context: preUnitContext, value: preUnitRaw, locale }) : null,
+      ])
+    : [null, null];
+  const asPick = (u: PickerUnit | null): StonePick | null =>
+    u ? { type: { id: u.stoneTypeId, name: u.stoneName, rockType: "", photoId: null }, unit: u } : null;
+  const preBatch = asPick(preBatchUnit);
+  const preUnit = preUnitUnit?.value ?? "";
+  const preUnitPick = asPick(preUnitUnit);
 
   return (
     <main className="mx-auto w-full max-w-[1200px] p-4 pb-12 md:p-6 xl:p-8">
@@ -440,16 +324,15 @@ export default async function ShourumPage({
                   <form action={sendToShowroomAction} className="flex flex-col gap-3">
                     <input type="hidden" name="source" value="BATCH" />
                     <Field id="batchId" label={t.srcBatch}>
-                      <select name="batchId" required className={inputClass} defaultValue={preBatch}>
-                        <option value="" disabled>
-                          {t.pickBatch}
-                        </option>
-                        {batches.map((b) => (
-                          <option key={b.id} value={b.id}>
-                            {b.label}
-                          </option>
-                        ))}
-                      </select>
+                      <StonePickerField
+                        context="showroomBatch"
+                        level="unit"
+                        name="batchId"
+                        id="batchId"
+                        required
+                        placeholder={t.pickBatch}
+                        defaultValue={preBatch}
+                      />
                     </Field>
                     <Field
                       id="qty"
@@ -467,8 +350,7 @@ export default async function ShourumPage({
                       placeholder={t.standPh}
                       className={inputClass}
                     />
-                    {batches.length === 0 && <p className="text-[15px] text-ink-2">{t.noBatches}</p>}
-                    <SubmitButton size="lg" className="w-full" disabled={batches.length === 0}>
+                    <SubmitButton size="lg" className="w-full">
                       {t.allocateSend}
                     </SubmitButton>
                   </form>
@@ -477,21 +359,15 @@ export default async function ShourumPage({
                   <form action={sendToShowroomAction} className="flex flex-col gap-3">
                     <input type="hidden" name="source" value="UNIT" />
                     <Field id="unitPickSlab" label={t.srcSlab}>
-                      <select
+                      <StonePickerField
+                        context="showroomSlab"
+                        level="unit"
                         name="unitPick"
+                        id="unitPickSlab"
                         required
-                        className={inputClass}
-                        defaultValue={preUnit.startsWith("SLAB:") ? preUnit : ""}
-                      >
-                        <option value="" disabled>
-                          {t.pick}
-                        </option>
-                        {availSlabs.map((s) => (
-                          <option key={s.id} value={`SLAB:${s.id}`}>
-                            {s.stoneType.name} — {s.label} · {loc(s.block, s.landmark)}
-                          </option>
-                        ))}
-                      </select>
+                        placeholder={t.pick}
+                        defaultValue={preUnit.startsWith("SLAB:") ? preUnitPick : null}
+                      />
                     </Field>
                     <Field
                       id="standNoteSlab"
@@ -500,8 +376,7 @@ export default async function ShourumPage({
                       placeholder={t.standPh}
                       className={inputClass}
                     />
-                    {availSlabs.length === 0 && <p className="text-[15px] text-ink-2">{t.noSlabs}</p>}
-                    <SubmitButton size="lg" className="w-full" disabled={availSlabs.length === 0}>
+                    <SubmitButton size="lg" className="w-full">
                       {t.sendTitle}
                     </SubmitButton>
                   </form>
@@ -510,22 +385,15 @@ export default async function ShourumPage({
                   <form action={sendToShowroomAction} className="flex flex-col gap-3">
                     <input type="hidden" name="source" value="UNIT" />
                     <Field id="unitPickPiece" label={t.pieceLabel}>
-                      <select
+                      <StonePickerField
+                        context="showroomPiece"
+                        level="unit"
                         name="unitPick"
+                        id="unitPickPiece"
                         required
-                        className={inputClass}
-                        defaultValue={preUnit.startsWith("PIECE:") ? preUnit : ""}
-                      >
-                        <option value="" disabled>
-                          {t.pick}
-                        </option>
-                        {availPieces.map((p) => (
-                          <option key={p.id} value={`PIECE:${p.id}`}>
-                            {p.stoneType.name} — {p.kind === "BROKEN" ? t.broken : t.remainder} ·{" "}
-                            {loc(p.block, p.landmark)}
-                          </option>
-                        ))}
-                      </select>
+                        placeholder={t.pick}
+                        defaultValue={preUnit.startsWith("PIECE:") ? preUnitPick : null}
+                      />
                     </Field>
                     <Field
                       id="standNotePiece"
@@ -534,42 +402,13 @@ export default async function ShourumPage({
                       placeholder={t.standPh}
                       className={inputClass}
                     />
-                    {availPieces.length === 0 && <p className="text-[15px] text-ink-2">{t.noPieces}</p>}
-                    <SubmitButton size="lg" className="w-full" disabled={availPieces.length === 0}>
+                    <SubmitButton size="lg" className="w-full">
                       {t.sendTitle}
                     </SubmitButton>
                   </form>
                 }
               />
             </Section>
-
-            {/* Explicit per-unit send forms — reliable without client JS. */}
-            {availSlabs.length > 0 && (
-              <Section title={t.quickSend} flush>
-                <ul className={ROWS}>
-                  {availSlabs.slice(0, 20).map((s) => (
-                    <li key={s.id} className="px-4 py-3">
-                      <p className="text-[17px] font-medium text-ink">
-                        {s.stoneType.name} — {s.label}
-                      </p>
-                      <form action={sendToShowroomAction} className="mt-2 flex items-center gap-2">
-                        <input type="hidden" name="targetType" value="SLAB" />
-                        <input type="hidden" name="unitId" value={s.id} />
-                        <input
-                          name="standNote"
-                          placeholder={t.standShort}
-                          aria-label={t.standLabel}
-                          className={inputClass + " min-w-0 flex-1"}
-                        />
-                        <SubmitButton size="md" className="shrink-0">
-                          {t.toShowroom}
-                        </SubmitButton>
-                      </form>
-                    </li>
-                  ))}
-                </ul>
-              </Section>
-            )}
           </div>
         )}
       </div>
