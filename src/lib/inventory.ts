@@ -96,15 +96,27 @@ export function computeFreeRemainder(
       (sum, p) => sum + (p.areaM2 ?? avgSlabAreaM2),
       0,
     );
-    areaFreeM2 =
+    areaFreeM2 = snapAreaM2(
       batch.areaTotalM2 +
-      batch.areaAdjustedM2 -
-      batch.areaSoldDirectM2 -
-      slabsAreaM2 -
-      piecesAreaM2;
+        batch.areaAdjustedM2 -
+        batch.areaSoldDirectM2 -
+        slabsAreaM2 -
+        piecesAreaM2,
+    );
   }
 
   return { slabsFree, areaFreeM2 };
+}
+
+/**
+ * Убирает шум двоичной арифметики из м² (площади хранятся с 3 знаками):
+ * 214.5 − 137.514 − 70.491 − 6.495 в double даёт −9.8e-15, и проданная
+ * целиком партия показывалась как «остаток ушёл в минус». Округление до
+ * 1e-6 м² настоящий остаток не меняет.
+ */
+export function snapAreaM2(areaM2: number): number {
+  const v = Math.round(areaM2 * 1e6) / 1e6;
+  return v === 0 ? 0 : v;
 }
 
 /**

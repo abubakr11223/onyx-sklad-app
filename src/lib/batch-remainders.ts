@@ -10,7 +10,7 @@
 // computeFreeRemainder bilan bir xil formulani qayta hisoblaydi — pastdagi test
 // har ikki yo'l teng ekanini isbotlaydi.
 import type { PrismaClient } from "@prisma/client";
-import type { BatchTotalsInput, FreeRemainder } from "./inventory";
+import { snapAreaM2, type BatchTotalsInput, type FreeRemainder } from "./inventory";
 
 /**
  * Bitta partiya uchun SQL agregatlari (row-fetch o'rniga).
@@ -106,12 +106,13 @@ export function freeRemainderFromAggregate(
     const slabsAreaM2 = agg.slabAreaSum + agg.slabNullAreaCount * avgSlabAreaM2;
     const piecesAreaM2 =
       agg.pieceAreaSum + agg.pieceNullAreaCount * avgSlabAreaM2;
-    areaFreeM2 =
+    areaFreeM2 = snapAreaM2(
       batch.areaTotalM2 +
-      batch.areaAdjustedM2 -
-      batch.areaSoldDirectM2 -
-      slabsAreaM2 -
-      piecesAreaM2;
+        batch.areaAdjustedM2 -
+        batch.areaSoldDirectM2 -
+        slabsAreaM2 -
+        piecesAreaM2,
+    );
   }
 
   return { slabsFree, areaFreeM2 };
