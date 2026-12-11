@@ -22,6 +22,8 @@ export function debtLeft(amount: Dec, repaid: Dec): bigint {
 export type OverdueDebtRow = {
   id: string;
   name: string;
+  /** Карточка клиента в «Должниках» (null — старый долг без клиента). */
+  clientId: string | null;
   currency: MoneyCurrency;
   left: string;
   dueDate: Date;
@@ -70,6 +72,7 @@ export async function loadCriticalEvents(db: Db, now: Date = new Date()): Promis
         repaidAmount: true,
         currency: true,
         dueDate: true,
+        clientId: true,
         client: { select: { name: true } },
         saleRecord: { select: { customerName: true } },
       },
@@ -97,6 +100,7 @@ export async function loadCriticalEvents(db: Db, now: Date = new Date()): Promis
       rows: debtRows.map((d) => ({
         id: d.id,
         name: d.client?.name ?? d.saleRecord.customerName,
+        clientId: d.clientId ?? null,
         currency: d.currency as MoneyCurrency,
         left: centsToStr(debtLeft(d.amount, d.repaidAmount)),
         dueDate: d.dueDate!,

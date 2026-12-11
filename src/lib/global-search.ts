@@ -35,6 +35,8 @@ export interface ClientHit {
   name: string;
   phone: string;
   type: ClientType;
+  /** Только когда клиент найден по e-mail — показать его в строке. */
+  email?: string;
 }
 
 export interface StoneHit {
@@ -92,7 +94,7 @@ export interface GlobalSearchResult {
   pieces: PieceHit[];
   sales: SaleHit[];
   /** «Hammasini ko'rish» havolalari. */
-  more: { clients: string | null; sizes: string | null; sales: string | null };
+  more: { clients: string | null; sizes: string | null; sales: string | null; stones?: string | null };
 }
 
 type Db = PrismaClient;
@@ -114,6 +116,12 @@ function nameOr(
   return variants.map((v) => ({ [field]: { contains: v, mode: "insensitive" as const } }));
 }
 
+/** Запрос годится для поиска по e-mail: одно слово ≥3 знаков, латиница/цифры/@._+- . */
+export function emailQueryOf(text: string): string {
+  const s = text.trim().toLowerCase();
+  return s.length >= 3 && /^[a-z0-9@._+-]+$/.test(s) && /[a-z@]/.test(s) ? s : "";
+}
+
 async function searchClients(
   db: Db,
   p: ParsedSearchQuery,
@@ -123,11 +131,14 @@ async function searchClients(
   if (!caps.canSeeClients) return [];
   const or: Prisma.ClientWhereInput[] = [...nameOr(p.nameVariants, "name")];
   if (p.phoneDigits) or.push({ phoneDigits: { contains: p.phoneDigits } });
+  // E-mail: «ivan@», «mail.ru», «client0» — одно слово латиницей от 3 знаков.
+  const emailQ = emailQueryOf(p.text);
+  if (emailQ) or.push({ email: { contains: emailQ, mode: "insensitive" } });
   if (or.length === 0) return [];
   const scope = clientVisibleWhere({ canSeeAllClients: caps.canSeeAllClients, actorId });
   const rows = await db.client.findMany({
     where: { AND: [scope, { OR: or }] },
-    select: { id: true, name: true, phone: true, type: true, phoneDigits: true },
+    select: { id: true, name: true, phone: true, type: true, phoneDigits: true, email: true },
     orderBy: { name: "asc" },
     take: 30,
   });
@@ -136,13 +147,21 @@ async function searchClients(
     const ph = phoneMatchRank(c.phoneDigits ?? "", p.phoneDigits);
     const n = c.name.toLocaleLowerCase("ru");
     const nm = lowVariants.some((v) => n.startsWith(v)) ? 0 : lowVariants.some((v) => n.includes(v)) ? 1 : 9;
-    return Math.min(ph, nm);
+    return Math.min(ph, nm, emailHit(c) ? 1 : 9);
   };
+  const emailHit = (c: (typeof rows)[number]): boolean =>
+    !!emailQ && !!c.email && c.email.toLowerCase().includes(emailQ);
   return rows
     .map((c) => ({ c, r: rank(c) }))
     .sort((x, y) => x.r - y.r)
     .slice(0, TAKE.clients)
-    .map(({ c }) => ({ id: c.id, name: c.name, phone: c.phone, type: c.type as ClientType }));
+    .map(({ c }) => ({
+      id: c.id,
+      name: c.name,
+      phone: c.phone,
+      type: c.type as ClientType,
+      ...(emailHit(c) ? { email: c.email! } : {}),
+    }));
 }
 
 async function freeSlabsByBatch(
@@ -516,6 +535,8 @@ export async function runGlobalSearch(
         size && size.b !== null && (sized.sizes.length > 0 || sized.pieces.length > 0)
           ? `/poisk?l=${size.a}&w=${size.b}`
           : null,
+      // Видов больше, чем влезло в подсказку — весь список в «Поиске камня».
+      stones: stones.length >= TAKE.stones ? `/poisk?q=${encodeURIComponent(p.text)}` : null,
       sales:
         sales.length >= TAKE.sales && p.nameVariants.length > 0
           ? `/prodazha?view=history&q=${encodeURIComponent(p.text)}`

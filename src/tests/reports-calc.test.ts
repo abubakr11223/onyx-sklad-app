@@ -76,10 +76,23 @@ describe("период отчёта", () => {
     expect([ok.fromISO, ok.toExclISO, ok.gran]).toEqual(["2026-12-01", "2026-12-06", "day"]);
   });
 
-  it("прошлый период — той же длины, вплотную", () => {
-    const p = parseReportPeriod({ from: "2026-12-01", to: "2026-12-10" }, NOW);
+  it("прошлый период: произвольный диапазон — той же длины, вплотную", () => {
+    const p = parseReportPeriod({ from: "2026-12-03", to: "2026-12-10" }, NOW);
     const q = previousPeriod(p);
-    expect([q.fromISO, q.toISO]).toEqual(["2026-11-21", "2026-11-30"]);
+    expect([q.fromISO, q.toISO]).toEqual(["2026-11-25", "2026-12-02"]);
+  });
+
+  it("прошлый период: с начала месяца / квартала / года — те же даты месяц / квартал / год назад", () => {
+    const prev = (from: string, to: string) => {
+      const q = previousPeriod(parseReportPeriod({ from, to }, NOW));
+      return [q.fromISO, q.toISO];
+    };
+    expect(prev("2026-12-01", "2026-12-10")).toEqual(["2026-11-01", "2026-11-10"]);
+    expect(prev("2026-03-01", "2026-03-31")).toEqual(["2026-02-01", "2026-02-28"]);
+    expect(prev("2026-10-01", "2026-12-11")).toEqual(["2026-07-01", "2026-09-11"]);
+    expect(prev("2026-01-01", "2026-12-11")).toEqual(["2025-01-01", "2025-12-11"]);
+    expect(prev("2026-01-01", "2026-01-20")).toEqual(["2025-12-01", "2025-12-20"]);
+    expect(prev("2026-01-01", "2026-02-15")).toEqual(["2025-10-01", "2025-11-15"]);
   });
 });
 

@@ -47,7 +47,7 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
       ? wantedClient
       : "";
   const date = isYmd(first(sp.date)) ? first(sp.date) : todayTashkentISO();
-  const { assignees, clients } = await loadTaskFormOptions(actor, clientId || null);
+  const { assignees, client } = await loadTaskFormOptions(actor, clientId || null);
   const back = clientId ? `/klienty/${clientId}` : taskBackPath(first(sp.back));
 
   return (
@@ -56,7 +56,7 @@ export default async function NewTaskPage({ searchParams }: { searchParams: Prom
       <TaskForm
         initial={{ title: "", comment: "", dueDate: date, dueTime: "", assigneeId: actorId, clientId }}
         assignees={assignees}
-        clients={clients}
+        client={client}
         back={back}
       />
     </main>

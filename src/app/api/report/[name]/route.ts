@@ -35,7 +35,9 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ name: strin
 
   const q = req.nextUrl.searchParams;
   const format = q.get("format") === "pdf" ? "pdf" : "xlsx";
-  const sp = { from: q.get("from"), to: q.get("to"), g: q.get("g") };
+  const sp = Object.fromEntries(
+    (["p", "from", "to", "g", "cur", "tab", "sort", "dir"] as const).map((k) => [k, q.get(k)]),
+  ) as Record<"p" | "from" | "to" | "g" | "cur" | "tab" | "sort" | "dir", string | null>;
 
   const audit = async (payload: Record<string, unknown>) => {
     try {
@@ -63,7 +65,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ name: strin
 
   const locale = await getLocale();
   const doc = gateReport(await loadReportDoc(db, name, sp, caps, locale), caps);
-  const bytes = await reportToXlsx(doc, otchety[locale].sheetFilters);
+  const bytes = await reportToXlsx(doc, { filters: otchety[locale].sheetFilters, total: otchety[locale].total });
   await audit({ filters: doc.filters, tables: doc.tables.map((t) => t.rows.length) });
 
   return new Response(new Blob([new Uint8Array(bytes)], { type: XLSX_MIME }), {

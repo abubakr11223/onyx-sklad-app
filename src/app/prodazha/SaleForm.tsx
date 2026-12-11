@@ -73,14 +73,14 @@ import {
   BlockRow,
   FormRow,
   RowSelect,
-  SearchIconSlot,
   rowInputClass,
   rowInputLeftClass,
   rowSelectClass,
-  searchInputClass,
 } from "./_ui/rows";
 import { merge } from "@/components/ui/ios";
 import StoneThumb from "./_ui/StoneThumb";
+import StonePicker, { type PickerCodeTarget } from "@/components/stone-picker/StonePicker";
+import { loadSaleStone } from "./stone-actions";
 import {
   BankIcon,
   CardIcon,
@@ -352,14 +352,58 @@ export function initialStoneAndTarget(
   };
 }
 
+/** Шаг 2: сколько плит / кусков вида показываем за раз («Показать ещё»). */
+const UNITS_PAGE = 30;
+
+/**
+ * Единый выбор камня, скан QR: код плиты / куска / партии / узора → цель
+ * продажи по тем же правилам, что у глубокой ссылки (initialStoneAndTarget).
+ */
+function pickFromCode(
+  group: StoneTypeGroup,
+  hint: PickerCodeTarget,
+  t: (typeof prodazhaDict)["ru"]["f"],
+): { target: Target | null; focusBatchId?: string | null } {
+  const mode: SaleMode | null =
+    hint.kind === "SLAB"
+      ? "SLAB"
+      : hint.kind === "PIECE"
+        ? "PIECE"
+        : hint.kind === "PATTERN"
+          ? "PATTERN_VOLUME"
+          : hint.kind === "BATCH"
+            ? "BATCH_VOLUME"
+            : null;
+  if (!mode) return { target: null };
+  const slab = mode === "SLAB" ? group.slabs.find((x) => x.id === hint.id) : undefined;
+  const piece = mode === "PIECE" ? group.pieces.find((x) => x.id === hint.id) : undefined;
+  const res = initialStoneAndTarget(
+    [group],
+    {
+      stoneTypeId: group.id,
+      mode,
+      unitId: hint.id,
+      title: slab ? `${group.name} — ${slab.label}` : piece ? `${group.name} — ${piece.kindRu}` : "",
+      subtitle: slab ? `${slab.detail} · ${slab.place}` : piece ? `${piece.detail} · ${piece.place}` : "",
+    },
+    t,
+  );
+  return { target: res.target, focusBatchId: res.focusBatchId ?? null };
+}
+
 export default function SaleForm({
   stoneTypes,
   initialPick = null,
   leadPrefill = null,
   kind = "sale",
-  searchAction = "/prodazha",
-  catalogTruncated = false,
+  initialStoneId = null,
+  initialQuery = "",
 }: {
+  /**
+   * Уже загруженные виды (цели продажи): только те, что известны из ссылки
+   * (?slab=, заявка партнёра, ?catalogQ=). Остальные вид подгружает по выбору
+   * в едином StonePicker (loadSaleStone) — весь каталог в форму не приходит.
+   */
   stoneTypes: StoneTypeGroup[];
   /** Server tomonda resolve qilingan preselect; null = oddiy ochilish. */
   initialPick?: SaleFormInitialPick | null;
@@ -370,9 +414,10 @@ export default function SaleForm({
    * возврата и залог вместо оплаты. В форме продажи галочки «образец» больше нет.
    */
   kind?: "sale" | "sample";
-  /** Куда уходит поиск вида по Enter, если каталог обрезан лимитом. */
-  searchAction?: string;
-  catalogTruncated?: boolean;
+  /** Вид открыт сразу (ссылка с карточки камня) — шаг 2. */
+  initialStoneId?: string | null;
+  /** Запрос в поиске выбора камня (?catalogQ= без точного совпадения). */
+  initialQuery?: string;
 }) {
   const locale = useLocale();
   const t = prodazhaDict[locale].f;
@@ -381,7 +426,9 @@ export default function SaleForm({
   const boot =
     !boot0.stone && leadPrefill
       ? { stone: stoneTypes.find((s) => s.id === leadPrefill.stoneTypeId) ?? null, target: null }
-      : boot0;
+      : !boot0.stone && initialStoneId
+        ? { stone: stoneTypes.find((s) => s.id === initialStoneId) ?? null, target: null }
+        : boot0;
   const cm = common[locale];
   const sl = salesLabels[locale];
   const ui = salesUi[locale];
@@ -403,8 +450,12 @@ export default function SaleForm({
   // TZ №10+11 §6 — клиент из справочника (не свободный текст); поиск и
   // создание — в общем ClientPicker (тот же, что в брони).
   const [selectedClient, setSelectedClient] = useState<ClientHit | null>(null);
-  // U2-C — фильтр списка видов на шаге 1 (вместо отдельной строки «Найти»).
-  const [stoneFilter, setStoneFilter] = useState("");
+  // Единый выбор камня: вид выбран в StonePicker — его цели подгружаются с
+  // сервера (loadSaleStone); пока идёт загрузка, шаг 1 показывает «Загрузка…».
+  const [stoneLoading, setStoneLoading] = useState<string | null>(null);
+  const [stoneLoadError, setStoneLoadError] = useState(false);
+  // Шаг 2: длинные списки плит / кусков — по 30, «Показать ещё».
+  const [unitsShown, setUnitsShown] = useState(UNITS_PAGE);
   // Объект (необязательно)
   const [siteMode, setSiteMode] = useState<"none" | "existing" | "new">("none");
   const [sites, setSites] = useState<SiteHit[]>([]);
@@ -802,90 +853,48 @@ export default function SaleForm({
 
   // ── Шаг 1: вид камня ──
   if (!stone) {
-    // U2-C — фильтр по названию прямо в шаге (живой, без «Найти»). Enter
-    // уходит на сервер (?catalogQ=) только когда список обрезан лимитом —
-    // тогда нужного вида может не быть среди показанных.
-    // Поиск — всегда (просьба продаж): по названию, породе, номеру плиты
-    // и названию партии — продавец часто знает номер с этикетки.
-    const fq = stoneFilter.trim().toLocaleLowerCase("ru");
-    const has = (v: string) => v.toLocaleLowerCase("ru").includes(fq);
-    const shownTypes = fq
-      ? stoneTypes.filter(
-          (st) =>
-            has(st.name) ||
-            has(st.rockType) ||
-            st.slabs.some((sl) => has(sl.label)) ||
-            st.batches.some((b) => has(b.title)),
-        )
-      : stoneTypes;
-    const showFilter = stoneTypes.length > 0 || catalogTruncated;
+    // Единый выбор камня (как на всех экранах): поиск на сервере, породы,
+    // «Недавние», QR. Выбрали вид — подгружаем только его цели продажи.
+    const chooseStone = async (type: { id: string }, hint?: PickerCodeTarget) => {
+      setStoneLoadError(false);
+      setUnitsShown(UNITS_PAGE);
+      let group = stoneTypes.find((x) => x.id === type.id) ?? null;
+      if (!group) {
+        setStoneLoading(type.id);
+        try {
+          group = await loadSaleStone(type.id);
+        } catch {
+          group = null;
+        }
+        setStoneLoading(null);
+        if (!group) {
+          setStoneLoadError(true);
+          return;
+        }
+      }
+      // QR плиты / куска / партии / узора — сразу цель (те же правила, что у
+      // ссылки ?slab= / ?batch=): недоступное остаётся на шаге 2.
+      const hinted = hint && hint.kind !== "STONE_TYPE" ? pickFromCode(group, hint, t) : null;
+      setStone(group);
+      if (hinted?.target) pickTarget(hinted.target);
+      else if (hinted?.focusBatchId) setFocusBatchId(hinted.focusBatchId);
+    };
     return withSummary(
       <>
-        {showFilter && (
-          <form
-            method="get"
-            action={searchAction}
-            role="search"
-            className="relative mb-5"
-            onSubmit={(ev) => {
-              if (!catalogTruncated) ev.preventDefault();
-            }}
-          >
-            <SearchIconSlot />
-            <input
-              type="search"
-              name="catalogQ"
-              enterKeyHint="search"
-              aria-label={t.stoneFilterAria}
-              placeholder={t.stoneFilterPh}
-              value={stoneFilter}
-              onChange={(ev) => setStoneFilter(ev.target.value)}
-              autoComplete="off"
-              className={searchInputClass}
-            />
-          </form>
+        {stoneLoadError && (
+          <Alert variant="danger" className="mb-4">
+            {t.nothingToSell}
+          </Alert>
         )}
-        {stoneTypes.length === 0 || shownTypes.length === 0 ? (
-          <ListSection title={ui.stoneTitle}>
-            <ListRow
-              title={
-                <span className="text-ink-2">
-                  {stoneTypes.length === 0 ? t.nothingToSell : t.noStoneMatch}
-                </span>
-              }
-            />
-          </ListSection>
-        ) : (
-          <ListSection title={ui.stoneTitle}>
-            {shownTypes.map((st) => {
-              const parts = [
-                st.rockType,
-                st.slabs.length > 0 && t.countSlabs(st.slabs.length),
-                st.pieces.length > 0 && t.countPieces(st.pieces.length),
-                st.batches.length > 0 && t.countBatches(st.batches.length),
-              ]
-                .filter(Boolean)
-                .join(" · ");
-              return (
-                <ListRow
-                  key={st.id}
-                  onClick={() => setStone(st)}
-                  chevron
-                  media={<StoneThumb photoId={st.photoId} />}
-                  title={<span className="font-semibold">{st.name}</span>}
-                  subtitle={parts}
-                  after={
-                    st.lowStock ? (
-                      <Badge variant="warning" title={t.lowTitle(st.lowStock)}>
-                        {t.low}
-                      </Badge>
-                    ) : undefined
-                  }
-                />
-              );
-            })}
-          </ListSection>
-        )}
+        <div className={stoneLoading ? "pointer-events-none opacity-60 transition-opacity" : undefined} aria-busy={stoneLoading ? true : undefined}>
+          <StonePicker
+            context={kind === "sample" ? "sample" : "sale"}
+            level="type"
+            inline
+            initialQuery={initialQuery}
+            onPickType={(type, hint) => void chooseStone(type, hint)}
+          />
+        </div>
       </>,
     );
   }
@@ -921,7 +930,7 @@ export default function SaleForm({
 
         {!focused && stone.slabs.length > 0 && (
           <ListSection title={t.slabsHeading}>
-            {stone.slabs.map((s) => {
+            {stone.slabs.slice(0, unitsShown).map((s) => {
               const badge = (
                 <>
                   {s.status === "RESERVED" && s.reservedBy && (
@@ -955,12 +964,15 @@ export default function SaleForm({
                 />
               );
             })}
+            {stone.slabs.length > unitsShown && (
+              <ListRow tone="honey" onClick={() => setUnitsShown((n) => n + UNITS_PAGE)} title={cm.showMore} />
+            )}
           </ListSection>
         )}
 
         {!focused && stone.pieces.length > 0 && (
           <ListSection title={t.piecesHeading}>
-            {stone.pieces.map((p) => (
+            {stone.pieces.slice(0, unitsShown).map((p) => (
               <ListRow
                 key={p.id}
                 onClick={
@@ -989,6 +1001,9 @@ export default function SaleForm({
                 }
               />
             ))}
+            {stone.pieces.length > unitsShown && (
+              <ListRow tone="honey" onClick={() => setUnitsShown((n) => n + UNITS_PAGE)} title={cm.showMore} />
+            )}
           </ListSection>
         )}
 

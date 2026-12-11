@@ -55,6 +55,7 @@ import { chipClass } from "@/components/ui/Badge";
 import EmptyState from "@/components/ui/EmptyState";
 import PageHeader from "@/components/ui/PageHeader";
 import PhotoGrid from "@/components/ui/PhotoGrid";
+import { parseListLimit } from "@/lib/list-paging";
 import { DisclosureChevron, summaryClass } from "@/components/ui/Icons";
 import {
   CHIP_SCROLLER,
@@ -66,6 +67,9 @@ import CatalogFilterSheet from "./_ui/CatalogFilterSheet";
 import SpecFilterChips from "@/components/SpecFilterChips";
 
 export const dynamic = "force-dynamic";
+
+/** Плиток на «страницу» каталога (кратно 2, 3 и 4 колонкам сетки). */
+const CATALOG_PAGE = 48;
 
 export async function generateMetadata(): Promise<Metadata> {
   const [cookieStore, h] = await Promise.all([cookies(), headers()]);
@@ -131,6 +135,10 @@ export default async function CatalogPage({
   const stockOnly = isStockOnly(sp);
   const stock = stockChips(sp);
   const items = stockOnly ? result.items.filter((i) => i.availability !== "OUT_OF_STOCK") : result.items;
+  // Сотни видов не рисуем одной простынёй: «Показать ещё» = тот же адрес с
+  // большим limit (фильтры и итоги — по всему отобранному, не по странице).
+  const limit = parseListLimit(sp.limit, CATALOG_PAGE);
+  const shown = items.slice(0, limit);
   const inStockCount = result.items.filter((i) => i.availability !== "OUT_OF_STOCK").length;
   // Порода из адреса может отличаться регистром («оникс») от подписи в
   // списке («Оникс») — активный чип и пункт листа ищем без регистра.
@@ -162,7 +170,7 @@ export default async function CatalogPage({
       )}
       <PageHeader
         title={t.catalogTitle}
-        subtitle={viewer === "staff" ? ps.staffCatalogSubtitle : t.catalogSubtitle}
+        subtitle={viewer === "staff" ? undefined : t.catalogSubtitle}
         actions={
           viewer === "staff" && caps.canManageCollections ? (
             <Link href="/podborki" className={buttonClass("ghost", "md", "-ms-3 md:ms-0")}>
@@ -294,7 +302,6 @@ export default async function CatalogPage({
         <Section
           id="results"
           title={aiPhoto || !aiQuery ? t.aiByPhoto : `${t.aiSearching}: «${aiQuery}»`}
-          footer={chipDefs.length > 0 ? t.aiChipHint : undefined}
         >
           {aiPhotoFailed && (
             <p className="mb-2 text-[15px] text-ink-2">{aiPhoto === "0" ? t.aiPhotoFail : t.aiPhotoBad}</p>
@@ -356,7 +363,7 @@ export default async function CatalogPage({
         />
       ) : (
         <PhotoGrid label={t.catalogTitle} className="gap-x-4 gap-y-6">
-          {items.map((item) => (
+          {shown.map((item) => (
             <li key={item.code} className="min-w-0">
               <StoneTile item={item} t={t}>
                 {item.traitMatch !== undefined && item.traitMatch >= 2 && (
@@ -380,6 +387,15 @@ export default async function CatalogPage({
             </li>
           ))}
         </PhotoGrid>
+      )}
+      {items.length > shown.length && (
+        <Link
+          href={hrefWithParams("/katalog", sp, { limit: String(limit + CATALOG_PAGE) })}
+          scroll={false}
+          className={buttonClass("secondary", "lg", "mt-6 w-full md:mx-auto md:flex md:w-auto md:px-10")}
+        >
+          {t.showMore}
+        </Link>
       )}
     </main>
   );

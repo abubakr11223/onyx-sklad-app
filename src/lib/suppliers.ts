@@ -46,6 +46,17 @@ function optional(raw: string, max: number): { ok: true; value: string | null } 
   return { ok: true, value: s || null };
 }
 
+/**
+ * Телефон поставщика — любой страны, можно два номера через запятую: цифры,
+ * «+», пробелы, скобки, дефис, точка, «,» «;» «/»; 5–30 цифр. Буквы и прочий
+ * мусор — ошибка (иначе по номеру не позвонить).
+ */
+export function isSupplierPhone(s: string): boolean {
+  if (!/^[\d\s+().,;/-]+$/.test(s)) return false;
+  const digits = s.replace(/\D/g, "").length;
+  return digits >= 5 && digits <= 30;
+}
+
 export function validateSupplier(
   input: SupplierInput,
 ): { ok: true; value: ValidSupplier } | { ok: false; error: SupplierError } {
@@ -54,7 +65,7 @@ export function validateSupplier(
   const country = optional(input.country, SUPPLIER_LIMITS.countryMax);
   if (!country.ok) return { ok: false, error: "country" };
   const phone = optional(input.phone, SUPPLIER_LIMITS.phoneMax);
-  if (!phone.ok) return { ok: false, error: "phone" };
+  if (!phone.ok || (phone.value !== null && !isSupplierPhone(phone.value))) return { ok: false, error: "phone" };
   const contact = optional(input.contact, SUPPLIER_LIMITS.contactMax);
   if (!contact.ok) return { ok: false, error: "contact" };
   const comment = optional(input.comment, SUPPLIER_LIMITS.commentMax);

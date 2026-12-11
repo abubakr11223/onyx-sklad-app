@@ -9,15 +9,15 @@ import Tabs from "@/components/ui/Tabs";
 import EmptyState from "@/components/ui/EmptyState";
 import { db } from "@/lib/db";
 import { getCapabilities, currentActorId } from "@/lib/session";
-import { clientVisibleWhere } from "@/lib/clients";
 import { collectionPath, listCollections, COLLECTION_TITLE_MAX } from "@/lib/collections";
 import { formatTashkentDate } from "@/lib/datetime";
+import CollectionClientField from "./CollectionClientField";
 import { createCollectionAction } from "./actions";
 import { collectionErrorText, collectionOkText } from "./messages";
 import NoAccess from "@/components/NoAccess";
 import PageHeader from "@/components/ui/PageHeader";
 import { ListRow, ListSection } from "@/components/ui/List";
-import { FORM_ROW, ROW_INPUT, ROW_SELECT, ROWS, Section } from "@/app/kamen/_ui/ios-blocks";
+import { FORM_ROW, ROW_INPUT, Section } from "@/app/kamen/_ui/ios-blocks";
 import Badge from "@/components/ui/Badge";
 import Alert from "@/components/ui/Alert";
 import { buttonClass } from "@/components/ui/Button";
@@ -53,28 +53,16 @@ export default async function CollectionsPage({
   const actorId = await currentActorId();
   const onlyOpen = sp.status !== "all";
   const okText = sp.ok ? collectionOkText(sp.ok, locale) : null;
-  const [rows, clients] = await Promise.all([
-    listCollections(db, { caps, actorId, onlyOpen }),
-    db.client.findMany({
-      where: clientVisibleWhere({ canSeeAllClients: caps.canSeeAllClients, actorId }),
-      orderBy: [{ name: "asc" }],
-      take: 500,
-      select: { id: true, name: true, phone: true },
-    }),
-  ]);
+  const rows = await listCollections(db, { caps, actorId, onlyOpen });
 
   return (
     <main className="mx-auto w-full max-w-[1200px] p-4 pb-12 md:p-6 xl:p-8">
       <PageHeader
         title={caps.canSeeAllCollections ? t.titleAll : t.titleMine}
-        subtitle={
-          <>
-            {t.hintBefore}{" "}
-            <Link href="/katalog" className="font-medium text-honey-ink">
-              {t.hintLink}
-            </Link>
-            {t.hintAfter}
-          </>
+        actions={
+          <Link href="/katalog" className={buttonClass("ghost", "md", "-ms-3 md:ms-0")}>
+            {t.openCatalog}
+          </Link>
         }
       />
 
@@ -89,40 +77,26 @@ export default async function CollectionsPage({
         </Alert>
       )}
 
-      <Section title={t.newTitle} flush className="md:max-w-[760px]">
-        <form action={createCollectionAction}>
-          <div className={ROWS}>
-            <label className={FORM_ROW}>
-              <span className="shrink-0">
-                {t.name} <span className="sr-only">{t.required}</span>
-              </span>
-              <input
-                name="title"
-                required
-                maxLength={COLLECTION_TITLE_MAX}
-                placeholder={t.namePh}
-                className={ROW_INPUT}
-              />
-            </label>
-            <label className={FORM_ROW}>
-              <span className="shrink-0">{t.clientOptional}</span>
-              <select name="clientId" defaultValue="" className={ROW_SELECT}>
-                <option value="">{t.noClient}</option>
-                {clients.map((cl) => (
-                  <option key={cl.id} value={cl.id}>
-                    {cl.name} · {cl.phone}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          <div className="p-4 pt-3">
-            <SubmitButton size="lg" className="w-full md:w-auto md:px-10">
-              {t.create}
-            </SubmitButton>
-          </div>
-        </form>
-      </Section>
+      <form action={createCollectionAction} className="md:max-w-[760px]">
+        <Section title={t.newTitle} flush>
+          <label className={FORM_ROW}>
+            <span className="shrink-0">
+              {t.name} <span className="sr-only">{t.required}</span>
+            </span>
+            <input
+              name="title"
+              required
+              maxLength={COLLECTION_TITLE_MAX}
+              placeholder={t.namePh}
+              className={ROW_INPUT}
+            />
+          </label>
+        </Section>
+        <CollectionClientField inputId="collection-client" title={t.clientOptional} />
+        <SubmitButton size="lg" className="mb-6 w-full md:w-auto md:px-10">
+          {t.create}
+        </SubmitButton>
+      </form>
 
       <Tabs
         className="mb-3"

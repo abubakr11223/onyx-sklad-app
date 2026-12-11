@@ -109,6 +109,45 @@ describe("линии разреза", () => {
     expect(Math.round(polygonArea(plan.parts[0]))).toBe(Math.round(polygonArea(plan.parts[1])));
   });
 
+  it("planCut: часть-«пыль» (уже 1 см / меньше 10 см²) — ошибка, а не кусок 0,000 м²", () => {
+    const slab = rectPolygon(300, 200);
+    expect(planCut(slab, [{ type: "offset", side: 0, distance: 0.001 }])).toMatchObject({ ok: false, code: "TOO_SMALL", lineIndex: 0 });
+    expect(planCut(slab, [{ type: "offset", side: 0, distance: 0.5 }])).toMatchObject({ ok: false, code: "TOO_SMALL" });
+    // Крошечный уголок: габарит > 1 см, но площадь < 10 см².
+    expect(
+      planCut(slab, [{ type: "points", sideA: 0, offsetA: 2, sideB: 3, offsetB: 198 }]),
+    ).toMatchObject({ ok: false, code: "TOO_SMALL" });
+    // Полоса ровно 1 см — можно; сумма площадей частей = площадь плиты.
+    const ok = planCut(slab, [{ type: "offset", side: 0, distance: 1 }]);
+    expect(ok.ok).toBe(true);
+    if (ok.ok) expect(ok.parts.reduce((a, p) => a + polygonArea(p), 0)).toBeCloseTo(60_000, 6);
+  });
+
+  it("planCut: Г-образный контур — через вершину и через выемку, площади сходятся", () => {
+    const L = [
+      { x: 0, y: 0 },
+      { x: 200, y: 0 },
+      { x: 200, y: 100 },
+      { x: 100, y: 100 },
+      { x: 100, y: 50 },
+      { x: 0, y: 50 },
+    ];
+    const sum = (ps: { x: number; y: number }[][]) => ps.reduce((a, p) => a + polygonArea(p), 0);
+    const viaVertex = planCut(L, [{ type: "offset", side: 0, distance: 50 }]);
+    expect(viaVertex.ok).toBe(true);
+    if (viaVertex.ok) {
+      expect(viaVertex.parts).toHaveLength(2);
+      expect(sum(viaVertex.parts)).toBeCloseTo(15_000, 6);
+    }
+    // Линия пересекает выемку — три части, ничего не теряется и не появляется.
+    const viaNotch = planCut(L, [{ type: "points", sideA: 5, offsetA: 10, sideB: 2, offsetB: 10 }]);
+    expect(viaNotch.ok).toBe(true);
+    if (viaNotch.ok) {
+      expect(viaNotch.parts).toHaveLength(3);
+      expect(sum(viaNotch.parts)).toBeCloseTo(15_000, 6);
+    }
+  });
+
   it("planCut: линия мимо, неверная сторона, слишком много частей", () => {
     const slab = rectPolygon(300, 200);
     expect(planCut(slab, [{ type: "offset", side: 0, distance: 250 }])).toMatchObject({ ok: false, code: "MISSES" });

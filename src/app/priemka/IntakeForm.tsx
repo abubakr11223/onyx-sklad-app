@@ -68,6 +68,8 @@ import { formatMegabytes, photoSubmitBlock, usePhotoShrink } from "@/lib/client-
 import { useLocale } from "@/lib/i18n/client";
 import priemka from "@/i18n/priemka";
 import common from "@/i18n/common";
+import StonePickerField, { type StonePick } from "@/components/stone-picker/StonePickerField";
+import { fetchPickerType } from "@/components/stone-picker/api";
 
 /** W7-A2 — mint client mutationId (crypto.randomUUID when available). */
 function newMutationId(): string {
@@ -278,14 +280,15 @@ function CrossError({ msg }: { msg?: string }) {
 }
 
 export default function IntakeForm({
-  stoneTypes,
+  stoneTypes = [],
   defaultDate,
   blocks = [],
   canSeePrices = false,
   suppliers = [],
   placeHints,
 }: {
-  stoneTypes: StoneTypeOption[];
+  /** Виды, известные вызывающему (имя без запроса); выбор — единый выбор камня. */
+  stoneTypes?: StoneTypeOption[];
   defaultDate: string;
   // ТЗ №6 §5.4 — сетка склада для подсказок блока/ориентира (datalist).
   blocks?: { letter: string; landmarks: string[] }[];
@@ -306,6 +309,9 @@ export default function IntakeForm({
   const tr = priemka[locale];
   const co = common[locale];
   const [isNewType, setIsNewType] = useState(false);
+  // Выбранный вид (имя, фото) — для поля и сводки; в форму уходит
+  // values.stoneTypeId (он же живёт в черновике).
+  const [pickedStone, setPickedStone] = useState<StonePick | null>(null);
   const [rowIds, setRowIds] = useState<number[]>([0]);
   const nextRowId = useRef(1);
 
@@ -344,6 +350,29 @@ export default function IntakeForm({
 
   // Ошибки клиентской валидации; null = клиент не блокировал, показываем серверные.
   const [clientErrors, setClientErrors] = useState<IntakeErrors | null>(null);
+  // Вид из черновика приходит одним id — имя берём из известных видов или
+  // дозапрашиваем; пока его нет, поле просит выбрать, id в форме сохранён.
+  const knownStone = stoneTypes.find((st) => st.id === values.stoneTypeId);
+  const stonePick: StonePick | null =
+    values.stoneTypeId === ""
+      ? null
+      : pickedStone?.type.id === values.stoneTypeId
+        ? pickedStone
+        : knownStone
+          ? { type: { ...knownStone, photoId: null }, unit: null }
+          : null;
+  const stoneToLoad = values.stoneTypeId !== "" && !stonePick ? values.stoneTypeId : "";
+  useEffect(() => {
+    if (!stoneToLoad) return;
+    const ac = new AbortController();
+    fetchPickerType("intake", stoneToLoad, ac.signal)
+      .then((type) => {
+        if (type) setPickedStone({ type, unit: null });
+      })
+      .catch(() => {});
+    return () => ac.abort();
+  }, [stoneToLoad]);
+
   const e = clientErrors ?? state.errors;
 
   // §7/§8 — офлайн-черновик: приёмка не теряется при слабой связи. Значения
@@ -1336,24 +1365,20 @@ export default function IntakeForm({
           </div>
         ) : (
           <Field id="stoneTypeId" label={<>{tr.kind} <Req /></>} error={e.stoneTypeId}>
-            <select
+            <input type="hidden" name="stoneTypeId" value={values.stoneTypeId} />
+            <StonePickerField
+              context="intake"
+              level="type"
               id="stoneTypeId"
-              name="stoneTypeId"
-              value={values.stoneTypeId}
-              onChange={setField("stoneTypeId")}
-              className={inputClass}
-              aria-invalid={e.stoneTypeId ? true : undefined}
-              aria-describedby={e.stoneTypeId ? "stoneTypeId-error" : undefined}
-            >
-              <option value="" disabled>
-                {tr.pickType}
-              </option>
-              {stoneTypes.map((st) => (
-                <option key={st.id} value={st.id}>
-                  {st.name} ({st.rockType})
-                </option>
-              ))}
-            </select>
+              placeholder={tr.pickType}
+              value={stonePick}
+              onChange={(p) => {
+                setPickedStone(p);
+                setValues((v) => ({ ...v, stoneTypeId: p?.type.id ?? "" }));
+              }}
+              invalid={Boolean(e.stoneTypeId)}
+              describedBy={e.stoneTypeId ? "stoneTypeId-error" : undefined}
+            />
           </Field>
         )}
       </FormGroup>
@@ -2405,7 +2430,7 @@ export default function IntakeForm({
               <dd className="mt-0.5 text-ink">
                 {isNewType
                   ? values.newName.trim() || "—"
-                  : (stoneTypes.find((st) => st.id === values.stoneTypeId)?.name ?? "—")}
+                  : (stonePick?.type.name ?? "—")}
               </dd>
             </div>
             <div className="flex gap-6">

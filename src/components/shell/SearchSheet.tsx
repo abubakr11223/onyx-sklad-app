@@ -129,10 +129,24 @@ function SearchBody({ onClose }: { onClose: () => void }) {
   const [recent] = useState<string[]>(readRecent);
   const [attempt, setAttempt] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
+
+  // Клавиатура (десктоп): ↓ из поля — в первый результат, ↑/↓ — по строкам,
+  // ↑ с первой строки — обратно в поле. Enter на строке — обычный клик кнопки.
+  const onArrow = (e: React.KeyboardEvent) => {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const rows = Array.from(listRef.current?.querySelectorAll<HTMLElement>("button, a[href]") ?? []);
+    if (rows.length === 0) return;
+    const at = rows.indexOf(document.activeElement as HTMLElement);
+    const next = e.key === "ArrowDown" ? at + 1 : at - 1;
+    e.preventDefault();
+    if (next < 0) inputRef.current?.focus();
+    else rows[Math.min(next, rows.length - 1)].focus();
+  };
 
   const trimmed = q.trim();
   const tooShort = trimmed.length < MIN_QUERY_LENGTH;
@@ -203,8 +217,12 @@ function SearchBody({ onClose }: { onClose: () => void }) {
             autoCorrect="off"
             autoCapitalize="off"
             spellCheck={false}
+            maxLength={80}
             value={q}
             onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown") onArrow(e);
+            }}
             placeholder={t.placeholder}
             className="min-h-11 w-full rounded-field border border-transparent bg-ink/[0.06] pr-11 pl-10 text-base text-ink placeholder:text-ink-3 focus:border-honey focus:outline-none focus-visible:ring-[3px] focus-visible:ring-honey/40 desk:min-h-10 desk:text-[15px] [&::-webkit-search-cancel-button]:hidden"
           />
@@ -241,7 +259,7 @@ function SearchBody({ onClose }: { onClose: () => void }) {
         </div>
       </form>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-2 pb-[calc(var(--onyx-kb,0px)+env(safe-area-inset-bottom)+1.5rem)] md:px-5 md:pb-5">
+      <div ref={listRef} onKeyDown={onArrow} className="[&_button:focus-visible]:bg-honey/18 min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-2 pb-[calc(var(--onyx-kb,0px)+env(safe-area-inset-bottom)+1.5rem)] md:px-5 md:pb-5">
         {tooShort && trimmed === "" && recent.length > 0 && (
           <div className="flex flex-wrap gap-2 pb-4">
             {recent.map((r) => (
@@ -300,7 +318,15 @@ function SearchBody({ onClose }: { onClose: () => void }) {
                   <ListRow
                     key={c.id}
                     title={<Mark text={c.name} variants={variants} />}
-                    subtitle={<PhoneMark phone={c.phone} query={trimmed} />}
+                    subtitle={
+                      c.email ? (
+                        <>
+                          {c.phone} · <Mark text={c.email} variants={[trimmed]} />
+                        </>
+                      ) : (
+                        <PhoneMark phone={c.phone} query={trimmed} />
+                      )
+                    }
                     after={<span className="text-[15px] text-ink-2">{typeLabels[c.type] ?? ""}</span>}
                     onClick={() => go(`/klienty/${c.id}`)}
                     chevron
@@ -370,6 +396,7 @@ function SearchBody({ onClose }: { onClose: () => void }) {
                     chevron
                   />
                 ))}
+                {shown.more.stones && <MoreRow label={t.showAll} onClick={() => go(shown.more.stones!)} />}
               </Section>
             )}
 

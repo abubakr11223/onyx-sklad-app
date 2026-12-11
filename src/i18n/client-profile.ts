@@ -22,7 +22,6 @@ const ru = {
   groupContacts: "Контакты",
   groupSource: "Откуда пришёл",
   groupRequisites: "Реквизиты",
-  requisitesHint: "Для юрлица, дизайн-студии, подрядчика и застройщика.",
 
   name: "Имя или название",
   type: "Тип",
@@ -121,7 +120,6 @@ const uz: typeof ru = {
   groupContacts: "Kontaktlar",
   groupSource: "Qayerdan kelgan",
   groupRequisites: "Rekvizitlar",
-  requisitesHint: "Yuridik shaxs, dizayn-studiya, pudratchi va quruvchi uchun.",
 
   name: "Ism yoki nomi",
   type: "Turi",

@@ -63,6 +63,14 @@ export default function ClientForm({
 
   const set = (name: string) => (ev: { target: { value: string } }) =>
     setValues((v) => ({ ...v, [name]: ev.target.value }));
+  // Вид задаёт тип: физлицо → «Частный», остальные виды → «Компания»
+  // (не будет «Юрлицо · Частный»). Тип можно поправить вручную после.
+  const setKind = (ev: { target: { value: string } }) =>
+    setValues((v) => {
+      const kind = ev.target.value;
+      if (!kind) return { ...v, kind };
+      return { ...v, kind, type: kind === "INDIVIDUAL" ? "B2C" : "B2B" };
+    });
   const val = (name: string) => values[name] ?? "";
 
   const type: ClientType = val("type") === "B2B" ? "B2B" : "B2C";
@@ -148,7 +156,7 @@ export default function ClientForm({
         </FormRow>
         <FormRow label={t.kind} htmlFor="cf-kind" error={e.kind} errorId="cf-kind-error">
           <RowSelect>
-            <select id="cf-kind" name="kind" value={val("kind")} onChange={set("kind")} className={rowSelectClass}>
+            <select id="cf-kind" name="kind" value={val("kind")} onChange={setKind} className={rowSelectClass}>
               <option value="">{t.kindAuto(t.kinds[defaultKindForType(type)])}</option>
               {CLIENT_KINDS.map((kind) => (
                 <option key={kind} value={kind}>
@@ -186,7 +194,7 @@ export default function ClientForm({
       </ListSection>
 
       {legal && (
-        <ListSection as="div" title={t.groupRequisites} footer={t.requisitesHint}>
+        <ListSection as="div" title={t.groupRequisites}>
           {REQUISITE_KEYS.map((r) =>
             text(`req_${r}`, t.requisites[r], {
               inputMode: r === "inn" || r === "mfo" || r === "account" ? "numeric" : "text",

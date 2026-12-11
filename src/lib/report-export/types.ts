@@ -1,8 +1,10 @@
 // Тендер ТЗ T-09 — общий слой экспорта отчётов: отчёт = {таблицы (колонки +
-// строки), фильтры}. Из него строятся и Excel (xlsx.ts), и печатная страница
-// для PDF (/otchety/pechat/[name]). Чистый модуль.
+// строки), фильтры}. Из него строятся и Excel (xlsx.ts), и таблицы на экране
+// (DataTable), и печатная страница для PDF (/otchety/pechat/[name]).
+// Чистый модуль: без БД и next.
 
 import type { Capabilities } from "@/lib/permissions";
+import type { MoneyCurrency } from "@/lib/clients";
 
 export type ColumnKind = "text" | "int" | "number" | "area" | "money" | "date";
 
@@ -10,21 +12,25 @@ export type ReportColumn = {
   key: string;
   label: string;
   kind: ColumnKind;
+  /** Валюта денежной колонки (одна валюта на колонку, сум и $ не смешиваются). */
+  currency?: MoneyCurrency;
   /** Колонка с закупочной ценой/себестоимостью/прибылью — только canSeePurchasePrice. */
   purchase?: boolean;
+  /** Строка «Итого» суммирует колонку. */
+  total?: boolean;
 };
 
 export type CellValue = string | number | null;
+export type ReportRow = Record<string, CellValue>;
 
 export type ReportTable = {
+  /** Ключ раздела (вкладка страницы и ?section= экспорта). */
+  key: string;
   title: string;
   columns: ReportColumn[];
-  rows: Record<string, CellValue>[];
-  /** Итоговая строка (необязательно). */
-  footer?: Record<string, CellValue>;
+  rows: ReportRow[];
   /** Вся таблица — про закупку/прибыль. */
   purchase?: boolean;
-  note?: string;
 };
 
 export type ReportDoc = {
@@ -49,25 +55,73 @@ export function gateReport(doc: ReportDoc, caps: Pick<Capabilities, "canSeePurch
     .map((t) => {
       const keep = t.columns.filter((c) => !c.purchase);
       const keys = new Set(keep.map((c) => c.key));
-      const pick = (r: Record<string, CellValue>) =>
-        Object.fromEntries(Object.entries(r).filter(([k]) => keys.has(k)));
-      return {
-        ...t,
-        columns: keep,
-        rows: t.rows.map(pick),
-        footer: t.footer ? pick(t.footer) : undefined,
-      };
+      const pick = (r: ReportRow) => Object.fromEntries(Object.entries(r).filter(([k]) => keys.has(k)));
+      return { ...t, columns: keep, rows: t.rows.map(pick) };
     });
   return { ...doc, tables };
 }
 
-/** Число ячейки → текст для печати (ru: пробел тысяч, запятая). */
-export function formatCell(v: CellValue, kind: ColumnKind, locale: "ru" | "uz" = "ru"): string {
-  if (v === null || v === "") return "—";
+/** Строка «Итого»: суммы колонок с total, первая колонка — подпись. */
+export function totalsRow(table: Pick<ReportTable, "columns">, rows: readonly ReportRow[], label: string): ReportRow | null {
+  if (!table.columns.some((c) => c.total) || rows.length === 0) return null;
+  const out: ReportRow = {};
+  table.columns.forEach((c, i) => {
+    if (i === 0) out[c.key] = label;
+    else if (c.total) {
+      const s = rows.reduce((n, r) => n + (typeof r[c.key] === "number" ? (r[c.key] as number) : 0), 0);
+      out[c.key] = Math.round(s * 1000) / 1000;
+    } else out[c.key] = null;
+  });
+  return out;
+}
+
+export type SortDir = "asc" | "desc";
+
+/** Сортировка строк по колонке: числа — числами, текст — по-русски; null — в конце. */
+export function sortRows(rows: readonly ReportRow[], key: string, dir: SortDir): ReportRow[] {
+  const k = dir === "asc" ? 1 : -1;
+  return [...rows].sort((a, b) => {
+    const x = a[key];
+    const y = b[key];
+    if (x === null || x === undefined || x === "") return y === null || y === undefined || y === "" ? 0 : 1;
+    if (y === null || y === undefined || y === "") return -1;
+    if (typeof x === "number" && typeof y === "number") return (x - y) * k;
+    return String(x).localeCompare(String(y), "ru", { numeric: true }) * k;
+  });
+}
+
+/** Оставить разделы (таблицы) по ключам; пустой список — весь отчёт. */
+export function selectTables(doc: ReportDoc, keys: readonly string[]): ReportDoc {
+  if (keys.length === 0) return doc;
+  return { ...doc, tables: doc.tables.filter((t) => keys.includes(t.key)) };
+}
+
+/** Применить сортировку ?sort=&dir= к таблице, если такая колонка есть. */
+export function applySort(doc: ReportDoc, sort: string | null | undefined, dir: string | null | undefined): ReportDoc {
+  if (!sort) return doc;
+  const d: SortDir = dir === "asc" ? "asc" : "desc";
+  return {
+    ...doc,
+    tables: doc.tables.map((t) => (t.columns.some((c) => c.key === sort) ? { ...t, rows: sortRows(t.rows, sort, d) } : t)),
+  };
+}
+
+const LOC = { ru: "ru-RU", uz: "uz-Latn-UZ" } as const;
+
+/**
+ * Число ячейки → текст. Деньги: сум — без копеек; $ — без центов, если
+ * сумма ≥ 100. Площадь — одна десятая. Валюта — в шапке колонки.
+ */
+export function formatCell(v: CellValue | undefined, col: Pick<ReportColumn, "kind" | "currency">, locale: "ru" | "uz" = "ru"): string {
+  if (v === null || v === undefined || v === "") return "—";
   if (typeof v === "string") return v;
-  const loc = locale === "uz" ? "uz-Latn-UZ" : "ru-RU";
-  const digits = kind === "int" ? 0 : kind === "area" ? 1 : kind === "money" ? 2 : 1;
-  return new Intl.NumberFormat(loc, { minimumFractionDigits: kind === "money" ? 2 : 0, maximumFractionDigits: digits }).format(v);
+  let digits = 0;
+  if (col.kind === "area" || col.kind === "number") digits = 1;
+  if (col.kind === "money") digits = col.currency === "USD" && Math.abs(v) < 100 && !Number.isInteger(v) ? 2 : 0;
+  return new Intl.NumberFormat(LOC[locale], {
+    minimumFractionDigits: col.kind === "money" ? digits : 0,
+    maximumFractionDigits: digits,
+  }).format(v);
 }
 
 /** Безопасное имя файла: латиница/цифры/дефис. */

@@ -19,9 +19,12 @@ import {
   monthGrid,
   monthRange,
   parseMonth,
+  parseTaskStatus,
+  TASK_STATUSES,
   shiftMonth,
   taskYmd,
   type TaskListItem,
+  type TaskStatus,
   type TaskTab,
 } from "@/lib/manager-tasks";
 import NoAccess from "@/components/NoAccess";
@@ -32,10 +35,11 @@ import Tabs from "@/components/ui/Tabs";
 import { ListSection } from "@/components/ui/List";
 import { buttonClass } from "@/components/ui/Button";
 import FilterSelect from "@/app/_ui-office/FilterSelect";
-import { MoreLink } from "@/app/_ui-office/ios";
+import { MoreLink, SearchBar } from "@/app/_ui-office/ios";
 import common from "@/i18n/common";
 import zadachi from "@/i18n/zadachi";
 import { TaskRow } from "./TaskRows";
+import ScrollTabs from "./ScrollTabs";
 
 export const dynamic = "force-dynamic";
 
@@ -44,11 +48,16 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 type SP = Record<string, string | string[] | undefined>;
-const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v)?.trim() ?? "";
+const first = (v: string | string[] | undefined) =>
+  (Array.isArray(v) ? v[0] : v)?.trim() ?? "";
 
 const MAIN = "max-w-[760px] p-4 pb-12 md:p-6 xl:p-8";
 
-export default async function ZadachiPage({ searchParams }: { searchParams: Promise<SP> }) {
+export default async function ZadachiPage({
+  searchParams,
+}: {
+  searchParams: Promise<SP>;
+}) {
   const caps = await getCapabilities();
   if (!caps.canSeeClients) {
     return (
@@ -66,21 +75,35 @@ export default async function ZadachiPage({ searchParams }: { searchParams: Prom
   const actor = { canSeeAllClients: caps.canSeeAllClients, actorId };
 
   const rawTab = first(sp.tab);
-  const view: TaskTab | "calendar" = rawTab === "calendar" ? "calendar" : isTaskTab(rawTab) ? rawTab : "today";
+  const view: TaskTab | "calendar" =
+    rawTab === "calendar" ? "calendar" : isTaskTab(rawTab) ? rawTab : "today";
   const assigneeId = caps.canSeeAllClients ? first(sp.assignee) : "";
+  const q = first(sp.q).slice(0, 100);
+  const status = parseTaskStatus(first(sp.status));
   const okCode = first(sp.ok);
   const errCode = first(sp.err);
   const okText = (t.ok as Record<string, string>)[okCode];
   const errText = (t.errors as Record<string, string>)[errCode];
 
   const [counts, assignees] = await Promise.all([
-    countTaskTabs(db, { actor, now, assigneeId: assigneeId || undefined }),
+    countTaskTabs(db, {
+      actor,
+      now,
+      assigneeId: assigneeId || undefined,
+      q: q || undefined,
+    }),
     caps.canSeeAllClients ? listTaskAssignees(db) : Promise.resolve([]),
   ]);
 
   const href = (over: Record<string, string | undefined>) => {
     const p = new URLSearchParams();
-    const merged = { tab: view === "today" ? undefined : view, assignee: assigneeId || undefined, ...over };
+    const merged = {
+      tab: view === "today" ? undefined : view,
+      assignee: assigneeId || undefined,
+      q: view === "calendar" ? undefined : q || undefined,
+      status: view === "all" && status !== "open" ? status : undefined,
+      ...over,
+    };
     for (const [k, v] of Object.entries(merged)) if (v) p.set(k, v);
     const s = p.toString();
     return `/zadachi${s ? `?${s}` : ""}`;
@@ -114,38 +137,83 @@ export default async function ZadachiPage({ searchParams }: { searchParams: Prom
         </Alert>
       )}
 
-      <Tabs
-        className="mb-4"
-        label={t.tabsLabel}
-        items={[
-          ...TASK_TABS.map((tab) => ({
-            href: href({ tab: tab === "today" ? undefined : tab }),
-            label: t.tabs[tab],
-            active: view === tab,
-            count: tab === "all" ? null : counts[tab],
-          })),
-          { href: href({ tab: "calendar" }), label: t.tabs.calendar, active: view === "calendar" },
-        ]}
-      />
+      <div className="mb-4">
+        <ScrollTabs key={view}>
+          <Tabs
+            label={t.tabsLabel}
+            items={[
+              ...TASK_TABS.map((tab) => ({
+                href: href({ tab: tab === "today" ? undefined : tab }),
+                label: t.tabs[tab],
+                active: view === tab,
+                count: tab === "all" ? null : counts[tab],
+              })),
+              {
+                href: href({ tab: "calendar" }),
+                label: t.tabs.calendar,
+                active: view === "calendar",
+              },
+            ]}
+          />
+        </ScrollTabs>
+      </div>
 
-      {caps.canSeeAllClients && assignees.length > 0 && (
-        <form className="mb-5 flex gap-2">
+      {view !== "calendar" ? (
+        // GET-форма: поиск + меню фильтров (выбор сразу применяется).
+        <form role="search" className="mb-5 flex flex-col gap-3">
           {view !== "today" && <input type="hidden" name="tab" value={view} />}
-          <FilterSelect
-            id="assignee"
-            name="assignee"
-            label={t.assignee}
-            defaultValue={assigneeId}
-            active={Boolean(assigneeId)}
-          >
-            <option value="">{t.allAssignees}</option>
-            {assignees.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </FilterSelect>
+          <SearchBar
+            id="q"
+            defaultValue={q}
+            placeholder={t.searchPlaceholder}
+            label={c.search}
+            submitLabel={t.find}
+          />
+          {(view === "all" ||
+            (caps.canSeeAllClients && assignees.length > 0)) && (
+            <div className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:px-0">
+              {view === "all" && (
+                <FilterSelect
+                  id="status"
+                  name="status"
+                  label={t.status}
+                  defaultValue={status}
+                  active={status !== "open"}
+                >
+                  {TASK_STATUSES.map((st) => (
+                    <option key={st} value={st}>
+                      {t.statuses[st]}
+                    </option>
+                  ))}
+                </FilterSelect>
+              )}
+              {caps.canSeeAllClients && assignees.length > 0 && (
+                <AssigneeSelect
+                  assignees={assignees}
+                  assigneeId={assigneeId}
+                  label={t.assignee}
+                  allLabel={t.allAssignees}
+                />
+              )}
+            </div>
+          )}
         </form>
+      ) : (
+        caps.canSeeAllClients &&
+        assignees.length > 0 && (
+          <form className="mb-5 flex gap-2">
+            <input type="hidden" name="tab" value="calendar" />
+            {first(sp.month) && (
+              <input type="hidden" name="month" value={first(sp.month)} />
+            )}
+            <AssigneeSelect
+              assignees={assignees}
+              assigneeId={assigneeId}
+              label={t.assignee}
+              allLabel={t.allAssignees}
+            />
+          </form>
+        )
       )}
 
       {view === "calendar" ? (
@@ -165,6 +233,8 @@ export default async function ZadachiPage({ searchParams }: { searchParams: Prom
           now={now}
           actor={actor}
           assigneeId={assigneeId}
+          q={q}
+          status={status}
           locale={locale}
           href={href}
           back={back}
@@ -176,6 +246,35 @@ export default async function ZadachiPage({ searchParams }: { searchParams: Prom
 }
 
 type Actor = { canSeeAllClients: boolean; actorId: string | null };
+
+function AssigneeSelect({
+  assignees,
+  assigneeId,
+  label,
+  allLabel,
+}: {
+  assignees: { id: string; name: string }[];
+  assigneeId: string;
+  label: string;
+  allLabel: string;
+}) {
+  return (
+    <FilterSelect
+      id="assignee"
+      name="assignee"
+      label={label}
+      defaultValue={assigneeId}
+      active={Boolean(assigneeId)}
+    >
+      <option value="">{allLabel}</option>
+      {assignees.map((a) => (
+        <option key={a.id} value={a.id}>
+          {a.name}
+        </option>
+      ))}
+    </FilterSelect>
+  );
+}
 type Href = (over: Record<string, string | undefined>) => string;
 
 async function TabList({
@@ -184,6 +283,8 @@ async function TabList({
   now,
   actor,
   assigneeId,
+  q,
+  status,
   locale,
   href,
   back,
@@ -194,25 +295,53 @@ async function TabList({
   now: Date;
   actor: Actor;
   assigneeId: string;
+  q: string;
+  status: TaskStatus;
   locale: "ru" | "uz";
   href: Href;
   back: string;
   showMore: string;
 }) {
   const t = zadachi[locale];
-  const page = await listTasks(db, { actor, tab, now, assigneeId: assigneeId || undefined, cursor });
+  const page = await listTasks(db, {
+    actor,
+    tab,
+    now,
+    assigneeId: assigneeId || undefined,
+    q: q || undefined,
+    status,
+    cursor,
+  });
   if (page.items.length === 0) {
-    return (
+    const filtered = Boolean(
+      q || assigneeId || (tab === "all" && status !== "open"),
+    );
+    return filtered ? (
       <EmptyState
-        title={t.emptyTitle[tab]}
+        title={t.nothingFound}
+        action={
+          <Link
+            href={href({
+              q: undefined,
+              assignee: undefined,
+              status: undefined,
+              after: undefined,
+            })}
+            className={buttonClass("secondary", "md")}
+          >
+            {t.resetFilters}
+          </Link>
+        }
+      />
+    ) : (
+      <EmptyState
+        title={tab === "all" ? t.emptyTitle.all : t.emptyTitle[tab]}
         action={
           <Link href="/zadachi/new" className={buttonClass("secondary", "md")}>
             {t.addTask}
           </Link>
         }
-      >
-        {t.emptyBody}
-      </EmptyState>
+      />
     );
   }
   return (
@@ -229,7 +358,9 @@ async function TabList({
           />
         ))}
       </ListSection>
-      {page.nextCursor && <MoreLink href={href({ after: page.nextCursor })}>{showMore}</MoreLink>}
+      {page.nextCursor && (
+        <MoreLink href={href({ after: page.nextCursor })}>{showMore}</MoreLink>
+      )}
     </>
   );
 }
@@ -255,9 +386,20 @@ async function CalendarView({
   const month = parseMonth(first(sp.month), now);
   const today = todayTashkentISO(now);
   const dayRaw = first(sp.day);
-  const day = isYmd(dayRaw) && dayRaw.startsWith(month) ? dayRaw : today.startsWith(month) ? today : null;
+  const day =
+    isYmd(dayRaw) && dayRaw.startsWith(month)
+      ? dayRaw
+      : today.startsWith(month)
+        ? today
+        : null;
   const { start, end } = monthRange(month);
-  const tasks = await listTasksInRange(db, { actor, start, end, now, assigneeId: assigneeId || undefined });
+  const tasks = await listTasksInRange(db, {
+    actor,
+    start,
+    end,
+    now,
+    assigneeId: assigneeId || undefined,
+  });
   const byDay = new Map<string, TaskListItem[]>();
   for (const task of tasks) {
     const k = taskYmd(task.dueAt);
@@ -266,24 +408,55 @@ async function CalendarView({
   const [y, m] = month.split("-").map(Number);
   const weeks = monthGrid(month);
   const dayTasks = day ? (byDay.get(day) ?? []) : [];
-  const dayLabel = day ? `${day.slice(8, 10)}.${day.slice(5, 7)}.${day.slice(0, 4)}` : "";
+  const dayLabel = day
+    ? `${day.slice(8, 10)}.${day.slice(5, 7)}.${day.slice(0, 4)}`
+    : "";
   const navBtn =
     "grid size-11 place-items-center rounded-full text-honey-ink active:bg-ink/[0.06] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-honey/40";
 
   return (
     <>
-      <section className="mb-6 rounded-card bg-marble p-3 md:p-4" aria-label={`${t.months[m - 1]} ${y}`}>
+      <section
+        className="mb-6 rounded-card bg-marble p-3 md:p-4"
+        aria-label={`${t.months[m - 1]} ${y}`}
+      >
         <div className="mb-2 flex items-center justify-between">
-          <Link href={href({ tab: "calendar", month: shiftMonth(month, -1) })} className={navBtn} aria-label={t.prevMonth}>
-            <svg viewBox="0 0 24 24" width={22} height={22} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
+          <Link
+            href={href({ tab: "calendar", month: shiftMonth(month, -1) })}
+            className={navBtn}
+            aria-label={t.prevMonth}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width={22}
+              height={22}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2}
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
               <path d="m15 18-6-6 6-6" />
             </svg>
           </Link>
           <h2 className="text-[17px] font-semibold text-ink">
             {t.months[m - 1]} {y}
           </h2>
-          <Link href={href({ tab: "calendar", month: shiftMonth(month, 1) })} className={navBtn} aria-label={t.nextMonth}>
-            <svg viewBox="0 0 24 24" width={22} height={22} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
+          <Link
+            href={href({ tab: "calendar", month: shiftMonth(month, 1) })}
+            className={navBtn}
+            aria-label={t.nextMonth}
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width={22}
+              height={22}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2}
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
               <path d="m9 18 6-6-6-6" />
             </svg>
           </Link>
@@ -292,7 +465,11 @@ async function CalendarView({
           <thead>
             <tr>
               {t.weekdays.map((w) => (
-                <th key={w} scope="col" className="pb-1 text-[13px] font-medium text-ink-2">
+                <th
+                  key={w}
+                  scope="col"
+                  className="pb-1 text-[13px] font-medium text-ink-2"
+                >
                   {w}
                 </th>
               ))}
@@ -315,27 +492,34 @@ async function CalendarView({
                         aria-current={selected ? "date" : undefined}
                         aria-label={`${d.slice(8, 10)}.${d.slice(5, 7)}${list.length ? ` — ${t.tasksCount(list.length)}` : ""}`}
                         className={[
-                          "flex min-h-11 flex-col items-center justify-center rounded-field text-[15px] tnum",
+                          "flex min-h-12 flex-col items-center justify-center rounded-field text-[15px] leading-5 tnum md:min-h-14",
                           "focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-honey/40 active:opacity-60",
-                          selected ? "bg-honey font-semibold text-on-gold" : isToday ? "font-semibold text-honey-ink" : "text-ink",
+                          selected
+                            ? "bg-honey font-semibold text-on-gold"
+                            : isToday
+                              ? "font-semibold text-honey-ink"
+                              : "text-ink",
                         ].join(" ")}
                       >
                         <span>{Number(d.slice(8, 10))}</span>
+                        {/* Число открытых задач дня; все выполнены — общее число серым. */}
                         <span
                           aria-hidden="true"
                           className={[
-                            "mt-0.5 size-1.5 rounded-full",
+                            "mt-0.5 min-h-4 text-[11px] font-semibold leading-4 tnum",
                             list.length === 0
-                              ? "bg-transparent"
-                              : overdue
-                                ? "bg-carnelian"
-                                : open.length > 0
-                                  ? selected
-                                    ? "bg-on-gold"
-                                    : "bg-honey"
-                                  : "bg-ink-3",
+                              ? "invisible"
+                              : selected
+                                ? "text-on-gold"
+                                : overdue
+                                  ? "text-carnelian"
+                                  : open.length > 0
+                                    ? "text-honey-ink"
+                                    : "text-ink-3",
                           ].join(" ")}
-                        />
+                        >
+                          {open.length || list.length}
+                        </span>
                       </Link>
                     </td>
                   );
@@ -351,7 +535,10 @@ async function CalendarView({
           <EmptyState
             title={t.noDayTasks}
             action={
-              <Link href={`/zadachi/new?date=${day}`} className={buttonClass("secondary", "md")}>
+              <Link
+                href={`/zadachi/new?date=${day}`}
+                className={buttonClass("secondary", "md")}
+              >
                 {t.addTask}
               </Link>
             }
@@ -360,7 +547,10 @@ async function CalendarView({
           <ListSection
             title={t.dayTasks(dayLabel)}
             titleAfter={
-              <Link href={`/zadachi/new?date=${day}`} className="text-honey-ink">
+              <Link
+                href={`/zadachi/new?date=${day}`}
+                className="text-honey-ink"
+              >
                 {t.addTaskShort}
               </Link>
             }

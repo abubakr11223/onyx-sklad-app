@@ -484,7 +484,7 @@ export default async function ProdazhaPage({
   // ── Вкладка «Продажа» ──
   // Catalog bound: optional name filter (?catalogQ= — глубокие ссылки из
   // заявок и карточки; Enter в фильтре шага 1, когда список обрезан).
-  let catalogQ = (first(sp.catalogQ) ?? "").trim();
+  const catalogQ = (first(sp.catalogQ) ?? "").trim();
   // ТЗ №20 L (§13.3) — «Оформить продажу» из заявки партнёра.
   const leadClosed = first(sp.leadClosed) === "1";
   // W7-B / §6.1 шаг 8: ?slab= | ?piece= deep-link. Query ishonchsiz — DB + canSell.
@@ -525,11 +525,21 @@ export default async function ProdazhaPage({
     }
   }
   const volResolved = resolveSaleVolumePreselect({ canSell: caps.canSell, query: volQ, row: volRow, locale });
-  if (volResolved.ok && catalogQ === "") catalogQ = volResolved.stoneName;
 
-  // Плита/остаток по ссылке ?slab=/?piece= читается ДО каталога: вид камня
-  // становится фильтром (как у ?batch=), иначе при обрезанном каталоге
-  // (150 видов) камень не попадал в список и форма не открывалась.
+  // Единый выбор камня: вид выбирают в StonePicker (поиск на сервере, по
+  // страницам), весь каталог в форму больше не грузится. ?catalogQ= — точное
+  // название вида (ссылки с карточки камня и из заявок) открывает сразу его,
+  // иначе становится запросом в поиске выбора.
+  const [leadPrefill, namedType] = await Promise.all([
+    loadLeadSalePrefill(db, first(sp.fromLead)),
+    catalogQ !== ""
+      ? db.stoneType.findFirst({
+          where: { isArchived: false, name: { equals: catalogQ, mode: "insensitive" } },
+          select: { id: true },
+        })
+      : Promise.resolve(null),
+  ]);
+
   const preUnit = await (
     preKind === "SLAB" && preId
       ? db.slab.findUnique({
@@ -567,12 +577,26 @@ export default async function ProdazhaPage({
           })
         : Promise.resolve(null)
   );
-  if (preUnit && catalogQ === "") catalogQ = preUnit.stoneType.name;
 
-  const [catalog, leadPrefill] = await Promise.all([
-    loadSaleCatalog({ caps, actorId, locale, catalogQ, now }),
-    loadLeadSalePrefill(db, first(sp.fromLead)),
-  ]);
+  // Цели продажи грузим только для вида, который уже известен из ссылки.
+  const preloadIds = [
+    ...new Set(
+      [
+        preUnit?.stoneTypeId,
+        volResolved.ok ? volResolved.stoneTypeId : null,
+        leadPrefill?.stoneTypeId,
+        namedType?.id,
+      ].filter((x): x is string => Boolean(x)),
+    ),
+  ];
+  const catalog = await loadSaleCatalog({
+    caps,
+    actorId,
+    locale,
+    catalogQ: "",
+    now,
+    stoneTypeIds: preloadIds,
+  });
 
   // Deep-link preselect (sof resolve). Parametr yo'q → form oddiy ochiladi.
   let initialPick: SaleFormInitialPick | null = null;
@@ -744,19 +768,6 @@ export default async function ProdazhaPage({
         </Alert>
       )}
 
-      {catalog.catalogTruncated && (
-        <Alert variant="warning" title={t.catalogLimited} className="mb-4">
-          <p>
-            {sl.capNotice(catalog.typesShown, catalog.stoneTypesTotal, t.capWhatTypes)}
-          </p>
-          {catalog.nestedTruncated && (
-            <p className="mt-1 text-sm">
-              {t.nestedTruncated}
-            </p>
-          )}
-        </Alert>
-      )}
-
       {leadClosed && (
         <Alert variant="success" className="mb-3">
           {t.leadClosed}
@@ -766,7 +777,8 @@ export default async function ProdazhaPage({
         stoneTypes={catalog.stoneTypes}
         initialPick={initialPick}
         leadPrefill={leadPrefill}
-        catalogTruncated={catalog.catalogTruncated}
+        initialStoneId={namedType?.id ?? null}
+        initialQuery={namedType ? "" : catalogQ}
       />
     </main>
   );

@@ -89,8 +89,10 @@ export default async function StoneSpecsSection({
           <div className="mb-2 text-[15px] text-ink-2">{t.specs.tags}</div>
           <ul className="flex flex-wrap gap-2">
             {tags.map((tag) => (
-              <li key={tag.id}>
-                <Chip>{tag.name}</Chip>
+              <li key={tag.id} className="min-w-0 max-w-full">
+                <Chip className="max-w-full">
+                  <span className="truncate">{tag.name}</span>
+                </Chip>
               </li>
             ))}
           </ul>

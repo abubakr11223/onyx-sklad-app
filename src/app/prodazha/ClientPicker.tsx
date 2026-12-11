@@ -102,6 +102,9 @@ export default function ClientPicker({
   boxId,
   title,
   required = true,
+  search = searchClientsForSale,
+  allowCreate = true,
+  recentList = true,
 }: {
   value: ClientHit | null;
   onChange: (c: ClientHit | null) => void;
@@ -114,6 +117,15 @@ export default function ClientPicker({
   /** Заголовок секции (по умолчанию «Клиент»). */
   title?: string;
   required?: boolean;
+  /**
+   * T-11 — другой поиск (задачи: только видимые клиенты, без «чужих»
+   * карточек продажи). По умолчанию — поиск формы продажи.
+   */
+  search?: (q: string) => Promise<{ ok: true; clients: ClientHit[] } | { ok: false; error: string }>;
+  /** Строка «+ Новый клиент» (в задачах — нет). */
+  allowCreate?: boolean;
+  /** «Недавние» с этого устройства (в задачах — нет: там могут быть чужие). */
+  recentList?: boolean;
 }) {
   const locale = useLocale();
   const t = salesLabels[locale].picker;
@@ -146,7 +158,7 @@ export default function ClientPicker({
     }
     setBusy(true);
     try {
-      const res = await searchClientsForSale(q);
+      const res = await search(q);
       if (my !== seq.current) return;
       if (!res.ok) {
         setMsg(res.error);
@@ -264,7 +276,7 @@ export default function ClientPicker({
     );
   }
 
-  const showRecent = !creating && query.trim() === "" && recent.length > 0;
+  const showRecent = recentList && !creating && query.trim() === "" && recent.length > 0;
 
   return (
     <>
@@ -308,16 +320,18 @@ export default function ClientPicker({
             }
           />
         ))}
-        <ListRow
-          tone="honey"
-          title={creating ? t.hideForm : t.newClient}
-          onClick={() => {
-            setCreating((v) => !v);
-            setDup(null);
-            setSimilar(null);
-            setCreateError(null);
-          }}
-        />
+        {allowCreate && (
+          <ListRow
+            tone="honey"
+            title={creating ? t.hideForm : t.newClient}
+            onClick={() => {
+              setCreating((v) => !v);
+              setDup(null);
+              setSimilar(null);
+              setCreateError(null);
+            }}
+          />
+        )}
       </ListSection>
 
       {showRecent && (

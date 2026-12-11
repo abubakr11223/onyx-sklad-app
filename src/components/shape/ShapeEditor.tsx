@@ -34,6 +34,7 @@ export default function ShapeEditor({
   name,
   idPrefix = "shape",
   allowRect = true,
+  hint,
   error,
 }: {
   value: ShapeDraft;
@@ -42,6 +43,8 @@ export default function ShapeEditor({
   name?: string;
   idPrefix?: string;
   allowRect?: boolean;
+  /** Текст подсказки «i» (по умолчанию — про стороны и углы). */
+  hint?: string;
   /** Ошибка от сервера (показывается, если своя проверка молчит). */
   error?: string;
 }) {
@@ -100,7 +103,7 @@ export default function ShapeEditor({
       ) : (
         <>
           <div className="-my-2 flex justify-end">
-            <InfoTip text={t.hint} label={t.modeLabel} />
+            <InfoTip text={hint ?? t.hint} label={t.modeLabel} />
           </div>
           <ol className="flex flex-col gap-3">
             {value.sides.map((side, i) => {

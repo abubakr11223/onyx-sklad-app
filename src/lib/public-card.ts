@@ -485,6 +485,7 @@ export async function loadCardFacts(
         rockType: true,
         color: true,
         description: true,
+        isArchived: true,
         // Ориентир цены — только в служебную часть (ниже), не в витрину.
         priceHintUzsM2: isStaff,
         priceHintUsdM2: isStaff,
@@ -524,6 +525,10 @@ export async function loadCardFacts(
   const photoIds = ownPhotos.length > 0 ? ownPhotos.map((p) => p.id) : interiorIds;
   const interiorPhotoIds = ownPhotos.length > 0 ? interiorIds : [];
   if (!st) return null;
+  // Архивный вид клиенту и партнёру не показываем (как /q и каталог) — иначе
+  // по старой ссылке он «в наличии» и принимает заявки. Сотрудник по этикетке
+  // карточку видит: плиты архивного вида ещё могут лежать на складе.
+  if (st.isArchived && !isStaff) return null;
   const label = labels[0] ?? null;
 
   // ── Наличие ──

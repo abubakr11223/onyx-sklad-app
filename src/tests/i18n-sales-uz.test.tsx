@@ -22,10 +22,15 @@ vi.mock("@/app/obraztsy/actions", () => ({
 }));
 vi.mock("@/app/bron/actions", () => ({ createReservation: vi.fn() }));
 
+vi.mock("@/components/stone-picker/api", async () =>
+  (await import("./helpers/stone-picker-mock")).pickerApiMock(),
+);
+
 import { LocaleProvider } from "@/lib/i18n/client";
+import { mockType, setPickerData } from "./helpers/stone-picker-mock";
 import SaleForm, { type StoneTypeGroup } from "@/app/prodazha/SaleForm";
 import ReturnSaleForm from "@/app/prodazha/ReturnSaleForm";
-import ReserveForm, { type StoneGroup } from "@/app/bron/ReserveForm";
+import ReserveForm from "@/app/bron/ReserveForm";
 import SellSampleForm from "@/app/obraztsy/SellSampleForm";
 import { validateSellSampleFields } from "@/app/obraztsy/sell-sample-state";
 import { canReserveVolume } from "@/lib/reservations";
@@ -58,16 +63,20 @@ const SALE_STONES: StoneTypeGroup[] = [
 ];
 
 describe("SaleForm — uz", () => {
-  it("шаги 1–2: заголовки и кнопка на узбекском, имя камня как есть", () => {
+  it("шаги 1–2: заголовки и кнопка на узбекском, имя камня как есть", async () => {
+    setPickerData({ types: [mockType("st-1", "Оникс Белый")] });
     render(
       <LocaleProvider locale="uz">
         <SaleForm stoneTypes={SALE_STONES} />
       </LocaleProvider>,
     );
     // F2-B: iOS-флоу — шаги без номеров («Tosh turi», «Nima sotamiz»).
+    // Шаг 1 — единый выбор камня: поиск и список видов на узбекском.
+    expect(screen.getByPlaceholderText("Nomi, jinsi, rangi yoki ONX kodi")).toBeTruthy();
+    expect(await screen.findByText("Tosh turlari")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("option", { name: /Оникс Белый/ }));
+    expect(await screen.findByRole("heading", { name: "Nima sotamiz" })).toBeTruthy();
     expect(screen.getAllByText("Tosh turi").length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole("button", { name: /Оникс Белый/ }));
-    expect(screen.getByRole("heading", { name: "Nima sotamiz" })).toBeTruthy();
     expect(screen.getByText("Оникс Белый")).toBeTruthy();
     expect(screen.getByText("Plitalar")).toBeTruthy();
   });
@@ -120,22 +129,11 @@ describe("ReturnSaleForm — uz", () => {
   });
 });
 
-const BRON_STONES: StoneGroup[] = [
-  {
-    id: "st-1",
-    name: "Оникс Белый",
-    rockType: "оникс",
-    slabs: [{ value: "SLAB:s-1", label: "Плита №1" }],
-    pieces: [],
-    batches: [],
-  },
-];
-
 describe("ReserveForm (/bron) — uz", () => {
   it("подписи формы и кнопка на узбекском", () => {
     render(
       <LocaleProvider locale="uz">
-        <ReserveForm stones={BRON_STONES} defaultDays={7} />
+        <ReserveForm defaultDays={7} />
       </LocaleProvider>,
     );
     expect(screen.getByText("Muddat, kun")).toBeTruthy();

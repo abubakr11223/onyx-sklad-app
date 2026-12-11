@@ -64,8 +64,22 @@ export default function SlabsBulkForm({
     ),
   );
   const editable = rows.filter((r) => r.editable);
-  // Индекс строки в отправке = индекс среди редактируемых (ключи ошибок row-{i}-…).
-  const sendIndex = new Map(editable.map((r, i) => [r.id, i]));
+  // Уходят только изменённые строки: у старых плит бывает пустой размер или
+  // место не с карты — нетронутая строка не должна мешать сохранить соседнюю.
+  const isDirty = (r: BulkSlabRow): boolean => {
+    const v = values[r.id];
+    return (
+      !!v &&
+      (v.lengthMm.trim() !== r.lengthMm ||
+        v.widthMm.trim() !== r.widthMm ||
+        v.thicknessMm.trim() !== r.thicknessMm ||
+        v.block.trim().toUpperCase() !== r.block ||
+        v.landmark.trim() !== r.landmark)
+    );
+  };
+  const sent = canEdit ? editable.filter(isDirty) : [];
+  // Индекс строки в отправке = индекс среди изменённых (ключи ошибок row-{i}-…).
+  const sendIndex = new Map(sent.map((r, i) => [r.id, i]));
   const e = state.errors;
 
   const set = (id: string, field: keyof RowValues) => (ev: React.ChangeEvent<HTMLInputElement>) => {
@@ -100,7 +114,7 @@ export default function SlabsBulkForm({
         <span className="text-[13px] font-medium text-ink-2 xl:sr-only">{label}</span>
         <input
           id={id}
-          name={r.editable && canEdit ? field : undefined}
+          name={sendIndex.has(r.id) ? field : undefined}
           inputMode={mode === "text" ? undefined : mode}
           autoComplete="off"
           value={values[r.id]?.[field] ?? ""}
@@ -173,7 +187,7 @@ export default function SlabsBulkForm({
                 </span>
               )}
               {r.areaText && <span className="tnum text-[13px] text-ink-2">{r.areaText}</span>}
-              {r.editable && canEdit && <input type="hidden" name="slabId" value={r.id} />}
+              {sendIndex.has(r.id) && <input type="hidden" name="slabId" value={r.id} />}
             </div>
             {input(r, "lengthMm", "length", t.colLength, "numeric")}
             {input(r, "widthMm", "width", t.colWidth, "numeric")}
@@ -185,11 +199,11 @@ export default function SlabsBulkForm({
                 <Link href={`/k/${r.code}#defects`}>
                   <Badge variant="danger">{t.defectBadge(r.defects)}</Badge>
                 </Link>
-              ) : (
+              ) : canEdit ? (
                 <Link href={`/k/${r.code}#defects`} className="text-[15px] text-honey-ink desk:text-[13px]">
                   {t.defectAdd}
                 </Link>
-              )}
+              ) : null}
             </div>
           </li>
         ))}
@@ -197,7 +211,7 @@ export default function SlabsBulkForm({
 
       {canEdit && editable.length > 0 && (
         <BottomActionBar>
-          <SubmitButton size="lg" className="flex-1">
+          <SubmitButton size="lg" className="flex-1" disabled={sent.length === 0}>
             {t.save}
           </SubmitButton>
         </BottomActionBar>

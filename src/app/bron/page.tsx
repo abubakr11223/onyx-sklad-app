@@ -5,12 +5,6 @@
 import type { Metadata } from "next";
 import { db } from "@/lib/db";
 import {
-  EMPTY_AGGREGATE,
-  freeRemainderFromAggregate,
-  getBatchRemainders,
-} from "@/lib/batch-remainders";
-import { computeFreeHint } from "./free-hint";
-import {
   DEFAULT_RESERVATION_DAYS,
   RESERVATION_DAYS_KEY,
   expireOverdueReservations,
@@ -35,22 +29,12 @@ import { BlockRow, FormRow, rowInputClass } from "@/app/prodazha/_ui/rows";
 import salesUi from "@/i18n/sales-ui";
 import SubmitButton from "@/components/ui/SubmitButton";
 import { cancelReservationAction, extendReservationAction } from "./actions";
-import ReserveForm, {
-  type BatchVolumeOption,
-  type StoneGroup,
-  type UnitOption,
-} from "./ReserveForm";
+import ReserveForm from "./ReserveForm";
 import {
   ACTIVE_RESERVATIONS_PAGE_SIZE,
-  CATALOG_BATCHES_CAP,
-  CATALOG_PIECES_CAP,
-  CATALOG_SLABS_CAP,
-  CATALOG_STONE_TYPES_CAP,
   afterExpiresIdKeyset,
   encodeExpiresIdCursor,
-  isCapNoticeVisible,
   parseExpiresIdCursor,
-  stoneNameContainsFilter,
   takeCapPlusOne,
   takeForCap,
   type ExpiresIdCursor,
@@ -59,19 +43,12 @@ import Link from "next/link";
 import Tabs from "@/components/ui/Tabs";
 import { buttonClass } from "@/components/ui/Button";
 import { endOfTomorrowTashkent } from "@/lib/reservation-reminders";
-import { formatLocation } from "@/lib/locations";
 import { getLocale } from "@/lib/i18n/server";
 import type { Locale } from "@/lib/i18n/locale";
 import bronDict from "@/i18n/bron";
 import obraztsyDict from "@/i18n/obraztsy";
 import common from "@/i18n/common";
 import salesLabels from "@/i18n/sales-labels";
-import {
-  formatLocationsShort,
-  formatSourceLine,
-  loadPatternStock,
-  patternsOfBatch,
-} from "@/lib/pattern-stock";
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: bronDict[await getLocale()].metaTitle };
@@ -203,16 +180,15 @@ export default async function BronPage({
           ...(afterCursor ? afterExpiresIdKeyset(afterCursor) : {}),
         };
 
+  // Единый выбор камня: вид и единицу выбирают в StonePicker (сервер, по
+  // страницам) — каталог в форму не грузится. ?catalogQ= с точным названием
+  // вида (ссылка с карточки камня) заполняет поле этим видом, иначе
+  // становится запросом в поиске выбора.
   const catalogQ = firstParam(params.catalogQ);
-  const nameFilter = stoneNameContainsFilter(catalogQ);
-  const stoneTypeWhere = {
-    isArchived: false,
-    ...(nameFilter ?? {}),
-  };
 
   // BATCH-B (perf): данные брони и каталог для формы — одним параллельным
   // Promise.all (мигрируем разрозненный await в общую группу, как в /kamen).
-  const [activeRaw, activeTotal, expiringTotal, history, cfg, stoneTypesAll, stoneTypesTotal] =
+  const [activeRaw, activeTotal, expiringTotal, history, cfg, namedType] =
     await Promise.all([
       activeWhere === null
         ? Promise.resolve([])
@@ -241,70 +217,12 @@ export default async function BronPage({
         where: { key: RESERVATION_DAYS_KEY },
         select: { value: true },
       }),
-      // ── Yangi bron formasi: AVAILABLE birliklar + partiya hajmi (capped) ──
-      db.stoneType.findMany({
-        where: stoneTypeWhere,
-        orderBy: [{ name: "asc" }, { id: "asc" }],
-        take: takeForCap(CATALOG_STONE_TYPES_CAP),
-        include: {
-          slabs: {
-            where: { status: "AVAILABLE", needsCheck: false },
-            orderBy: [{ label: "asc" }, { id: "asc" }],
-            take: takeForCap(CATALOG_SLABS_CAP),
-            select: {
-              id: true,
-              label: true,
-              lengthMm: true,
-              widthMm: true,
-              block: true,
-              landmark: true,
-            },
-          },
-          pieces: {
-            where: { status: "AVAILABLE", needsCheck: false },
-            orderBy: [{ id: "asc" }],
-            take: takeForCap(CATALOG_PIECES_CAP),
-            select: {
-              id: true,
-              kind: true,
-              boundingLengthMm: true,
-              boundingWidthMm: true,
-              block: true,
-              landmark: true,
-            },
-          },
-          // ТЗ №19 E4 — партия «проверить» (например, после возврата объёмной
-          // продажи) раньше молча пропадала из списка («Оникс Париж» при 19
-          // свободных). Теперь грузим и её — показываем недоступной с причиной.
-          batches: {
-            orderBy: [{ arrivedAt: "asc" }, { id: "asc" }],
-            take: takeForCap(CATALOG_BATCHES_CAP),
-            select: {
-              id: true,
-              arrivedAt: true,
-              needsCheck: true,
-              slabsTotal: true,
-              areaTotalM2: true,
-              slabsAdjusted: true,
-              areaAdjustedM2: true,
-              slabsSoldDirect: true,
-              areaSoldDirectM2: true,
-              // W2-T7: та же формула hold'ов, что и охрана брони
-              // (reservations.reserveBatchVolume) — активные брони с expiresAt
-              // (истёкшие отсекает computeBatchVolumeHolds) + активные образцы.
-              reservations: {
-                where: { status: "ACTIVE", targetType: "BATCH_VOLUME" },
-                select: { qtySlabs: true, qtyAreaM2: true, expiresAt: true },
-              },
-              samples: {
-                where: { status: "ACTIVE", targetType: "BATCH_VOLUME" },
-                select: { qtySlabs: true, qtyAreaM2: true },
-              },
-            },
-          },
-        },
-      }),
-      db.stoneType.count({ where: stoneTypeWhere }),
+      catalogQ
+        ? db.stoneType.findFirst({
+            where: { isArchived: false, name: { equals: catalogQ, mode: "insensitive" } },
+            select: { id: true, name: true, rockType: true },
+          })
+        : Promise.resolve(null),
     ]);
 
   const activeCap = takeCapPlusOne(activeRaw, ACTIVE_RESERVATIONS_PAGE_SIZE);
@@ -318,139 +236,12 @@ export default async function BronPage({
         })
       : null;
 
-  const typesCap = takeCapPlusOne(stoneTypesAll, CATALOG_STONE_TYPES_CAP);
-  // Флаг «вложенный список обрезан» выводим ИЗ результата map, а не копим
-  // мутацией внешней переменной внутри колбэка: React-правила (react-hooks/purity)
-  // справедливо считают такую запись побочным эффектом рендера.
-  const cappedTypes = typesCap.items.map((st) => {
-    const slabsCap = takeCapPlusOne(st.slabs, CATALOG_SLABS_CAP);
-    const piecesCap = takeCapPlusOne(st.pieces, CATALOG_PIECES_CAP);
-    const batchesCap = takeCapPlusOne(st.batches, CATALOG_BATCHES_CAP);
-    return {
-      truncated:
-        slabsCap.truncated || piecesCap.truncated || batchesCap.truncated,
-      item: {
-        ...st,
-        slabs: slabsCap.items,
-        pieces: piecesCap.items,
-        batches: batchesCap.items,
-      },
-    };
-  });
-  const stoneTypes = cappedTypes.map((r) => r.item);
-  const nestedTruncated = cappedTypes.some((r) => r.truncated);
-  const catalogTruncated =
-    isCapNoticeVisible(typesCap.truncated, stoneTypesTotal, typesCap.shown) ||
-    nestedTruncated;
-
   const defaultDays = cfg
     ? parseReservationDaysConfig(cfg.value)
     : DEFAULT_RESERVATION_DAYS;
   // W2-T7: единый «сейчас» для отсечения истёкших броней в подсказке.
   const now = new Date();
   // §3 formula: partiya qoldiqlari SQL agregatlaridan (butun ombor tortilmaydi).
-  const allBatchIds = stoneTypes.flatMap((st) => st.batches.map((b) => b.id));
-  const [remainders, patternStock] = await Promise.all([
-    getBatchRemainders(db, allBatchIds),
-    // ТЗ №19 B2 — «свободно» узора из единого расчёта.
-    loadPatternStock(db, allBatchIds, now),
-  ]);
-  const stones: StoneGroup[] = stoneTypes
-    .map((st) => {
-      const slabs: UnitOption[] = st.slabs.map((s) => ({
-        value: `SLAB:${s.id}`,
-        label: `${s.label}${
-          s.lengthMm !== null && s.widthMm !== null
-            ? ` · ${sl.dims(s.lengthMm, s.widthMm)}`
-            : ""
-        } · ${formatLocation(s.block, s.landmark, locale)}`,
-      }));
-      const pieces: UnitOption[] = st.pieces.map((p) => ({
-        value: `PIECE:${p.id}`,
-        label: `${sl.pieceKind[p.kind] ?? p.kind} · ${sl.dims(p.boundingLengthMm, p.boundingWidthMm)} · ${formatLocation(p.block, p.landmark, locale)}`,
-      }));
-      const batches: BatchVolumeOption[] = st.batches
-        .flatMap((b): BatchVolumeOption[] => {
-          const dateTxt = t.batchFrom(formatTashkentDate(b.arrivedAt));
-          // ТЗ №19 B2 — смешанная партия бронируется узором (одна строка на узор).
-          const pats = patternsOfBatch(patternStock, b.id);
-          if (pats.length > 0) {
-            return pats.map((ps) => ({
-              value: `PATTERN:${ps.id}`,
-              label: `${dateTxt} · ${formatSourceLine({
-                description: ps.description,
-                lengthMm: ps.lengthMm,
-                widthMm: ps.widthMm,
-                thicknessMm: ps.thicknessMm,
-                slabsFree: ps.availableSlabs,
-                areaFreeM2: ps.availableAreaM2,
-                locationText: formatLocationsShort(ps.locations, locale),
-              })}${b.needsCheck ? t.batchCheck : ""}`,
-              freeSlabs: ps.availableSlabs,
-              freeAreaM2: ps.availableAreaM2,
-              disabled: b.needsCheck,
-            }));
-          }
-          const free = freeRemainderFromAggregate(
-            {
-              slabsTotal: b.slabsTotal,
-              areaTotalM2: toNum(b.areaTotalM2),
-              slabsAdjusted: b.slabsAdjusted,
-              areaAdjustedM2: Number(b.areaAdjustedM2),
-              slabsSoldDirect: b.slabsSoldDirect,
-              areaSoldDirectM2: Number(b.areaSoldDirectM2),
-            },
-            remainders.get(b.id) ?? EMPTY_AGGREGATE,
-          );
-          // W2-T7: hold'ы — ЕДИНОЙ формулой computeBatchVolumeHolds
-          // (брони, истёкшие исключены, + образцы) — ровно как охрана брони;
-          // показ клампится в 0 (free-hint.ts).
-          const { freeSlabs, freeAreaM2 } = computeFreeHint({
-            slabsFree: free.slabsFree,
-            areaFreeM2: free.areaFreeM2,
-            reservations: b.reservations.map((r) => ({
-              qtySlabs: r.qtySlabs,
-              qtyAreaM2: toNum(r.qtyAreaM2),
-              expiresAt: r.expiresAt,
-            })),
-            samples: b.samples.map((s) => ({
-              qtySlabs: s.qtySlabs,
-              qtyAreaM2: toNum(s.qtyAreaM2),
-            })),
-            now,
-          });
-          const freeParts: string[] = [];
-          if (freeSlabs !== null) freeParts.push(t.approxSlabs(freeSlabs));
-          if (freeAreaM2 !== null)
-            freeParts.push(`≈${m2Fmt.format(freeAreaM2)} ${sl.m2}`);
-          return [
-            {
-              value: `BATCH:${b.id}`,
-              label: `${dateTxt} · ${t.freeList(freeParts.join(" · "))}${
-                b.needsCheck ? t.batchCheckClosed : ""
-              }`,
-              freeSlabs,
-              freeAreaM2,
-              disabled: b.needsCheck,
-            },
-          ];
-        })
-        // hajm broni uchun hech bo'lmasa bitta o'lchovda joy bo'lsin
-        .filter(
-          (b) =>
-            (b.freeSlabs !== null && b.freeSlabs > 0) ||
-            (b.freeAreaM2 !== null && b.freeAreaM2 > 0),
-        );
-      return {
-        id: st.id,
-        name: st.name,
-        rockType: st.rockType,
-        slabs,
-        pieces,
-        batches,
-      };
-    })
-    .filter((g) => g.slabs.length + g.pieces.length + g.batches.length > 0);
 
   // «Сегодня истекает»: expiresAt до конца ТАШКЕНТСКОГО дня (UTC+5), а не
   // UTC-дня сервера — иначе около полуночи бронь помечается неверно (BUG-05).
@@ -647,19 +438,11 @@ export default async function BronPage({
       {/* ── Yangi bron ── */}
       <section aria-labelledby="bron-new-title" className="mb-2 xl:col-start-1 xl:row-span-2 xl:row-start-1">
         <h2 id="bron-new-title" className="sr-only">{t.newTitle}</h2>
-        {catalogTruncated && (
-          <Alert variant="warning" title={t.catalogLimited} className="mb-4">
-            <p>
-              {sl.capNotice(typesCap.shown, stoneTypesTotal, t.capWhatTypes)}
-            </p>
-            {nestedTruncated && (
-              <p className="mt-1 text-sm">
-                {t.nestedTruncated}
-              </p>
-            )}
-          </Alert>
-        )}
-        <ReserveForm stones={stones} defaultDays={defaultDays} />
+        <ReserveForm
+          defaultDays={defaultDays}
+          initialPick={namedType ? { type: { ...namedType, photoId: null }, unit: null } : null}
+          initialQuery={namedType ? "" : catalogQ}
+        />
       </section>
 
       {/* ── Tarix ── */}

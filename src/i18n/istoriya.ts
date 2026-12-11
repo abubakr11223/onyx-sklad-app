@@ -136,6 +136,19 @@ const ru = {
   priceHint: "ориентир цены",
   priceHintField: "Ориентир цены",
   notSet: "не задан",
+  // Тендер T-03 / T-21 — что именно сделали с видом, тегом, поставщиком.
+  refKind: {
+    "stonetype.specs": "характеристики и теги",
+    "stonetype.archive": "отправлен в архив",
+    "stonetype.unarchive": "возвращён из архива",
+    "tag.create": "тег добавлен",
+    "tag.rename": "тег переименован",
+    "tag.delete": "тег удалён",
+    "supplier.create": "поставщик добавлен",
+    "supplier.edit": "карточка изменена",
+    "supplier.archive": "отправлен в архив",
+    "supplier.unarchive": "возвращён из архива",
+  } as Record<string, string>,
   catalogShown: "показан в каталоге",
   catalogHidden: "скрыт из каталога",
   collection: {
@@ -299,6 +312,18 @@ const uz: typeof ru = {
   priceHint: "narx mo‘ljali",
   priceHintField: "Narx mo‘ljali",
   notSet: "belgilanmagan",
+  refKind: {
+    "stonetype.specs": "xususiyatlar va teglar",
+    "stonetype.archive": "arxivga yuborildi",
+    "stonetype.unarchive": "arxivdan qaytarildi",
+    "tag.create": "teg qo‘shildi",
+    "tag.rename": "teg nomi o‘zgardi",
+    "tag.delete": "teg o‘chirildi",
+    "supplier.create": "yetkazib beruvchi qo‘shildi",
+    "supplier.edit": "kartochka o‘zgartirildi",
+    "supplier.archive": "arxivga yuborildi",
+    "supplier.unarchive": "arxivdan qaytarildi",
+  } as Record<string, string>,
   catalogShown: "katalogda ko‘rsatildi",
   catalogHidden: "katalogdan yashirildi",
   collection: {

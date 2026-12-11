@@ -65,6 +65,7 @@ import { LIST_BLOCK } from "@/components/ui/ios";
 import BottomActionBar from "@/components/ui/BottomActionBar";
 import EmptyState from "@/components/ui/EmptyState";
 import { shapeCardLinks } from "@/app/razbit/card-links";
+import ShapeCard from "@/app/razbit/ShapeCard";
 import { ListRow, ListSection, RowChevronIcon, sectionTitleClass } from "@/components/ui/List";
 import { PhotoImg } from "@/components/ui/PhotoGrid";
 import PhotoLightbox from "@/app/kamen/[id]/PhotoLightbox";
@@ -88,7 +89,7 @@ export async function generateMetadata({
   const hit = await findByCode(db, code).catch(() => null);
   const st = hit
     ? await db.stoneType
-        .findUnique({ where: { id: hit.stoneTypeId }, select: { name: true } })
+        .findFirst({ where: { id: hit.stoneTypeId, isArchived: false }, select: { name: true } })
         .catch(() => null)
     : null;
   return {
@@ -607,6 +608,10 @@ export default async function StoneByCodePage({
 
   // U2-B — кнопки роли наверху карточки.
   const roleActions: RoleAction[] = [];
+  // Списанной / разделённой / проданной плиты на складе нет — её не переносят,
+  // не режут и форму не правят (сервер эти действия тоже отклоняет).
+  const unitGone =
+    facts.unitStatus === "WRITTEN_OFF" || facts.unitStatus === "SPLIT" || facts.unitStatus === "SOLD";
   if (view.viewer === "staff") {
     const bc = kamen[locale].byCode;
     const a = view.actions;
@@ -631,7 +636,7 @@ export default async function StoneByCodePage({
         // Перенос между местами — существующие формы склада в карточке вида:
         // «Локации» партии (перенос A→B) и локация плиты. У куска такой
         // формы нет — кнопки тоже нет.
-        if (facts.kind !== "PIECE") {
+        if (facts.kind !== "PIECE" && !unitGone) {
           roleActions.push({
             href: `/kamen/${facts.stoneTypeId}#${facts.kind === "SLAB" ? "slabs" : "locations"}`,
             label: bc.move,
@@ -640,7 +645,9 @@ export default async function StoneByCodePage({
       }
     }
     // Тендер T-18/T-19 — форма и разрез по чертежу (склад).
-    if (caps.canManageWarehouse) roleActions.push(...shapeCardLinks(facts.kind, facts.ids, locale));
+    if (caps.canManageWarehouse && !unitGone) {
+      roleActions.push(...shapeCardLinks(facts.kind, facts.ids, locale, facts.unitStatus));
+    }
   }
   const photoRequest =
     view.viewer === "staff" && caps.canRequestPhoto
@@ -775,6 +782,10 @@ export default async function StoneByCodePage({
 
       <div className="mt-6 xl:columns-2 xl:gap-8 [&>*]:break-inside-avoid">
         <Facts view={view} t={t} />
+        {/* Тендер T-18 — чертёж своей формы плиты / куска (сотруднику). */}
+        {view.viewer === "staff" && unitId && (facts.kind === "SLAB" || facts.kind === "PIECE") && (
+          <ShapeCard unitKind={facts.kind} unitId={unitId} locale={locale} />
+        )}
         {/* Тендер ТЗ T-03 — характеристики и применение (не секрет; цен нет). */}
         <StoneSpecsSection stoneTypeId={facts.stoneTypeId} locale={locale} />
 
@@ -836,7 +847,7 @@ export default async function StoneByCodePage({
         {/* ТЗ №20 J (§11.2) — «Скачать текстуру для 3D»: партнёр и сотрудник.
             Партнёру и при отсутствии текстуры — прямо: файла пока нет. */}
         {view.viewer !== "client" && view.textureDownloads.length > 0 && (
-          <Section title={t.downloadTexture} footer={t.downloadTextureHint} id="texture" flush>
+          <Section title={t.downloadTexture} hint={t.downloadTextureHint} id="texture" flush>
             {textureMissing && (
               <p role="alert" className="px-4 pt-3 text-[15px] font-medium text-carnelian">
                 {TEXTURE_FILE_MISSING[locale]}
@@ -864,7 +875,7 @@ export default async function StoneByCodePage({
         )}
 
         {view.viewer === "client" && (
-          <Section title={t.leaveRequest} footer={t.leaveRequestHint} id="zayavka">
+          <Section title={t.leaveRequest} id="zayavka">
             <CardLeadForm
               code={view.code}
               t={{
@@ -889,7 +900,7 @@ export default async function StoneByCodePage({
         {/* ТЗ §6.8 / ТЗ №20 L (§13.2) — «Заявка на объём»: ответ о наличии,
             ошибки без потери введённого (PartnerRequestForm). */}
         {view.viewer === "partner" && (
-          <Section title={t.volumeRequest} footer={t.volumeRequestHint} id="zayavka">
+          <Section title={t.volumeRequest} id="zayavka">
             <PartnerRequestForm
               stoneTypeId={view.stoneTypeId}
               stoneCode={view.code}

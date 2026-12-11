@@ -5,10 +5,15 @@
 import type { Locale } from "@/lib/i18n/locale";
 import shapeDict from "@/i18n/shape";
 
+const EDITABLE = new Set(["AVAILABLE", "RESERVED", "RETURNED", "SHOWROOM", "SAMPLE"]);
+const CUTTABLE = new Set(["AVAILABLE", "RESERVED", "RETURNED"]);
+
 export function shapeCardLinks(
   kind: string,
   ids: { slabId?: string | null; pieceId?: string | null },
   locale: Locale,
+  /** Статус единицы: проданной / разделённой кнопки не показываем. */
+  status?: string | null,
 ): { href: string; label: string }[] {
   const q =
     kind === "SLAB" && ids.slabId
@@ -18,8 +23,11 @@ export function shapeCardLinks(
         : null;
   if (!q) return [];
   const t = shapeDict[locale].card;
+  // Те же статусы, что проверяет запись (razbit-shape.ts: EDITABLE / CUTTABLE).
+  const canEdit = !status || EDITABLE.has(status);
+  const canCut = !status || CUTTABLE.has(status);
   return [
-    { href: `/razbit/forma?${q}`, label: t.editShape },
-    { href: `/razbit/rez?${q}`, label: t.cut },
+    ...(canEdit ? [{ href: `/razbit/forma?${q}`, label: t.editShape }] : []),
+    ...(canCut ? [{ href: `/razbit/rez?${q}`, label: t.cut }] : []),
   ];
 }

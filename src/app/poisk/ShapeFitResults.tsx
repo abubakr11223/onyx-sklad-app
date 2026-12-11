@@ -56,7 +56,10 @@ export default async function ShapeFitResults({
   const t = shapeDict[locale];
   const c = common[locale];
   const { needMax, needMin } = orderNeed(order);
-  const defectSel = { select: { kind: true }, orderBy: { createdAt: "asc" as const } };
+  const defectSel = {
+    select: { kind: true },
+    orderBy: { createdAt: "asc" as const },
+  };
 
   const [pieces, slabs] = await Promise.all([
     db.piece.findMany({
@@ -91,7 +94,9 @@ export default async function ShapeFitResults({
         stoneType: { select: { name: true } },
         defects: defectSel,
       },
-      orderBy: [{ lengthMm: "asc" }, { widthMm: "asc" }, { id: "asc" }],
+      // Меньше площадь — меньше отход: в точную проверку идут самые подходящие
+      // плиты, а не просто самые короткие.
+      orderBy: [{ areaM2: { sort: "asc", nulls: "last" } }, { lengthMm: "asc" }, { widthMm: "asc" }, { id: "asc" }],
       take: SHAPE_FIT_MAX_CANDIDATES,
     }),
   ]);
@@ -120,7 +125,7 @@ export default async function ShapeFitResults({
       length: s.lengthMm,
       width: s.widthMm,
       code: s.code,
-      title: `${t.poisk.slabBadge} ${s.label}`,
+      title: s.label,
       stoneName: s.stoneType.name,
       block: s.block,
       landmark: s.landmark,
@@ -161,21 +166,32 @@ export default async function ShapeFitResults({
                   title={u.code}
                 />
               }
+              // Отход, место и дефекты — в блоке названия: «subtitle» строки
+              // обрезается до двух строк, и на телефоне дефекты пропадали.
               title={
-                <Link href={`/k/${u.code}`} className="tnum font-semibold text-ink hover:underline">
-                  {u.stoneName} · {u.title} · {u.length}×{u.width} {c.cm}
-                  {u.ownShape ? ` · ${t.poisk.shapeKind}` : ""}
-                </Link>
-              }
-              subtitle={
                 <>
-                  <span className="tnum">{t.poisk.waste(fmt(f.wasteM2))}</span> ·{" "}
-                  {formatLocation(u.block, u.landmark, locale)}
-                  {u.defects.length > 0 && (
-                    <span className="text-carnelian">
-                      {" "}
-                      · {t.poisk.defects}: {u.defects.join(", ")}
-                    </span>
+                  <Link href={`/k/${u.code}`} className="tnum font-semibold text-ink hover:underline">
+                    {u.stoneName} · {u.title} · {u.length}×{u.width} {c.cm}
+                    {u.ownShape ? ` · ${t.poisk.shapeKind}` : ""}
+                  </Link>
+                  <div className="mt-0.5 text-[15px] leading-snug text-ink-2">
+                    <span className="tnum">{t.poisk.waste(fmt(f.wasteM2))}</span> ·{" "}
+                    {formatLocation(u.block, u.landmark, locale)}
+                    {u.defects.length > 0 && (
+                      <span className="text-carnelian">
+                        {" "}
+                        · {t.poisk.defects}: {u.defects.join(", ")}
+                      </span>
+                    )}
+                  </div>
+                  {/* Телефон: кнопка под строкой — справа она сжимала название в столбик. */}
+                  {canReserve && (
+                    <Link
+                      href={`/bron?catalogQ=${encodeURIComponent(u.stoneName)}`}
+                      className={buttonClass("secondary", "sm", "mt-2 flex w-fit md:hidden")}
+                    >
+                      {t.poisk.reserve}
+                    </Link>
                   )}
                 </>
               }
@@ -183,7 +199,7 @@ export default async function ShapeFitResults({
                 canReserve ? (
                   <Link
                     href={`/bron?catalogQ=${encodeURIComponent(u.stoneName)}`}
-                    className={buttonClass("secondary", "sm")}
+                    className={buttonClass("secondary", "sm", "hidden md:inline-flex")}
                   >
                     {t.poisk.reserve}
                   </Link>

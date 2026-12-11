@@ -6,6 +6,7 @@ import { cutPolygonForUnit } from "@/lib/razbit-shape-plan";
 import type { UnitRef } from "@/lib/razbit-shape";
 import type { Pt } from "@/lib/geometry";
 import type { UnitStatus } from "@prisma/client";
+import { normalizeStoneCode } from "@/lib/stone-code";
 
 type SP = Record<string, string | string[] | undefined>;
 
@@ -126,4 +127,22 @@ export async function loadUnitForShape(ref: UnitRef): Promise<UnitForShape | nul
       sidesMm: p.sidesMm,
     }),
   };
+}
+
+/** ?code= (код с этикетки, ссылка /k/…) → плита или кусок; иначе null. */
+export async function unitRefByCode(raw: string): Promise<UnitRef | null> {
+  const code = normalizeStoneCode(raw);
+  if (!code) return null;
+  const [slab, piece] = await Promise.all([
+    db.slab.findUnique({ where: { code }, select: { id: true } }),
+    db.piece.findUnique({ where: { code }, select: { id: true } }),
+  ]);
+  if (slab) return { type: "SLAB", id: slab.id };
+  if (piece) return { type: "PIECE", id: piece.id };
+  return null;
+}
+
+/** Сырой ?code= (для повторного показа в поле). */
+export function codeParam(sp: SP): string {
+  return one(sp.code).slice(0, 80);
 }

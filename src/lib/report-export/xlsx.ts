@@ -3,7 +3,7 @@
 // формат — по типу колонки. Кириллица/узбекская латиница — обычные строки.
 
 import ExcelJS from "exceljs";
-import type { ColumnKind, ReportDoc } from "./types";
+import { totalsRow, type ColumnKind, type ReportColumn, type ReportDoc } from "./types";
 
 const NUM_FMT: Record<ColumnKind, string | undefined> = {
   text: undefined,
@@ -14,6 +14,12 @@ const NUM_FMT: Record<ColumnKind, string | undefined> = {
   date: undefined,
 };
 
+/** Формат числа колонки: сум — без копеек. */
+function numFmt(c: ReportColumn): string | undefined {
+  if (c.kind === "money" && c.currency === "UZS") return "#,##0";
+  return NUM_FMT[c.kind];
+}
+
 /** Имя листа Excel: ≤31 символ, без []:*?/\ и уникальное. */
 export function sheetName(title: string, used: Set<string>): string {
   const base = title.replace(/[[\]:*?/\\]/g, " ").trim().slice(0, 28) || "Sheet";
@@ -23,7 +29,10 @@ export function sheetName(title: string, used: Set<string>): string {
   return name;
 }
 
-export async function reportToXlsx(doc: ReportDoc, filtersTitle: string): Promise<Buffer> {
+export async function reportToXlsx(
+  doc: ReportDoc,
+  labels: { filters: string; total: string },
+): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
   wb.creator = "Onyx";
   wb.created = doc.generatedAt;
@@ -32,7 +41,6 @@ export async function reportToXlsx(doc: ReportDoc, filtersTitle: string): Promis
   for (const t of doc.tables) {
     const ws = wb.addWorksheet(sheetName(t.title, used));
     ws.addRow([t.title]).font = { bold: true, size: 13 };
-    if (t.note) ws.addRow([t.note]).font = { italic: true, color: { argb: "FF6B6359" } };
     const header = ws.addRow(t.columns.map((c) => c.label));
     header.font = { bold: true };
     header.eachCell((cell) => {
@@ -40,13 +48,14 @@ export async function reportToXlsx(doc: ReportDoc, filtersTitle: string): Promis
     });
     ws.views = [{ state: "frozen", ySplit: header.number }];
     for (const r of t.rows) ws.addRow(t.columns.map((c) => r[c.key] ?? null));
-    if (t.footer) {
-      const f = ws.addRow(t.columns.map((c) => t.footer![c.key] ?? null));
+    const footer = totalsRow(t, t.rows, labels.total);
+    if (footer) {
+      const f = ws.addRow(t.columns.map((c) => footer[c.key] ?? null));
       f.font = { bold: true };
     }
     t.columns.forEach((c, i) => {
       const col = ws.getColumn(i + 1);
-      const fmt = NUM_FMT[c.kind];
+      const fmt = numFmt(c);
       if (fmt) col.numFmt = fmt;
       const longest = Math.max(
         c.label.length,
@@ -56,7 +65,7 @@ export async function reportToXlsx(doc: ReportDoc, filtersTitle: string): Promis
     });
   }
 
-  const fs = wb.addWorksheet(sheetName(filtersTitle, used));
+  const fs = wb.addWorksheet(sheetName(labels.filters, used));
   fs.addRow([doc.title]).font = { bold: true, size: 13 };
   for (const f of doc.filters) fs.addRow([f.label, f.value]);
   fs.getColumn(1).width = 24;

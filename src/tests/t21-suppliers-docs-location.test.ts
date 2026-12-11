@@ -125,13 +125,23 @@ describe("validateSupplier / parseSupplierChoice", () => {
     });
   });
 
+  it("телефон: цифры с разделителями, можно два номера", () => {
+    for (const phone of ["+998 (90) 123-45-67", "+90 212 000.00.00, +90 532 111 22 33", "998901234567"]) {
+      expect(validateSupplier({ ...emptySup, name: "A", phone })).toMatchObject({ ok: true, value: { phone } });
+    }
+  });
+
   it.each([
     [{ country: "x".repeat(81) }, "country"],
     [{ phone: "1".repeat(41) }, "phone"],
+    [{ phone: "позвонить вечером" }, "phone"],
+    [{ phone: "12" }, "phone"],
+    [{ phone: "+998 90 123-45-67 доб. 2" }, "phone"],
+    [{ phone: "abc12345" }, "phone"],
     [{ contact: "x".repeat(121) }, "contact"],
     [{ comment: "x".repeat(501) }, "comment"],
     [{ name: "x".repeat(121) }, "name"],
-  ])("слишком длинное поле %o → %s", (patch, error) => {
+  ])("неверное поле %o → %s", (patch, error) => {
     expect(validateSupplier({ ...emptySup, name: "A", ...patch })).toEqual({ ok: false, error });
   });
 

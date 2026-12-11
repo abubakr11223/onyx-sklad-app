@@ -91,9 +91,38 @@ export function taskTabWhere(tab: TaskTab, now: Date): Prisma.ManagerTaskWhereIn
   }
 }
 
-/** Порядок вкладки: открытые — ближайший срок первым; «Все» — свежие сверху. */
-function tabOrderDesc(tab: TaskTab): boolean {
-  return tab === "all";
+/** Статус во вкладке «Все»: открытые (по умолчанию) или выполненные. */
+export const TASK_STATUSES = ["open", "done"] as const;
+export type TaskStatus = (typeof TASK_STATUSES)[number];
+
+export function parseTaskStatus(v: unknown): TaskStatus {
+  return v === "done" ? "done" : "open";
+}
+
+function taskStatusWhere(tab: TaskTab, status: TaskStatus | undefined): Prisma.ManagerTaskWhereInput {
+  if (tab !== "all") return {};
+  return status === "done" ? { doneAt: { not: null } } : { doneAt: null };
+}
+
+/**
+ * Порядок: открытые — ближайший срок первым (просроченные сверху);
+ * выполненные («Все» → «Выполненные») — свежие сверху.
+ */
+function tabOrderDesc(tab: TaskTab, status: TaskStatus | undefined): boolean {
+  return tab === "all" && status === "done";
+}
+
+/** Поиск по названию, комментарию и имени клиента (без регистра). */
+export function taskSearchWhere(q: string | undefined): Prisma.ManagerTaskWhereInput {
+  const s = (q ?? "").trim().slice(0, 100);
+  if (!s) return {};
+  return {
+    OR: [
+      { title: { contains: s, mode: "insensitive" } },
+      { comment: { contains: s, mode: "insensitive" } },
+      { client: { is: { name: { contains: s, mode: "insensitive" } } } },
+    ],
+  };
 }
 
 // ───────────────────────── Область видимости ─────────────────────────
@@ -277,13 +306,20 @@ export function taskListWhere(args: {
   now: Date;
   assigneeId?: string;
   clientId?: string;
+  status?: TaskStatus;
+  q?: string;
   cursor?: { dueAt: Date; id: string } | null;
 }): Prisma.ManagerTaskWhereInput {
-  const and: Prisma.ManagerTaskWhereInput[] = [taskScopeWhere(args.actor), taskTabWhere(args.tab, args.now)];
+  const and: Prisma.ManagerTaskWhereInput[] = [
+    taskScopeWhere(args.actor),
+    taskTabWhere(args.tab, args.now),
+    taskStatusWhere(args.tab, args.status),
+    taskSearchWhere(args.q),
+  ];
   if (args.assigneeId && args.actor.canSeeAllClients) and.push({ assigneeId: args.assigneeId });
   if (args.clientId) and.push({ clientId: args.clientId });
   if (args.cursor) {
-    const desc = tabOrderDesc(args.tab);
+    const desc = tabOrderDesc(args.tab, args.status);
     const op = desc ? "lt" : "gt";
     and.push({
       OR: [
@@ -303,13 +339,15 @@ export async function listTasks(
     now: Date;
     assigneeId?: string;
     clientId?: string;
+    status?: TaskStatus;
+    q?: string;
     cursor?: string | null;
     take?: number;
   },
 ): Promise<{ items: TaskListItem[]; nextCursor: string | null }> {
   const take = Math.min(200, Math.max(1, args.take ?? TASK_PAGE_SIZE));
   if (args.cursor && !parseTaskCursor(args.cursor)) return { items: [], nextCursor: null };
-  const dir = tabOrderDesc(args.tab) ? "desc" : "asc";
+  const dir = tabOrderDesc(args.tab, args.status) ? "desc" : "asc";
   const rows = await db.managerTask.findMany({
     where: taskListWhere({ ...args, cursor: parseTaskCursor(args.cursor) }),
     orderBy: [{ dueAt: dir }, { id: dir }],
@@ -346,7 +384,7 @@ export async function listTasksInRange(
 /** Счётчики вкладок (одна выборка на вкладку, только count). */
 export async function countTaskTabs(
   db: Db,
-  args: { actor: TaskActor; now: Date; assigneeId?: string },
+  args: { actor: TaskActor; now: Date; assigneeId?: string; status?: TaskStatus; q?: string },
 ): Promise<Record<TaskTab, number>> {
   const counts = await Promise.all(
     TASK_TABS.map((tab) => db.managerTask.count({ where: taskListWhere({ ...args, tab }) })),

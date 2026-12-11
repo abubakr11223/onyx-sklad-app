@@ -127,7 +127,9 @@ export default function CutForm({
   const ready =
     plan?.ok === true &&
     parts.length >= 2 &&
-    (purpose !== "SELL" || (client !== null && parseNum(price) !== null));
+    // Цену разбирает сервер (validateSalePayment: пробелы-разряды, запятая) —
+    // здесь только «не пусто», иначе «1 500 000» молча гасит кнопку.
+    (purpose !== "SELL" || (client !== null && price.trim() !== ""));
   const payload = plan?.ok
     ? JSON.stringify({ lines: inputs, purpose, part: purpose === "BREAK" ? null : chosen })
     : "";
@@ -169,10 +171,13 @@ export default function CutForm({
         {plan && !plan.ok && (
           <p className={`${errorClass} mt-2`}>
             {plan.lineIndex !== null ? `${t.line(plan.lineIndex + 1)}: ` : ""}
-            {plan.code === "TOO_MANY" ? shapeDict[locale].dom.tooManyParts : shapeDict[locale].dom.cutMisses}
+            {plan.code === "TOO_MANY"
+              ? shapeDict[locale].dom.tooManyParts
+              : plan.code === "TOO_SMALL"
+                ? shapeDict[locale].dom.partTooSmall
+                : shapeDict[locale].dom.cutMisses}
           </p>
         )}
-        {!plan && <p className="mt-2 text-[13px] text-ink-2">{t.noParts}</p>}
       </section>
 
       {lines.map((l, i) => (

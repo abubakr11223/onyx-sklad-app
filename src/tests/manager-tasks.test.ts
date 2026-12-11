@@ -9,6 +9,7 @@ import {
   createTask,
   deleteTask,
   encodeTaskCursor,
+  listTasks,
   monthGrid,
   parseMonth,
   parseTaskCursor,
@@ -47,7 +48,7 @@ describe("область видимости и право на задачу", ()
     const w = taskListWhere({ actor: mgr, tab: "all", now: NOW, assigneeId: "m2" });
     expect(JSON.stringify(w)).not.toContain("m2");
     const o = taskListWhere({ actor: owner, tab: "all", now: NOW, assigneeId: "m2" });
-    expect(o).toEqual({ AND: [{ assigneeId: "m2" }] });
+    expect(o).toEqual({ AND: [{ doneAt: null }, { assigneeId: "m2" }] });
   });
 });
 
@@ -139,6 +140,43 @@ describe("календарь", () => {
     expect(g.flat().filter(Boolean)).toHaveLength(31);
     // Февраль 2027 (с понедельника, 28 дней) — ровно 4 недели.
     expect(monthGrid("2027-02")).toHaveLength(4);
+  });
+});
+
+describe("поиск и статус во «Все»", () => {
+  it("поиск — название, комментарий, имя клиента; пустой запрос не фильтрует", () => {
+    const w = taskListWhere({ actor: mgr, tab: "today", now: NOW, q: "  плита " });
+    expect(JSON.stringify(w)).toContain('"contains":"плита"');
+    expect(JSON.stringify(w)).toContain('"client":{"is":{"name"');
+    expect(JSON.stringify(w)).toContain('"assigneeId":"m1"');
+    const empty = taskListWhere({ actor: mgr, tab: "today", now: NOW, q: "   " });
+    expect(JSON.stringify(empty)).not.toContain("contains");
+  });
+
+  it("«Все»: по умолчанию открытые, срок по возрастанию (просроченные сверху)", async () => {
+    const findMany = vi.fn(async () => []);
+    const db = { managerTask: { findMany } } as unknown as PrismaClient;
+    await listTasks(db, { actor: mgr, tab: "all", now: NOW });
+    const call = (findMany.mock.calls[0] as unknown as [{ where: unknown; orderBy: unknown }])[0];
+    expect(JSON.stringify(call.where)).toContain('{"doneAt":null}');
+    expect(call.orderBy).toEqual([{ dueAt: "asc" }, { id: "asc" }]);
+  });
+
+  it("«Все» → выполненные: свежие сверху, курсор вниз", async () => {
+    const findMany = vi.fn(async () => []);
+    const db = { managerTask: { findMany } } as unknown as PrismaClient;
+    const cursor = encodeTaskCursor({ dueAt: NOW, id: "t9" });
+    await listTasks(db, { actor: mgr, tab: "all", now: NOW, status: "done", cursor });
+    const call = (findMany.mock.calls[0] as unknown as [{ where: unknown; orderBy: unknown }])[0];
+    const json = JSON.stringify(call.where);
+    expect(json).toContain('{"doneAt":{"not":null}}');
+    expect(json).toContain('"lt":"t9"');
+    expect(call.orderBy).toEqual([{ dueAt: "desc" }, { id: "desc" }]);
+  });
+
+  it("статус влияет только на «Все»", () => {
+    const w = taskListWhere({ actor: mgr, tab: "week", now: NOW, status: "done" });
+    expect(JSON.stringify(w)).not.toContain('"not":null');
   });
 });
 

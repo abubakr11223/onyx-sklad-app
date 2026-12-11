@@ -67,6 +67,14 @@ export async function loadSaleCatalog(args: {
   /** Фильтр по названию вида (?catalogQ=, глубокие ссылки из заявок/карточки). */
   catalogQ: string;
   now: Date;
+  /**
+   * Единый выбор камня: вид выбирают в StonePicker (сервер, по страницам), а
+   * сюда приходят только id нужных видов — цели продажи одного вида, а не весь
+   * каталог. Пустой массив → пустой каталог.
+   */
+  stoneTypeIds?: readonly string[];
+  /** Вернуть вид, даже если продать у него нечего (форма скажет об этом сама). */
+  keepEmpty?: boolean;
 }): Promise<SaleCatalog> {
   const { caps, actorId, locale, now } = args;
   const t = prodazhaDict[locale];
@@ -75,7 +83,11 @@ export async function loadSaleCatalog(args: {
   const stoneTypeWhere = {
     isArchived: false,
     ...(nameFilter ?? {}),
+    ...(args.stoneTypeIds ? { id: { in: [...args.stoneTypeIds] } } : {}),
   };
+  if (args.stoneTypeIds && args.stoneTypeIds.length === 0) {
+    return { stoneTypes: [], catalogTruncated: false, nestedTruncated: false, typesShown: 0, stoneTypesTotal: 0 };
+  }
 
   const [stoneTypesRawAll, stoneTypesTotal] = await Promise.all([
     db.stoneType.findMany({
@@ -526,7 +538,10 @@ export async function loadSaleCatalog(args: {
     })
     .filter(
       (st) =>
-        st.slabs.length > 0 || st.pieces.length > 0 || st.batches.some((b) => b.hasFree),
+        args.keepEmpty ||
+        st.slabs.length > 0 ||
+        st.pieces.length > 0 ||
+        st.batches.some((b) => b.hasFree),
     )
     .map((st) => ({ ...st, batches: st.batches.filter((b) => b.hasFree || b.needsCheck) }));
 

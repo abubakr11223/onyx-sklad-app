@@ -15,6 +15,7 @@ import {
   shapeFromInput,
   shapeFromPoints,
   gabaritIntCm,
+  shapeGabarit,
   splitPolygonByLine,
   ensureCCW,
   type CutLine,
@@ -196,7 +197,11 @@ export function resolveCutLine(poly: readonly { x: number; y: number }[], input:
 
 export type CutPlan =
   | { ok: true; parts: Polygon[]; lines: CutLine[] }
-  | { ok: false; code: "BAD_LINE" | "MISSES" | "TOO_MANY"; lineIndex: number | null };
+  | { ok: false; code: "BAD_LINE" | "MISSES" | "TOO_MANY" | "TOO_SMALL"; lineIndex: number | null };
+
+/** Меньше этого часть — не кусок, а пыль: в БД она стала бы «0,000 м²». */
+export const MIN_PART_AREA_CM2 = 10;
+export const MIN_PART_WIDTH_CM = 1;
 
 /**
  * План разреза: каждая линия режет все части (линии задаются по сторонам
@@ -216,6 +221,9 @@ export function planCut(poly: readonly { x: number; y: number }[], inputs: reado
     if (next.length > MAX_CUT_PARTS) return { ok: false, code: "TOO_MANY", lineIndex: i };
     parts = next;
     lines.push(line);
+    if (parts.some((p) => polygonArea(p) < MIN_PART_AREA_CM2 || shapeGabarit(p).width < MIN_PART_WIDTH_CM)) {
+      return { ok: false, code: "TOO_SMALL", lineIndex: i };
+    }
   }
   parts.sort((p, q) => {
     const d = polygonArea(q) - polygonArea(p);
