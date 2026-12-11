@@ -95,6 +95,8 @@ export const SECTION_HUBS: Record<string, readonly HubKey[]> = {
   "/obraztsy": ["prodazhi"],
   // Клиенты: клиенты, объекты, партнёры, долги, заявки.
   "/klienty": ["klienty"],
+  // Тендер ТЗ T-11 — задачи менеджеров и календарь.
+  "/zadachi": ["klienty"],
   "/obekty": ["klienty"],
   "/partnery": ["klienty"],
   "/dolzhniki": ["klienty"],

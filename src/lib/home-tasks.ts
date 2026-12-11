@@ -9,6 +9,7 @@
 //   • «Новые заявки»      → leadsPageWhere(status NEW)      = /zayavki?status=NEW
 //   • «Продажи сегодня»   → saleHistoryWhere(сегодня)       = /prodazha?view=history&from=…&to=…
 //   • «Долги»             → debtSummary                     = /dolzhniki (итоги там же)
+//   • «Задачи просрочены» → overdueTasksWhere (менеджер — свои) = /zadachi?tab=overdue
 //   • «Брони истекают»    → ACTIVE + reservationListScope, срок до конца завтра.
 //     Ссылка — вкладка «Истекают» (/bron?expiring=1), то же окно срока.
 // Только count()/агрегаты, один Promise.all, без N+1. Сбой одного счётчика
@@ -30,6 +31,7 @@ import { debtSummary, type CurrencyMoney } from "@/lib/debts";
 import { reservationListScope } from "@/lib/reservations";
 import { endOfTomorrowTashkent } from "@/lib/reservation-reminders";
 import { todayTashkentISO } from "@/lib/datetime";
+import { overdueTasksWhere } from "@/lib/manager-tasks";
 
 export type HomeRole = "owner" | "manager" | "warehouse";
 
@@ -38,6 +40,7 @@ export type HomeTaskKey =
   | "photos"
   | "needsCheck"
   | "reservationsExpiring"
+  | "tasksOverdue"
   | "newLeads"
   | "debts"
   | "salesToday";
@@ -64,7 +67,7 @@ export function homeTaskKeys(role: HomeRole | null): HomeTaskKey[] {
     case "warehouse":
       return ["shipToday", "photos", "needsCheck"];
     case "manager":
-      return ["reservationsExpiring", "newLeads"];
+      return ["tasksOverdue", "reservationsExpiring", "newLeads"];
     case "owner":
       return ["debts", "salesToday", "needsCheck", "reservationsExpiring"];
     default:
@@ -83,6 +86,8 @@ export function homeTaskHref(key: HomeTaskKey, todayIso: string): string {
       return "/poisk?check=1";
     case "reservationsExpiring":
       return "/bron?expiring=1";
+    case "tasksOverdue":
+      return "/zadachi?tab=overdue";
     case "newLeads":
       return "/zayavki?status=NEW";
     case "debts":
@@ -156,6 +161,12 @@ export async function loadHomeTasks(
         if (!caps.canSeeAllReservations && !actorId) return Promise.resolve(null);
         const where = expiringReservationsWhere(caps, actorId, now);
         return guard(db.reservation.count({ where }).then((n) => task(n)), key);
+      }
+      case "tasksOverdue": {
+        // Тендер ТЗ T-11 — просроченные задачи менеджера (свои).
+        if (!caps.canSeeClients || !actorId) return Promise.resolve(null);
+        const where = overdueTasksWhere({ canSeeAllClients: caps.canSeeAllClients, actorId }, now);
+        return guard(db.managerTask.count({ where }).then((n) => task(n)), key);
       }
       case "newLeads": {
         if (!caps.canSeeLeads) return Promise.resolve(null);

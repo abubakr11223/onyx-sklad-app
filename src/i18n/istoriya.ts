@@ -52,6 +52,9 @@ const ru = {
     EXPORT: "Выгрузка базы",
     IMPORT: "Импорт из Excel",
     REPORT_EXPORT: "Выгрузка отчёта",
+    CLIENT_EDIT: "Правка клиента",
+    TASK_CREATE: "Новая задача",
+    TASK_DONE: "Задача выполнена",
   },
 
   // AuditLog.entityType → подпись сущности.
@@ -71,6 +74,7 @@ const ru = {
     Shipment: "Отгрузка",
     ShowroomPlacement: "Шоу-рум",
     Client: "Клиент",
+    ManagerTask: "Задача",
     Site: "Объект",
     Debt: "Долг",
     User: "Сотрудник",
@@ -205,6 +209,9 @@ const uz: typeof ru = {
     EXPORT: "Bazani eksport qilish",
     IMPORT: "Excel’dan import",
     REPORT_EXPORT: "Hisobotni yuklab olish",
+    CLIENT_EDIT: "Mijozni tahrirlash",
+    TASK_CREATE: "Yangi vazifa",
+    TASK_DONE: "Vazifa bajarildi",
   },
 
   entity: {
@@ -223,6 +230,7 @@ const uz: typeof ru = {
     Shipment: "Jo‘natma",
     ShowroomPlacement: "Shourum",
     Client: "Mijoz",
+    ManagerTask: "Vazifa",
     Site: "Obyekt",
     Debt: "Qarz",
     User: "Xodim",

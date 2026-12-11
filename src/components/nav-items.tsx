@@ -232,6 +232,17 @@ function ReportsIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** «Задачи» — календарь с галочкой. */
+function TasksIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Glyph {...props}>
+      <rect x="3" y="4" width="18" height="18" rx="2" />
+      <path d="M16 2v4M8 2v4M3 10h18" />
+      <path d="m9 16 2 2 4-4" />
+    </Glyph>
+  );
+}
+
 /** «Импорт из Excel» — файл-таблица. */
 function SheetIcon(props: SVGProps<SVGSVGElement>) {
   return (
@@ -287,6 +298,8 @@ const NAV_DEFS: NavDef[] = [
   { key: "dolzhniki", href: "/dolzhniki", Icon: WalletIcon },
   { key: "klienty", href: "/klienty", Icon: ContactIcon },
   { key: "obekty", href: "/obekty", Icon: SitesIcon },
+  // Тендер ТЗ T-11 — задачи менеджеров и календарь.
+  { key: "zadachi", href: "/zadachi", Icon: TasksIcon },
   { key: "obraztsy", href: "/obraztsy", Icon: SwatchIcon },
   // ТЗ №20 I — каталог-витрина.
   { key: "katalog", href: "/katalog", Icon: BookOpenIcon },

@@ -37,6 +37,7 @@ const ru = {
       description: "Справочник клиентов: продажи, долги, объекты",
     },
     obekty: { label: "Объекты", short: "Объекты", description: "Стройки: отгрузки, суммы, статус" },
+    zadachi: { label: "Задачи", short: "Задачи", description: "Звонки, встречи и сроки: сегодня, просрочено, календарь" },
     obraztsy: { label: "Образцы", short: "Образцы", description: "Камень на руках у клиента" },
     katalog: {
       label: "Каталог",
@@ -118,6 +119,11 @@ const uz: typeof ru = {
       label: "Obyektlar",
       short: "Obyektlar",
       description: "Qurilishlar: jo‘natmalar, summalar, holat",
+    },
+    zadachi: {
+      label: "Vazifalar",
+      short: "Vazifalar",
+      description: "Qo‘ng‘iroqlar, uchrashuvlar va muddatlar: bugun, o‘tgan, kalendar",
     },
     obraztsy: { label: "Namunalar", short: "Namuna", description: "Mijoz qo‘lidagi tosh" },
     katalog: {

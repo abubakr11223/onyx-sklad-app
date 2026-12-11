@@ -35,6 +35,8 @@ export const NAV_REQUIRED_CAPABILITY: Record<string, keyof Capabilities | null> 
   // «Клиенты» / «Объекты» (TZ №10+11 §7): OWNER/MANAGER (canSeeClients).
   "/klienty": "canSeeClients",
   "/obekty": "canSeeClients",
+  // Тендер ТЗ T-11 — «Задачи»: OWNER (все) / MANAGER (свои).
+  "/zadachi": "canSeeClients",
   "/obraztsy": "canSell",
   // «Сводка» (TZ №10+11 §9 + ТЗ №20 E): OWNER — всё; MANAGER — только рейтинг своих клиентов.
   "/svodka": "canSeeClients",
