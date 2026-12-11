@@ -9,7 +9,7 @@ const ru = {
   cardMetaTitle: "Клиент — Onyx",
   title: "Клиенты",
   back: "← Клиенты",
-  searchPlaceholder: "Имя или телефон",
+  searchPlaceholder: "Имя, телефон или e-mail",
   type: "Тип",
   find: "Найти",
 
@@ -27,7 +27,7 @@ const ru = {
   nothingFoundTitle: "Ничего не найдено",
   changeFilters: "Измените условия поиска.",
   emptyTitle: "Клиентов пока нет",
-  emptyBody: "Клиент добавляется при оформлении продажи.",
+  emptyBody: "Добавьте клиента кнопкой «Добавить клиента» или при оформлении продажи.",
   // Q1 — карточка клиента, которого менеджер не видит.
   otherManagerTitle: "Этот клиент у другого менеджера",
   otherManagerBody: "Карточку ведёт другой менеджер. Нужен доступ — спросите владельца.",
@@ -115,7 +115,7 @@ const uz: typeof ru = {
   cardMetaTitle: "Mijoz — Onyx",
   title: "Mijozlar",
   back: "← Mijozlar",
-  searchPlaceholder: "Ism yoki telefon",
+  searchPlaceholder: "Ism, telefon yoki e-mail",
   type: "Turi",
   find: "Topish",
 
@@ -133,7 +133,7 @@ const uz: typeof ru = {
   nothingFoundTitle: "Hech narsa topilmadi",
   changeFilters: "Qidiruv shartlarini o‘zgartiring.",
   emptyTitle: "Hozircha mijozlar yo‘q",
-  emptyBody: "Mijoz sotuv rasmiylashtirilganda qo‘shiladi.",
+  emptyBody: "Mijozni «Mijoz qo‘shish» tugmasi bilan yoki sotuvda qo‘shing.",
   otherManagerTitle: "Bu mijoz boshqa menejerda",
   otherManagerBody: "Kartochkani boshqa menejer yuritadi. Kirish kerak bo‘lsa — egasidan so‘rang.",
 

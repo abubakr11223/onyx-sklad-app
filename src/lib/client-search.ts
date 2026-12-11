@@ -13,6 +13,7 @@ import {
 } from "@/lib/clients";
 
 import { nameVariantsOf } from "@/lib/global-search-query";
+import { clientKindWhere, type ClientKind } from "@/lib/client-profile";
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -75,6 +76,8 @@ export function clientSearchOrFilters(
   if (digits.length >= 2 && PHONE_LIKE.test(q)) {
     or.push({ phoneDigits: { contains: digits } });
   }
+  // T-02 — e-mail: любая часть адреса, без регистра («akmal», «@mail.uz»).
+  or.push({ email: { contains: q, mode: "insensitive" } });
   // «timur» → «Тимур» va aksincha (kirill ⇄ lotin).
   for (const v of nameVariantsOf(q)) {
     if (v !== q) or.push({ name: { contains: v, mode: "insensitive" } });
@@ -92,6 +95,8 @@ export function clientSearchWhere(args: {
   actorId: string | null;
   type?: ClientType | "";
   managerId?: string;
+  /** T-02 — подробный вид (с учётом вида по умолчанию из B2C/B2B). */
+  kind?: ClientKind | "";
 }): Prisma.ClientWhereInput {
   // Q1 — область видимости одна (clientVisibleWhere); у неё свой OR, поэтому
   // она в AND, а OR поиска (имя/телефон) — на верхнем уровне.
@@ -99,8 +104,10 @@ export function clientSearchWhere(args: {
     canSeeAllClients: args.canSeeAllClients,
     actorId: args.actorId,
   });
-  const where: Prisma.ClientWhereInput =
-    Object.keys(scope).length > 0 ? { AND: [scope] } : {};
+  const and: Prisma.ClientWhereInput[] = [];
+  if (Object.keys(scope).length > 0) and.push(scope);
+  if (args.kind) and.push(clientKindWhere(args.kind));
+  const where: Prisma.ClientWhereInput = and.length > 0 ? { AND: and } : {};
   if (args.type === "B2C" || args.type === "B2B") {
     where.type = args.type;
   }
