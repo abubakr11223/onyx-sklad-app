@@ -38,6 +38,7 @@ const EXPECTED: Record<Role, Capabilities> = {
     canSeeAllCollections: true, // ТЗ №20 I
     canUploadInterior: true, // ТЗ №20 J
     canUploadTexture: true, // ТЗ №20 J
+    canEditBatchPhotos: true,
     canDownloadTexture: true, // ТЗ №20 J
     canManagePartners: true, // ТЗ №20 L
     canImportData: true, // импорт из Excel — только владелец
@@ -74,6 +75,7 @@ const EXPECTED: Record<Role, Capabilities> = {
     canSeeAllCollections: false, // ТЗ №20 I
     canUploadInterior: true, // ТЗ №20 J
     canUploadTexture: true, // ТЗ №20 J
+    canEditBatchPhotos: true,
     canDownloadTexture: true, // ТЗ №20 J
     canManagePartners: true, // ТЗ №20 L
     canImportData: false, // импорт из Excel — только владелец
@@ -110,6 +112,7 @@ const EXPECTED: Record<Role, Capabilities> = {
     canSeeAllCollections: false, // ТЗ №20 I
     canUploadInterior: false, // ТЗ №20 J
     canUploadTexture: true, // ТЗ №20 J
+    canEditBatchPhotos: true,
     canDownloadTexture: true, // ТЗ №20 J
     canManagePartners: false, // ТЗ №20 L
     canImportData: false, // импорт из Excel — только владелец
@@ -149,6 +152,7 @@ const EXPECTED: Record<Role, Capabilities> = {
     canSeeAllCollections: false, // ТЗ №20 I
     canUploadInterior: false, // ТЗ №20 J
     canUploadTexture: true, // ТЗ №20 J
+    canEditBatchPhotos: true,
     canDownloadTexture: true, // ТЗ №20 J
     canManagePartners: false, // ТЗ №20 L
     canImportData: false, // импорт из Excel — только владелец
@@ -185,6 +189,7 @@ const EXPECTED: Record<Role, Capabilities> = {
     canSeeAllCollections: false, // ТЗ №20 I
     canUploadInterior: false, // ТЗ №20 J
     canUploadTexture: false, // ТЗ №20 J
+    canEditBatchPhotos: false,
     canDownloadTexture: true, // ТЗ №20 J
     canManagePartners: false, // ТЗ №20 L
     canImportData: false, // импорт из Excel — только владелец

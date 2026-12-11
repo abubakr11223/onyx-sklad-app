@@ -204,6 +204,24 @@ const ru = {
   thicknessMissingFix: "Толщина не указана — укажите её в правке партии",
   locMissing: "локация не указана",
   batchPhotos: "Фото партии",
+  batchNoPhotos: "У партии нет фото — снимите её.",
+  batchPhotoTake: "Сфотографировать",
+  batchPhotoGallery: "Из галереи",
+  batchPhotoSending: "Загружаем…",
+  batchPhotoTooBig: "Фото слишком большие — выберите меньше снимков за раз.",
+  batchPhotoDelete: "Убрать фото",
+  batchPhotoDeleteConfirm: (code: string) =>
+    `Убрать это фото партии ${code} с сайта? Файл сохранится, запись останется в истории.`,
+  batchPhotoAdded: (n: number) => (n === 1 ? "Фото добавлено." : `Добавлено фото: ${n}.`),
+  batchPhotoDeleted: "Фото убрано с сайта. Файл сохранён, запись есть в истории.",
+  batchPhotoErr: {
+    denied: "Нет прав менять фото партии.",
+    nofile: "Фото не выбрано.",
+    badfile: "Это не фото или файл больше 15 МБ.",
+    limit: (perUpload: number, total: number) =>
+      `За раз — до ${perUpload} фото, у партии — до ${total}. Уберите лишние.`,
+    failed: "Не удалось — попробуйте ещё раз.",
+  },
   patternsInBatch: "Узоры в партии",
   qrAllPatterns: "QR для всех узоров",
   patternsMismatch: (n: number) =>
@@ -539,6 +557,24 @@ const uz: typeof ru = {
   thicknessMissingFix: "Qalinlik ko‘rsatilmagan — uni partiyani tahrirlashda kiriting",
   locMissing: "joyi ko‘rsatilmagan",
   batchPhotos: "Partiya fotosi",
+  batchNoPhotos: "Partiyaning fotosi yo‘q — rasmga oling.",
+  batchPhotoTake: "Rasmga olish",
+  batchPhotoGallery: "Galereyadan",
+  batchPhotoSending: "Yuklanmoqda…",
+  batchPhotoTooBig: "Fotolar juda katta — bir martada kamroq tanlang.",
+  batchPhotoDelete: "Fotoni olib tashlash",
+  batchPhotoDeleteConfirm: (code: string) =>
+    `${code} partiyasining bu fotosi saytdan olib tashlansinmi? Fayl saqlanadi, yozuv tarixda qoladi.`,
+  batchPhotoAdded: (n: number) => (n === 1 ? "Foto qo‘shildi." : `Foto qo‘shildi: ${n} ta.`),
+  batchPhotoDeleted: "Foto saytdan olib tashlandi. Fayl saqlangan, yozuv tarixda bor.",
+  batchPhotoErr: {
+    denied: "Partiya fotosini o‘zgartirishga ruxsat yo‘q.",
+    nofile: "Foto tanlanmadi.",
+    badfile: "Bu foto emas yoki fayl 15 MB dan katta.",
+    limit: (perUpload: number, total: number) =>
+      `Bir martada — ${perUpload} tagacha, partiyada — ${total} tagacha foto. Ortiqchasini olib tashlang.`,
+    failed: "Bo‘lmadi — qaytadan urinib ko‘ring.",
+  },
   patternsInBatch: "Partiyadagi naqshlar",
   qrAllPatterns: "Barcha naqshlarga QR",
   patternsMismatch: (n: number) =>
