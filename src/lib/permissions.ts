@@ -196,6 +196,17 @@ export interface Capabilities {
    * каталог, склад и справочник — только владелец.
    */
   canImportData: boolean;
+  /**
+   * Тендер ТЗ §4.1 (T-03) — справочник тегов видов камня (создать,
+   * переименовать, удалить) и архив видов. Только владелец.
+   */
+  canManageTags: boolean;
+  /**
+   * Тендер ТЗ §4.3.1 (T-21) — справочник поставщиков (завести, править,
+   * архив). Владелец и зав. складом. Выбрать поставщика (и завести нового по
+   * имени) в приёмке может любой, кто принимает партии (canManageWarehouse).
+   */
+  canManageSuppliers: boolean;
 }
 
 /**
@@ -237,6 +248,8 @@ export interface Capabilities {
  * | canDownloadTexture       | true  | true             | true      | true    |
  * | canManagePartners        | true  | true             | false     | false   |
  * | canImportData            | true  | false            | false     | false   |
+ * | canManageTags            | true  | false            | false     | false   |
+ * | canManageSuppliers       | true  | false            | LEAD only | false   |
  *
  * (*) OWNER.canSeePurchasePrice — `opts` dan QAT'IY NAZAR har doim true
  * (schema: User.canSeePurchasePrice OWNER uchun e'tiborga olinmaydi).
@@ -283,6 +296,8 @@ export const DENY_ALL: Capabilities = {
   canDownloadTexture: false,
   canManagePartners: false,
   canImportData: false,
+  canManageTags: false,
+  canManageSuppliers: false,
 };
 
 export function capabilitiesFor(
@@ -326,6 +341,8 @@ export function capabilitiesFor(
         canDownloadTexture: true,
         canManagePartners: true, // ТЗ №20 L
         canImportData: true, // импорт из Excel — только владелец
+        canManageTags: true, // T-03 — теги и архив видов
+        canManageSuppliers: true, // T-21 — справочник поставщиков
       };
     case "MANAGER":
       return {
@@ -365,6 +382,8 @@ export function capabilitiesFor(
         canDownloadTexture: true,
         canManagePartners: true, // ТЗ №20 L — заводит партнёров, закрепляется
         canImportData: false,
+        canManageTags: false,
+        canManageSuppliers: false,
       };
     case "WAREHOUSE":
     case "WAREHOUSE_LEAD":
@@ -410,6 +429,9 @@ export function capabilitiesFor(
         canDownloadTexture: true,
         canManagePartners: false,
         canImportData: false,
+        canManageTags: false,
+        // T-21 — справочник поставщиков ведёт зав. складом (и владелец).
+        canManageSuppliers: role === "WAREHOUSE_LEAD",
       };
     case "PARTNER":
       return {
@@ -447,6 +469,8 @@ export function capabilitiesFor(
         canDownloadTexture: true, // ТЗ №20 J — дизайнер закладывает камень в 3D-проект
         canManagePartners: false,
         canImportData: false,
+        canManageTags: false,
+        canManageSuppliers: false,
       };
     default:
       // Union'dan tashqari qiymat (kelajakdagi 5-chi rol / noto'g'ri cast) —

@@ -63,6 +63,7 @@ import {
   Section,
 } from "@/app/kamen/_ui/ios-blocks";
 import CatalogFilterSheet from "./_ui/CatalogFilterSheet";
+import SpecFilterChips from "@/components/SpecFilterChips";
 
 export const dynamic = "force-dynamic";
 
@@ -122,7 +123,7 @@ export default async function CatalogPage({
     hrefWithParams("/katalog", sp, Object.fromEntries(drop.map((k) => [k, null])), "#results");
   const back = `/katalog${catalogQueryString(filters)}`;
   const anyFilter =
-    !!filters.q || !!filters.rock || !!filters.color || filters.thickness !== null ||
+    !!filters.q || !!filters.rock || !!filters.color || filters.thickness !== null || !!filters.tag || !!filters.app ||
     filters.lengthCm !== null || filters.widthCm !== null;
   const halfSize = (filters.lengthCm === null) !== (filters.widthCm === null);
   // F2-A — «В наличии» (чип): фильтр по наличию словом той же функцией, что у
@@ -251,6 +252,17 @@ export default async function CatalogPage({
           );
         })}
       </div>
+
+      {/* Тендер ТЗ T-03 — фильтр по применению и тегу. */}
+      <SpecFilterChips
+        path="/katalog"
+        sp={sp}
+        tags={result.options.tags}
+        activeTag={filters.tag}
+        activeApp={filters.app}
+        locale={locale}
+        className="-mt-2 mb-4"
+      />
 
       {/* ТЗ №20 K — «Поиск по описанию» / «Найти по фото» → те же фильтры. */}
       <details open={aiMode} className="mb-6 rounded-card bg-marble">

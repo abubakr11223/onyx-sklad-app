@@ -70,6 +70,9 @@ const ru = {
       short: "Импорт",
       description: "Загрузить камни, остатки и клиентов из таблицы",
     },
+    // Тендер ТЗ T-21 / T-03.
+    postavshchiki: { label: "Поставщики", short: "Поставщ.", description: "Откуда приходит камень" },
+    tegi: { label: "Теги", short: "Теги", description: "Метки видов камня и архив видов" },
   } satisfies Record<string, Item>,
   mainNav: "Основная навигация",
   homeTitle: "Onyx — главная",
@@ -161,6 +164,12 @@ const uz: typeof ru = {
       short: "Import",
       description: "Toshlar, qoldiqlar va mijozlarni jadvaldan yuklash",
     },
+    postavshchiki: {
+      label: "Yetkazib beruvchilar",
+      short: "Yetk. ber.",
+      description: "Tosh qayerdan keladi",
+    },
+    tegi: { label: "Teglar", short: "Teglar", description: "Tosh turlari belgilari va turlar arxivi" },
   },
   mainNav: "Asosiy navigatsiya",
   homeTitle: "Onyx — bosh sahifa",

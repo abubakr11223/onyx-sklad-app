@@ -69,6 +69,7 @@ import { ListRow, ListSection, RowChevronIcon, sectionTitleClass } from "@/compo
 import { PhotoImg } from "@/components/ui/PhotoGrid";
 import PhotoLightbox from "@/app/kamen/[id]/PhotoLightbox";
 import { ROWS, Section } from "@/app/kamen/_ui/ios-blocks";
+import StoneSpecsSection from "@/app/kamen/_ui/StoneSpecsSection";
 
 export const dynamic = "force-dynamic";
 
@@ -774,6 +775,8 @@ export default async function StoneByCodePage({
 
       <div className="mt-6 xl:columns-2 xl:gap-8 [&>*]:break-inside-avoid">
         <Facts view={view} t={t} />
+        {/* Тендер ТЗ T-03 — характеристики и применение (не секрет; цен нет). */}
+        <StoneSpecsSection stoneTypeId={facts.stoneTypeId} locale={locale} />
 
         {view.viewer === "staff" && <StaffBlock view={view} locale={locale} />}
 

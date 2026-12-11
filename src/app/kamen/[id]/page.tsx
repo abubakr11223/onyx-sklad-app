@@ -94,6 +94,9 @@ import {
   traitColorLabel,
 } from "@/lib/stone-traits";
 import InteriorUploader from "./InteriorUploader";
+import StoneSpecsSection from "../_ui/StoneSpecsSection";
+import { OwnerStoneSpecsPanel } from "./StoneSpecsEditor";
+import specsDict from "@/i18n/specs";
 import { deleteInteriorPhoto } from "../texture-actions";
 import { resolveDriver } from "@/lib/storage/photo-storage";
 import { INTERIOR_MAX } from "@/lib/textures";
@@ -441,6 +444,9 @@ export default async function KamenPage({
   // §6.7 «B»: результат генерации AI-интерьеров.
   const aiOk = firstParam(sp.aiOk);
   const aiErr = firstParam(sp.aiErr);
+  // Тендер ТЗ T-03: характеристики / теги / архив вида.
+  const archOk = firstParam(sp.archOk);
+  const archErr = firstParam(sp.archErr);
 
   // R2 — rol gate: наличие/фото/локации видит и склад, а вот цену (canSeePrices)
   // и «Запросить фото» (§7, canRequestPhoto) — только соответствующие роли.
@@ -477,6 +483,8 @@ export default async function KamenPage({
         textureFileUrl: true,
         description: true,
         properties: true,
+        // Тендер ТЗ T-03 — архив вида (плашка «В архиве»).
+        isArchived: true,
         batches: {
           orderBy: { arrivedAt: "asc" },
           select: {
@@ -497,6 +505,10 @@ export default async function KamenPage({
             areaAdjustedM2: true,
             slabsSoldDirect: true,
             areaSoldDirectM2: true,
+            // Тендер ТЗ T-21 — поставщик и документы поставки (только склад видит блок).
+            supplierNote: true,
+            supplier: { select: { name: true } },
+            _count: { select: { documents: true } },
             locations: { orderBy: { createdAt: "asc" } },
             // ТЗ №16 B — общее фото партии (как пришла). Отдельно от фото узора:
             // для однородной партии без узоров это единственное фото камня.
@@ -865,6 +877,7 @@ export default async function KamenPage({
           </div>
 
           <div className="flex flex-col gap-3 empty:hidden [&:not(:empty)]:mb-5">
+            {st.isArchived && <Alert variant="warning">{specsDict[locale].archive.note}</Alert>}
             {photoOk && <Alert variant="success">{m.photoSent}</Alert>}
             {photoNoDelivery && <Alert variant="warning">{m.photoNoDelivery}</Alert>}
             {photoErr && <Alert variant="danger">{photoErrorText(photoErr, locale)}</Alert>}
@@ -1221,6 +1234,22 @@ export default async function KamenPage({
                         {b.trackSlabs ? slabsDict[locale].openList : slabsDict[locale].convertButton}
                       </Link>
                     )}
+                    {(b.supplier || b.supplierNote) && (
+                      <p className="mt-0.5 text-ink-2">
+                        {specsDict[locale].picker.label}: {[b.supplier?.name, b.supplierNote].filter(Boolean).join(" · ")}
+                      </p>
+                    )}
+                    {b._count.documents > 0 && (
+                      <p className="mt-0.5">
+                        {caps.canManageWarehouse ? (
+                          <Link href={`/priemka/edit/${b.id}#docs`} className="font-medium text-honey-ink">
+                            {specsDict[locale].docs.count(b._count.documents)}
+                          </Link>
+                        ) : (
+                          <span className="text-ink-2">{specsDict[locale].docs.count(b._count.documents)}</span>
+                        )}
+                      </p>
+                    )}
                     {b.lengthMm != null && b.widthMm != null && (
                       <p className="tnum mt-0.5 text-ink-2">
                         {m.slabColon} {b.lengthMm}×{b.widthMm}
@@ -1544,6 +1573,9 @@ export default async function KamenPage({
             )}
           </Section>
         )}
+
+        {/* Тендер ТЗ T-03 — характеристики, применение, теги. */}
+        <StoneSpecsSection stoneTypeId={st.id} locale={locale} />
 
         {/* 6. Фото — вечное хранение + дата съёмки и «свежесть» (TZ §5.3).
             Клик по миниатюре — фото во весь экран. */}
@@ -2105,6 +2137,17 @@ export default async function KamenPage({
             </Section>
           );
         })()}
+
+        {/* Тендер ТЗ T-03 — характеристики, теги и архив: ТОЛЬКО владелец. */}
+        {isOwner && (
+          <OwnerStoneSpecsPanel
+            stoneTypeId={st.id}
+            back={back}
+            locale={locale}
+            archOk={archOk}
+            archErr={archErr}
+          />
+        )}
 
         {/* OWN-02 (ТЗ №2) — редактирование карточки: ТОЛЬКО владелец.
             Свёрнуто, чтобы не мешать обычному просмотру. */}

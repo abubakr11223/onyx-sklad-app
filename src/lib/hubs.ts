@@ -109,6 +109,9 @@ export const SECTION_HUBS: Record<string, readonly HubKey[]> = {
   "/accounts": ["upravlenie"],
   "/accounts/bot": ["upravlenie"],
   "/import": ["upravlenie"],
+  // Тендер ТЗ T-21 / T-03 — справочники: у зав. складом — в «Приёмке».
+  "/postavshchiki": ["priemka", "upravlenie"],
+  "/tegi": ["upravlenie"],
   // Партнёр.
   "/moi-zayavki": ["moiZayavki"],
 };

@@ -56,6 +56,10 @@ export const NAV_REQUIRED_CAPABILITY: Record<string, keyof Capabilities | null> 
   "/partnery": "canManagePartners",
   // Импорт из Excel (камни, остатки, клиенты) — только владелец.
   "/import": "canImportData",
+  // Тендер ТЗ T-21 — «Поставщики»: владелец и зав. складом.
+  "/postavshchiki": "canManageSuppliers",
+  // Тендер ТЗ T-03 — «Теги» (и архив видов камня): только владелец.
+  "/tegi": "canManageTags",
 };
 
 /** Joriy huquqlar bilan `href` nav'da ko'rinishi kerakmi (SOF). */

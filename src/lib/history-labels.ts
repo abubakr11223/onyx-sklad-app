@@ -819,6 +819,12 @@ export function describeHistoryEntry(
       };
       break;
     }
+    // Тендер ТЗ T-03 / T-21: вид камня / поставщик / документ партии — по имени.
+    case "STONE_EDIT":
+    case "SUPPLIER_EDIT":
+    case "BATCH_DOCUMENT":
+      d = { summary: join([str(p.name) ?? str(p.stoneName), str(p.fileName)]), changes: [] };
+      break;
     default: {
       const { stoneName, unitLabel } = resolveUnit(row, p, lk, L);
       d = { summary: join([stoneName, unitLabel]), changes: [] };

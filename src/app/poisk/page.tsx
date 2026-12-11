@@ -27,6 +27,8 @@
 //     Chegara urilsa natija to'liq emas va bu foydalanuvchiga aytiladi.
 //   • boy/qoldiq (W6-A2): SQL ORDER BY boundingAreaMm2 (=L×W) + take MAX+1,
 //     so'ng rankAndCapFittingPieces (id tie-break + cap). Unbounded fetch YO'Q.
+import SpecFilterChips from "@/components/SpecFilterChips";
+import { parseApplicationParam, parseTagParam } from "@/lib/stone-specs";
 import { redirect } from "next/navigation";
 import AiSearchBox from "@/components/public/AiSearchBox";
 import type { Metadata } from "next";
@@ -159,11 +161,16 @@ function buildHref(base: {
   /** Тендер T-20 — форма заказа (?fs=). */
   fs?: string;
   hash?: string;
+  /** Тендер ТЗ T-03 — тег / применение. */
+  tag?: string;
+  app?: string;
 }): string {
   const sp = new URLSearchParams();
   if (base.q) sp.set("q", base.q);
   if (base.l !== null) sp.set("l", String(base.l));
   if (base.w !== null) sp.set("w", String(base.w));
+  if (base.tag) sp.set("tag", base.tag);
+  if (base.app) sp.set("app", base.app);
   if (base.after) sp.set("after", base.after);
   if (base.pn) sp.set("pn", String(base.pn));
   if (base.fs) sp.set("fs", base.fs);
@@ -221,17 +228,24 @@ function SearchForm({
   lenDim,
   widDim,
   fs,
+  tag = "",
+  app = "",
 }: {
   m: (typeof poisk)[Locale];
   q: string;
   lenDim: DimInput;
   widDim: DimInput;
   fs: string;
+  tag?: string;
+  app?: string;
 }) {
   // F2-A (iOS): поиск — белая «пилюля», размер — строка из двух полей в
   // белом блоке, «Найти» — крупная кнопка. Имена полей прежние (q, l, w).
   return (
     <form action={poiskSearch} role="search" className="mb-6 flex max-w-[760px] flex-col gap-3">
+      {/* Тендер ТЗ T-03 — выбранные чипы тега/применения переживают новый поиск. */}
+      {tag && <input type="hidden" name="tag" value={tag} />}
+      {app && <input type="hidden" name="app" value={app} />}
       <div className="relative">
         <SearchGlyph />
         <input
@@ -337,6 +351,9 @@ export default async function PoiskPage({
   const fs = firstParam(params.fs);
   const orderShape = fs ? parseOrderShapeParam(fs) : null;
   const shownFits = parseShownShapeFits(firstParam(params.fsn));
+  // Тендер ТЗ T-03 — фильтр видов по тегу и применению.
+  const specTag = parseTagParam(params.tag);
+  const specApp = parseApplicationParam(params.app);
 
   // U1-B — два особых ответа на этой же странице (обычный поиск не считаем):
   //  • ?ai=… / ?aiPhoto=… — «Поиск по описанию» / «Найти по фото»;
@@ -408,14 +425,23 @@ export default async function PoiskPage({
   // (вид / партия / узор / плита / бой). Вид с этим кодом попадёт и в список
   // ниже (materialWhere → codeWhere); здесь — прямая карточка находки.
   const queryCode = !after ? normalizeStoneCode(q) : null;
-  const [typesPage, codeHit] = await Promise.all([
+  const [typesPage, codeHit, tagOptions] = await Promise.all([
     fetchPoiskTypesPage(db, {
       q,
       hasDims,
       after,
       pageSize: PAGE_SIZE,
+      spec: { tag: specTag, app: specApp },
     }),
     queryCode ? findByCode(db, queryCode) : Promise.resolve(null),
+    db.tag
+      .findMany({
+        where: { stoneTypes: { some: { stoneType: { isArchived: false } } } },
+        orderBy: { name: "asc" },
+        select: { name: true },
+        take: 200,
+      })
+      .catch(() => [] as { name: string }[]),
   ]);
   const codeHitName = codeHit
     ? ((
@@ -784,7 +810,18 @@ export default async function PoiskPage({
     <main className="mx-auto w-full max-w-[1200px] p-4 pb-12 md:p-6 xl:p-8">
       <PageHeader title={m.title} />
 
-      <SearchForm m={m} q={q} lenDim={lenDim} widDim={widDim} fs={fs} />
+      <SearchForm m={m} q={q} lenDim={lenDim} widDim={widDim} fs={fs} tag={specTag} app={specApp} />
+
+      {/* Тендер ТЗ T-03 — фильтр видов по применению и тегу. */}
+      <SpecFilterChips
+        path="/poisk"
+        sp={params}
+        tags={tagOptions.map((x) => x.name)}
+        activeTag={specTag}
+        activeApp={specApp}
+        locale={locale}
+        className="-mt-2 mb-6 max-w-[760px]"
+      />
 
       {/* «Поиск по описанию» / «Найти по фото» — ответ здесь же (?ai= / ?aiPhoto=). */}
       <AiDisclosure m={m} open={false}>
@@ -981,6 +1018,8 @@ export default async function PoiskPage({
                   pn: visiblePieces.length + PIECES_PAGE_SIZE,
                   fs,
                   hash: "#ostatki",
+                  tag: specTag,
+                  app: specApp,
                 })}
                 className={buttonClass("secondary", "md")}
               >
@@ -1438,6 +1477,8 @@ export default async function PoiskPage({
                 // Vidlar sahifasi almashsa ham qoldiqlar bloki yopilib qolmasin.
                 pn: shownPieces,
                 fs,
+                tag: specTag,
+                app: specApp,
               })}
               className={buttonClass("secondary", "md", "w-full md:w-auto")}
             >

@@ -40,7 +40,11 @@ export const SNAPSHOT_TABLES = [
   "warehouseLandmark",
   "kartaCell",
   "stoneType",
+  "tag", // тендер T-03 — теги видов камня
+  "stoneTypeTag",
+  "supplier", // тендер T-21 — справочник поставщиков (до batch: FK)
   "batch",
+  "batchDocument", // тендер T-21 — документы поставки (файлы — в хранилище фото)
   "batchPattern",
   "batchLocation",
   "slab",
