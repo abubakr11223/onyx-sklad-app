@@ -198,6 +198,7 @@ export default async function ClientCardPage({
           href={`tel:${card.phone.replace(/[^\d+]/g, "")}`}
           external
           chevron={false}
+          kv
           title={c.phone}
           after={<span className="text-honey-ink">{card.phone}</span>}
         />
@@ -206,19 +207,21 @@ export default async function ClientCardPage({
             href={`mailto:${card.email}`}
             external
             chevron={false}
+            kv
             title={p.email}
             after={<span className="break-all text-honey-ink">{card.email}</span>}
           />
         )}
         {MESSENGER_KEYS.filter((k) => card.messengers[k]).map((k) => (
-          <ListRow key={k} title={p.messengers[k]} after={<span className="break-all">{card.messengers[k]}</span>} />
+          <ListRow key={k} kv title={p.messengers[k]} after={<span className="break-all">{card.messengers[k]}</span>} />
         ))}
         {card.extraContacts && <RichRow header={m.extraContacts} title={card.extraContacts} />}
         {card.comment && (
           <RichRow header={c.comment} title={<span className="whitespace-pre-line">{card.comment}</span>} />
         )}
-        <ListRow title={p.responsible} after={card.managerName} />
+        <ListRow kv title={p.responsible} after={card.managerName} />
         <ListRow
+          kv
           title={p.source}
           after={card.source ? p.sources[card.source] : <span className="text-ink-3">{p.sourceNone}</span>}
         />
@@ -276,6 +279,7 @@ export default async function ClientCardPage({
             ) : (
               <ListRow
                 key={k}
+                kv
                 title={p.requisites[k]}
                 after={<span className={k === "director" ? "" : "font-mono tnum"}>{card.requisites[k]}</span>}
               />

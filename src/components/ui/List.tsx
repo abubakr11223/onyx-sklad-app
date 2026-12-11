@@ -96,6 +96,11 @@ export type ListRowProps = {
   active?: boolean;
   /** Компактнее с мышью (`desk:`): боковое меню, плотные списки. */
   dense?: boolean;
+  /**
+   * Строка «подпись — значение» (карточка клиента, реквизиты): подпись слева
+   * не переносится и не сжимается, длинное значение переносится в остатке.
+   */
+  kv?: boolean;
   /** Тон заголовка: мёд (действие), сердолик (опасное). */
   tone?: "default" | "honey" | "danger";
   className?: string;
@@ -123,6 +128,7 @@ export function ListRow({
   active = false,
   tone = "default",
   dense = false,
+  kv = false,
   className = "",
   prefetch,
   ...rest
@@ -149,7 +155,7 @@ export function ListRow({
         <div className={merge(LIST_ITEM.titleWrap, "gap-2", dense && "desk:min-h-6 desk:text-[15px]")}>
           <div
             className={merge(
-              "min-w-0 flex-1 leading-snug",
+              kv ? "max-w-[55%] flex-none whitespace-nowrap leading-snug" : "min-w-0 flex-1 leading-snug",
               TONE_TITLE[tone],
               active && "font-semibold text-honey-ink",
             )}
@@ -157,7 +163,17 @@ export function ListRow({
             {title}
           </div>
           {after != null && after !== false && (
-            <div className={merge(LIST_ITEM.after, "tnum text-[17px]")}>{after}</div>
+            // «after» не шире 62 % строки: длинное значение (две валюты, e-mail,
+            // @ник) переносится внутри своей колонки, а не наезжает на подпись.
+            <div
+              className={merge(
+                LIST_ITEM.after,
+                "tnum min-w-0 max-w-[62%] shrink justify-end text-right text-[17px] break-words [&>*]:min-w-0",
+                kv && "max-w-none flex-1",
+              )}
+            >
+              {after}
+            </div>
           )}
           {showChevron && <RowChevronIcon />}
         </div>
