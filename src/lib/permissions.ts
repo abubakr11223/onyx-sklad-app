@@ -572,6 +572,22 @@ export interface RoleDefinitionLike {
   baseRole: string;
   overrides: unknown;
   isArchived?: boolean | null;
+  /** Название настраиваемой роли («Старший менеджер»). */
+  name?: string | null;
+}
+
+/**
+ * Название ДЕЙСТВУЮЩЕЙ настраиваемой роли сотрудника или null (тогда
+ * показывают подпись базовой роли). Условия те же, что у capabilitiesForUser:
+ * роль не в архиве, сотрудник не владелец, база роли совпадает с его ролью.
+ */
+export function customRoleName(
+  role: Role,
+  definition?: RoleDefinitionLike | null,
+): string | null {
+  if (!definition || definition.isArchived || role === "OWNER") return null;
+  if (!isCustomBaseRole(definition.baseRole) || definition.baseRole !== role) return null;
+  return definition.name?.trim() || null;
 }
 
 /**

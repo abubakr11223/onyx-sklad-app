@@ -10,7 +10,12 @@ import { activeHub, type HubKey, type HubPlacement } from "@/lib/hubs";
 import { useLocale } from "@/lib/i18n/client";
 import type { Capabilities, Role } from "@/lib/permissions";
 
-export type ShellUser = { name: string; role: Role };
+export type ShellUser = {
+  name: string;
+  role: Role;
+  /** Название настраиваемой роли; пусто — показываем подпись базовой. */
+  roleName?: string | null;
+};
 
 /** Центры роли, раскладка и активный центр для текущего адреса. */
 export function useRoleHubs(

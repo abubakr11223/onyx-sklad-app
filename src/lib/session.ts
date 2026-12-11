@@ -26,7 +26,7 @@ import {
  * матрицу базовой роли.
  */
 const ROLE_DEFINITION_SELECT = {
-  select: { baseRole: true, overrides: true, isArchived: true },
+  select: { baseRole: true, overrides: true, isArchived: true, name: true },
 } as const;
 
 export interface CurrentUser {

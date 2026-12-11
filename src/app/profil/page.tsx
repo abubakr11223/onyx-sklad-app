@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { getRealSessionUser } from "@/lib/session";
 import { getLocale } from "@/lib/i18n/server";
 import { roleLabel } from "@/lib/role-labels";
+import { customRoleName } from "@/lib/permissions";
 import { policyRequiresTwoFactor, readTwoFactorPolicy } from "@/lib/two-factor";
 import twoFactorDict from "@/i18n/two-factor";
 import PageHeader from "@/components/ui/PageHeader";
@@ -36,7 +37,13 @@ export default async function ProfilePage({
   const [u, policy] = await Promise.all([
     db.user.findUnique({
       where: { id: me.id },
-      select: { name: true, role: true, telegramId: true, twoFactorEnabled: true },
+      select: {
+        name: true,
+        role: true,
+        telegramId: true,
+        twoFactorEnabled: true,
+        roleDefinition: { select: { baseRole: true, overrides: true, isArchived: true, name: true } },
+      },
     }),
     readTwoFactorPolicy(),
   ]);
@@ -52,7 +59,7 @@ export default async function ProfilePage({
 
   return (
     <main className={FORM_MAIN}>
-      <PageHeader title={t.profileTitle} subtitle={`${u.name} · ${roleLabel(u.role, locale)}`} />
+      <PageHeader title={t.profileTitle} subtitle={`${u.name} · ${customRoleName(u.role, u.roleDefinition) ?? roleLabel(u.role, locale)}`} />
       {sp.ok === "saved" && (
         <Alert variant="success" className="mb-4">
           {t.saved}

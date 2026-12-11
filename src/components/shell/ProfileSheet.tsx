@@ -70,7 +70,7 @@ export default function ProfileSheet({
         <ListRow
           media={<Avatar name={user.name} size={48} />}
           title={<span className="text-[20px] font-semibold">{user.name}</span>}
-          subtitle={roleLabel(user.role, locale)}
+          subtitle={user.roleName || roleLabel(user.role, locale)}
         />
         {/* T-16 — личные настройки входа (код из Telegram). */}
         <ListRow href="/profil" title={twoFactorDict[locale].profileRow} />

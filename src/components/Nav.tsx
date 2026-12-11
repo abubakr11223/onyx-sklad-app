@@ -66,7 +66,7 @@ export default function Nav({
             onClick={onOpenProfile}
             media={<Avatar name={user.name} size={40} />}
             title={<span className="font-semibold">{user.name}</span>}
-            subtitle={roleLabel(user.role, locale)}
+            subtitle={user.roleName || roleLabel(user.role, locale)}
             chevron
             className="desk:min-h-11"
           />
