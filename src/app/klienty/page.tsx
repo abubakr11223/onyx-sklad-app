@@ -233,14 +233,18 @@ export default async function KlientyPage({
                   key={cl.id}
                   href={`/klienty/${cl.id}`}
                   media={<Avatar name={cl.name} />}
-                  title={<span className="font-semibold">{cl.name}</span>}
-                  after={
-                    cl.hasActiveDebt ? (
-                      <span className="font-medium text-carnelian">{debt || m.debtWord}</span>
-                    ) : undefined
-                  }
+                  // Имя — своя строка во всю ширину (до 2 строк), долг — плашкой ниже:
+                  // сумма справа сжимала длинные названия до слова в строке.
+                  title={<span className="line-clamp-2 break-words font-semibold">{cl.name}</span>}
                   subtitle={
                     <>
+                      {cl.hasActiveDebt && (
+                        <span className="mb-1 mt-0.5 block">
+                          <Badge variant="danger" className="tnum max-w-full whitespace-normal">
+                            {m.colDebt}: {debt || m.debtWord}
+                          </Badge>
+                        </span>
+                      )}
                       <span className="tnum">{cl.phone}</span> · {cp.kinds[cl.kind]}
                       <span className="block">
                         {m.salesCount} <span className="tnum">{cl.saleCount}</span>

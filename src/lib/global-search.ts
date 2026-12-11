@@ -123,11 +123,14 @@ async function searchClients(
   if (!caps.canSeeClients) return [];
   const or: Prisma.ClientWhereInput[] = [...nameOr(p.nameVariants, "name")];
   if (p.phoneDigits) or.push({ phoneDigits: { contains: p.phoneDigits } });
+  // E-mail (T-02): латиница/«@» от 3 символов — дёшево, поле короткое.
+  const emailQ = p.text.length >= 3 && /[a-z@]/i.test(p.text) ? p.text : "";
+  if (emailQ) or.push({ email: { contains: emailQ, mode: "insensitive" } });
   if (or.length === 0) return [];
   const scope = clientVisibleWhere({ canSeeAllClients: caps.canSeeAllClients, actorId });
   const rows = await db.client.findMany({
     where: { AND: [scope, { OR: or }] },
-    select: { id: true, name: true, phone: true, type: true, phoneDigits: true },
+    select: { id: true, name: true, phone: true, type: true, phoneDigits: true, email: true },
     orderBy: { name: "asc" },
     take: 30,
   });
@@ -136,7 +139,8 @@ async function searchClients(
     const ph = phoneMatchRank(c.phoneDigits ?? "", p.phoneDigits);
     const n = c.name.toLocaleLowerCase("ru");
     const nm = lowVariants.some((v) => n.startsWith(v)) ? 0 : lowVariants.some((v) => n.includes(v)) ? 1 : 9;
-    return Math.min(ph, nm);
+    const em = emailQ && (c.email ?? "").toLowerCase().includes(emailQ.toLowerCase()) ? 2 : 9;
+    return Math.min(ph, nm, em);
   };
   return rows
     .map((c) => ({ c, r: rank(c) }))
