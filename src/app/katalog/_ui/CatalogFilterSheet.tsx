@@ -24,6 +24,8 @@ export interface CatalogFilterLabels {
   applyFilters: string;
   resetFilters: string;
   cm: string;
+  application: string;
+  tag: string;
 }
 
 function SlidersGlyph() {
@@ -49,6 +51,8 @@ export default function CatalogFilterSheet({
   rocks,
   colors,
   thicknesses,
+  apps,
+  tags,
   values,
   hidden,
   activeCount,
@@ -60,7 +64,11 @@ export default function CatalogFilterSheet({
   colors: string[];
   /** [значение параметра t, подпись] */
   thicknesses: Array<[string, string]>;
-  values: { rock: string; color: string; t: string; l: string; w: string };
+  /** Тендер T-03 — применение: [код параметра app, подпись]. */
+  apps: Array<[string, string]>;
+  /** Тендер T-03 — справочник тегов (параметр tag — название). */
+  tags: string[];
+  values: { rock: string; color: string; t: string; l: string; w: string; app: string; tag: string };
   /** Прочие параметры адреса — скрытыми полями. */
   hidden: Record<string, string>;
   activeCount: number;
@@ -78,7 +86,11 @@ export default function CatalogFilterSheet({
       >
         <SlidersGlyph />
         {t.filters}
-        {activeCount > 0 && <span className="tnum">· {activeCount}</span>}
+        {activeCount > 0 && (
+          <span className="tnum grid h-5 min-w-5 place-items-center rounded-full bg-on-gold px-1.5 text-[12px] font-semibold leading-none text-honey">
+            {activeCount}
+          </span>
+        )}
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title={t.filters} labelledById="katalog-filters-title">
         {/* Не закрывать лист в onSubmit: React снимет форму из DOM раньше,
@@ -122,6 +134,30 @@ export default function CatalogFilterSheet({
                 ))}
               </select>
             </label>
+            <label className={FORM_ROW}>
+              <span>{t.application}</span>
+              <select name="app" defaultValue={values.app} className={ROW_SELECT}>
+                <option value="">{t.filterAny}</option>
+                {apps.map(([v, label]) => (
+                  <option key={v} value={v}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {tags.length > 0 && (
+              <label className={FORM_ROW}>
+                <span>{t.tag}</span>
+                <select name="tag" defaultValue={values.tag} className={ROW_SELECT}>
+                  <option value="">{t.filterAny}</option>
+                  {tags.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
           <fieldset>
             <legend className="px-4 pb-2 text-[15px] font-semibold text-ink-2">{t.filterSize}</legend>

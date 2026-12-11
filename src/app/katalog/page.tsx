@@ -58,15 +58,22 @@ import PhotoGrid from "@/components/ui/PhotoGrid";
 import { parseListLimit } from "@/lib/list-paging";
 import { DisclosureChevron, summaryClass } from "@/components/ui/Icons";
 import {
-  CHIP_SCROLLER,
   SEARCH_INPUT,
   SearchGlyph,
   Section,
 } from "@/app/kamen/_ui/ios-blocks";
 import CatalogFilterSheet from "./_ui/CatalogFilterSheet";
-import SpecFilterChips from "@/components/SpecFilterChips";
+import specsDict from "@/i18n/specs";
+import { STONE_APPLICATIONS, isStoneApplication, sameTagName } from "@/lib/stone-specs";
 
 export const dynamic = "force-dynamic";
+
+/**
+ * Ряд чипов каталога — ОДНА строка с горизонтальной прокруткой на любой
+ * ширине (общий CHIP_SCROLLER с 768px переносит чипы в несколько рядов).
+ */
+const CATALOG_CHIP_ROW =
+  "-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:mx-0 md:px-0 desk:[scrollbar-width:thin] [&::-webkit-scrollbar]:hidden desk:[&::-webkit-scrollbar]:block desk:[&::-webkit-scrollbar]:h-1.5";
 
 /** Плиток на «страницу» каталога (кратно 2, 3 и 4 колонкам сетки). */
 const CATALOG_PAGE = 48;
@@ -155,7 +162,28 @@ export default async function CatalogPage({
   const sheetCount =
     (filters.color ? 1 : 0) +
     (filters.thickness !== null ? 1 : 0) +
-    (filters.lengthCm !== null || filters.widthCm !== null ? 1 : 0);
+    (filters.lengthCm !== null || filters.widthCm !== null ? 1 : 0) +
+    (filters.app ? 1 : 0) +
+    (filters.tag ? 1 : 0);
+  // Тендер T-03 — применение и тег живут в листе «Фильтры» (раньше — ещё два
+  // ряда чипов под породами); активные видны снимаемыми чипами.
+  const specT = specsDict[locale] ?? specsDict.ru;
+  const sheetTags =
+    filters.tag && !result.options.tags.some((x) => sameTagName(x, filters.tag))
+      ? [filters.tag, ...result.options.tags]
+      : result.options.tags;
+  const specChips = [
+    ...(filters.app && isStoneApplication(filters.app)
+      ? [{ keys: ["app"], label: specT.app[filters.app] }]
+      : []),
+    ...(filters.tag ? [{ keys: ["tag"], label: filters.tag }] : []),
+  ];
+  // Порода снимается своим чипом в ряду — в снимаемых не дублируем.
+  const activeChips = [...chipDefs.filter((c) => !c.keys.includes("rock")), ...specChips];
+  // Активная порода — первой в ряду: не прячется за прокруткой.
+  const rocksRow = [...result.options.rocks].sort(
+    (a, b) => Number(sameRock(b, filters.rock)) - Number(sameRock(a, filters.rock)),
+  );
   const chip = (active: boolean) => chipClass(active, "min-h-11 shrink-0 px-4 desk:min-h-9");
   const aiPhotoFailed = aiPhoto === "0" || aiPhoto === "bad" || aiPhoto === "big";
   const aiTextFailed = aiQuery !== "" && one("aiFail") === "1";
@@ -201,7 +229,7 @@ export default async function CatalogPage({
 
       {/* Чипы: «Фильтры» (лист) · «В наличии» | «Все» (наличие: активен ровно
           один) · породы (повторное нажатие снимает породу). */}
-      <div className={CHIP_SCROLLER + " mb-4"}>
+      <div className={CATALOG_CHIP_ROW + " mb-4"}>
         <CatalogFilterSheet
           labels={{
             filters: t.filters,
@@ -216,7 +244,11 @@ export default async function CatalogPage({
             applyFilters: t.applyFilters,
             resetFilters: t.resetFilters,
             cm: t.cm,
+            application: specT.filter.application,
+            tag: specT.filter.tag,
           }}
+          apps={STONE_APPLICATIONS.map((a) => [a, specT.app[a]])}
+          tags={sheetTags}
           rocks={result.options.rocks}
           colors={result.options.colors}
           thicknesses={result.options.thicknesses.map((x) => [String(x), `${formatThickness(x)} ${t.cm}`])}
@@ -226,8 +258,10 @@ export default async function CatalogPage({
             t: filters.thickness !== null ? String(filters.thickness) : "",
             l: filters.lengthCm !== null ? String(filters.lengthCm) : "",
             w: filters.widthCm !== null ? String(filters.widthCm) : "",
+            app: filters.app,
+            tag: filters.tag,
           }}
-          hidden={hiddenExcept(["rock", "color", "t", "l", "w"])}
+          hidden={hiddenExcept(["rock", "color", "t", "l", "w", "app", "tag", "limit"])}
           activeCount={sheetCount}
           resetHref="/katalog"
           defaultOpen={halfSize}
@@ -246,7 +280,7 @@ export default async function CatalogPage({
         >
           {t.filterAny}
         </Link>
-        {result.options.rocks.map((r) => {
+        {rocksRow.map((r) => {
           const on = sameRock(r, filters.rock);
           return (
             <Link
@@ -261,16 +295,18 @@ export default async function CatalogPage({
         })}
       </div>
 
-      {/* Тендер ТЗ T-03 — фильтр по применению и тегу. */}
-      <SpecFilterChips
-        path="/katalog"
-        sp={sp}
-        tags={result.options.tags}
-        activeTag={filters.tag}
-        activeApp={filters.app}
-        locale={locale}
-        className="-mt-2 mb-4"
-      />
+      {/* Активные фильтры листа — снимаемые чипы (в режиме ИИ они в блоке
+          «Что ищем» ниже). */}
+      {!aiMode && activeChips.length > 0 && (
+        <div className="-mt-2 mb-4 flex flex-wrap gap-2" role="group" aria-label={t.filters}>
+          {activeChips.map((c) => (
+            <Link key={c.keys.join("+")} href={chipHref(c.keys)} className={chip(true) + " gap-1.5"}>
+              {c.label}
+              <span aria-hidden>✕</span>
+            </Link>
+          ))}
+        </div>
+      )}
 
       {/* ТЗ №20 K — «Поиск по описанию» / «Найти по фото» → те же фильтры. */}
       <details open={aiMode} className="mb-6 rounded-card bg-marble">
@@ -307,9 +343,9 @@ export default async function CatalogPage({
             <p className="mb-2 text-[15px] text-ink-2">{aiPhoto === "0" ? t.aiPhotoFail : t.aiPhotoBad}</p>
           )}
           {aiTextFailed && <p className="mb-2 text-[15px] text-ink-2">{t.aiFallback}</p>}
-          {chipDefs.length > 0 ? (
+          {chipDefs.length + specChips.length > 0 ? (
             <div className="flex flex-wrap gap-2">
-              {chipDefs.map((c) => (
+              {[...chipDefs, ...specChips].map((c) => (
                 <Link key={c.keys.join("+")} href={chipHref(c.keys)} className={chip(true) + " gap-1.5"}>
                   {c.label}
                   <span aria-hidden>✕</span>
