@@ -38,6 +38,11 @@ const USD_FMT = new Intl.NumberFormat("ru-RU", {
   minimumFractionDigits: 0,
 });
 
+const USD_CENTS_FMT = new Intl.NumberFormat("ru-RU", {
+  maximumFractionDigits: 2,
+  minimumFractionDigits: 2,
+});
+
 /** Знак минуса (U+2212) — перед всей суммой, и перед «$» тоже: «−$1 384». */
 export const MONEY_MINUS = "−";
 
@@ -55,7 +60,11 @@ export function formatDebtMoney(
   if (!Number.isFinite(n)) return amount;
   const sign = n < 0 ? MONEY_MINUS : "";
   const abs = Math.abs(n);
-  if (currency === "USD") return `${sign}$${USD_FMT.format(abs)}`;
+  // $ — без центов, если сумма целая, иначе всегда 2 знака («$21 291,80»,
+  // не «$21 291,8»).
+  if (currency === "USD") {
+    return `${sign}$${(Number.isInteger(Math.round(abs * 100) / 100) ? USD_FMT : USD_CENTS_FMT).format(abs)}`;
+  }
   return `${sign}${UZS_FMT.format(abs)} ${dolzhniki[locale].money.som}`;
 }
 

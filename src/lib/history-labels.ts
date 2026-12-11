@@ -833,6 +833,32 @@ export function describeHistoryEntry(
         changes: [],
       };
       break;
+    case "ROLE_EDIT": {
+      // Свои роли: название роли и что с ней сделали (раньше — «RoleDefinition»).
+      const to = asRec(p.to);
+      d = { summary: join([str(p.name) ?? (to ? str(to.name) : null), t.accessKind[str(p.kind) ?? ""] ?? null]), changes: [] };
+      break;
+    }
+    case "LOGIN_2FA": {
+      const kind = str(p.kind) ?? str(p.result) ?? "";
+      const key = kind === "toggle" ? (p.enabled === true ? "toggle_on" : "toggle_off") : kind;
+      const what = t.accessKind[key] ?? null;
+      d = {
+        summary:
+          kind === "policy" && what
+            ? `${what}: ${t.accessKind[str(p.from) ?? ""] ?? "—"} → ${t.accessKind[str(p.to) ?? ""] ?? "—"}`
+            : (what ?? ""),
+        changes: [],
+      };
+      break;
+    }
+    case "TASK_CREATE":
+    case "TASK_DONE": {
+      // Задача менеджера: её текст и клиент (раньше — только слово «Задача»).
+      const client = clientOf(p, lk);
+      d = { summary: join([str(p.title), client ? t.client(client) : null]), changes: [] };
+      break;
+    }
     default: {
       const { stoneName, unitLabel } = resolveUnit(row, p, lk, L);
       d = { summary: join([stoneName, unitLabel]), changes: [] };

@@ -444,8 +444,11 @@ export function formatMoneyCents(
   locale: Locale = "ru",
 ): string {
   const v = cents / 100;
+  // $ — без центов у целой суммы, иначе всегда 2 знака (не «$21 291,8»).
+  const frac = currency === "USD" && cents % 100 !== 0 ? 2 : 0;
   const s = new Intl.NumberFormat("ru-RU", {
-    maximumFractionDigits: currency === "USD" ? 2 : 0,
+    minimumFractionDigits: frac,
+    maximumFractionDigits: frac,
   }).format(v);
   return currency === "USD" ? `$${s}` : salesLabels[locale].moneyUzs(s);
 }

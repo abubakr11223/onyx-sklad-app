@@ -284,7 +284,7 @@ export default async function BronPage({
       {/* ТЗ №20 §8 — на широком экране (≥1280px) две колонки: слева форма
           «Новая бронь», справа «Активные брони» и «История». На телефоне и
           планшете порядок прежний: активные → новая → история. */}
-      <div className="xl:grid xl:grid-cols-[minmax(0,680px)_minmax(0,1fr)] xl:grid-rows-[auto_1fr] xl:items-start xl:gap-x-8 xl:gap-y-2">
+      <div className="xl:grid xl:grid-cols-[minmax(0,1fr)_minmax(420px,1fr)] xl:grid-rows-[auto_1fr] xl:items-start xl:gap-x-8 xl:gap-y-2">
       {/* ── Faol bronlar (keyset page) ── */}
       <section aria-labelledby="bron-active-title" className="mb-2 xl:col-start-2 xl:row-start-1">
         <h2 id="bron-active-title" className="sr-only">{t.activeTitle}</h2>

@@ -38,6 +38,7 @@ const ru = {
   returnDone: "Возврат оформлен",
   pendingAccept: "Ждёт приёма складом:",
   returnBtn: "Оформить возврат",
+  returnConfirm: (what: string, customer: string) => `Оформить возврат: ${what} — ${customer}?`,
   confirmChecked: "Проверено — вернуть в наличие",
 
   // ── Подписи витрины (сервер) ──
@@ -288,6 +289,7 @@ const uz: typeof ru = {
   returnDone: "Qaytarish rasmiylashtirildi",
   pendingAccept: "Ombor qabulini kutmoqda:",
   returnBtn: "Qaytarishni rasmiylashtirish",
+  returnConfirm: (what: string, customer: string) => `Qaytarish rasmiylashtirilsinmi: ${what} — ${customer}?`,
   confirmChecked: "Tekshirildi — mavjudga qaytarish",
 
   noDims: "o‘lchamlari ko‘rsatilmagan",

@@ -46,6 +46,7 @@ import salesUi from "@/i18n/sales-ui";
 import SaleForm, { type SaleFormInitialPick } from "./SaleForm";
 import { confirmReturnAction, returnSaleAction } from "./actions";
 import ReturnSaleForm from "./ReturnSaleForm";
+import ConfirmSubmitButton from "@/components/ConfirmSubmitButton";
 import HistoryHashRedirect from "./HistoryHashRedirect";
 import { formatReturnQty, partialReturnLabel } from "@/lib/sale-returns";
 import {
@@ -424,9 +425,14 @@ export default async function ProdazhaPage({
                     {returnable && !isVolume && (
                       <form action={returnSaleAction} className="mt-1">
                         <input type="hidden" name="saleRecordId" value={s.id} />
-                        <SubmitButton variant="ghost" size="md" className="-ms-3">
+                        <ConfirmSubmitButton
+                          variant="ghost"
+                          size="md"
+                          className="-ms-3"
+                          message={t.returnConfirm(title, s.customerName)}
+                        >
                           {t.returnBtn}
-                        </SubmitButton>
+                        </ConfirmSubmitButton>
                       </form>
                     )}
 
@@ -672,8 +678,15 @@ export default async function ProdazhaPage({
     const curOk = cur === "UZS" || cur === "USD";
     const payRaw = first(sp.pay) ?? "";
     const debtNum = Number(first(sp.debt) ?? "");
-    const moneyFmt = new Intl.NumberFormat(numberLocale(locale), { maximumFractionDigits: 2 });
-    const money = (n: number) => `${moneyFmt.format(n)}${curOk ? ` ${currencyLabel(cur, locale)}` : ""}`;
+    // Центы — либо нет (целая сумма), либо ровно два знака («150,50 $», не «150,5 $»).
+    const money = (n: number) => {
+      const frac = Number.isInteger(n) ? 0 : 2;
+      const body = new Intl.NumberFormat(numberLocale(locale), {
+        minimumFractionDigits: frac,
+        maximumFractionDigits: frac,
+      }).format(n);
+      return `${body}${curOk ? ` ${currencyLabel(cur, locale)}` : ""}`;
+    };
     const showMoney = caps.canSeePrices && Number.isFinite(sumNum) && sumNum > 0;
     const payLabel =
       payRaw in sl.payMethod ? sl.payMethod[payRaw as keyof typeof sl.payMethod] : null;

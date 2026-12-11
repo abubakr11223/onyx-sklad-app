@@ -246,6 +246,10 @@ export async function issueSample(
           message: t.dueRequired,
         });
       }
+      // Срок возврата в прошлом — опечатка: образец сразу стал бы «просроченным».
+      if (input.returnDueDate.getTime() < Date.now()) {
+        throw new SampleLogicError({ code: "INVALID_INPUT", message: t.duePast });
+      }
 
       let depositAmount: string | null = null;
       let depositCurrency: MoneyCurrency | null = null;
@@ -729,6 +733,9 @@ export async function extendSampleDueDate(args: {
           code: "INVALID_INPUT",
           message: t.badDate,
         });
+      }
+      if (args.returnDueDate.getTime() < Date.now()) {
+        throw new SampleLogicError({ code: "INVALID_INPUT", message: t.duePast });
       }
       const upd = await tx.sample.updateMany({
         where: { id: args.sampleId, status: "ACTIVE" },

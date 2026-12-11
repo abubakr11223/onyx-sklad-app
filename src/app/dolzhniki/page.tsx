@@ -378,6 +378,12 @@ export default async function DolzhnikiPage({
   const overdueLine = formatCurrencySummaryLine(summary.overdueByCurrency, locale);
   const overdueCount = summary.overdueByCurrency.reduce((n, r) => n + r.count, 0);
   const revenueLines = formatRevenueByMethod(revenue, locale);
+  // Крупная цифра KPI (28px) в половине ширины вмещает ~10 знаков: длинные
+  // суммы («143 380 000 сум») ставим карточками во всю ширину, а не режем.
+  const kpiWide = [
+    ...summary.activeByCurrency.filter((r) => r.count > 0).map((r) => formatDebtMoney(r.amount, r.currency, locale)),
+    ...(overdueLine ?? "").split("  ·  "),
+  ].some((x) => x.length > 10);
 
   const filterCount = [managerId, currency, tab === "active" && overdueOnly ? "1" : ""].filter(Boolean).length;
   const anyFilter = filterCount > 0 || q !== "";
@@ -403,7 +409,12 @@ export default async function DolzhnikiPage({
         <div className="xl:sticky xl:top-6 xl:col-start-2 xl:row-start-1">
           {/* Итоги (ТЗ №20 §8 «Должники»): долг по валютам ОТДЕЛЬНО — сум и $
               не складываются. Цифры — уже посчитанные debtSummary. */}
-          <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4 xl:grid-cols-2">
+          <div
+            className={
+              "mb-6 grid gap-3 " +
+              (kpiWide ? "grid-cols-1 md:grid-cols-2 xl:grid-cols-1" : "grid-cols-2 md:grid-cols-4 xl:grid-cols-2")
+            }
+          >
             {(["UZS", "USD"] as const).map((cur) => {
               const row = summary.activeByCurrency.find((r) => r.currency === cur && r.count > 0);
               return (
@@ -431,7 +442,13 @@ export default async function DolzhnikiPage({
                 <ListRow
                   key={r.methodRu}
                   title={r.label}
-                  after={<span className="tnum text-[15px] font-medium text-ink">{r.line}</span>}
+                  after={
+                    <span className="tnum flex flex-col items-end whitespace-nowrap text-[15px] font-medium text-ink">
+                      {r.line.split("  ·  ").map((part) => (
+                        <span key={part}>{part}</span>
+                      ))}
+                    </span>
+                  }
                 />
               ))}
             </ListSection>
@@ -516,15 +533,21 @@ export default async function DolzhnikiPage({
                     <>
                       {g.customerName}
                       {g.customerContact && (
-                        <span className="ms-2 text-[15px] font-normal text-ink-2">{g.customerContact}</span>
+                        <span className="block whitespace-nowrap text-[15px] font-normal text-ink-2">
+                          {g.customerContact}
+                        </span>
                       )}
                     </>
                   ) : undefined
                 }
                 titleAfter={
                   g.debts.length > 1 ? (
-                    <span className="tnum font-semibold text-ink">
-                      {t.totalLine} {formatCurrencySummaryLine(g.totalsByCurrency, locale) ?? "—"}
+                    <span className="tnum flex flex-col items-end whitespace-nowrap font-semibold text-ink">
+                      {(formatCurrencySummaryLine(g.totalsByCurrency, locale) ?? "—")
+                        .split("  ·  ")
+                        .map((part, i) => (
+                          <span key={part}>{i === 0 ? `${t.totalLine} ${part}` : part}</span>
+                        ))}
                     </span>
                   ) : undefined
                 }

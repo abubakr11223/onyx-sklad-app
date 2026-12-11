@@ -25,7 +25,14 @@ export function formatSaleListPrice(
   locale: Locale = "ru",
 ): string | null {
   if (price == null) return null;
-  const amount = fmt.format(Number(price.toString()));
+  // Копейки/центы — либо нет, либо ровно два знака («150,50 $», не «150,5 $»).
+  const n = Number(price.toString());
+  const amount = Number.isInteger(n)
+    ? fmt.format(n)
+    : new Intl.NumberFormat(fmt.resolvedOptions().locale, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }).format(n);
   if (currency && SALE_CURRENCIES.has(currency)) {
     return `${amount} ${currencyLabel(currency as SaleCurrency, locale)}`;
   }
