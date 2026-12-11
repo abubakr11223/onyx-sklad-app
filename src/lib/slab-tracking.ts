@@ -37,6 +37,7 @@ import {
 } from "./pattern-stock";
 import { slabSizesFromJson, type SlabSize } from "./slab-sizes";
 import { thicknessToNumber } from "./dimensions";
+import { UNKNOWN_BLOCK } from "./locations";
 
 /** Больше плит за одну операцию не заводим (тендер §5.1 — партии до 10 000 плит). */
 export const MAX_TRACKED_SLABS = 10_000;
@@ -341,7 +342,7 @@ export function planSlabTracking(input: TrackPlanInput, locale: Locale = "ru"): 
       for (let k = 0; k < a.slabs; k++) {
         places.push({
           id: a.locationId,
-          block: a.block ?? fallback?.block ?? "?",
+          block: a.block ?? fallback?.block ?? UNKNOWN_BLOCK,
           landmark: a.block ? (a.landmark ?? "") : (fallback?.landmark ?? ""),
         });
       }
@@ -349,7 +350,7 @@ export function planSlabTracking(input: TrackPlanInput, locale: Locale = "ru"): 
     for (let i = 0; i < s.count; i++) {
       const z = s.sizes[i];
       const area = dist ? dist.areas[i] : null;
-      const place = places[i] ?? { id: null, block: fallback?.block ?? "?", landmark: fallback?.landmark ?? "" };
+      const place = places[i] ?? { id: null, block: fallback?.block ?? UNKNOWN_BLOCK, landmark: fallback?.landmark ?? "" };
       slabs.push({
         label: labels[li++],
         batchPatternId: s.batchPatternId,

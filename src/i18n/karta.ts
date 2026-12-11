@@ -62,6 +62,7 @@ const ru = {
   deleteBlock: "Удалить блок",
   blockHasStone: "В блоке есть камень — сначала переместите его.",
   noLandmark: "без ориентира",
+  unknownPlace: "Место не указано",
   noLandmarks: "Ориентиров пока нет",
   removeLandmarkConfirm: (lm: string, letter: string) =>
     `Убрать ориентир ${lm} из блока ${letter}?`,
@@ -130,6 +131,7 @@ const uz: typeof ru = {
   deleteBlock: "Blokni o‘chirish",
   blockHasStone: "Blokda tosh bor — avval uni ko‘chiring.",
   noLandmark: "mo‘ljalsiz",
+  unknownPlace: "Joyi ko‘rsatilmagan",
   noLandmarks: "Hozircha mo‘ljal yo‘q",
   removeLandmarkConfirm: (lm: string, letter: string) =>
     `${lm} mo‘ljal ${letter} blokdan olib tashlansinmi?`,

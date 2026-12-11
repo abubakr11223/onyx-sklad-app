@@ -102,7 +102,7 @@ import { resolveDriver } from "@/lib/storage/photo-storage";
 import { INTERIOR_MAX } from "@/lib/textures";
 import { formatThickness, thicknessToNumber } from "@/lib/dimensions";
 import { formatPatternGabarit, slabSizesFromJson } from "@/lib/slab-sizes";
-import { formatLocation } from "@/lib/locations";
+import { formatLocation, isUnknownBlock, UNKNOWN_BLOCK } from "@/lib/locations";
 import { qrPrintHref } from "@/lib/qr";
 import { capabilitiesForUser } from "@/lib/permissions";
 import {
@@ -251,11 +251,12 @@ function SlabLocationForm({
       <input type="hidden" name="next" value={backTo} />
       <label className="flex items-center gap-1.5 text-ink-2">
         {c.locBlock}
-        <input name="block" defaultValue={block} className={inlineInput + " w-16"} />
+        {/* Место не указано (UNKNOWN_BLOCK) — пустое поле, а не «?». */}
+        <input name="block" defaultValue={isUnknownBlock(block) ? "" : block} className={inlineInput + " w-16"} />
       </label>
       <label className="flex items-center gap-1.5 text-ink-2">
         {c.locLandmark}
-        <input name="landmark" defaultValue={landmark} className={inlineInput + " w-20"} />
+        <input name="landmark" defaultValue={landmark === UNKNOWN_BLOCK ? "" : landmark} className={inlineInput + " w-20"} />
       </label>
       <SubmitButton variant="secondary" size="md">
         {m.saveSlabLocation}
@@ -395,8 +396,13 @@ function propertyRows(properties: unknown): Array<[string, string]> {
   ]);
 }
 
-/** T-17 — плит в наличии на партию в карточке камня; полный список — /priemka/plity. */
-const KAMEN_SLAB_CAP = 300;
+/**
+ * T-17 — плиты в наличии в карточке камня: страницами («Показать ещё», ?sl=N).
+ * У каждой плиты свои формы (место, «проверить», QR, фото) — сотни плит разом
+ * давали мегабайты HTML. Весь список партии — /priemka/plity (постранично).
+ */
+const KAMEN_SLAB_PAGE = 30;
+const KAMEN_SLAB_MAX = 120;
 
 export default async function KamenPage({
   params,
@@ -452,7 +458,14 @@ export default async function KamenPage({
   // и «Запросить фото» (§7, canRequestPhoto) — только соответствующие роли.
   // getCapabilities() — в общий Promise.all, чтобы не добавлять лишний
   // последовательный round-trip на самой горячей странице.
-  const [st, photoCfg, caps, me, interiors, ownInteriors, textures, traitRows] = await Promise.all([
+  // Сколько плит в наличии показать (шаг KAMEN_SLAB_PAGE, потолок KAMEN_SLAB_MAX).
+  const slabsAsked = Number(firstParam(sp.sl));
+  const slabLimit =
+    Number.isInteger(slabsAsked) && slabsAsked > 0
+      ? Math.min(KAMEN_SLAB_MAX, slabsAsked)
+      : KAMEN_SLAB_PAGE;
+  const availableSlabWhere = { stoneTypeId: id, status: "AVAILABLE" as const };
+  const [st, slabRows, slabTotals, photoCfg, caps, me, interiors, ownInteriors, textures, traitRows] = await Promise.all([
     // BATCH-B (perf): весь склад не тянем. Для формулы §3 — счётчики партий +
     // агрегаты (getBatchRemainders ниже); для показа — только AVAILABLE плиты/куски
     // и последние 12 фото. Наличие и «свежесть» фото (TG-C) считаются так же.
@@ -541,39 +554,6 @@ export default async function KamenPage({
                 },
               },
             },
-            // Показываем только плиты «в наличии» (SOLD/RESERVED не рендерим).
-            slabs: {
-              where: { status: "AVAILABLE" },
-              // T-17 — поштучная партия бывает на тысячи плит: здесь — первые,
-              // весь список — «Плиты партии» (/priemka/plity/<id>, постранично).
-              orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-              take: KAMEN_SLAB_CAP,
-              select: {
-                id: true,
-                code: true,
-                label: true,
-                // T-17 — бейдж «Дефект» в списке плит.
-                _count: { select: { defects: true } },
-                lengthMm: true,
-                widthMm: true,
-                thicknessMm: true,
-                areaM2: true,
-                isAreaEstimated: true,
-                block: true,
-                landmark: true,
-                needsCheck: true,
-                // G3 — заметка о цене отдельной плиты (видят только canSeePrices).
-                priceNote: true,
-                // On-demand separation (§6.1): у выделенной плиты — своё фото
-                // (Photo.slabId). Показываем миниатюры под ярлыком, чтобы менеджер/
-                // клиент видел «Плита №N + её фото». take:4 — не тянем весь хвост.
-                photos: {
-                  select: { id: true },
-                  orderBy: { createdAt: "desc" },
-                  take: 4,
-                },
-              },
-            },
           },
         },
         pieces: {
@@ -596,6 +576,51 @@ export default async function KamenPage({
         // «Показать все» — задел на следующий батч (пагинация фото).
         photos: { orderBy: { createdAt: "desc" }, take: 12 },
       },
+    }),
+    // Показываем только плиты «в наличии» (SOLD/RESERVED не рендерим): первая
+    // страница, «проверить» — в конце, дальше по партиям в порядке приёмки.
+    db.slab.findMany({
+      where: availableSlabWhere,
+      orderBy: [
+        { needsCheck: "asc" },
+        { batch: { arrivedAt: "asc" } },
+        { batchId: "asc" },
+        { createdAt: "asc" },
+        { id: "asc" },
+      ],
+      take: slabLimit,
+    select: {
+        batchId: true,
+      id: true,
+      code: true,
+      label: true,
+      // T-17 — бейдж «Дефект» в списке плит.
+      _count: { select: { defects: true } },
+      lengthMm: true,
+      widthMm: true,
+      thicknessMm: true,
+      areaM2: true,
+      isAreaEstimated: true,
+      block: true,
+      landmark: true,
+      needsCheck: true,
+      // G3 — заметка о цене отдельной плиты (видят только canSeePrices).
+      priceNote: true,
+      // On-demand separation (§6.1): у выделенной плиты — своё фото
+      // (Photo.slabId). Показываем миниатюры под ярлыком, чтобы менеджер/
+      // клиент видел «Плита №N + её фото». take:4 — не тянем весь хвост.
+      photos: {
+        select: { id: true },
+        orderBy: { createdAt: "desc" },
+        take: 4,
+      },
+    },
+    }),
+    // Сводка «N плит · X м²» — по всем плитам в наличии, а не по показанным.
+    db.slab.aggregate({
+      where: availableSlabWhere,
+      _count: { _all: true, areaM2: true },
+      _sum: { areaM2: true },
     }),
     db.appConfig.findUnique({
       where: { key: PHOTO_STALE_MONTHS_KEY },
@@ -717,11 +742,13 @@ export default async function KamenPage({
       },
       remainders.get(b.id) ?? EMPTY_AGGREGATE,
     );
-    // b.slabs уже отфильтрованы до AVAILABLE в запросе — как в /poisk.
-    // needsCheck sink to end (nit backlog).
-    const availableSlabs = sortNeedsCheckLast(b.slabs);
-    return { batch: b, free, availableSlabs };
+    return { batch: b, free };
   });
+  // Плиты в наличии: показанная страница и итог по виду.
+  const availableSlabs = slabRows;
+  const availableSlabCount = slabTotals._count._all;
+  const shownByBatch = new Map<string, number>();
+  for (const s of slabRows) shownByBatch.set(s.batchId, (shownByBatch.get(s.batchId) ?? 0) + 1);
   // Аудит ТЗ №7 #20 — узор-остаток на дисплее clamp'ится по свободному остатку
   // партии; здесь готовим карту batchId → free, чтобы использовать в render'е.
   const batchFreeMap = new Map(batches.map((x) => [x.batch.id, x.free]));
@@ -801,7 +828,7 @@ export default async function KamenPage({
   const hasStock =
     slabsFreeSum > 0 ||
     areaFreeSum > 0 ||
-    batches.some((x) => x.availableSlabs.length > 0) ||
+    availableSlabCount > 0 ||
     availablePieces.length > 0;
 
   // ТЗ №20 C — порог и свободный остаток вида тем же расчётом, что сигнал
@@ -983,27 +1010,24 @@ export default async function KamenPage({
         {/* 2. Наличие: отдельные плиты и бой — как в /poisk (иначе полностью
             разобранная партия читается как «нет в наличии»). */}
         {caps.canSeeExactRemainder &&
-          (batches.some((x) => x.availableSlabs.length > 0) || availablePieces.length > 0) && (
+          (availableSlabCount > 0 || availablePieces.length > 0) && (
             <Section title={m.avTitle} id="slabs" flush>
-              {batches.some((x) => x.availableSlabs.length > 0) &&
+              {availableSlabCount > 0 &&
                 (() => {
-                  const all = batches.flatMap(({ availableSlabs }) => availableSlabs);
-                  const areas = all.filter((x) => x.areaM2 !== null);
+                  const all = availableSlabs;
+                  const hidden = availableSlabCount - all.length;
                   return (
                     <div className="px-4 py-3">
                       <h3 className="text-[15px] font-semibold text-ink-2">{m.separateSlabs}</h3>
                       {/* W1-B — список плит (с фото и правкой места) — по клику. */}
                       <CollapsibleList
                         className="text-[17px]"
-                        count={all.length}
+                        count={availableSlabCount}
+                        defaultOpen={firstParam(sp.sl) !== undefined}
                         summary={[
-                          m.slabsCount(all.length),
-                          areas.length > 0
-                            ? formatQtyParts(
-                                null,
-                                areas.reduce((acc, x) => acc + Number(x.areaM2), 0),
-                                locale,
-                              )
+                          m.slabsCount(availableSlabCount),
+                          slabTotals._count.areaM2 > 0
+                            ? formatQtyParts(null, Number(slabTotals._sum.areaM2 ?? 0), locale)
                             : null,
                         ]
                           .filter(Boolean)
@@ -1111,8 +1135,17 @@ export default async function KamenPage({
                         </ul>
                       </CollapsibleList>
                       {/* T-17 — список ограничен: показываем, сколько скрыто, и ведём к полному. */}
+                      {hidden > 0 && all.length < KAMEN_SLAB_MAX && (
+                        <Link
+                          href={`/kamen/${id}?sl=${Math.min(KAMEN_SLAB_MAX, all.length + KAMEN_SLAB_PAGE)}#slabs`}
+                          scroll={false}
+                          className={buttonClass("secondary", "md", "mt-3 w-full")}
+                        >
+                          {c.showMore} · {all.length} / {availableSlabCount}
+                        </Link>
+                      )}
                       {batches
-                        .filter((x) => (x.batch._count?.slabs ?? 0) > x.availableSlabs.length)
+                        .filter((x) => (x.batch._count?.slabs ?? 0) > (shownByBatch.get(x.batch.id) ?? 0))
                         .map((x) => (
                           <Link
                             key={x.batch.id}
@@ -1120,7 +1153,7 @@ export default async function KamenPage({
                             className="tnum mt-2 flex min-h-11 items-center text-[15px] text-honey-ink desk:min-h-8"
                           >
                             {x.batch.code} ·{" "}
-                            {slabsDict[locale].shownOf(x.availableSlabs.length, x.batch._count?.slabs ?? 0)}
+                            {slabsDict[locale].openListN(x.batch._count?.slabs ?? 0)}
                           </Link>
                         ))}
                     </div>

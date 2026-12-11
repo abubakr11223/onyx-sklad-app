@@ -15,6 +15,8 @@ import { useLocale } from "@/lib/i18n/client";
 import slabsDict from "@/i18n/slabs";
 import { DEFECT_KINDS, MAX_DEFECT_NOTE, MAX_WRITE_OFF_REASON, type UnitKind } from "@/lib/slab-units";
 import { addDefect, writeOffUnit, type UnitFormState } from "../unit-actions";
+import WarehouseLocationSelect, { type WarehouseBlockOption } from "@/components/WarehouseLocationSelect";
+import { updateSlabLocation } from "@/app/kamen/actions";
 
 const INITIAL: UnitFormState = { error: null, okSeq: 0 };
 
@@ -89,6 +91,57 @@ export function DefectAddForm({ unitKind, unitId, code }: { unitKind: UnitKind; 
       <div>
         <SubmitButton variant="secondary" size="md">
           {t.defectSave}
+        </SubmitButton>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * «Переместить» плиту прямо с её карточки: блок и ориентир — из карты склада.
+ * Запись — updateSlabLocation (право склада, аудит MOVE), итог — баннером
+ * после возврата на эту же карточку (?locOk / ?locErr).
+ */
+export function SlabMoveForm({
+  slabId,
+  code,
+  block: block0,
+  landmark: landmark0,
+  blocks,
+}: {
+  slabId: string;
+  code: string;
+  block: string;
+  landmark: string;
+  blocks: WarehouseBlockOption[];
+}) {
+  const t = slabsDict[useLocale()];
+  const [block, setBlock] = useState(block0);
+  const [landmark, setLandmark] = useState(landmark0);
+  const changed = block !== block0 || landmark !== landmark0;
+  return (
+    <form action={updateSlabLocation} className="flex flex-col gap-3">
+      <input type="hidden" name="slabId" value={slabId} />
+      <input type="hidden" name="next" value={`/k/${code}`} />
+      <div className="grid grid-cols-2 gap-3">
+        <WarehouseLocationSelect
+          blocks={blocks}
+          index={0}
+          blockName="block"
+          landmarkName="landmark"
+          block={block}
+          landmark={landmark}
+          onBlockChange={(v) => {
+            // Смена блока обнуляет ориентир: тот же номер — другое место.
+            setBlock(v);
+            setLandmark("");
+          }}
+          onLandmarkChange={setLandmark}
+        />
+      </div>
+      <div>
+        <SubmitButton size="md" disabled={!changed || block === ""}>
+          {t.moveButton}
         </SubmitButton>
       </div>
     </form>

@@ -14,7 +14,10 @@ import Badge from "@/components/ui/Badge";
 import ConfirmSubmitButton from "@/components/ConfirmSubmitButton";
 import { Section } from "@/app/kamen/_ui/ios-blocks";
 import { removeDefect } from "../unit-actions";
-import { DefectAddForm, WriteOffForm } from "./UnitForms";
+import { DefectAddForm, SlabMoveForm, WriteOffForm } from "./UnitForms";
+import { loadWarehouseGrid } from "@/lib/warehouse-grid";
+import { isUnknownBlock, UNKNOWN_BLOCK } from "@/lib/locations";
+import { SLAB_ON_PLACE_STATUSES } from "@/lib/warehouse-map";
 
 export default async function UnitPanel({
   unitKind,
@@ -24,6 +27,7 @@ export default async function UnitPanel({
   caps,
   locale,
   notice,
+  moveNotice = null,
 }: {
   unitKind: UnitKind;
   unitId: string;
@@ -33,6 +37,8 @@ export default async function UnitPanel({
   locale: Locale;
   /** ?def= / ?defErr= после удаления дефекта. */
   notice: { ok: boolean; text: string } | null;
+  /** ?locOk / ?locErr после «Переместить». */
+  moveNotice?: { ok: boolean; text: string } | null;
 }) {
   const t = slabsDict[locale];
   const defects = await db.slabDefect.findMany({
@@ -48,11 +54,43 @@ export default async function UnitPanel({
       createdBy: { select: { name: true } },
     },
   });
+  // «Переместить» — плита, которая лежит на складе (не продана, не в шоу-руме).
+  const canMove =
+    unitKind === "SLAB" &&
+    caps.canManageWarehouse &&
+    status !== null &&
+    (SLAB_ON_PLACE_STATUSES as readonly string[]).includes(status);
+  const [place, grid] = canMove
+    ? await Promise.all([
+        db.slab.findUnique({ where: { id: unitId }, select: { block: true, landmark: true } }),
+        loadWarehouseGrid(),
+      ])
+    : [null, []];
   const canWriteOff =
     caps.canEditBatchQuantity && status !== null && (WRITE_OFF_FROM as readonly string[]).includes(status);
 
   return (
     <>
+      {(place || moveNotice) && (
+        <Section title={t.moveTitle} id="move">
+          {moveNotice && (
+            <Alert variant={moveNotice.ok ? "success" : "danger"} className="mb-3">
+              {moveNotice.text}
+            </Alert>
+          )}
+          {place && (
+            <SlabMoveForm
+              // Сохранили — форма берёт новое место как исходное.
+              key={`${place.block}|${place.landmark}`}
+              slabId={unitId}
+              code={code}
+              block={isUnknownBlock(place.block) ? "" : place.block}
+              landmark={place.landmark === UNKNOWN_BLOCK ? "" : place.landmark}
+              blocks={grid}
+            />
+          )}
+        </Section>
+      )}
       <Section
         title={t.defectsTitle}
         id="defects"

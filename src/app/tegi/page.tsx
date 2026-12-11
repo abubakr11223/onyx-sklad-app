@@ -6,6 +6,7 @@
 
 import type { Metadata } from "next";
 import { db } from "@/lib/db";
+import { sortByNameCI } from "@/lib/tag-sort";
 import { getCapabilities } from "@/lib/session";
 import { getLocale } from "@/lib/i18n/server";
 import specsDict from "@/i18n/specs";
@@ -55,13 +56,8 @@ export default async function TagsPage({
   const alimit = parseListLimit(sp.alimit);
   const nameWhere = q ? { name: { contains: q, mode: "insensitive" as const } } : {};
 
-  const [tagRows, tagTotal, archivedRows] = await Promise.all([
-    db.tag.findMany({
-      where: nameWhere,
-      orderBy: { name: "asc" },
-      take: limit + 1,
-      select: { id: true, name: true, _count: { select: { stoneTypes: true } } },
-    }),
+  const [tagNames, tagTotal, archivedRows] = await Promise.all([
+    db.tag.findMany({ where: nameWhere, select: { id: true, name: true } }),
     db.tag.count(),
     db.stoneType.findMany({
       where: { isArchived: true, ...nameWhere },
@@ -70,7 +66,24 @@ export default async function TagsPage({
       select: { id: true, name: true, rockType: true, code: true },
     }),
   ]);
-  const tags = pageRows(tagRows, limit);
+  // Порядок — по алфавиту без регистра (сортировка БД — байтовая); счётчик
+  // вида считает только действующие камни: архивные в списках не показываются.
+  const tagPage = sortByNameCI(tagNames, locale).slice(0, limit + 1);
+  const tagCounts = new Map(
+    (
+      await db.tag.findMany({
+        where: { id: { in: tagPage.map((x) => x.id) } },
+        select: {
+          id: true,
+          _count: { select: { stoneTypes: { where: { stoneType: { isArchived: false } } } } },
+        },
+      })
+    ).map((x) => [x.id, x._count.stoneTypes]),
+  );
+  const tags = pageRows(
+    tagPage.map((x) => ({ ...x, _count: { stoneTypes: tagCounts.get(x.id) ?? 0 } })),
+    limit,
+  );
   const archived = pageRows(archivedRows, alimit);
 
   return (

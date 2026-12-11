@@ -56,6 +56,7 @@ import CardLeadForm from "./CardLeadForm";
 import PartnerRequestForm, { type PartnerRequestTexts } from "./PartnerRequestForm";
 import SimilarStones from "./SimilarStones";
 import UnitPanel from "./UnitPanel";
+import { SLAB_ON_PLACE_STATUSES } from "@/lib/warehouse-map";
 import slabsDict from "@/i18n/slabs";
 import Badge from "@/components/ui/Badge";
 import { STAFF_ROWS_VISIBLE, allRowsLabel, rowsSummary, unitNote } from "./staff-card-text";
@@ -636,9 +637,17 @@ export default async function StoneByCodePage({
         // Перенос между местами — существующие формы склада в карточке вида:
         // «Локации» партии (перенос A→B) и локация плиты. У куска такой
         // формы нет — кнопки тоже нет.
-        if (facts.kind !== "PIECE" && !unitGone) {
+        if (
+          facts.kind !== "PIECE" &&
+          !unitGone &&
+          (facts.kind !== "SLAB" ||
+            (SLAB_ON_PLACE_STATUSES as readonly string[]).includes(facts.unitStatus ?? ""))
+        ) {
           roleActions.push({
-            href: `/kamen/${facts.stoneTypeId}#${facts.kind === "SLAB" ? "slabs" : "locations"}`,
+            // Плита переносится здесь же (#move): в карточке вида её пришлось
+            // бы искать среди сотен плит. Партия — «Локации» в карточке вида.
+            href: facts.kind === "SLAB" ? "#move" : `/kamen/${facts.stoneTypeId}#locations`,
+            hard: facts.kind === "SLAB",
             label: bc.move,
           });
         }
@@ -805,6 +814,13 @@ export default async function StoneByCodePage({
                 ? { ok: true, text: slabsDict[locale].defectRemoved }
                 : typeof sp.defErr === "string"
                   ? { ok: false, text: sp.defErr }
+                  : null
+            }
+            moveNotice={
+              sp.locOk === "1"
+                ? { ok: true, text: slabsDict[locale].moveDone }
+                : typeof sp.locErr === "string"
+                  ? { ok: false, text: sp.locErr }
                   : null
             }
           />

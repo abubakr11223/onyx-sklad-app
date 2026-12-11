@@ -14,6 +14,8 @@
 
 import { Prisma } from "@prisma/client";
 import { redirect } from "next/navigation";
+import { findUnknownLocations } from "@/lib/warehouse-grid";
+import common from "@/i18n/common";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import {
@@ -37,6 +39,7 @@ import {
   validateLocationEdit,
   validateNewLocation,
   validateQtyMove,
+  areaForMovedSlabs,
   validateSlabLocation,
 } from "@/lib/locations";
 import {
@@ -280,7 +283,13 @@ export async function moveQty(formData: FormData): Promise<void> {
     if (!result.ok) {
       redirect(`${next}?locErr=${encodeURIComponent(result.error)}`);
     }
-    const { qtySlabs, qtyAreaM2 } = result.data;
+    const { qtySlabs } = result.data;
+    // Указаны только плиты → их м² едут вместе с ними (доля площади источника).
+    const qtyAreaM2 =
+      result.data.qtyAreaM2 ??
+      (qtySlabs === null
+        ? null
+        : areaForMovedSlabs(qtySlabs, { slabsHere: sourceSlabs, areaHereM2: sourceArea }));
 
     // Считаем новые значения из свежепрочитанных под замком строк. null у
     // приёмника → 0 (появляется количество). Источник не уйдёт в минус —
@@ -371,6 +380,20 @@ export async function updateSlabLocation(formData: FormData): Promise<void> {
 
     // No-op: «Сохранить» без правок → пустая дельта, не трогаем строку/аудит.
     if (isNoopMove(payload)) return;
+
+    // ТЗ №17 §6 — новое место только из карты склада (как приёмка и список
+    // плит партии): опечатка в блоке не заводит «блок-призрак» на карте.
+    const [unknown] = await findUnknownLocations([after]);
+    if (unknown) {
+      const c = common[locale];
+      redirect(
+        `${next}?locErr=${encodeURIComponent(
+          unknown.reason === "block"
+            ? c.locGridNoBlock(unknown.block)
+            : c.locGridNoLandmark(unknown.block, unknown.landmark),
+        )}`,
+      );
+    }
 
     await tx.slab.update({
       where: { id: slabId },

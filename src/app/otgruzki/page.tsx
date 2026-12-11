@@ -38,7 +38,7 @@ import {
   listPendingSaleReturns,
   parseReturnParts,
 } from "@/lib/sale-returns";
-import { formatLocation } from "@/lib/locations";
+import { formatLocation, isUnknownLocationSnapshot, localizeLocationSnapshot } from "@/lib/locations";
 import CollapsibleList from "@/components/ui/CollapsibleList";
 import type { ShipmentListLine } from "@/lib/shipments";
 import { getLocale } from "@/lib/i18n/server";
@@ -54,6 +54,8 @@ export const dynamic = "force-dynamic";
 /** Снимок локации хранится по-русски («Блок A1 · ориентир 3») — на uz
  *  переводим только служебные слова; имя блока и ориентир — как есть. */
 function snapshotLoc(snapshot: string, locale: Locale): string {
+  // Снимок «Блок ?…» (место плиты не было указано) — словами, без «?».
+  if (isUnknownLocationSnapshot(snapshot)) return localizeLocationSnapshot(snapshot, locale);
   if (locale === "ru") return snapshot;
   const m = /^Блок (.+?)(?: · ориентир (.+))?$/.exec(snapshot);
   return m ? otgruzki[locale].location(m[1], m[2] ?? "") : snapshot;
