@@ -28,6 +28,10 @@ import {
   unlinkTelegram,
   setCanSeePurchasePrice,
 } from "../actions";
+import { policyRequiresTwoFactor, readTwoFactorPolicy } from "@/lib/two-factor";
+import twoFactorDict from "@/i18n/two-factor";
+import { setEmployeeTwoFactor } from "../two-factor-actions";
+import TwoFactorToggle from "@/components/TwoFactorToggle";
 import { mapFlashCode, mapOkFlash } from "@/lib/form-errors";
 import { isDemoWarehouseAccount, telegramIdMatchesOwner } from "@/lib/photo-requests";
 import NoAccess from "@/components/NoAccess";
@@ -78,10 +82,16 @@ export default async function AccountCardPage({
   const locale = await getLocale();
   const m = accountsDict[locale];
   const c = common[locale];
-  const okMsg = mapOkFlash(sp.ok, m.ok, m.okFallback);
+  const tf = twoFactorDict[locale];
+  const okMsg = mapOkFlash(sp.ok, { ...m.ok, twofa: tf.saved }, m.okFallback);
   const errMsg = mapFlashCode(
     sp.error,
-    { ...m.errors, password: m.errorPassword(MIN_PASSWORD_LENGTH) },
+    {
+      ...m.errors,
+      password: m.errorPassword(MIN_PASSWORD_LENGTH),
+      twofa_no_telegram: tf.saveErrors.no_telegram,
+      twofa_enforced: tf.saveErrors.enforced,
+    },
     m.errorFallback,
   );
 
@@ -96,9 +106,11 @@ export default async function AccountCardPage({
       phone: true,
       telegramId: true,
       canSeePurchasePrice: true,
+      twoFactorEnabled: true,
     },
   });
   if (!u) notFound();
+  const twoFactorPolicy = await readTwoFactorPolicy();
 
   const isSelf = u.id === me.id;
   const isOwner = u.role === "OWNER";
@@ -124,6 +136,30 @@ export default async function AccountCardPage({
       <input type="hidden" name="userId" value={u.id} />
       <input type="hidden" name="back" value={back} />
     </>
+  );
+
+  // T-16 — код из Telegram при входе: свой аккаунт или активный не-владелец.
+  const twoFactorEnforced = policyRequiresTwoFactor(twoFactorPolicy, u.role);
+  const twoFactorOn = u.twoFactorEnabled || (twoFactorEnforced && !!u.telegramId);
+  const twoFactorBlock = (isSelf || (u.isActive && isManageable)) && (
+    <TwoFactorToggle
+      action={setEmployeeTwoFactor}
+      hidden={hidden}
+      title={tf.policyTitle}
+      label={tf.toggleLabel}
+      saveLabel={c.save}
+      enabled={twoFactorOn}
+      locked={(!u.telegramId && !u.twoFactorEnabled) || (twoFactorEnforced && twoFactorOn)}
+      footer={
+        !u.telegramId
+          ? tf.employeeFooterNoTg
+          : twoFactorEnforced
+            ? tf.employeeFooterEnforced
+            : twoFactorOn
+              ? tf.footerOn
+              : tf.footerOff
+      }
+    />
   );
 
   return (
@@ -269,6 +305,8 @@ export default async function AccountCardPage({
           )}
         </>
       )}
+
+      {twoFactorBlock}
 
       {isOwner && !isSelf && (
         <p className="mb-6 rounded-card bg-marble px-4 py-4 text-[15px] text-ink-2">{m.errors.owner_protected}</p>

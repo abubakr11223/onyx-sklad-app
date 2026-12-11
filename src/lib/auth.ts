@@ -278,3 +278,81 @@ export async function verifySessionToken(
   if (nowMs > expiresAtMs) return { ok: false, reason: "expired" };
   return { ok: true, userId, tokenVersion: Number(verStr) };
 }
+
+// ───────────────────────── T-16: второй шаг входа (код из Telegram) ─────────────────────────
+//
+// Пароль верен, но у сотрудника включена двухфакторная защита: сессию ещё НЕ
+// выдаём. Вместо неё — короткоживущий подписанный «полувход» `onyx_2fa`:
+// `twofa.<userId>.<loginCodeId>.<expiresAtMs>.<sigHex>`. Сам по себе он ничего
+// не открывает (proxy/session.ts читают только `onyx_session`); он лишь
+// говорит экрану «Код из Telegram», какой LoginCode проверять и для кого.
+// Префикс `twofa.` изолирует его от session/magic-токенов (подпись покрывает
+// префикс — один тип нельзя выдать за другой).
+
+export const TWO_FACTOR_COOKIE = "onyx_2fa";
+
+export async function signTwoFactorToken(
+  userId: string,
+  loginCodeId: string,
+  expiresAtMs: number,
+): Promise<string> {
+  const secret = getEnv("AUTH_COOKIE_SECRET");
+  if (!secret) {
+    console.warn("[auth] AUTH_COOKIE_SECRET o'rnatilmagan — 2FA token yaratib bo'lmadi.");
+    return "";
+  }
+  const payload = `twofa.${userId}.${loginCodeId}.${expiresAtMs}`;
+  const sig = await hmacHex(payload, secret);
+  return `${payload}.${sig}`;
+}
+
+export type TwoFactorVerifyResult =
+  | { ok: true; userId: string; loginCodeId: string; expiresAtMs: number }
+  | { ok: false; reason: "malformed" | "badsig" | "expired" };
+
+/** Никогда не бросает. Порядок: форма → префикс → подпись (timing-safe) → срок. */
+export async function verifyTwoFactorToken(
+  token: string,
+  nowMs: number = Date.now(),
+): Promise<TwoFactorVerifyResult> {
+  const secret = getEnv("AUTH_COOKIE_SECRET");
+  if (!secret) return { ok: false, reason: "badsig" };
+  if (!token) return { ok: false, reason: "malformed" };
+  const parts = token.split(".");
+  if (parts.length !== 5) return { ok: false, reason: "malformed" };
+  const [prefix, userId, loginCodeId, expStr, sig] = parts;
+  if (prefix !== "twofa" || !userId || !loginCodeId || !/^\d+$/.test(expStr)) {
+    return { ok: false, reason: "malformed" };
+  }
+  const payload = `twofa.${userId}.${loginCodeId}.${expStr}`;
+  const expected = await hmacHex(payload, secret);
+  if (!timingSafeEqual(sig, expected)) return { ok: false, reason: "badsig" };
+  const expiresAtMs = Number(expStr);
+  if (nowMs > expiresAtMs) return { ok: false, reason: "expired" };
+  return { ok: true, userId, loginCodeId, expiresAtMs };
+}
+
+/**
+ * Хеш 6-значного кода для LoginCode.codeHash. HMAC с серверным секретом, а не
+ * голый SHA-256: кодов всего 10⁶, и утёкшая таблица LoginCode без секрета
+ * перебиралась бы за миллисекунды. id строки входит в подпись — один и тот же
+ * код в двух строках даёт разные хеши. Секрета нет → "" (fail-closed: пустой
+ * хеш никогда не совпадёт, см. loginCodeMatches).
+ */
+export async function hashLoginCode(loginCodeId: string, code: string): Promise<string> {
+  const secret = getEnv("AUTH_COOKIE_SECRET");
+  if (!secret) return "";
+  return hmacHex(`logincode.${loginCodeId}.${code}`, secret);
+}
+
+/** Timing-safe сверка введённого кода с сохранённым хешем. */
+export async function loginCodeMatches(
+  loginCodeId: string,
+  code: string,
+  storedHash: string,
+): Promise<boolean> {
+  if (!storedHash) return false;
+  const h = await hashLoginCode(loginCodeId, code);
+  if (!h) return false;
+  return timingSafeEqual(h, storedHash);
+}

@@ -415,7 +415,8 @@ export async function changeTelegramId(formData: FormData): Promise<void> {
         if (existing && existing.id !== userId) {
           await tx.user.update({
             where: { id: existing.id },
-            data: { telegramId: null },
+            // T-16: без Telegram код входа не доставить — защита снимается вместе с ним.
+            data: { telegramId: null, twoFactorEnabled: false },
           });
           await logAccountAction(tx, actorId, existing.id, {
             kind: "account.telegram_moved",
@@ -425,7 +426,11 @@ export async function changeTelegramId(formData: FormData): Promise<void> {
           });
         }
       }
-      await tx.user.update({ where: { id: userId }, data: { telegramId } });
+      await tx.user.update({
+        where: { id: userId },
+        // T-16: отвязка (пусто) снимает и код входа — иначе сотрудник заперт.
+        data: telegramId ? { telegramId } : { telegramId: null, twoFactorEnabled: false },
+      });
       await logAccountAction(tx, actorId, userId, {
         kind: "account.telegram",
         telegramId,
@@ -498,7 +503,7 @@ export async function unlinkTelegram(formData: FormData): Promise<void> {
   await db.$transaction(async (tx) => {
     await tx.user.update({
       where: { id: userId },
-      data: { telegramId: null },
+      data: { telegramId: null, twoFactorEnabled: false }, // T-16: без Telegram кода нет
     });
     await logAccountAction(tx, actorId, userId, {
       kind: "account.telegram_unlink",
@@ -603,7 +608,7 @@ export async function approveTelegramRequest(formData: FormData): Promise<void> 
       for (const s of stale) {
         await tx.user.update({
           where: { id: s.id },
-          data: { telegramId: null },
+          data: { telegramId: null, twoFactorEnabled: false }, // T-16
         });
         await logAccountAction(tx, actorId, s.id, {
           kind: "tg.approve_stole",
@@ -693,3 +698,4 @@ export async function rejectTelegramRequest(formData: FormData): Promise<void> {
   revalidatePath("/accounts");
   redirect("/accounts?ok=tg_rejected");
 }
+

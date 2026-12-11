@@ -12,11 +12,14 @@
 // scoped <style> ниже.
 
 import { useFormStatus } from "react-dom";
-import { loginWithPassword } from "./actions";
+import { cancelLoginCode, loginWithPassword, resendLoginCode, verifyLoginCode } from "./actions";
 import { LOGO_SPHERE_SRC } from "@/components/login/logo-asset";
 import LanguageSwitch from "@/components/LanguageSwitch";
 import { useLocale } from "@/lib/i18n/client";
 import auth from "@/i18n/auth";
+import twoFactorDict from "@/i18n/two-factor";
+
+type TwoFactorError = "code" | "code_expired" | "code_send" | "no_telegram" | "resend_wait";
 
 interface LoginPageClientProps {
   next: string;
@@ -25,6 +28,10 @@ interface LoginPageClientProps {
   throttledError?: boolean;
   magicError: boolean;
   tgDeepLink: string | null;
+  /** T-16 — пароль принят, ждём код из Telegram. */
+  codeStep?: boolean;
+  twoFactorError?: TwoFactorError | null;
+  codeResent?: boolean;
 }
 
 /** «Войти»: пока форма уходит — заблокирована (двойной тап не шлёт дважды). */
@@ -48,15 +55,22 @@ export function LoginPageClient({
   throttledError = false,
   magicError,
   tgDeepLink,
+  codeStep = false,
+  twoFactorError = null,
+  codeResent = false,
 }: LoginPageClientProps) {
-  const m = auth[useLocale()];
+  const locale = useLocale();
+  const m = auth[locale];
+  const tf = twoFactorDict[locale];
   const errorText = loginError
     ? m.errLogin
     : throttledError
       ? m.errThrottled
       : magicError
         ? m.errMagic
-        : null;
+        : twoFactorError
+          ? tf.errors[twoFactorError]
+          : null;
 
   return (
     <main className="login-root">
@@ -86,6 +100,54 @@ export function LoginPageClient({
           </div>
         )}
 
+        {codeStep && codeResent && !errorText && (
+          <div className="login-alert login-alert-ok" role="status">
+            {tf.resent}
+          </div>
+        )}
+
+        {codeStep ? (
+          <>
+            {/* T-16 — второй шаг: код из Telegram. */}
+            <form action={verifyLoginCode} className="login-form">
+              <input type="hidden" name="next" value={next} />
+              <div className="login-code-head">
+                <h2 className="login-code-title">{tf.codeTitle}</h2>
+                <p className="login-code-hint">{tf.codeHint}</p>
+              </div>
+              <div className="login-group">
+                <label className="login-field">
+                  <span className="login-label">{tf.codeLabel}</span>
+                  <input
+                    id="login-code"
+                    name="code"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    pattern="[0-9 ]*"
+                    maxLength={7}
+                    required
+                    autoFocus
+                    aria-invalid={twoFactorError === "code" ? true : undefined}
+                    className="login-input login-input-code tnum"
+                  />
+                </label>
+              </div>
+              <SubmitLogin label={tf.codeSubmit} pendingLabel={tf.codeSubmitting} />
+            </form>
+            <form action={resendLoginCode}>
+              <input type="hidden" name="next" value={next} />
+              <button type="submit" className="login-button-secondary login-button-block">
+                {tf.resend}
+              </button>
+            </form>
+            <form action={cancelLoginCode}>
+              <button type="submit" className="login-app-link login-link-button">
+                {tf.restart}
+              </button>
+            </form>
+          </>
+        ) : (
+          <>
         <form action={loginWithPassword} className="login-form">
           <input type="hidden" name="next" value={next} />
 
@@ -140,6 +202,8 @@ export function LoginPageClient({
         <a href="/ilova" className="login-app-link">
           {m.appLink}
         </a>
+          </>
+        )}
       </div>
 
       <style>{`
@@ -209,6 +273,23 @@ export function LoginPageClient({
         }
 
         .login-form { display: flex; flex-direction: column; gap: 16px; }
+        .login-alert-ok {
+          background: var(--color-malachite-bg);
+          color: var(--color-malachite);
+        }
+        .login-code-head { display: flex; flex-direction: column; gap: 4px; padding: 0 16px; }
+        .login-code-title { margin: 0; font-size: 20px; line-height: 25px; font-weight: 600; color: var(--color-ink); }
+        .login-code-hint { margin: 0; font-size: 15px; line-height: 20px; color: var(--color-ink-2); }
+        .login-input-code { font-size: 24px; letter-spacing: 0.3em; }
+        .login-button-block { width: 100%; cursor: pointer; }
+        .login-link-button {
+          width: 100%;
+          justify-content: center;
+          margin-top: 0;
+          border: none;
+          background: transparent;
+          cursor: pointer;
+        }
         .login-group {
           background: var(--color-marble);
           border-radius: 20px;

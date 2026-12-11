@@ -25,6 +25,13 @@ import {
   approveTelegramRequest,
   rejectTelegramRequest,
 } from "./actions";
+import {
+  TWO_FACTOR_POLICIES,
+  policyRequiresTwoFactor,
+  readTwoFactorPolicy,
+} from "@/lib/two-factor";
+import twoFactorDict from "@/i18n/two-factor";
+import { setTwoFactorPolicyAction } from "./two-factor-actions";
 import { mapFlashCode, mapOkFlash } from "@/lib/form-errors";
 import {
   isDemoWarehouseAccount,
@@ -80,12 +87,14 @@ export default async function AccountsPage({
   const m = accountsDict[locale];
   const c = common[locale];
   // Unknown codes never silent (structural — form-errors mapFlash*).
-  const okMsg = mapOkFlash(sp.ok, m.ok, m.okFallback);
+  const tf = twoFactorDict[locale];
+  const okMsg = mapOkFlash(sp.ok, { ...m.ok, twofa_policy: tf.policySaved }, m.okFallback);
   const errMsg = mapFlashCode(
     sp.error,
     { ...m.errors, password: m.errorPassword(MIN_PASSWORD_LENGTH) },
     m.errorFallback,
   );
+  const twoFactorPolicy = await readTwoFactorPolicy();
 
   const users = await db.user.findMany({
     orderBy: [{ role: "asc" }, { createdAt: "asc" }],
@@ -100,6 +109,11 @@ export default async function AccountsPage({
       canSeePurchasePrice: true,
     },
   });
+
+  // T-16 — кому код обязателен по политике, но Telegram не привязан (код не придёт).
+  const twoFactorUncovered = users.filter(
+    (u) => u.isActive && !u.telegramId && policyRequiresTwoFactor(twoFactorPolicy, u.role),
+  ).length;
 
   // W11-A — warehouse Telegram health (who gets photo tasks).
   const ownerTelegramIds = users
@@ -299,6 +313,37 @@ export default async function AccountsPage({
           </p>
         )}
       </section>
+
+      {/* ── T-16: обязателен ли код из Telegram при входе ── */}
+      <form action={setTwoFactorPolicyAction}>
+        <FormSection
+          title={tf.policyTitle}
+          footer={
+            <>
+              {tf.policyFooter}
+              {twoFactorUncovered > 0 && (
+                <span className="mt-1 block text-amber">{tf.uncovered(twoFactorUncovered)}</span>
+              )}
+            </>
+          }
+        >
+          <FormRow label={tf.policyTitle} htmlFor="twofa-policy">
+            <select id="twofa-policy" name="policy" defaultValue={twoFactorPolicy} className={rowSelectClass}>
+              {TWO_FACTOR_POLICIES.map((p) => (
+                <option key={p} value={p}>
+                  {tf.policy[p]}
+                </option>
+              ))}
+            </select>
+            <SelectChevrons />
+          </FormRow>
+          <li>
+            <SubmitButton variant="ghost" className="w-full rounded-none">
+              {tf.policySave}
+            </SubmitButton>
+          </li>
+        </FormSection>
+      </form>
 
       {/* ── Новый аккаунт: строка-раскрывашка, форма — список iOS ── */}
       <details className="group/new mb-6">

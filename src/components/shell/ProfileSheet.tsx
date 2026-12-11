@@ -21,6 +21,7 @@ import { THEME_PREFS, isThemePref, type ThemePref } from "@/lib/theme";
 import { useLocale } from "@/lib/i18n/client";
 import hubsDict from "@/i18n/hubs";
 import navDict from "@/i18n/nav";
+import twoFactorDict from "@/i18n/two-factor";
 
 declare global {
   interface Window {
@@ -71,6 +72,8 @@ export default function ProfileSheet({
           title={<span className="text-[20px] font-semibold">{user.name}</span>}
           subtitle={roleLabel(user.role, locale)}
         />
+        {/* T-16 — личные настройки входа (код из Telegram). */}
+        <ListRow href="/profil" title={twoFactorDict[locale].profileRow} />
       </ListSection>
 
       {profileHubs.map((hub) => {
