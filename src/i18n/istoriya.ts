@@ -65,8 +65,6 @@ const ru = {
     SHAPE_EDIT: "Правка формы",
     CUT: "Резка по чертежу",
     WRITE_OFF: "Списание",
-    ROLE_EDIT: "Правка роли",
-    LOGIN_2FA: "Вход с кодом",
   },
 
   // AuditLog.entityType → подпись сущности.
@@ -234,8 +232,6 @@ const uz: typeof ru = {
     SHAPE_EDIT: "Shaklni tahrirlash",
     CUT: "Chizma bo‘yicha kesish",
     WRITE_OFF: "Hisobdan chiqarish",
-    ROLE_EDIT: "Rolni tahrirlash",
-    LOGIN_2FA: "Kod bilan kirish",
   },
 
   entity: {
