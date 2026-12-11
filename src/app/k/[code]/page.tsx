@@ -28,7 +28,6 @@ import {
   buildCardView,
   loadCardFacts,
   viewerForRole,
-  type CardAvailability,
   type CardFacts,
   type CardView,
   type StaffCardView,
@@ -53,6 +52,12 @@ import { formatTashkentDate } from "@/lib/datetime";
 import { formatPriceHint } from "@/lib/price-hint";
 import LocaleSwitch from "@/components/public/LocaleSwitch";
 import CardLeadForm from "./CardLeadForm";
+import PartnerReserveForm from "./PartnerReserveForm";
+import AskLeadTimeButton from "./AskLeadTimeButton";
+import partnerCard from "@/i18n/partner-card";
+import { leadTimeLabel } from "@/lib/lead-time";
+import { leadTimeDedupeKey, reserveDedupeKey } from "@/lib/partner-reserve";
+import InfoHint from "@/components/InfoHint";
 import PartnerRequestForm, { type PartnerRequestTexts } from "./PartnerRequestForm";
 import SimilarStones from "./SimilarStones";
 import UnitPanel from "./UnitPanel";
@@ -103,8 +108,21 @@ export async function generateMetadata({
 
 const m2Fmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
 
-function availabilityLabel(a: CardAvailability, t: PublicDict): string {
-  return a === "IN_STOCK" ? t.inStock : a === "IN_SHOWROOM" ? t.inShowroom : t.outOfStock;
+/**
+ * Наличие словом. Вида / партии / узора нет в наличии — «Под заказ · около
+ * N дней» (срок неизвестен — «Под заказ»); конкретной плиты / куска нет —
+ * «Нет в наличии» (её саму не привезут).
+ */
+function availabilityLabel(
+  view: Pick<CardView, "availability" | "kind" | "leadTimeDays">,
+  t: PublicDict,
+  locale: PublicLocale,
+): string {
+  if (view.availability === "IN_STOCK") return t.inStock;
+  if (view.availability === "IN_SHOWROOM") return t.inShowroom;
+  return view.kind === "SLAB" || view.kind === "PIECE"
+    ? t.outOfStock
+    : leadTimeLabel(view.leadTimeDays, locale);
 }
 
 function kindLabel(kind: StoneCodeKind, t: PublicDict): string | null {
@@ -427,8 +445,8 @@ function StaffBlock({ view, locale }: { view: StaffCardView; locale: PublicLocal
 // Тексты партнёрской заявки, которых нет в public-i18n (ответ о наличии
 // по §6.8 шаг 4, «текстуры нет»). Ошибки полей — volumeRequestErrorText.
 const NO_TEXTURE: Record<PublicLocale, string> = {
-  ru: "Текстуры для 3D у этого камня пока нет — попросите в заявке.",
-  uz: "Bu tosh uchun 3D tekstura hozircha yo‘q — arizada so‘rang.",
+  ru: "Файлов пока нет — попросите в заявке.",
+  uz: "Fayllar hozircha yo‘q — arizada so‘rang.",
 };
 const TEXTURE_FILE_MISSING: Record<PublicLocale, string> = {
   ru: "Файл сейчас недоступен — попросите текстуру в заявке, менеджер пришлёт.",
@@ -596,6 +614,41 @@ export default async function StoneByCodePage({
 
   const view = buildCardView(facts, viewer, caps, locale);
   const back = `/k/${facts.code}`;
+  const pc = partnerCard[locale];
+  const isUnitCode = facts.kind === "SLAB" || facts.kind === "PIECE";
+  // «Под заказ», срок не указан → «Узнать срок» (клиенту — форма заявки с этим
+  // вопросом, партнёру — один тап).
+  const askTime = view.availability === "OUT_OF_STOCK" && !isUnitCode && view.leadTimeDays === null;
+  // Партнёр: открытые запрос брони на этот код и вопрос о сроке по виду.
+  const [openReserve, openAsk] =
+    viewer === "partner" && user
+      ? await Promise.all([
+          db.lead.findUnique({
+            where: { dedupeKey: reserveDedupeKey(user.id, facts.code) },
+            select: { id: true },
+          }),
+          askTime
+            ? db.lead.findUnique({
+                where: { dedupeKey: leadTimeDedupeKey(user.id, facts.stoneTypeId) },
+                select: { id: true },
+              })
+            : null,
+        ])
+      : [null, null];
+  const canAskReserve = view.viewer === "partner" && view.availability === "IN_STOCK";
+  // Плита занята бронью по запросу ЭТОГО партнёра — так и сказать, а не «нет в наличии».
+  const myReserve =
+    viewer === "partner" && user && isUnitCode && view.availability === "OUT_OF_STOCK"
+      ? await db.lead.findFirst({
+          where: {
+            createdById: user.id,
+            kind: "RESERVE",
+            stoneCode: facts.code,
+            reservation: { status: "ACTIVE" },
+          },
+          select: { reservation: { select: { expiresAt: true } } },
+        })
+      : null;
 
   // §9.3 — счётчик (клиент и партнёр; сотрудник не считается). Не роняет.
   await recordScan(db, { code: facts.code, stoneTypeId: facts.stoneTypeId, viewer });
@@ -741,10 +794,16 @@ export default async function StoneByCodePage({
             <p
               className={
                 "mt-1 text-[17px] font-semibold " +
-                (view.availability === "OUT_OF_STOCK" ? "text-ink-2" : "text-malachite")
+                (myReserve?.reservation
+                  ? "text-amber"
+                  : view.availability === "OUT_OF_STOCK"
+                    ? "text-ink-2"
+                    : "text-malachite")
               }
             >
-              {availabilityLabel(view.availability, t)}
+              {myReserve?.reservation
+                ? pc.myReserveUntil.replace("{date}", formatTashkentDate(myReserve.reservation.expiresAt))
+                : availabilityLabel(view, t, locale)}
             </p>
             {note && (
               <p
@@ -756,8 +815,18 @@ export default async function StoneByCodePage({
                 {note.text}
               </p>
             )}
-            {view.viewer !== "staff" && view.availability === "OUT_OF_STOCK" && (
-              <p className="mt-1 text-[15px] text-ink-2">{t.outOfStockHint}</p>
+            {view.viewer === "partner" && askTime && (
+              <div className="mt-2">
+                <AskLeadTimeButton
+                  stoneCode={view.code}
+                  asked={openAsk !== null}
+                  t={{
+                    askLeadTime: pc.askLeadTime,
+                    askLeadTimeOk: pc.askLeadTimeOk,
+                    askLeadTimeErr: pc.askLeadTimeErr,
+                  }}
+                />
+              </div>
             )}
             {view.viewer !== "staff" && view.availability === "IN_SHOWROOM" && (
               <p className="mt-1 text-[15px] text-ink-2">{t.showroomHint}</p>
@@ -799,9 +868,24 @@ export default async function StoneByCodePage({
                 "xl:static xl:mx-0 xl:bg-transparent xl:px-0 xl:backdrop-blur-none"
               }
             >
-              <a href="#zayavka" className={buttonClass("primary", "lg", "flex-1")}>
-                {view.viewer === "partner" ? t.volumeRequest : t.leaveRequest}
-              </a>
+              {canAskReserve ? (
+                <>
+                  <a href="#zayavka" className={buttonClass("secondary", "lg", "flex-1 whitespace-nowrap px-2 text-[15px]")}>
+                    {t.volumeRequest}
+                  </a>
+                  <a href="#bron" className={buttonClass("primary", "lg", "flex-1")}>
+                    {pc.reserve}
+                  </a>
+                </>
+              ) : (
+                <a href="#zayavka" className={buttonClass("primary", "lg", "flex-1")}>
+                  {view.viewer === "partner"
+                    ? t.volumeRequest
+                    : askTime
+                      ? pc.askLeadTime
+                      : t.leaveRequest}
+                </a>
+              )}
             </BottomActionBar>
           )}
         </div>
@@ -880,8 +964,28 @@ export default async function StoneByCodePage({
 
         {/* ТЗ №20 J (§11.2) — «Скачать текстуру для 3D»: партнёр и сотрудник.
             Партнёру и при отсутствии текстуры — прямо: файла пока нет. */}
-        {view.viewer !== "client" && view.textureDownloads.length > 0 && (
-          <Section title={t.downloadTexture} hint={t.downloadTextureHint} id="texture" flush>
+        {view.viewer !== "client" && view.textureDownloads.length === 1 && (
+          // Одна кнопка «Скачать для 3D»; что внутри архива — за значком «i».
+          // Свой блок без overflow-hidden: подсказка раскрывается поверх соседей.
+          <section id="texture" className="mb-6 min-w-0 scroll-mt-20">
+            {textureMissing && (
+              <p role="alert" className="mb-2 px-4 text-[15px] font-medium text-carnelian">
+                {TEXTURE_FILE_MISSING[locale]}
+              </p>
+            )}
+            <div className="flex min-h-11 items-center gap-1 rounded-card bg-marble pe-1">
+              <a
+                href={view.textureDownloads[0].href}
+                className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-card px-4 py-3 text-[17px] text-honey-ink active:bg-ink/[0.06]"
+              >
+                {pc.download3d}
+              </a>
+              <InfoHint text={pc.download3dHint} />
+            </div>
+          </section>
+        )}
+        {view.viewer !== "client" && view.textureDownloads.length > 1 && (
+          <Section title={pc.download3d} hint={pc.download3dHint} id="texture" flush>
             {textureMissing && (
               <p role="alert" className="px-4 pt-3 text-[15px] font-medium text-carnelian">
                 {TEXTURE_FILE_MISSING[locale]}
@@ -894,7 +998,7 @@ export default async function StoneByCodePage({
                     href={d.href}
                     className="flex min-h-11 items-center justify-between gap-3 px-4 py-3 text-[17px] text-honey-ink active:bg-ink/[0.06]"
                   >
-                    {view.textureDownloads.length > 1 ? `ZIP · ${d.label}` : "ZIP"}
+                    {d.label}
                     <RowChevronIcon className="text-ink-3" />
                   </a>
                 </li>
@@ -903,15 +1007,16 @@ export default async function StoneByCodePage({
           </Section>
         )}
         {view.viewer === "partner" && view.textureDownloads.length === 0 && (
-          <Section title={t.downloadTexture} id="texture">
+          <Section title={pc.download3d} id="texture">
             <p className="text-[15px] text-ink-2">{NO_TEXTURE[locale]}</p>
           </Section>
         )}
 
         {view.viewer === "client" && (
-          <Section title={t.leaveRequest} id="zayavka">
+          <Section title={askTime ? pc.askLeadTime : t.leaveRequest} id="zayavka">
             <CardLeadForm
               code={view.code}
+              intent={askTime ? "leadtime" : undefined}
               t={{
                 name: t.name,
                 phone: t.phone,
@@ -933,6 +1038,14 @@ export default async function StoneByCodePage({
 
         {/* ТЗ §6.8 / ТЗ №20 L (§13.2) — «Заявка на объём»: ответ о наличии,
             ошибки без потери введённого (PartnerRequestForm). */}
+        {/* «Забронировать» — запрос менеджеру (склад партнёр не блокирует):
+            только пока камень в наличии; открытый запрос — вместо формы. */}
+        {view.viewer === "partner" && (canAskReserve || openReserve) && (
+          <Section title={pc.reserve} hint={pc.reserveHint} id="bron">
+            <PartnerReserveForm stoneCode={view.code} unit={isUnitCode} open={openReserve !== null} t={pc} />
+          </Section>
+        )}
+
         {view.viewer === "partner" && (
           <Section title={t.volumeRequest} id="zayavka">
             <PartnerRequestForm

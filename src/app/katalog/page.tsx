@@ -76,7 +76,7 @@ const CATALOG_CHIP_ROW =
   "-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:mx-0 md:px-0 desk:[scrollbar-width:thin] [&::-webkit-scrollbar]:hidden desk:[&::-webkit-scrollbar]:block desk:[&::-webkit-scrollbar]:h-1.5";
 
 /** Плиток на «страницу» каталога (кратно 2, 3 и 4 колонкам сетки). */
-const CATALOG_PAGE = 48;
+const CATALOG_PAGE = 24;
 
 export async function generateMetadata(): Promise<Metadata> {
   const [cookieStore, h] = await Promise.all([cookies(), headers()]);
@@ -401,7 +401,7 @@ export default async function CatalogPage({
         <PhotoGrid label={t.catalogTitle} className="gap-x-4 gap-y-6">
           {shown.map((item) => (
             <li key={item.code} className="min-w-0">
-              <StoneTile item={item} t={t}>
+              <StoneTile item={item} t={t} locale={locale}>
                 {item.traitMatch !== undefined && item.traitMatch >= 2 && (
                   <p className="text-[13px] font-semibold text-honey-ink">{t.aiMatch}</p>
                 )}

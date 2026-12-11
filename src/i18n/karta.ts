@@ -9,6 +9,10 @@ const ru = {
   done: "Готово",
   editMap: "Редактировать карту",
   empty: "Пусто",
+  searchPlaceholder: "Камень или код ONX",
+  find: "Найти",
+  showAll: "Показать всю карту",
+  freePlaces: (n: number) => `свободно ${n} ${pluralRu(n, "место", "места", "мест")}`,
   slabsApprox: (n: number) => `~${n} ${pluralRu(n, "плита", "плиты", "плит")}`,
   // W8-A — что лежит на месте: узор партии (номер как в правке партии).
   pattern: (n: number) => `Узор ${n}`,
@@ -79,6 +83,10 @@ const uz: typeof ru = {
   done: "Tayyor",
   editMap: "Xaritani tahrirlash",
   empty: "Bo‘sh",
+  searchPlaceholder: "Tosh yoki ONX kodi",
+  find: "Topish",
+  showAll: "Butun xaritani ko‘rsatish",
+  freePlaces: (n: number) => `${n} ta bo‘sh joy`,
   slabsApprox: (n: number) => `~${n} plita`,
   pattern: (n: number) => `${n}-naqsh`,
 

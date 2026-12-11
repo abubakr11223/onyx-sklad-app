@@ -217,8 +217,8 @@ export default async function PartnersPage({
                   <Avatar name={p.name} />
                   <div className="relative flex min-w-0 flex-1 items-center gap-2 py-3 pe-4 hairline-b group-last/row:hairline-transparent group-open/p:hairline-transparent">
                     <div className={`min-w-0 flex-1 ${p.isActive ? "" : "opacity-60"}`}>
-                      <p className="truncate text-[17px] font-semibold text-ink">{p.name}</p>
-                      <p className="truncate text-[15px] text-ink-2">
+                      <p className="break-words text-[17px] font-semibold leading-snug text-ink">{p.name}</p>
+                      <p className="break-all text-[15px] leading-snug text-ink-2">
                         {[p.email, p.phone].filter(Boolean).join(" · ")}
                       </p>
                     </div>

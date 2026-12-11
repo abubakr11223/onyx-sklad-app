@@ -24,6 +24,9 @@ export default function BottomActionBar({
         "sticky z-10 -mx-4 mt-4 flex items-center gap-2 px-4 pb-3 pt-3 md:-mx-6 md:px-6 xl:-mx-8 xl:px-8",
         "bottom-[calc(var(--onyx-tabbar-h)+env(safe-area-inset-bottom))] md:bottom-[env(safe-area-inset-bottom)]",
         "bg-travertine/85 backdrop-blur-md [&>*]:min-w-0",
+        // Две кнопки в ряд: ширина — по подписи (длинная «Забронировать» не
+        // режется рядом с короткой «Продать»), поля поуже.
+        "[&>*:not(:only-child)]:flex-auto [&>*:not(:only-child)]:px-3",
         className,
       )}
     >

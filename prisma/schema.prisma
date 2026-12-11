@@ -320,6 +320,10 @@ enum LeadKind {
   VIEW // PARTNER opened stone card (no order)
   /// ТЗ №20 J (§11.2) — партнёр скачал текстуру для 3D («Интерес: скачал текстуру»).
   TEXTURE_DOWNLOAD
+  /// Партнёр просит менеджера поставить бронь (сам склад не блокирует).
+  RESERVE
+  /// «Узнать срок» — вопрос о сроке поставки камня, которого нет в наличии.
+  LEAD_TIME
 }
 
 // ──────────────────────── Modellar ────────────────────────
@@ -353,6 +357,8 @@ model StoneType {
   /// выключает владелец. Клиенту/партнёру вид виден в /katalog, только если
   /// флаг включён И есть хотя бы одно фото; сотрудник видит все виды.
   showInCatalog         Boolean            @default(true)
+  /// Срок поставки под заказ, дней (1–365). NULL — неизвестен («Узнать срок»).
+  leadTimeDays          Int?
   /// Тендер ТЗ §4.1 (T-03) — технические характеристики (все необязательны).
   originCountry         String?
   densityGcm3           Decimal?           @db.Decimal(6, 3)
@@ -685,6 +691,8 @@ model Reservation {
   batchPattern BatchPattern? @relation(fields: [batchPatternId], references: [id], onDelete: SetNull)
   client       Client?       @relation(fields: [clientId], references: [id], onDelete: SetNull)
   manager      User          @relation("ReservationManager", fields: [managerId], references: [id], onDelete: Restrict)
+  /// Запрос партнёра, по которому поставлена бронь (Lead.reservationId).
+  lead         Lead?
 
   @@index([status, expiresAt]) // cron: muddati o'tgan bronlar
   @@index([managerId, status]) // «kim nimani muzlatgan»
@@ -1313,10 +1321,15 @@ model Lead {
   dueDate           DateTime?
   /// ТЗ №20 L (§13.3) — продажа, оформленная по заявке (заявка закрыта).
   saleRecordId      String?    @unique
+  /// Бронь, поставленная менеджером по запросу партнёра (kind = RESERVE).
+  reservationId     String?    @unique
+  /// Почему закрыта без брони/продажи: код («occupied») или короткий текст менеджера.
+  closeReason       String?
   createdAt         DateTime   @default(now())
   updatedAt         DateTime   @updatedAt
 
   createdBy       User?       @relation("LeadCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  reservation     Reservation? @relation(fields: [reservationId], references: [id], onDelete: SetNull)
   stoneType       StoneType?  @relation(fields: [stoneTypeId], references: [id], onDelete: Restrict)
   assignedManager User?       @relation("LeadAssignedManager", fields: [assignedManagerId], references: [id], onDelete: Restrict)
   client          Client?     @relation(fields: [clientId], references: [id], onDelete: SetNull)

@@ -32,14 +32,15 @@ const TAG_FILTER_FROM = 16;
 /** Сколько неотмеченных тегов показывать сразу (остальные — через фильтр). */
 const TAG_SHOWN_MAX = 24;
 
-type SpecField = "country" | "density" | "water" | "frost";
-const SPEC_FIELDS = new Set<string>(["country", "density", "water", "frost"]);
+type SpecField = "country" | "density" | "water" | "frost" | "leadTime";
+const SPEC_FIELDS = new Set<string>(["country", "density", "water", "frost", "leadTime"]);
 
 export interface StoneSpecsFormValues {
   originCountry: string;
   densityGcm3: string;
   waterAbsorptionPct: string;
   frostResistanceCycles: string;
+  leadTimeDays: string;
   applications: string[];
   tagIds: string[];
 }
@@ -88,7 +89,9 @@ export default function StoneSpecsForm({
       ...prev,
       [k]: prev[k].includes(id) ? prev[k].filter((x) => x !== id) : [...prev[k], id],
     }));
-  const text = (k: "originCountry" | "densityGcm3" | "waterAbsorptionPct" | "frostResistanceCycles") =>
+  const text = (
+    k: "originCountry" | "densityGcm3" | "waterAbsorptionPct" | "frostResistanceCycles" | "leadTimeDays",
+  ) =>
     ({
       name: k,
       value: v[k],
@@ -181,6 +184,20 @@ export default function StoneSpecsForm({
                 />
               </label>
               {fieldError("frost")}
+            </div>
+            <div>
+              <label className={FORM_ROW}>
+                <span className="shrink-0">{t.edit.leadTime}</span>
+                <input
+                  {...text("leadTimeDays")}
+                  {...invalid("leadTime")}
+                  inputMode="numeric"
+                  maxLength={3}
+                  placeholder={t.edit.leadTimePh}
+                  className={ROW_INPUT + " tnum"}
+                />
+              </label>
+              {fieldError("leadTime")}
             </div>
             <fieldset className="px-4 py-3">
               <legend className="mb-2 text-[15px] text-ink-2">{t.specs.applications}</legend>

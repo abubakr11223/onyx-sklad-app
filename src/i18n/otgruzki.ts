@@ -23,7 +23,7 @@ const ru = {
   tabArchive: "Архив",
 
   // Фильтр.
-  fClient: "Клиент",
+  fClient: "Клиент, камень или код",
   fKind: "Тип",
   fFrom: "С даты",
   fTo: "По дату",
@@ -192,7 +192,7 @@ const uz: typeof ru = {
   tabToday: "Bugunga",
   tabArchive: "Arxiv",
 
-  fClient: "Mijoz",
+  fClient: "Mijoz, tosh yoki kod",
   fKind: "Turi",
   fFrom: "Sanadan",
   fTo: "Sanagacha",

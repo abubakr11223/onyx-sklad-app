@@ -282,7 +282,18 @@ export interface ReserveUnitInput {
   days?: number | null;
   managerId: string;
   locale?: Locale;
+  /**
+   * Вызывается В ТОЙ ЖЕ транзакции сразу после создания брони (например,
+   * закрыть запрос партнёра со ссылкой на бронь). Бросит — бронь откатится.
+   */
+  onReserved?: ReservedHook;
 }
+
+/** Хук «бронь создана» — внутри транзакции брони. */
+export type ReservedHook = (
+  tx: Prisma.TransactionClient,
+  result: { reservationId: string; expiresAt: Date },
+) => Promise<void>;
 
 export interface ReserveResult {
   reservationId: string;
@@ -361,6 +372,7 @@ export async function reserveUnit(
         },
       });
 
+      await input.onReserved?.(tx, { reservationId: reservation.id, expiresAt });
       return { reservationId: reservation.id, expiresAt };
     });
   } catch (e) {
@@ -388,6 +400,8 @@ export interface ReserveBatchVolumeInput {
   days?: number | null;
   managerId: string;
   locale?: Locale;
+  /** Как у reserveUnit: в той же транзакции после создания брони. */
+  onReserved?: ReservedHook;
 }
 
 /** Prisma Decimal | null → number | null. */
@@ -573,6 +587,7 @@ export async function reserveBatchVolume(
           },
         });
 
+        await input.onReserved?.(tx, { reservationId: reservation.id, expiresAt });
         return { reservationId: reservation.id, expiresAt };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },

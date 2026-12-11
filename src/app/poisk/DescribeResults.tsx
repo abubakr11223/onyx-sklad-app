@@ -13,6 +13,7 @@ import { publicDict } from "@/lib/public-i18n";
 import { DESCRIBE_RESULTS_LIMIT, describeHrefWithout } from "@/lib/poisk-describe";
 import type { Locale } from "@/lib/i18n/locale";
 import poisk from "@/i18n/poisk";
+import { leadTimeLabel } from "@/lib/lead-time";
 import Badge from "@/components/ui/Badge";
 import { buttonClass } from "@/components/ui/Button";
 import PhotoThumb from "./PhotoThumb";
@@ -140,7 +141,7 @@ export default async function DescribeResults({ sp, locale }: { sp: SP; locale: 
                       ? m.inStock
                       : item.availability === "IN_SHOWROOM"
                         ? d.inShowroom
-                        : m.outOfStock}
+                        : leadTimeLabel(item.leadTimeDays, locale)}
                   </Badge>
                 </Link>
               </li>

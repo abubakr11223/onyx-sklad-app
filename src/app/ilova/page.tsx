@@ -82,8 +82,8 @@ export default async function IlovaPage({ searchParams }: Props) {
       lang={htmlLangOf(locale)}
       className="mx-auto flex min-h-[100dvh] w-full max-w-[560px] flex-col gap-6 bg-travertine px-4 pt-[max(24px,env(safe-area-inset-top))] pb-[max(32px,env(safe-area-inset-bottom))]"
     >
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-col-reverse gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+        <div className="flex min-w-0 items-center gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element -- статичная иконка из public */}
           <img src="/icon-192.png" alt="" width={56} height={56} className="size-14 rounded-[14px]" />
           <div>
@@ -93,7 +93,7 @@ export default async function IlovaPage({ searchParams }: Props) {
         </div>
         <a
           href={`/ilova?lang=${otherLocale}`}
-          className="inline-flex min-h-11 shrink-0 items-center text-[15px] font-semibold text-honey-ink"
+          className="inline-flex min-h-11 shrink-0 items-center self-end text-[15px] font-semibold text-honey-ink sm:self-auto"
         >
           {t.other}
         </a>

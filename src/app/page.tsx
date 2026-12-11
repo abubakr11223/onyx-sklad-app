@@ -16,6 +16,7 @@ import { getCapabilities, getCurrentUser } from "@/lib/session";
 import { db } from "@/lib/db";
 import { homeRoleOf, loadHomeTasks, type HomeTask, type HomeTaskKey } from "@/lib/home-tasks";
 import { formatCurrencySummaryLine } from "@/lib/debts-ui";
+import MoneyLines from "@/components/ui/MoneyLines";
 import PageHeader from "@/components/ui/PageHeader";
 import SearchLauncher from "@/components/shell/SearchLauncher";
 import { QR_ROLES } from "@/lib/hubs";
@@ -147,7 +148,7 @@ export default async function Home() {
             {sales && caps.canSeePrices && (
               <ListRow
                 title={m.sum}
-                after={<span className="font-semibold text-ink">{salesMoney ?? "0"}</span>}
+                after={<MoneyLines line={salesMoney} className="font-semibold text-ink" />}
               />
             )}
             {debts && (
@@ -157,7 +158,7 @@ export default async function Home() {
                 subtitle={debts.count > 0 ? m.debtors(debts.count) : m.noDebts}
                 after={
                   <span data-count className={debts.count > 0 ? "text-carnelian" : "text-ink-3"}>
-                    {debtsMoney ?? "0"}
+                    <MoneyLines line={debtsMoney} />
                   </span>
                 }
               />

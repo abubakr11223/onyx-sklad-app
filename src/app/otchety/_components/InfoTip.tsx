@@ -4,6 +4,7 @@
 // Вместо абзацев под карточками и полями — оговорка спрятана, но доступна.
 
 import { useEffect, useId, useRef, useState } from "react";
+import { TIP_PHONE } from "@/components/InfoHint";
 
 export default function InfoTip({ text, label = "Пояснение" }: { text: string; label?: string }) {
   const [open, setOpen] = useState(false);
@@ -43,7 +44,7 @@ export default function InfoTip({ text, label = "Пояснение" }: { text: 
         <span
           id={id}
           role="tooltip"
-          className="absolute left-1/2 top-full z-30 mt-2 w-64 max-w-[80vw] -translate-x-1/2 rounded-field bg-marble p-3 text-left text-[13px] font-normal leading-snug text-ink shadow-pop"
+          className={"absolute left-1/2 top-full z-30 mt-2 w-64 max-w-[80vw] -translate-x-1/2 rounded-field bg-marble p-3 text-left text-[13px] font-normal leading-snug text-ink shadow-pop max-md:translate-x-0 " + TIP_PHONE}
         >
           {text}
         </span>

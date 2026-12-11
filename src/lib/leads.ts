@@ -47,7 +47,13 @@ export function leadKindLabel(k: LeadKind, locale: Locale = "ru"): string {
   return (leadsDict[locale] ?? leadsDict.ru).kind[k] ?? k;
 }
 
-export const LEAD_KINDS: readonly LeadKind[] = ["REQUEST", "VIEW", "TEXTURE_DOWNLOAD"] as const;
+export const LEAD_KINDS: readonly LeadKind[] = [
+  "REQUEST",
+  "VIEW",
+  "TEXTURE_DOWNLOAD",
+  "RESERVE",
+  "LEAD_TIME",
+] as const;
 
 /** ТЗ №20 H (§9.2) — источник заявки в «Заявках». */
 export const LEAD_SOURCE_RU: Record<LeadSource, string> = leadsDict.ru.source;
@@ -281,7 +287,7 @@ export interface LeadListItem {
     /** Закреплённый менеджер партнёра (ему уходят уведомления). */
     partnerManager: { id: string; name: string } | null;
   } | null;
-  stoneType: { id: string; name: string } | null;
+  stoneType: { id: string; name: string; leadTimeDays?: number | null } | null;
   assignedManager: { name: string } | null;
   // ТЗ №20 H — заявка с карточки по QR.
   source: LeadSource;
@@ -295,6 +301,9 @@ export interface LeadListItem {
   saleRecordId: string | null;
   createdById: string | null;
   saleRecord: { customerName: string | null; soldAt: Date } | null;
+  // Запрос брони партнёра: поставленная бронь или причина отказа.
+  closeReason: string | null;
+  reservation: { id: string; status: string; expiresAt: Date } | null;
 }
 
 /** Hard cap for manager queue — avoids unbounded scan. */
@@ -320,7 +329,7 @@ const leadListSelect = {
       partnerManager: { select: { id: true, name: true } },
     },
   },
-  stoneType: { select: { id: true, name: true } },
+  stoneType: { select: { id: true, name: true, leadTimeDays: true } },
   assignedManager: { select: { name: true } },
   source: true,
   clientName: true,
@@ -333,6 +342,8 @@ const leadListSelect = {
   saleRecordId: true,
   createdById: true,
   saleRecord: { select: { customerName: true, soldAt: true } },
+  closeReason: true,
+  reservation: { select: { id: true, status: true, expiresAt: true } },
 } satisfies Prisma.LeadSelect;
 
 /**
@@ -536,14 +547,22 @@ export async function updateLeadStatus(
   return db.$transaction(async (tx) => {
     const lead = await tx.lead.findUnique({
       where: { id: params.id },
-      select: { id: true, status: true },
+      select: { id: true, status: true, kind: true, createdById: true },
     });
     if (!lead) throw new LeadError("notfound");
     if (!canTransitionLead(lead.status, next)) throw new LeadError("transition");
 
+    // Запрос брони / вопрос о сроке партнёра держит dedupeKey, пока открыт
+    // («один открытый на камень»): закрыли — партнёр может спросить снова.
+    const freeKey =
+      next === "CLOSED" && lead.createdById !== null && (lead.kind === "RESERVE" || lead.kind === "LEAD_TIME");
     const updated = await tx.lead.update({
       where: { id: params.id },
-      data: { status: next, assignedManagerId: params.managerId },
+      data: {
+        status: next,
+        assignedManagerId: params.managerId,
+        ...(freeKey ? { dedupeKey: null } : {}),
+      },
       select: { id: true, status: true },
     });
     await tx.auditLog.create({

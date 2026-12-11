@@ -7,8 +7,7 @@
 
 import { useRef, useState, type ChangeEvent } from "react";
 import { useFormStatus } from "react-dom";
-import Button from "@/components/ui/Button";
-import { CameraIcon } from "@/components/ui/Icons";
+import PhotoSourceButtons from "@/components/ui/PhotoSourceButtons";
 import { useLocale } from "@/lib/i18n/client";
 import { photoSubmitBlock, shrinkFileInput } from "@/lib/client-image";
 import fotozapros from "@/i18n/fotozapros";
@@ -121,20 +120,14 @@ function PhotoButtons({
   const { pending } = useFormStatus();
   const busy = shrinking || pending;
   return (
-    <div className="flex flex-col gap-2 desk:flex-row">
-      <Button type="button" className="w-full desk:w-auto" pending={busy} onClick={onTake}>
-        <CameraIcon className="h-4 w-4 shrink-0" />
-        {busy ? sendingLabel : takeLabel}
-      </Button>
-      <Button
-        type="button"
-        variant="secondary"
-        className="w-full desk:w-auto"
-        disabled={busy}
-        onClick={onGallery}
-      >
-        {galleryLabel}
-      </Button>
-    </div>
+    <PhotoSourceButtons
+      takeVariant="primary"
+      takeLabel={takeLabel}
+      galleryLabel={galleryLabel}
+      busyLabel={sendingLabel}
+      busy={busy}
+      onTake={onTake}
+      onGallery={onGallery}
+    />
   );
 }

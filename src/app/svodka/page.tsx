@@ -6,7 +6,7 @@ import { loadTopAiQueries, type TopAiQueryRow } from "@/lib/ai-search";
 import { loadPartnerSummary, type PartnerSummaryRow } from "@/lib/partners";
 import { partnerTypeLabel } from "@/lib/partner-labels";
 import type { Metadata } from "next";
-import type { ReactNode } from "react";
+import { Children, type ReactNode } from "react";
 import Link from "next/link";
 import { getCapabilities, currentActorId } from "@/lib/session";
 import { loadOwnerSummary } from "@/lib/owner-summary";
@@ -17,7 +17,7 @@ import { loadTopScans, type TopScanRow } from "@/lib/stone-scans";
 import NoAccess from "@/components/NoAccess";
 import Card from "@/components/ui/Card";
 import Badge from "@/components/ui/Badge";
-import Button from "@/components/ui/Button";
+import Button, { buttonClass } from "@/components/ui/Button";
 import PageHeader from "@/components/ui/PageHeader";
 import { sectionTitleClass } from "@/components/ui/List";
 import { LIST_BLOCK } from "@/components/ui/ios";
@@ -178,6 +178,8 @@ function KpiMoney({
 }
 
 const RATING_PAGE = 50;
+/** Карточек в секции сводки на телефоне до «Показать все». */
+const PHONE_TOP = 3;
 
 /** Одна валюта — одна ячейка; ноль показываем прочерком. */
 function MoneyCell({
@@ -274,8 +276,41 @@ function debtText(debt: PerCurrency, locale: Locale): ReactNode {
  * ТЗ №21 А11 — на телефоне (<768px) строки таблиц Сводки — карточками
  * (как «Клиенты» и «Должники»), без прокрутки вбок. Те же данные, что в таблице.
  */
-function PhoneCards({ children }: { children: ReactNode }) {
-  return <ul className={`${LIST_BLOCK} xl:hidden`}>{children}</ul>;
+function PhoneCards({
+  children,
+  moreLabel,
+  limit = PHONE_TOP,
+}: {
+  children: ReactNode;
+  /** Подпись «Показать все» (счётчик остатка дописывается). */
+  moreLabel: string;
+  /** Сколько карточек видно сразу; остальные — за «Показать все». */
+  limit?: number;
+}) {
+  // Телефон: сводка — это верхушка каждого списка, а не 50 карточек подряд.
+  // Остальное раскрывается на месте (<details>, без JS и перезагрузки).
+  const all = Children.toArray(children);
+  const head = all.slice(0, limit);
+  const rest = all.slice(limit);
+  return (
+    <div className="xl:hidden">
+      <ul className={LIST_BLOCK}>{head}</ul>
+      {rest.length > 0 && (
+        <details className="mt-2">
+          <summary
+            className={buttonClass(
+              "secondary",
+              "md",
+              "w-full cursor-pointer list-none [&::-webkit-details-marker]:hidden [details[open]>&]:hidden",
+            )}
+          >
+            {moreLabel} · {rest.length}
+          </summary>
+          <ul className={LIST_BLOCK}>{rest}</ul>
+        </details>
+      )}
+    </div>
+  );
 }
 
 function PhoneCard({
@@ -293,7 +328,10 @@ function PhoneCard({
         <div className="text-[17px] font-semibold leading-snug text-ink">{title}</div>
         {meta && <div className="mt-0.5 text-[15px] text-ink-2">{meta}</div>}
         <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[15px]">
-          {rows.map(([label, value]) => (
+          {rows
+            // Пустые («—») строки на телефоне не показываем: карточка вдвое короче.
+            .filter(([, value]) => value !== "—")
+            .map(([label, value]) => (
             <div key={label} className="contents">
               <dt className="text-ink-2">{label}</dt>
               <dd className="tnum text-right text-ink">{value}</dd>
@@ -377,7 +415,7 @@ function RatingSection({
         <p className="rounded-card bg-marble px-4 py-4 text-[15px] text-ink-2">{t.ratingEmpty}</p>
       ) : (
         <>
-          <PhoneCards>
+          <PhoneCards moreLabel={t.expandAll} limit={showAll ? Infinity : PHONE_TOP}>
             {visible.map((r) => (
               <PhoneCard
                 key={r.clientId}
@@ -481,7 +519,7 @@ function ManagersSection({
         <p className="rounded-card bg-marble px-4 py-4 text-[15px] text-ink-2">{t.managersEmpty}</p>
       ) : (
         <>
-        <PhoneCards>
+        <PhoneCards moreLabel={t.expandAll}>
           {rows.map((r) => (
             <PhoneCard
               key={r.managerId}
@@ -573,7 +611,7 @@ function AiQueriesSection({
         <p className="rounded-card bg-marble px-4 py-4 text-[15px] text-ink-2">{t.aiEmpty}</p>
       ) : (
         <>
-        <PhoneCards>
+        <PhoneCards moreLabel={t.expandAll}>
           {data.rows.map((r) => (
             <PhoneCard
               key={r.query}
@@ -668,7 +706,7 @@ function PartnersSection({
         </p>
       ) : (
         <>
-        <PhoneCards>
+        <PhoneCards moreLabel={t.expandAll}>
           {rows.map((r) => (
             <PhoneCard
               key={r.partnerId}
@@ -759,7 +797,7 @@ function TopScansSection({
         <p className="rounded-card bg-marble px-4 py-4 text-[15px] text-ink-2">{t.scansEmpty}</p>
       ) : (
         <>
-        <PhoneCards>
+        <PhoneCards moreLabel={t.expandAll}>
           {rows.map((r, i) => (
             <PhoneCard
               key={r.code}
@@ -1020,7 +1058,7 @@ export default async function SvodkaPage({
           <p className="rounded-card bg-marble px-4 py-4 text-[15px] text-ink-2">{t.sitesEmpty}</p>
         ) : (
           <>
-          <PhoneCards>
+          <PhoneCards moreLabel={t.expandAll}>
             {topSites.map((s, i) => (
               <PhoneCard
                 key={s.siteId}

@@ -152,17 +152,25 @@ export interface TextureInfo {
   heightPx: number;
 }
 
-/** info.txt: название, код ONX, порода, цвет, размер плиты в см, толщина. */
-export function textureInfoTxt(i: TextureInfo): string {
+/** Бесшовная плитка в архиве: размер в px и в жизни (нет размера плиты → null). */
+export interface SeamlessInfo {
+  widthPx: number;
+  heightPx: number;
+  longCm: number | null;
+  shortCm: number | null;
+}
+
+/** info.txt: камень, размер плиты в см, что за файл и какой у него масштаб. */
+export function textureInfoTxt(i: TextureInfo, seamless?: SeamlessInfo | null): string {
+  const slab =
+    i.lengthCm && i.widthCm ? `${dimPart(i.lengthCm)} × ${dimPart(i.widthCm)} см` : null;
   const lines = [
     `Название: ${i.name}`,
     ...(i.detail ? [`Узор / партия: ${i.detail}`] : []),
     `Код: ${i.code}`,
     `Порода: ${i.rockType}`,
     `Цвет: ${i.color ?? "—"}`,
-    `Размер плиты: ${
-      i.lengthCm && i.widthCm ? `${dimPart(i.lengthCm)} × ${dimPart(i.widthCm)} см` : "не указан"
-    }`,
+    `Размер плиты: ${slab ?? "не указан"}`,
     `Толщина: ${i.thicknessCm ? `${dimPart(i.thicknessCm)} см` : "не указана"}`,
     "",
     `texture.jpg — оригинал, ${i.widthPx} × ${i.heightPx} px`,
@@ -170,8 +178,29 @@ export function textureInfoTxt(i: TextureInfo): string {
     "Масштаб: всё фото = одна плита указанного размера.",
     "",
   ];
+  if (seamless) {
+    const tile =
+      seamless.longCm && seamless.shortCm
+        ? `${dimPart(seamless.longCm)} × ${dimPart(seamless.shortCm)} см`
+        : null;
+    lines.push(
+      "Материал для 3D (3ds Max, Blender, SketchUp, ArchiCAD):",
+      `texture_seamless_2048.jpg — цвет (Base Color / Diffuse), бесшовная плитка ${seamless.widthPx} × ${seamless.heightPx} px`,
+      "roughness.jpg — шероховатость (Roughness): полировка, жилы чуть матовее",
+      "bump.jpg — рельеф (Bump / Height), слабый: 1–2 мм достаточно",
+      "normal.jpg — нормали (Normal, OpenGL: Y+). Для DirectX (3ds Max, Unreal) включите Flip Green",
+      tile
+        ? `Масштаб бесшовной плитки: одна плитка = ${tile} (длинная сторона картинки — длинная сторона плиты).`
+        : "Масштаб бесшовной плитки: размер плиты не указан — подберите по месту.",
+      "roughness, bump и normal рассчитаны по фото для бесшовной плитки и накладываются в том же масштабе.",
+      "",
+    );
+  }
   return lines.join("\r\n");
 }
+
+/** Версия состава архива: меняется набор файлов → старые архивы пересобираются. */
+export const TEXTURE_ZIP_VERSION = "v2-maps";
 
 /** Подпись содержимого ZIP: поменялись данные или файлы → архив пересобирается. */
 export function textureZipSignature(parts: {
@@ -181,7 +210,9 @@ export function textureZipSignature(parts: {
   previewKey: string;
 }): string {
   return createHash("sha256")
-    .update([parts.fileName, parts.info, parts.originalKey, parts.previewKey].join("\n"))
+    .update(
+      [TEXTURE_ZIP_VERSION, parts.fileName, parts.info, parts.originalKey, parts.previewKey].join("\n"),
+    )
     .digest("hex")
     .slice(0, 32);
 }
