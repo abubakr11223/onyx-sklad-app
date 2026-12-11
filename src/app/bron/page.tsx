@@ -2,6 +2,7 @@
 // список активных броней (камень, клиент, менеджер, срок), снятие брони
 // в два шага (details/summary — без confirm()), история, форма новой брони.
 // Server component; свободный остаток партий ВЫЧИСЛЯЕТСЯ (ADR-005, §3).
+import { SLAB_NAME_SELECT, stoneSlabName } from "@/lib/slab-name";
 import type { Metadata } from "next";
 import { db } from "@/lib/db";
 import {
@@ -81,7 +82,7 @@ type ReservationRow = {
   status: string;
   resolvedAt: Date | null;
   manager: { name: string };
-  slab: { label: string; stoneType: { name: string } } | null;
+  slab: { label: string; code?: string | null; lengthMm?: number | null; widthMm?: number | null; stoneType: { name: string } } | null;
   piece: { kind: string; stoneType: { name: string } } | null;
   batch: { arrivedAt: Date; stoneType: { name: string } } | null;
   batchPattern: { description: string } | null;
@@ -91,7 +92,7 @@ type ReservationRow = {
 function stoneLabel(r: ReservationRow, locale: Locale): string {
   const sl = salesLabels[locale];
   const t = bronDict[locale];
-  if (r.slab) return `${r.slab.stoneType.name} — ${r.slab.label}`;
+  if (r.slab) return stoneSlabName(r.slab.stoneType.name, r.slab, locale);
   if (r.piece)
     return `${r.piece.stoneType.name} — ${sl.pieceKind[r.piece.kind] ?? r.piece.kind}`;
   if (r.batch) {
@@ -149,7 +150,7 @@ export default async function BronPage({
 
   const reservationInclude = {
     manager: { select: { name: true } },
-    slab: { select: { label: true, stoneType: { select: { name: true } } } },
+    slab: { select: { ...SLAB_NAME_SELECT, stoneType: { select: { name: true } } } },
     piece: { select: { kind: true, stoneType: { select: { name: true } } } },
     batch: { select: { arrivedAt: true, stoneType: { select: { name: true } } } },
     batchPattern: { select: { description: true } },

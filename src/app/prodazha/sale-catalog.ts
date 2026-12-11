@@ -16,6 +16,7 @@ import {
 } from "@/lib/volume-holds";
 import { computeFreeHint } from "@/app/bron/free-hint";
 import { sortNeedsCheckLast } from "@/lib/checks";
+import { sortByLabelNatural } from "@/lib/natural-sort";
 import { formatTashkentDate } from "@/lib/datetime";
 import {
   CATALOG_BATCHES_CAP,
@@ -332,7 +333,7 @@ export async function loadSaleCatalog(args: {
     .map((st) => {
       const slabs = sortNeedsCheckLast(
         st.batches
-          .flatMap((b) => b.slabs)
+          .flatMap((b) => sortByLabelNatural(b.slabs))
           .filter((s) => s.status === "AVAILABLE" || s.status === "RESERVED")
           .map((s) => ({
             id: s.id,

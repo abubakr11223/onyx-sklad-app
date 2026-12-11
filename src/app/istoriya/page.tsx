@@ -22,8 +22,8 @@ import { getCapabilities } from "@/lib/session";
 import { formatTashkentDateTime } from "@/lib/datetime";
 import { roleLabel } from "@/lib/role-labels";
 import {
-  actionLabelRu,
-  actionVariant,
+  historyActionLabel,
+  historyActionVariant,
   collectHistoryRefs,
   describeHistoryEntry,
   type HistoryLookups,
@@ -277,7 +277,7 @@ export default async function IstoriyaPage() {
                 key={e.id}
                 header={
                   <span className="flex items-center justify-between gap-2 text-[13px]">
-                    <Badge variant={actionVariant(e.action)}>{actionLabelRu(e.action, locale)}</Badge>
+                    <Badge variant={historyActionVariant(e)}>{historyActionLabel(e, locale)}</Badge>
                     <span className="tnum">{formatTashkentDateTime(e.createdAt)}</span>
                   </span>
                 }
@@ -314,8 +314,8 @@ export default async function IstoriyaPage() {
                     </td>
                     <td className="hidden py-2 pr-2 text-ink-2 lg:table-cell">{actor}</td>
                     <td className="py-2 pr-2">
-                      <Badge variant={actionVariant(e.action)}>
-                        {actionLabelRu(e.action, locale)}
+                      <Badge variant={historyActionVariant(e)}>
+                        {historyActionLabel(e, locale)}
                       </Badge>
                     </td>
                     <td className="min-w-[14rem] py-2 pr-3">

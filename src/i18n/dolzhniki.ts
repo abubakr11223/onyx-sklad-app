@@ -17,6 +17,7 @@ const ru = {
     date: "Укажите корректную дату погашения.",
     fail: "Не удалось погасить долг.",
     amount: "Сумма платежа — положительное число, не больше остатка долга.",
+    beforesale: "Дата платежа раньше даты продажи — проверьте дату.",
   },
   errFallback: "Не удалось выполнить действие.",
   ok: {
@@ -119,6 +120,7 @@ const uz: typeof ru = {
     date: "To‘lov sanasini to‘g‘ri kiriting.",
     fail: "Qarzni yopib bo‘lmadi.",
     amount: "To‘lov summasi — musbat son, qarz qoldig‘idan oshmasin.",
+    beforesale: "To‘lov sanasi sotuv sanasidan oldin — sanani tekshiring.",
   },
   errFallback: "Amalni bajarib bo‘lmadi.",
   ok: {

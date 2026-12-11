@@ -116,7 +116,7 @@ describe("firstMissingSaleStep — первое пустое поле шага �
     );
     expect(firstMissingSaleStep({ ...s, hasClient: false })?.message).toBe("Выберите клиента");
     expect(firstMissingSaleStep(s)?.fieldId).toBe("f-sample-due");
-    expect(firstMissingSaleStep({ ...s, sampleDueDate: "2026-12-20" })).toBeNull();
+    expect(firstMissingSaleStep({ ...s, sampleDueDate: "2026-12-20", today: "2026-12-01" })).toBeNull();
   });
   it("uz — сообщения из словаря", () => {
     expect(firstMissingSaleStep({ ...full, price: "", priceNum: 0 }, "uz")?.message).toBe(

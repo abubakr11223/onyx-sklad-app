@@ -5,6 +5,7 @@
 // UPDATE + SaleRecord + AuditLog, ADR-006); здесь только разбор формы,
 // русские сообщения и редирект с итогом.
 
+import { SLAB_NAME_SELECT, stoneSlabName } from "@/lib/slab-name";
 import { closeLeadWithSale, saleStoneTypeId } from "@/lib/partners";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
@@ -22,6 +23,7 @@ import {
 } from "@/lib/sales";
 import { formatReturnQty, returnSalePartial } from "@/lib/sale-returns";
 import { isPayMethod, formatMoneyCents } from "@/lib/payments";
+import { encodeSalePaidSplit } from "./sale-paid-split";
 import { normalizeMoneyForSubmit } from "./money-input";
 import { formatSaleArea } from "./format-sale-price";
 import { validateSalePayment } from "@/lib/validators/sale-payment";
@@ -82,14 +84,14 @@ async function saleSummary(saleId: string, locale: Locale): Promise<string> {
   const sale = await db.saleRecord.findUnique({
     where: { id: saleId },
     include: {
-      slab: { select: { label: true, stoneType: { select: { name: true } } } },
+      slab: { select: { ...SLAB_NAME_SELECT, stoneType: { select: { name: true } } } },
       piece: { select: { kind: true, stoneType: { select: { name: true } } } },
       batch: { select: { stoneType: { select: { name: true } } } },
       batchPattern: { select: { description: true } },
     },
   });
   if (!sale) return t.okTitle;
-  if (sale.slab) return `${sale.slab.stoneType.name} — ${sale.slab.label}`;
+  if (sale.slab) return stoneSlabName(sale.slab.stoneType.name, sale.slab, locale);
   if (sale.piece) {
     const kindRu = sl.pieceKind[sale.piece.kind] ?? sale.piece.kind;
     return `${sale.piece.stoneType.name} — ${kindRu}`;
@@ -357,6 +359,17 @@ export async function submitSale(
   params.set("pay", pay.paymentMethod);
   const debtCents = Math.round(pay.price * 100) - paidCents;
   if (debtCents > 0) params.set("debt", (debtCents / 100).toFixed(2));
+  // Реальная раскладка оплаты («наличные 500 + перечисление 200», остальное в
+  // долг) — экран успеха раньше писал один способ даже у смешанной оплаты.
+  const paidRows =
+    pay.payments !== null
+      ? pay.payments
+      : pay.paymentMethod === "CREDIT"
+        ? []
+        : [{ method: pay.paymentMethod, amount: pay.price }];
+  const split = encodeSalePaidSplit(paidRows);
+  if (split) params.set("paid", split);
+  if (debtCents > 0 && pay.debtDueDate) params.set("due", str("debtDueDate"));
   redirect(`/prodazha?${params.toString()}`);
 }
 
@@ -433,28 +446,27 @@ function volumeReturnNote(
  * ТЗ №20 F — «Оформить возврат» объёмной продажи (частичный; пусто = всё).
  * Право: canSell; менеджер — только свои продажи (проверка в транзакции).
  */
-export async function returnSalePartialAction(formData: FormData): Promise<void> {
+async function returnSalePartialCore(
+  formData: FormData,
+): Promise<{ ok: true; note: string } | { ok: false; message: string }> {
   const locale = await getLocale();
   const t = prodazhaDict[locale].act;
-  const back = (msg: string) =>
-    redirect(`/prodazha?retErr=${encodeURIComponent(msg)}&view=history`);
-  if (!(await getCapabilities()).canSell) back(t.retNoAccess);
+  const fail = (message: string) => ({ ok: false as const, message });
+  if (!(await getCapabilities()).canSell) return fail(t.retNoAccess);
   const managerId = await currentActorId();
-  if (!managerId) back(t.retNoManager);
+  if (!managerId) return fail(t.retNoManager);
 
   const str = strOf(formData);
   const saleRecordId = str("saleRecordId");
-  if (!saleRecordId) back(t.retNoSale);
+  if (!saleRecordId) return fail(t.retNoSale);
 
   let qtySlabs: number | null = null;
   let qtyAreaM2: number | null = null;
   if (str("qtySlabs") || str("qtyAreaM2")) {
     const vol = parseVolumeQtyFields(str("qtySlabs"), str("qtyAreaM2"), locale);
-    if (!vol.ok) back(Object.values(vol.errors)[0] ?? t.retBadQty);
-    else {
-      qtySlabs = vol.qtySlabs;
-      qtyAreaM2 = vol.qtyAreaM2;
-    }
+    if (!vol.ok) return fail(Object.values(vol.errors)[0] ?? t.retBadQty);
+    qtySlabs = vol.qtySlabs;
+    qtyAreaM2 = vol.qtyAreaM2;
   }
 
   // Пусто = предложенная сумма (цена × доля).
@@ -462,7 +474,7 @@ export async function returnSalePartialAction(formData: FormData): Promise<void>
   const refundRaw = normalizeMoneyForSubmit(str("refund"));
   if (refundRaw !== "") {
     const v = Number(refundRaw);
-    if (!Number.isFinite(v) || v < 0) back(t.retBadRefund);
+    if (!Number.isFinite(v) || v < 0) return fail(t.retBadRefund);
     refundCents = Math.round(v * 100);
   }
   const methodRaw = str("method");
@@ -470,7 +482,7 @@ export async function returnSalePartialAction(formData: FormData): Promise<void>
 
   const result = await returnSalePartial({
     saleRecordId,
-    managerId: managerId!,
+    managerId,
     opts: {
       qtySlabs,
       qtyAreaM2,
@@ -481,8 +493,7 @@ export async function returnSalePartialAction(formData: FormData): Promise<void>
     },
     locale,
   });
-  if (!result.ok) back(result.error.message);
-  if (!result.ok) return;
+  if (!result.ok) return fail(result.error.message);
 
   // ТЗ №20 C — объём вернулся в остаток: пересчитать порог вида.
   await checkMinStockSafe({ saleRecordIds: [saleRecordId] });
@@ -496,7 +507,32 @@ export async function returnSalePartialAction(formData: FormData): Promise<void>
     .filter(Boolean)
     .join(", ");
   const note = [volumeReturnNote(result, locale), money].filter(Boolean).join(" · ");
-  redirect(`/prodazha?retOk=${encodeURIComponent(note)}&view=history`);
+  return { ok: true, note };
+}
+
+const retOkUrl = (note: string) => `/prodazha?retOk=${encodeURIComponent(note)}&view=history`;
+
+/**
+ * ТЗ №20 F — «Оформить возврат» объёмной продажи (частичный; пусто = всё).
+ * Право: canSell; менеджер — только свои продажи (проверка в транзакции).
+ */
+export async function returnSalePartialAction(formData: FormData): Promise<void> {
+  const r = await returnSalePartialCore(formData);
+  if (!r.ok) redirect(`/prodazha?retErr=${encodeURIComponent(r.message)}&view=history`);
+  else redirect(retOkUrl(r.note));
+}
+
+/**
+ * То же для формы с useActionState: отказ возвращается В форму (лист остаётся
+ * открытым, введённое не теряется), успех — тот же редирект.
+ */
+export async function returnSalePartialState(
+  _prev: { error: string | null },
+  formData: FormData,
+): Promise<{ error: string | null }> {
+  const r = await returnSalePartialCore(formData);
+  if (!r.ok) return { error: r.message };
+  redirect(retOkUrl(r.note));
 }
 
 /**

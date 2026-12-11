@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { getCapabilities, currentActorId } from "@/lib/session";
 import { formatTashkentDate } from "@/lib/datetime";
 import { listSamples, sumDepositsByCurrency } from "@/lib/samples";
-import { formatDebtMoney, formatCurrencySummaryLine } from "@/lib/debts-ui";
+import { formatCurrencySummaryLine } from "@/lib/debts-ui";
 import NoAccess from "@/components/NoAccess";
 import Badge, { chipClass } from "@/components/ui/Badge";
 import PageHeader from "@/components/ui/PageHeader";
@@ -25,24 +25,16 @@ import { getLocale } from "@/lib/i18n/server";
 import type { Locale } from "@/lib/i18n/locale";
 import obraztsyDict from "@/i18n/obraztsy";
 import common from "@/i18n/common";
-import salesLabels from "@/i18n/sales-labels";
+import { formatMoney } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
 export async function generateMetadata(): Promise<Metadata> {
   return { title: obraztsyDict[await getLocale()].metaTitle };
 }
 
-const UZS_FMT = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 });
-const USD_FMT = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
-
-/** formatDebtMoney (debts-ui, русская «сум») с языком: ru — ровно прежний вывод. */
+/** Залог — единый вид денег (src/lib/money.ts). */
 function depositMoney(amount: string, currency: "UZS" | "USD", locale: Locale): string {
-  if (locale === "ru") return formatDebtMoney(amount, currency);
-  const n = Number(amount);
-  if (!Number.isFinite(n)) return amount;
-  return currency === "USD"
-    ? `$${USD_FMT.format(n)}`
-    : salesLabels[locale].moneyUzs(UZS_FMT.format(n));
+  return formatMoney(amount, currency, locale);
 }
 
 type SP = Record<string, string | string[] | undefined>;

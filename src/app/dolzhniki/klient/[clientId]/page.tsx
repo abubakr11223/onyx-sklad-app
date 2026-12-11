@@ -2,6 +2,7 @@
 // долгов у него несколько. Система раскладывает её от самого старого долга к
 // новому и показывает раскладку ДО сохранения; менеджер может её поправить.
 // Только долги в одной валюте (сум и $ не смешиваются).
+import { formatMoneyCents as formatMoneyCentsShared, moneyInputValue } from "@/lib/money";
 import type { Metadata } from "next";
 import { db } from "@/lib/db";
 import { currentActorId, getCapabilities } from "@/lib/session";
@@ -13,7 +14,6 @@ import {
   PAY_METHODS,
   type PayCurrency,
 } from "@/lib/payments";
-import { formatDebtMoney } from "@/lib/debts-ui";
 import NoAccess from "@/components/NoAccess";
 import Alert from "@/components/ui/Alert";
 import Button from "@/components/ui/Button";
@@ -60,9 +60,8 @@ export default async function ClientPaymentPage({
   const { clientId } = await params;
   const sp = await searchParams;
   const currency: PayCurrency = first(sp.currency) === "USD" ? "USD" : "UZS";
-  // Те же цифры, что formatMoneyCents (payments.ts), но с «сум» на языке.
   const formatMoneyCents = (cents: number, cur: PayCurrency) =>
-    formatDebtMoney((cents / 100).toFixed(2), cur, locale);
+    formatMoneyCentsShared(cents, cur, locale);
   const totalRaw = first(sp.total).replace(/\s/g, "").replace(",", ".");
   const total = totalRaw ? Number(totalRaw) : null;
   const err = first(sp.err);
@@ -136,7 +135,7 @@ export default async function ClientPaymentPage({
                       id="cp-total"
                       name="total"
                       inputMode="decimal"
-                      defaultValue={total ?? ""}
+                      defaultValue={total !== null && Number.isFinite(total) ? moneyInputValue(total) : first(sp.total)}
                       aria-invalid={plan && !plan.ok ? true : undefined}
                       className={rowInputClass}
                       required
@@ -179,7 +178,7 @@ export default async function ClientPaymentPage({
                           name={`alloc_${d.debtId}`}
                           inputMode="decimal"
                           aria-label={t.amountAria(formatTashkentDate(d.soldAt))}
-                          defaultValue={((planned.get(d.debtId) ?? 0) / 100).toString()}
+                          defaultValue={moneyInputValue((planned.get(d.debtId) ?? 0) / 100) || "0"}
                           className={rowInputClass}
                         />
                       </FormRow>

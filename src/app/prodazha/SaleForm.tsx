@@ -44,6 +44,7 @@ import ClientPicker from "./ClientPicker";
 import { matchingReservationId } from "./auto-consume";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
+import InfoHint from "@/components/InfoHint";
 import Badge, { chipClass } from "@/components/ui/Badge";
 import BottomActionBar from "@/components/ui/BottomActionBar";
 import SegmentedControl from "@/components/ui/SegmentedControl";
@@ -78,6 +79,7 @@ import {
   rowSelectClass,
 } from "./_ui/rows";
 import { merge } from "@/components/ui/ios";
+import { formatMoney, formatMoneyShort } from "@/lib/money";
 import StoneThumb from "./_ui/StoneThumb";
 import StonePicker, { type PickerCodeTarget } from "@/components/stone-picker/StonePicker";
 import { loadSaleStone } from "./stone-actions";
@@ -255,6 +257,12 @@ function InfoRow({ label, value, strong = false }: { label: ReactNode; value: Re
       }
     />
   );
+}
+
+/** «2026-12-20» из <input type="date"> → «20.12.2026» для чека (иное — как есть). */
+function dmy(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+  return m ? `${m[3]}.${m[2]}.${m[1]}` : iso;
 }
 
 /** Округления «Получено» для чипов наличных (UZS — тысячи, USD — десятки). */
@@ -578,8 +586,11 @@ export default function SaleForm({
   // Dedupe while preserving order (form often mirrors first field error).
   const sampleErrorListUnique = [...new Set(sampleErrorList)];
   const curLabel = currencyLabel(currency, locale);
-  const money = (n: number | string) => `${formatMoneyGrouped(String(n))} ${curLabel}`;
-  const priceText = priceDisplay.trim() ? `${formatMoneyGrouped(priceDisplay)} ${curLabel}` : "";
+  // Единый вид денег приложения: «$1 234,50» / «1 234 сум» (src/lib/money.ts).
+  const money = (n: number) => formatMoney(n, currency, locale);
+  const priceText = priceDisplay.trim() ? money(priceNum) : "";
+  // Кнопка на телефоне — одна строка: длинная сумма сокращается, полная — выше.
+  const priceShort = priceDisplay.trim() ? formatMoneyShort(priceNum, currency, locale) : "";
 
   // After a rejected submit, stay on confirmation (step 4) so the error is
   // where the user just pressed «Подтвердить». Controlled fields keep values.
@@ -780,7 +791,7 @@ export default function SaleForm({
     summaryRows.push({ label: cm.client, value: selectedClient?.name ?? "—" });
     if (issueAsSample) {
       summaryRows.push({ label: t.sumType, value: t.sample, strong: true });
-      summaryRows.push({ label: t.returnDue, value: returnDueDateSample || "—" });
+      summaryRows.push({ label: t.returnDue, value: dmy(returnDueDateSample) || "—" });
     } else {
       summaryRows.push({
         label: cm.sum,
@@ -797,11 +808,10 @@ export default function SaleForm({
                 ? t.allCredit
                 : paidRows
                     .map(
-                      (r) =>
-                        `${formatMoneyGrouped(String(r.amount))} ${payMethodLabel(r.method, locale)}`,
+                      (r) => `${payMethodLabel(r.method, locale)} ${money(r.amount)}`,
                     )
                     .join(" + ")) +
-              (isCredit ? t.creditPart(formatMoneyGrouped(String(debtLeft))) : ""),
+              (isCredit ? t.creditPart(money(debtLeft)) : ""),
       });
     }
   }
@@ -1046,7 +1056,6 @@ export default function SaleForm({
                         {issueAsSample ? t.pickVolume : t.sellVolume}
                       </span>
                     }
-                    subtitle={ui.volumeSub}
                   />
                 )}
                 {b.patterns.map((pat) => {
@@ -1156,6 +1165,8 @@ export default function SaleForm({
     overpaid,
     isCredit,
     sampleDueDate: returnDueDateSample,
+    sampleDeposit: depositAmount,
+    debtDueDate,
   };
   const siteName =
     siteMode === "existing" && selectedSiteId
@@ -1185,7 +1196,7 @@ export default function SaleForm({
     // и приёмке. Сообщение держится, пока это поле не заполнено.
     // F2-B: оплата (переплата, долг) проверяется на экране «Оплата».
     const liveMissing = firstMissingSaleStep(
-      { ...stepInput, overpaid: false, isCredit: false },
+      { ...stepInput, overpaid: false, isCredit: false, debtDueDate: "" },
       locale,
     );
     const shownMissing =
@@ -1226,7 +1237,15 @@ export default function SaleForm({
           {targetRow}
           {/* ТЗ №19 B1 — «если локаций несколько — спросить, из какой». */}
           {isVolume && (target.locations?.length ?? 0) > 1 && (
-            <FormRow label={t.whereFrom} htmlFor="f-batchLocation" hint={t.whereFromHint}>
+            <FormRow
+              label={
+                <span className="inline-flex items-center">
+                  {t.whereFrom}
+                  <InfoHint text={t.whereFromHint} align="start" />
+                </span>
+              }
+              htmlFor="f-batchLocation"
+            >
               <RowSelect>
                 <select
                   id="f-batchLocation"
@@ -1246,7 +1265,7 @@ export default function SaleForm({
         </ListSection>
 
         {isVolume && (
-          <ListSection title={cm.quantity} footer={e.qty ? undefined : ui.volumeHint}>
+          <ListSection title={cm.quantity}>
             <FormRow label={ui.slabsRow} htmlFor="f-qtySlabs" error={qtyErr}>
               <input
                 id="f-qtySlabs"
@@ -1302,7 +1321,14 @@ export default function SaleForm({
             бронь остаётся hold'ом и её объём в продажу не входит. U2-C: бронь
             выбранного клиента отмечена сама. */}
         {!issueAsSample && myReservations.length > 0 && (
-          <ListSection title={t.myResTitle} footer={t.noTickKeeps}>
+          <ListSection
+            title={
+              <span className="inline-flex items-center">
+                {t.myResTitle}
+                <InfoHint text={t.noTickKeeps} align="start" />
+              </span>
+            }
+          >
             {myReservations.map((r) => (
               <li key={r.id} className="group/row">
                 <label className="flex min-h-11 cursor-pointer items-center gap-3 ps-4 active:bg-ink/[0.06]">
@@ -1505,7 +1531,7 @@ export default function SaleForm({
 
         {/* U2-C — выдача образца (/obraztsy/vydat): срок возврата и залог. */}
         {issueAsSample && (
-          <ListSection title={t.sample} footer={t.sampleNote}>
+          <ListSection title={t.sample}>
             <FormRow
               label={t.sampleDue}
               htmlFor="f-sample-due"
@@ -1521,13 +1547,18 @@ export default function SaleForm({
                 className={rowInputClass}
               />
             </FormRow>
-            <FormRow label={t.deposit} htmlFor="f-deposit" error={sampleState.errors.depositAmount}>
+            <FormRow
+              label={t.deposit}
+              htmlFor="f-deposit"
+              error={missMsg("depositAmount") ?? sampleState.errors.depositAmount}
+            >
               <input
                 id="f-deposit"
                 inputMode="decimal"
                 placeholder="0"
                 value={depositAmount}
                 onChange={(ev) => setDepositAmount(ev.target.value)}
+                aria-invalid={missMsg("depositAmount") ?? sampleState.errors.depositAmount ? true : undefined}
                 className={rowInputClass}
               />
               <span className="shrink-0 text-[17px] text-ink-2">{curLabel}</span>
@@ -1559,7 +1590,7 @@ export default function SaleForm({
             {issueAsSample
               ? t.nextSample
               : priceNum > 0
-                ? ui.payCta(priceText)
+                ? ui.payCta(priceShort)
                 : ui.payCtaEmpty}
           </Button>
         </BottomActionBar>
@@ -1584,12 +1615,17 @@ export default function SaleForm({
       return;
     }
     ev.preventDefault();
-    if (miss.key === "payments" || miss.key === "clientPhone") {
+    if (miss.key === "payments" || miss.key === "clientPhone" || miss.key === "debtDueDate") {
       setPayMissing(miss);
       requestAnimationFrame(() => {
         const el =
-          document.getElementById(miss.key === "payments" ? "f-pay-amount-0" : "f-pay-error") ??
-          document.getElementById("f-pay-error");
+          document.getElementById(
+            miss.key === "payments"
+              ? "f-pay-amount-0"
+              : miss.key === "debtDueDate"
+                ? "f-debtDue"
+                : "f-pay-error",
+          ) ?? document.getElementById("f-pay-error");
         el?.scrollIntoView?.({ block: "center" });
         (el as HTMLElement | null)?.focus?.({ preventScroll: true });
       });
@@ -1635,7 +1671,7 @@ export default function SaleForm({
         <InfoRow
           label={t.pickupWhen}
           value={[
-            plannedDate && `${plannedDate}${plannedTime ? `, ${plannedTime}` : ""}`,
+            plannedDate && `${dmy(plannedDate)}${plannedTime ? `, ${plannedTime}` : ""}`,
             deliveryMode === "PICKUP" && t.pickupLower,
             deliveryMode === "DELIVERY" && t.deliveryLower,
           ]
@@ -1650,22 +1686,29 @@ export default function SaleForm({
             (paidRowsShown.length === 0
               ? t.allCredit
               : paidRowsShown
-                  .map((r) => `${formatMoneyGrouped(String(r.amount))} ${payMethodLabel(r.method, locale)}`)
-                  .join(" + ")) + (isCredit ? t.creditPart(formatMoneyGrouped(String(debtLeft))) : "")
+                  .map((r) => `${payMethodLabel(r.method, locale)} ${money(r.amount)}`)
+                  .join(" + ")) + (isCredit ? t.creditPart(money(debtLeft)) : "")
           }
         />
       )}
-      {!issueAsSample && isCredit && debtDueDate.trim() && <InfoRow label={t.debtTerm} value={debtDueDate} />}
+      {!issueAsSample && isCredit && debtDueDate.trim() && <InfoRow label={t.debtTerm} value={dmy(debtDueDate)} />}
       {!issueAsSample && isCredit && debtComment.trim() && <InfoRow label={t.debtComment} value={debtComment} />}
       {!issueAsSample && (
-        <InfoRow label={cm.price} value={<span className="tnum">{priceText || `— ${curLabel}`}</span>} strong />
+        <InfoRow label={cm.price} value={<span className="tnum">{priceText || "—"}</span>} strong />
       )}
       {issueAsSample && (
         <>
           <InfoRow label={t.sumType} value={t.sample} strong />
-          <InfoRow label={t.returnDue} value={returnDueDateSample || "—"} />
+          <InfoRow label={t.returnDue} value={dmy(returnDueDateSample) || "—"} />
           {depositAmount.trim() && (
-            <InfoRow label={t.deposit} value={<span className="tnum">{`${depositAmount.trim()} ${curLabel}`}</span>} />
+            <InfoRow
+              label={t.deposit}
+              value={
+                <span className="tnum">
+                  {money(Number(depositAmount.replace(/\s/g, "").replace(",", ".")) || 0)}
+                </span>
+              }
+            />
           )}
         </>
       )}
@@ -1717,7 +1760,7 @@ export default function SaleForm({
         <>
           <BigAmount
             label={ui.toPay}
-            amount={priceText || `0 ${curLabel}`}
+            amount={priceText || money(0)}
             sub={[selectedClient?.name, ui.positions].filter(Boolean).join(" · ")}
           />
 
@@ -1725,7 +1768,7 @@ export default function SaleForm({
             id="f-pay-section"
             title={ui.methodTitle}
             footer={
-              payMissing ? (
+              payMissing && payMissing.key !== "debtDueDate" ? (
                 <span id="f-pay-error" tabIndex={-1} className="font-medium text-carnelian focus:outline-none">
                   {payMissing.message}
                 </span>
@@ -1748,7 +1791,6 @@ export default function SaleForm({
                           : payMethodLabel(m, locale)}
                     </span>
                   }
-                  subtitle={ui.methodSub[m]}
                   after={
                     on ? (
                       <span className="text-honey-ink">
@@ -1763,7 +1805,7 @@ export default function SaleForm({
           </ListSection>
 
           {payMode === "CASH" && priceNum > 0 && (
-            <ListSection title={payMethodLabel("CASH", locale)} footer={ui.cashNote}>
+            <ListSection title={payMethodLabel("CASH", locale)}>
               <FormRow label={ui.received} htmlFor="f-cash-got">
                 <input
                   id="f-cash-got"
@@ -1814,7 +1856,7 @@ export default function SaleForm({
               footer={
                 <span className={`tnum ${overpaid ? "font-medium text-carnelian" : ""}`}>
                   {t.paid} {money(paidTotal)} ·{" "}
-                  {overpaid ? t.overpaid : t.inDebt(formatMoneyGrouped(String(Math.max(0, debtLeft))))}
+                  {overpaid ? t.overpaid : t.inDebt(money(Math.max(0, debtLeft)))}
                 </span>
               }
             >
@@ -1903,12 +1945,20 @@ export default function SaleForm({
                 label={ui.debtRow}
                 value={<span className="tnum font-semibold text-carnelian">{money(debtLeft)}</span>}
               />
-              <FormRow label={t.debtDue} htmlFor="f-debtDue" error={e.debtDueDate} hint={t.optionalHint}>
+              <FormRow
+                label={t.debtDue}
+                htmlFor="f-debtDue"
+                error={(payMissing?.key === "debtDueDate" ? payMissing.message : undefined) ?? e.debtDueDate}
+                hint={t.optionalHint}
+              >
                 <input
                   id="f-debtDue"
                   type="date"
                   value={debtDueDate}
-                  onChange={(ev) => setDebtDueDate(ev.target.value)}
+                  onChange={(ev) => {
+                    setDebtDueDate(ev.target.value);
+                    if (payMissing?.key === "debtDueDate") setPayMissing(null);
+                  }}
                   className={rowInputClass}
                 />
               </FormRow>
@@ -1927,10 +1977,6 @@ export default function SaleForm({
       )}
 
       {receipt}
-
-      <p className="-mt-3 mb-4 px-4 text-[13px] text-ink-2">
-        {issueAsSample ? t.sampleAfter : t.saleAfter}
-      </p>
 
       <form id={formId} action={issueAsSample ? sampleAction : formAction} onSubmit={onSubmitSale}>
         <input type="hidden" name="mode" value={target.mode} />
@@ -2011,8 +2057,8 @@ export default function SaleForm({
               : t.confirmSample
             : pending
               ? t.processing
-              : priceText
-                ? ui.confirmAmount(priceText)
+              : priceShort
+                ? ui.confirmAmount(priceShort)
                 : t.confirmSale}
         </Button>
       </BottomActionBar>

@@ -292,7 +292,7 @@ describe("Q1-5 сумма продаж, «Сегодня» в Сводке", () 
       { currency: "UZS", amount: "2500000.00", count: 1 },
       { currency: "USD", amount: "1300.00", count: 3 },
     ]);
-    expect(formatSaleTotals(totals)).toBe("2 500 000 сум · 1 300 $");
+    expect(formatSaleTotals(totals)).toBe("2 500 000 сум · $1 300");
     expect(formatSaleTotals([])).toBeNull();
   });
 

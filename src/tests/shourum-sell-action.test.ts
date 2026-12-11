@@ -214,7 +214,7 @@ describe("happy path — тот же доменный путь, что обыч�
       price: "2500.5",
       // Диалог шлёт телефон выбранного клиента скрытым полем (как SaleForm).
       customerContact: "+998901112233",
-      debtDueDate: "2026-09-15",
+      debtDueDate: "2099-09-15",
       debtComment: "до середины сентября",
     });
     expect(redirect).toBe("/shourum?ok=sold");

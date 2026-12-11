@@ -3,6 +3,7 @@
 // SaleForm, каталог — sale-catalog.ts) и «История» (фильтр + keyset, W8-B).
 // Выдача образца — отдельный экран /obraztsy/vydat (ссылка «Выдать образец»).
 
+import { stoneSlabName } from "@/lib/slab-name";
 import { loadLeadSalePrefill } from "@/lib/partners";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -15,9 +16,10 @@ import {
   filtersFromSearchParams,
   saleHistoryAccess,
   saleHistoryTotals,
+  parseTashkentDayStart,
 } from "@/lib/sale-history";
-import { getCapabilities, currentActorId } from "@/lib/session";
-import { formatTashkentDateTime } from "@/lib/datetime";
+import { getCapabilities, getCurrentUser } from "@/lib/session";
+import { formatTashkentDate, formatTashkentDateTime } from "@/lib/datetime";
 import NoAccess from "@/components/NoAccess";
 import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
@@ -40,8 +42,6 @@ import {
   searchInputClass,
 } from "./_ui/rows";
 import { CheckIcon, ClockIcon, TruckIcon } from "./_ui/icons";
-import { numberLocale } from "@/lib/i18n/locale";
-import { currencyLabel } from "@/lib/validators/sale-payment";
 import salesUi from "@/i18n/sales-ui";
 import SaleForm, { type SaleFormInitialPick } from "./SaleForm";
 import { confirmReturnAction, returnSaleAction } from "./actions";
@@ -59,6 +59,9 @@ import {
   type SaleVolumePreselectRow,
 } from "./sale-preselect";
 import { formatSaleListPrice, formatSaleTotals } from "./format-sale-price";
+import { formatMoney, formatMoneyNumber } from "@/lib/money";
+import { parseSalePaidSplit } from "./sale-paid-split";
+import { payMethodLabel } from "@/lib/payment-rows";
 import { loadSaleCatalog } from "./sale-catalog";
 import { saleViewFromParams } from "./sale-view";
 import {
@@ -114,7 +117,9 @@ export default async function ProdazhaPage({
   const customer = first(sp.customer);
   const retOk = first(sp.retOk);
   const retErr = first(sp.retErr);
-  const actorId = await currentActorId();
+  const actor = await getCurrentUser();
+  const actorId = actor?.id ?? null;
+  const actorRole = actor?.role ?? null;
 
   const ui = salesUi[locale];
 
@@ -265,7 +270,7 @@ export default async function ProdazhaPage({
               {recentSales.map((s) => {
                 let title = t.saleFallback;
                 let qty: string | null = null;
-                if (s.slab) title = `${s.slab.stoneType.name} — ${s.slab.label}`;
+                if (s.slab) title = stoneSlabName(s.slab.stoneType.name, s.slab, locale);
                 else if (s.piece)
                   title = `${s.piece.stoneType.name} — ${sl.pieceKind[s.piece.kind] ?? s.piece.kind}`;
                 else if (s.batch) {
@@ -636,6 +641,7 @@ export default async function ProdazhaPage({
       requestedId: preId,
       unit: row,
       locale,
+      isOwner: actorRole === "OWNER",
     });
     // W1-C — камень на витрине продаётся из шоу-рума (тот же диалог, что по
     // QR): старые ссылки ?slab=/?piece= на него ведут прямо в этот диалог.
@@ -678,19 +684,29 @@ export default async function ProdazhaPage({
     const curOk = cur === "UZS" || cur === "USD";
     const payRaw = first(sp.pay) ?? "";
     const debtNum = Number(first(sp.debt) ?? "");
-    // Центы — либо нет (целая сумма), либо ровно два знака («150,50 $», не «150,5 $»).
-    const money = (n: number) => {
-      const frac = Number.isInteger(n) ? 0 : 2;
-      const body = new Intl.NumberFormat(numberLocale(locale), {
-        minimumFractionDigits: frac,
-        maximumFractionDigits: frac,
-      }).format(n);
-      return `${body}${curOk ? ` ${currencyLabel(cur, locale)}` : ""}`;
-    };
+    // Единый вид денег: «$150,50» / «1 500 000 сум» (src/lib/money.ts).
+    const money = (n: number) =>
+      curOk ? formatMoney(n, cur, locale) : formatMoneyNumber(n, "USD");
     const showMoney = caps.canSeePrices && Number.isFinite(sumNum) && sumNum > 0;
     const payLabel =
       payRaw in sl.payMethod ? sl.payMethod[payRaw as keyof typeof sl.payMethod] : null;
     const hasDebt = showMoney && Number.isFinite(debtNum) && debtNum > 0;
+    // Реальная раскладка: сколько каким способом + долг со сроком. Старые
+    // ссылки без ?paid= показывают прежний единственный способ.
+    const paidSplit = showMoney ? parseSalePaidSplit(first(sp.paid)) : [];
+    const dueDay = hasDebt ? parseTashkentDayStart(first(sp.due) ?? "") : null;
+    const paidLine = paidSplit
+      .map((r) => `${payMethodLabel(r.method, locale).toLowerCase()} ${money(r.amount)}`)
+      .join(" + ");
+    const debtLine = hasDebt
+      ? `${ui.debtLower} ${money(debtNum)}${dueDay ? ` ${ui.debtUntil(formatTashkentDate(dueDay))}` : ""}`
+      : "";
+    const mixed = paidSplit.length > 1 || (hasDebt && paidSplit.length > 0);
+    const paySummary = mixed
+      ? [paidLine, debtLine].filter(Boolean).join(" · ")
+      : hasDebt
+        ? debtLine
+        : payLabel;
     return (
       <main className="mx-auto w-full max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
         <HistoryHashRedirect />
@@ -707,7 +723,7 @@ export default async function ProdazhaPage({
           {showMoney ? (
             <BigAmount
               amount={money(sumNum)}
-              sub={[payLabel, customer].filter(Boolean).join(" · ") || undefined}
+              sub={[paySummary, customer].filter(Boolean).join(" · ") || undefined}
             />
           ) : (
             customer && <p className="mb-6 text-[17px] text-ink-2">{customer}</p>
@@ -723,16 +739,25 @@ export default async function ProdazhaPage({
         <ListSection title={ui.receipt}>
           <ListRow title={what} />
           {customer && <ListRow header={c.client} title={customer} />}
-          {payLabel && <ListRow header={ui.successPayment} title={payLabel} />}
+          {paidSplit.length > 0
+            ? paidSplit.map((r) => (
+                <ListRow
+                  key={r.method}
+                  header={payMethodLabel(r.method, locale)}
+                  title={<span className="tnum">{money(r.amount)}</span>}
+                />
+              ))
+            : payLabel && !hasDebt && <ListRow header={ui.successPayment} title={payLabel} />}
           {hasDebt && (
             <ListRow
               header={ui.debtTitle}
               title={<span className="tnum text-carnelian">{money(debtNum)}</span>}
+              subtitle={dueDay ? ui.debtUntil(formatTashkentDate(dueDay)) : undefined}
             />
           )}
         </ListSection>
 
-        <ListSection footer={ui.undoHint}>
+        <ListSection>
           {caps.canSeeShipments && (
             <ListRow
               href="/otgruzki"

@@ -8,6 +8,7 @@
 //
 // Чистые функции (ранжирование, страницы, область видов, строки единиц)
 // тестируются без БД — src/tests/stone-picker.test.ts.
+import { compareNatural } from "@/lib/natural-sort";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import {
   EMPTY_AGGREGATE,
@@ -631,6 +632,21 @@ const PIECE_SELECT = {
   },
 } satisfies Prisma.PieceSelect;
 
+/**
+ * Порядок плит в выборе: сначала без «нужна сверка», внутри — по номеру
+ * («№2» раньше «№10»), при равной подписи (разные партии) — по id.
+ */
+export function orderSlabsForPicking<T extends { id: string; label: string; needsCheck: boolean }>(
+  rows: readonly T[],
+): T[] {
+  return [...rows].sort(
+    (a, b) =>
+      Number(a.needsCheck) - Number(b.needsCheck) ||
+      compareNatural(a.label, b.label) ||
+      (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+}
+
 function slabSearchWhere(q: string): Prisma.SlabWhereInput {
   const text = normalizePickerQuery(q);
   if (!text) return {};
@@ -880,12 +896,21 @@ export async function loadPickerUnits(
     items = page.items;
     nextOffset = page.nextOffset;
   } else if (kind === "slab") {
-    const rows = await db.slab.findMany({
+    // «Плита №2» раньше «№10»: ORDER BY label в БД — строковый («№1, №10, №2»),
+    // поэтому порядок страницы считаем по лёгкой выборке id+label, а полные
+    // строки грузим только для страницы.
+    const order = await db.slab.findMany({
       where: slabWhere,
-      orderBy: [{ needsCheck: "asc" }, { label: "asc" }, { id: "asc" }],
-      skip: offset,
-      take: PICKER_PAGE_SIZE,
-      select: SLAB_SELECT,
+      select: { id: true, label: true, needsCheck: true },
+    });
+    const pageIds = orderSlabsForPicking(order)
+      .slice(offset, offset + PICKER_PAGE_SIZE)
+      .map((s) => s.id);
+    const found = await db.slab.findMany({ where: { id: { in: pageIds } }, select: SLAB_SELECT });
+    const byId = new Map(found.map((s) => [s.id, s]));
+    const rows = pageIds.flatMap((id) => {
+      const s = byId.get(id);
+      return s ? [s] : [];
     });
     items = rows.map((s) => slabUnit(args.context, s, args.locale));
     const next = offset + rows.length;

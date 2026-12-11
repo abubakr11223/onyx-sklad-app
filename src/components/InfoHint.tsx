@@ -2,7 +2,16 @@
 // Server-safe: <details> раскрывается тапом и мышью без JS; title — для
 // наведения. Текст — одна короткая фраза.
 
-export default function InfoHint({ text, className = "" }: { text: string; className?: string }) {
+export default function InfoHint({
+  text,
+  className = "",
+  align = "end",
+}: {
+  text: string;
+  className?: string;
+  /** Куда раскрывается подсказка: "end" — влево от значка (значок у правого края), "start" — вправо (значок слева, у заголовка). */
+  align?: "start" | "end";
+}) {
   return (
     <details className={`group/hint relative inline-block align-middle ${className}`}>
       <summary
@@ -17,7 +26,7 @@ export default function InfoHint({ text, className = "" }: { text: string; class
       </summary>
       <span
         role="note"
-        className="absolute right-0 top-full z-20 mt-1 w-64 rounded-card bg-marble p-3 text-[15px] text-ink shadow-pop desk:text-[13px]"
+        className={`absolute ${align === "start" ? "left-0" : "right-0"} top-full z-20 mt-1 w-64 rounded-card bg-marble p-3 text-left text-[15px] font-normal normal-case tracking-normal text-ink shadow-pop desk:text-[13px]`}
       >
         {text}
       </span>

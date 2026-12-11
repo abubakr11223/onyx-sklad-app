@@ -4,17 +4,15 @@
 
 import type { MoneyCurrency } from "@/lib/clients";
 import type { Locale } from "@/lib/i18n/locale";
+import { formatMoney } from "@/lib/money";
 
 const LOC = { ru: "ru-RU", uz: "uz-Latn-UZ" } as const;
 const SOM = { ru: "сум", uz: "so‘m" } as const;
 const MINUS = "−";
 
 export function fmtMoney(n: number, cur: MoneyCurrency, locale: Locale): string {
-  const abs = Math.abs(n);
-  const digits = cur === "USD" && abs < 100 && !Number.isInteger(Math.round(abs * 100) / 100) ? 2 : 0;
-  const body = new Intl.NumberFormat(LOC[locale], { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(abs);
-  const sign = n < 0 && Math.round(abs) > 0 ? MINUS : "";
-  return cur === "USD" ? `${sign}$${body}` : `${sign}${body} ${SOM[locale]}`;
+  // Единый вид денег приложения: «$1 234,50», «1 234 сум» (src/lib/money.ts).
+  return formatMoney(n, cur, locale);
 }
 
 /** Сокращённо: 8,3 млрд сум / $1,2 млн. Короткие суммы — как есть. */

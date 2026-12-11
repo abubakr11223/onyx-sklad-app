@@ -1,10 +1,8 @@
 // TZ9 cleanup — list/history price display. Amount must use the sale's own
 // currency (CONTRACT: UZS | USD). Never invent «сум» for USD or legacy rows.
 
-import {
-  currencyLabel,
-  type SaleCurrency,
-} from "@/lib/validators/sale-payment";
+import type { SaleCurrency } from "@/lib/validators/sale-payment";
+import { formatMoney } from "@/lib/money";
 import { numberLocale, type Locale } from "@/lib/i18n/locale";
 import salesLabels from "@/i18n/sales-labels";
 
@@ -13,7 +11,7 @@ const SALE_CURRENCIES = new Set<string>(["UZS", "USD"]);
 /**
  * Formats a SaleRecord price for the history list.
  *
- *  - known currency → `12 000 $` / `12 000 сум` (via CURRENCY_LABEL)
+ *  - known currency → `$12 000` / `12 000 сум` (src/lib/money.ts)
  *  - null/unknown currency (pre-TZ9 legacy) → amount **without** unit —
  *    inventing «сум» would mislabel old dollar sales
  *  - null price → null (caller hides the segment)
@@ -25,23 +23,23 @@ export function formatSaleListPrice(
   locale: Locale = "ru",
 ): string | null {
   if (price == null) return null;
-  // Копейки/центы — либо нет, либо ровно два знака («150,50 $», не «150,5 $»).
+  if (currency && SALE_CURRENCIES.has(currency)) {
+    // Единый вид денег: «$12 000» / «$150,50» / «12 000 сум» (src/lib/money.ts).
+    return formatMoney(price.toString(), currency as SaleCurrency, locale);
+  }
+  // Legacy без валюты: число без единицы; центы — либо нет, либо ровно два.
   const n = Number(price.toString());
-  const amount = Number.isInteger(n)
+  return Number.isInteger(n)
     ? fmt.format(n)
     : new Intl.NumberFormat(fmt.resolvedOptions().locale, {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       }).format(n);
-  if (currency && SALE_CURRENCIES.has(currency)) {
-    return `${amount} ${currencyLabel(currency as SaleCurrency, locale)}`;
-  }
-  return amount;
 }
 
 /**
  * Q1 — итог продаж по валютам тем же видом, что цена строки истории
- * («12 000 $ · 1 500 000 сум»). Валюты не складываются. Пусто → null.
+ * («$12 000 · 1 500 000 сум»). Валюты не складываются. Пусто → null.
  */
 export function formatSaleTotals(
   totals: ReadonlyArray<{ currency: string; amount: string }>,

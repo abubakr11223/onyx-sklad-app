@@ -215,7 +215,6 @@ const ru = {
 
     sampleDue: "Срок возврата образца",
     deposit: "Залог (необязательно)",
-    sampleNote: "Камень спишется со склада как «образец» и исчезнет из поиска.",
     nextSample: "Далее — выдача образца",
     nextConfirm: "Далее — подтверждение",
 
@@ -237,8 +236,6 @@ const ru = {
     confirmSample: "Подтвердить выдачу образца",
     processing: "Оформление…",
     confirmSale: "Подтвердить продажу",
-    sampleAfter: "Образец появится в разделе «Образцы».",
-    saleAfter: "Камень спишется из наличия сразу после подтверждения.",
   },
 
   // ── Возврат объёмной продажи (ReturnSaleForm) ──
@@ -463,7 +460,6 @@ const uz: typeof ru = {
 
     sampleDue: "Namunani qaytarish muddati",
     deposit: "Garov (ixtiyoriy)",
-    sampleNote: "Tosh ombordan «namuna» sifatida chiqariladi va qidiruvdan yo‘qoladi.",
     nextSample: "Keyingi — namuna berish",
     nextConfirm: "Keyingi — tasdiqlash",
 
@@ -485,8 +481,6 @@ const uz: typeof ru = {
     confirmSample: "Namuna berishni tasdiqlash",
     processing: "Rasmiylashtirilmoqda…",
     confirmSale: "Sotuvni tasdiqlash",
-    sampleAfter: "Namuna «Namunalar» bo‘limida paydo bo‘ladi.",
-    saleAfter: "Tosh tasdiqlangandan so‘ng darhol mavjuddan chiqariladi.",
   },
 
   r: {

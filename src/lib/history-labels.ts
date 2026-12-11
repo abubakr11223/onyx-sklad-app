@@ -11,6 +11,7 @@
 import type { Locale } from "@/lib/i18n/locale";
 import istoriya from "@/i18n/istoriya";
 import { formatTashkentDate } from "@/lib/datetime";
+import { formatMoney } from "@/lib/money";
 
 /** AuditAction (schema §1.10) → русская подпись действия. Строки — src/i18n/istoriya.ts. */
 export const ACTION_RU: Record<string, string> = istoriya.ru.action;
@@ -61,6 +62,40 @@ export function entityLabelRu(entityType: string, locale: Locale = "ru"): string
 /** Вариант badge; по умолчанию нейтральный. */
 export function actionVariant(action: string): HistoryBadgeVariant {
   return ACTION_VARIANT[action] ?? "neutral";
+}
+
+/**
+ * Запись SHIPMENT_CONFIRM, которая НЕ подтверждение выдачи: при продаже
+ * задача отгрузки уходит складчикам в Telegram и пишется тем же действием
+ * (payload.event = "telegram_task_dispatch"). В журнале это «Отгрузка
+ * создана», иначе у каждой отгруженной продажи было две «Отгрузки».
+ * Enum AuditAction не меняем — различаем по payload.
+ */
+export function isShipmentCreatedRow(row: Pick<HistoryRow, "action" | "payload">): boolean {
+  if (row.action !== "SHIPMENT_CONFIRM") return false;
+  const p = row.payload;
+  return (
+    typeof p === "object" &&
+    p !== null &&
+    (p as Record<string, unknown>).event === "telegram_task_dispatch"
+  );
+}
+
+/** Подпись действия КОНКРЕТНОЙ записи (учитывает payload, см. выше). */
+export function historyActionLabel(
+  row: Pick<HistoryRow, "action" | "payload">,
+  locale: Locale = "ru",
+): string {
+  if (isShipmentCreatedRow(row)) return istoriya[locale].shipmentCreated;
+  return actionLabelRu(row.action, locale);
+}
+
+/** Вариант badge КОНКРЕТНОЙ записи: «создана» — нейтральный, не «успех». */
+export function historyActionVariant(
+  row: Pick<HistoryRow, "action" | "payload">,
+): HistoryBadgeVariant {
+  if (isShipmentCreatedRow(row)) return "neutral";
+  return actionVariant(row.action);
 }
 
 // ───────────────────── ТЗ №19 E2 — содержание записи ─────────────────────
@@ -296,11 +331,6 @@ function clientOf(p: Rec, lk: HistoryLookups): string | null {
 }
 
 /** Сегменты через « · », клиент — хвостом « → Тимур». */
-/** «870 000» — сумма в журнале (ТЗ №20 F). */
-function moneyRu(n: number): string {
-  return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(n);
-}
-
 function join(segments: (string | null)[], client?: string | null): string {
   const body = segments.filter((s): s is string => !!s).join(" · ");
   if (!client) return body;
@@ -777,7 +807,7 @@ export function describeHistoryEntry(
       const days = num(p.days);
       // ТЗ №20 F — частичный возврат: «частично», долг/деньги, сколько ждёт склада.
       const partial = str(p.kind) === "sale.partial_return";
-      const cur = str(p.currency) === "USD" ? "$" : t.currencySum;
+      const cur = str(p.currency) === "USD" ? "USD" : "UZS";
       const debtCut = num(p.debtReduction);
       const cash = num(p.cashRefund);
       const pend = formatHistoryQty(num(p.pendingSlabs) || null, num(p.pendingAreaM2) || null, locale);
@@ -790,8 +820,8 @@ export function describeHistoryEntry(
             formatHistoryQty(num(p.qtySlabs), num(p.qtyAreaM2), locale),
             row.action === "RESERVE" && days ? t.days(days) : null,
             row.action === "RESERVE_EXTEND" ? extendedToOf(p, locale) : null,
-            debtCut ? t.debtCut(moneyRu(debtCut), cur) : null,
-            cash ? t.cashRefund(moneyRu(cash), cur) : null,
+            debtCut ? t.debtCut(formatMoney(debtCut, cur, locale)) : null,
+            cash ? t.cashRefund(formatMoney(cash, cur, locale)) : null,
             row.action === "RETURN" && pend ? t.pendingWarehouse(pend) : null,
             row.action === "RETURN_ACCEPT" ? t.backInStock : null,
           ],
@@ -874,7 +904,7 @@ export function historyLineRu(
   lk: HistoryLookups = {},
   locale: Locale = "ru",
 ): string {
-  return `${actionLabelRu(row.action, locale)} · ${describeHistoryEntry(row, lk, locale).summary}`;
+  return `${historyActionLabel(row, locale)} · ${describeHistoryEntry(row, lk, locale).summary}`;
 }
 
 /** Собрать id из записей, которые стоит разрешить в имена (для пакетной загрузки). */

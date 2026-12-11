@@ -44,6 +44,7 @@ import {
   rowSelectClass,
   searchInputClass,
 } from "@/app/prodazha/_ui/rows";
+import { moneyInputValue } from "@/lib/money";
 import salesUi from "@/i18n/sales-ui";
 import { addDebtPaymentAction } from "./actions";
 import { getLocale } from "@/lib/i18n/server";
@@ -126,7 +127,7 @@ function DebtPaymentForm({
             id={`${idp}-amount`}
             name="amount"
             inputMode="decimal"
-            defaultValue={Number(d.remaining).toString()}
+            defaultValue={moneyInputValue(d.remaining)}
             className={rowInputClass}
             required
           />
@@ -148,6 +149,8 @@ function DebtPaymentForm({
             type="date"
             name="paidAt"
             defaultValue={todayTashkentISO()}
+            // не раньше дня продажи и не позже сегодня (сервер проверяет то же)
+            min={todayTashkentISO(d.sale.soldAt)}
             max={todayTashkentISO()}
             className={rowInputClass}
             required

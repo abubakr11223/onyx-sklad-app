@@ -5,6 +5,8 @@ import type { CurrencyMoney, DebtListItem } from "@/lib/debts";
 import { isDebtOverdue } from "@/lib/debts";
 import type { Locale } from "@/lib/i18n/locale";
 import dolzhniki from "@/i18n/dolzhniki";
+import { formatMoney } from "@/lib/money";
+import { slabName } from "@/lib/slab-name";
 
 export const DEBT_PAGE_SIZE = 30;
 
@@ -29,43 +31,18 @@ export function centsToDecimalString(cents: bigint): string {
   return neg ? `-${body}` : body;
 }
 
-const UZS_FMT = new Intl.NumberFormat("ru-RU", {
-  maximumFractionDigits: 0,
-  minimumFractionDigits: 0,
-});
-const USD_FMT = new Intl.NumberFormat("ru-RU", {
-  maximumFractionDigits: 2,
-  minimumFractionDigits: 0,
-});
-
-const USD_CENTS_FMT = new Intl.NumberFormat("ru-RU", {
-  maximumFractionDigits: 2,
-  minimumFractionDigits: 2,
-});
-
-/** Знак минуса (U+2212) — перед всей суммой, и перед «$» тоже: «−$1 384». */
-export const MONEY_MINUS = "−";
+export { MONEY_MINUS } from "@/lib/money";
 
 /**
- * Format a money amount for UI. Amount is a decimal string (never float math).
- * Отрицательная сумма («Собрано» за вычетом возвратов) — минус ПЕРЕД знаком
- * валюты: «−$1 384», «−1 384 сум» (раньше выходило «$-1 384»).
+ * Format a money amount for UI — единый вид приложения (src/lib/money.ts):
+ * «$1 234,50», «1 234 сум», минус перед знаком валюты («−$1 384»).
  */
 export function formatDebtMoney(
   amount: string,
   currency: "UZS" | "USD",
   locale: Locale = "ru",
 ): string {
-  const n = Number(amount);
-  if (!Number.isFinite(n)) return amount;
-  const sign = n < 0 ? MONEY_MINUS : "";
-  const abs = Math.abs(n);
-  // $ — без центов, если сумма целая, иначе всегда 2 знака («$21 291,80»,
-  // не «$21 291,8»).
-  if (currency === "USD") {
-    return `${sign}$${(Number.isInteger(Math.round(abs * 100) / 100) ? USD_FMT : USD_CENTS_FMT).format(abs)}`;
-  }
-  return `${sign}${UZS_FMT.format(abs)} ${dolzhniki[locale].money.som}`;
+  return formatMoney(amount, currency, locale);
 }
 
 /**
@@ -107,19 +84,29 @@ export function formatDebtPurchase(
     qty.push(p.slabs(sale.qtySlabs));
   }
   if (sale.qtyAreaM2 != null && sale.qtyAreaM2 !== "0") {
-    qty.push(p.area(sale.qtyAreaM2));
+    qty.push(p.area(sale.qtyAreaM2.replace(".", ",")));
   }
   const vol = qty.length > 0 ? qty.join(" / ") : null;
-  if (
+  const known =
     type === "SLAB" ||
     type === "PIECE" ||
     type === "BATCH_VOLUME" ||
     type === "WHOLE_BATCH" ||
-    type === "PATTERN_VOLUME"
-  ) {
-    return vol ? `${p[type]} · ${vol}` : p[type];
-  }
-  return vol ?? type;
+    type === "PATTERN_VOLUME";
+  // Что именно продано: плита — номер, размер и код (номера повторяются между
+  // партиями); объём из узора — название узора; иначе — тип позиции.
+  const unit = sale.slab
+    ? slabName(sale.slab, locale)
+    : sale.patternName
+      ? sale.patternName
+      : known
+        ? p[type]
+        : null;
+  const what = [unit, vol].filter(Boolean).join(" · ");
+  // «Покупка: Травертин Classic — Плита №3 · 276×148 см · ONX-…» — раньше
+  // было просто «Плита», без камня.
+  if (sale.stoneName) return what ? `${sale.stoneName} — ${what}` : sale.stoneName;
+  return what || type;
 }
 
 export type ClientDebtGroup = {

@@ -739,7 +739,7 @@ describe("ориентир цены", () => {
   it("формат и «История»", () => {
     // Разделитель разрядов в ru-RU — неразрывный пробел; сравниваем по смыслу.
     expect(formatPriceHint(450000, 35.5)?.replace(/[  ]/g, " ")).toBe(
-      "450 000 сум/м² · $35,5/м²",
+      "450 000 сум/м² · $35,50/м²",
     );
     expect(formatPriceHint(null, null)).toBeNull();
     const d = describeHistoryEntry({

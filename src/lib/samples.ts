@@ -2,6 +2,7 @@
 // Double-issue: UnitStatus SAMPLE + partial unique on Sample (DB).
 // Free stock: SAMPLE units not AVAILABLE → excluded from search like RESERVED.
 
+import { SLAB_NAME_SELECT, stoneSlabName } from "@/lib/slab-name";
 import { PaymentError, settleSaleInTx } from "./payments";
 import { checkPatternAvailable, loadPatternStock, patternsOfBatch } from "./pattern-stock";
 import type { Prisma, PrismaClient } from "@prisma/client";
@@ -1085,7 +1086,7 @@ export async function listSamples(
       managerId: true,
       client: { select: { name: true, phone: true } },
       manager: { select: { name: true } },
-      slab: { select: { label: true, stoneType: { select: { name: true } } } },
+      slab: { select: { ...SLAB_NAME_SELECT, stoneType: { select: { name: true } } } },
       piece: {
         select: { kind: true, stoneType: { select: { name: true } } },
       },
@@ -1114,7 +1115,7 @@ export async function listSamples(
 
   return rows.map((r) => {
     let stoneLabel = "—";
-    if (r.slab) stoneLabel = `${r.slab.stoneType.name} — ${r.slab.label}`;
+    if (r.slab) stoneLabel = stoneSlabName(r.slab.stoneType.name, r.slab, args.locale ?? "ru");
     else if (r.piece) {
       const k = L.pieceKind[r.piece.kind] ?? r.piece.kind;
       stoneLabel = `${r.piece.stoneType.name} — ${k}`;

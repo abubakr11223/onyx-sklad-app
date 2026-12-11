@@ -6,6 +6,7 @@
 
 import type { Locale } from "@/lib/i18n/locale";
 import salesLabels from "@/i18n/sales-labels";
+import { formatMoneyNumber } from "@/lib/money";
 
 /** Верх Decimal(14,2). */
 export const PRICE_HINT_MAX = 999_999_999_999.99;
@@ -23,8 +24,6 @@ export function parsePriceHint(raw: string): number | null | undefined {
   return n;
 }
 
-const uzsFmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 });
-const usdFmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
 
 type Num = { toString(): string } | number | null | undefined;
 const toNum = (v: Num): number | null =>
@@ -40,7 +39,7 @@ export function formatPriceHint(
   const uzs = toNum(uzsM2);
   const usd = toNum(usdM2);
   const parts: string[] = [];
-  if (uzs !== null) parts.push(t.priceHintUzs(uzsFmt.format(uzs)));
-  if (usd !== null) parts.push(t.priceHintUsd(usdFmt.format(usd)));
+  if (uzs !== null) parts.push(t.priceHintUzs(formatMoneyNumber(uzs, "UZS")));
+  if (usd !== null) parts.push(t.priceHintUsd(formatMoneyNumber(usd, "USD")));
   return parts.length > 0 ? parts.join(" · ") : null;
 }

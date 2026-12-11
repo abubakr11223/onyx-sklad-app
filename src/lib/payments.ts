@@ -11,7 +11,9 @@
 
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { createDebtForSale } from "./debts";
+import { formatTashkentDate, todayTashkentISO } from "./datetime";
 import type { Locale } from "./i18n/locale";
+import { formatMoneyCents as formatMoneyCentsShared } from "./money";
 import salesLabels from "@/i18n/sales-labels";
 
 /** Ошибка домена платежей (текст — для пользователя). */
@@ -23,7 +25,9 @@ export class PaymentError extends Error {
       | "NOT_FOUND"
       | "NOT_ACTIVE"
       | "FORBIDDEN"
-      | "CONFLICT",
+      | "CONFLICT"
+      /** Дата платежа раньше дня продажи. */
+      | "BEFORE_SALE",
     message: string,
   ) {
     super(message);
@@ -103,6 +107,11 @@ export function debtRemainingCents(d: {
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
+/** Дата платежа раньше ташкентского дня продажи? (тот же день — можно). */
+export function isBeforeSaleDay(paidAt: Date, soldAt: Date): boolean {
+  return todayTashkentISO(paidAt) < todayTashkentISO(soldAt);
+}
+
 async function inTx<T>(db: Db, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
   if ("$transaction" in db && typeof db.$transaction === "function") {
     return (db as PrismaClient).$transaction((tx) => fn(tx));
@@ -136,11 +145,17 @@ async function payDebtInTx(
       repaidAmount: true,
       currency: true,
       saleRecordId: true,
+      saleRecord: { select: { soldAt: true } },
     },
   });
   if (!debt) throw new PaymentError("NOT_FOUND", t.debtNotFound);
   if (debt.status !== "ACTIVE") {
     throw new PaymentError("NOT_ACTIVE", t.debtClosed);
+  }
+  // Платёж не может быть раньше самой продажи (опечатка в дате уводит деньги
+  // в чужой период отчётов). Сравниваем ТАШКЕНТСКИЕ дни: в день продажи можно.
+  if (isBeforeSaleDay(args.paidAt, debt.saleRecord.soldAt)) {
+    throw new PaymentError("BEFORE_SALE", t.beforeSale(formatTashkentDate(debt.saleRecord.soldAt)));
   }
   if (!Number.isInteger(args.amountCents) || args.amountCents <= 0) {
     throw new PaymentError("INVALID_INPUT", t.amountPositive);
@@ -437,19 +452,11 @@ export async function netPaidCents(
   return net;
 }
 
-/** «5 000 000» / «300» — сумма без валюты, ru-формат. */
+/** «5 000 000 сум» / «$300» / «$300,50» — единый вид (src/lib/money.ts). */
 export function formatMoneyCents(
   cents: number,
   currency: PayCurrency,
   locale: Locale = "ru",
 ): string {
-  const v = cents / 100;
-  // $ — без центов у целой суммы, иначе всегда 2 знака (не «$21 291,8»).
-  const frac = currency === "USD" && cents % 100 !== 0 ? 2 : 0;
-  const s = new Intl.NumberFormat("ru-RU", {
-    minimumFractionDigits: frac,
-    maximumFractionDigits: frac,
-  }).format(v);
-  return currency === "USD" ? `$${s}` : salesLabels[locale].moneyUzs(s);
+  return formatMoneyCentsShared(cents, currency, locale);
 }
-

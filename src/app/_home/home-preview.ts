@@ -163,7 +163,7 @@ export async function loadHomePreviews(
               customerName: true,
               expiresAt: true,
               qtySlabs: true,
-              slab: { select: { label: true, stoneType: { select: { name: true } } } },
+              slab: { select: { label: true, code: true, stoneType: { select: { name: true } } } },
               piece: { select: { code: true, stoneType: { select: { name: true } } } },
               batch: { select: { stoneType: { select: { name: true } } } },
             },
@@ -178,7 +178,7 @@ export async function loadHomePreviews(
             return {
               id: r.id,
               title: r.customerName,
-              subtitle: join(stone, r.slab?.label, r.piece?.code),
+              subtitle: join(stone, r.slab?.label, r.slab?.code ?? r.piece?.code),
               after: day === todayKey ? labels.today(hhmm(r.expiresAt, locale)) : labels.until(day),
               afterTone: "honey" as const,
               href: "/bron?expiring=1",

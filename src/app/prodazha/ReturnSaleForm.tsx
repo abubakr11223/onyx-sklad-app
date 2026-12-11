@@ -7,8 +7,10 @@
 // F2-B: кнопка открывает лист (iOS sheet) со строками-полями; имена полей и
 // action прежние.
 
-import { useState } from "react";
-import SubmitButton from "@/components/ui/SubmitButton";
+import InfoHint from "@/components/InfoHint";
+import { formatMoneyCents, moneyInputValue } from "@/lib/money";
+import { useActionState, useState, useTransition } from "react";
+import Alert from "@/components/ui/Alert";
 import Button from "@/components/ui/Button";
 import { ListSection } from "@/components/ui/List";
 import { PAY_METHODS, payMethodLabel } from "@/lib/payment-rows";
@@ -16,7 +18,7 @@ import { currencyLabel } from "@/lib/validators/sale-payment";
 import { useLocale } from "@/lib/i18n/client";
 import prodazhaDict from "@/i18n/prodazha";
 import salesLabels from "@/i18n/sales-labels";
-import { returnSalePartialAction } from "./actions";
+import { returnSalePartialState } from "./actions";
 import { normalizeMoneyForSubmit } from "./money-input";
 import Sheet, { useSheetState } from "./_ui/Sheet";
 import { FormRow, RadioRow, RowSelect, rowInputClass, rowInputLeftClass, rowSelectClass } from "./_ui/rows";
@@ -43,12 +45,6 @@ function parseNum(raw: string): number | null {
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-function money(cents: number): string {
-  return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2, useGrouping: true })
-    .format(cents / 100)
-    .replace(/ | /g, " ");
-}
-
 export default function ReturnSaleForm(p: ReturnSaleFormProps) {
   const locale = useLocale();
   const t = prodazhaDict[locale];
@@ -58,6 +54,8 @@ export default function ReturnSaleForm(p: ReturnSaleFormProps) {
   const [refund, setRefund] = useState("");
   const [refundTouched, setRefundTouched] = useState(false);
   const sheet = useSheetState();
+  const [state, formAction, pending] = useActionState(returnSalePartialState, { error: null });
+  const [, startTransition] = useTransition();
   const idp = `ret-${p.saleId}`;
   const header = t.r.header(
     p.title,
@@ -85,7 +83,7 @@ export default function ReturnSaleForm(p: ReturnSaleFormProps) {
       suggested = q >= rem - 1e-6 ? leftCents : Math.min(leftCents, Math.round((p.priceCents * q) / sold));
     }
   }
-  const shownRefund = refundTouched ? refund : suggested === null ? "" : money(suggested);
+  const shownRefund = refundTouched ? refund : suggested === null ? "" : moneyInputValue(suggested / 100);
 
   return (
     <>
@@ -93,7 +91,22 @@ export default function ReturnSaleForm(p: ReturnSaleFormProps) {
         {t.returnBtn}
       </Button>
       <Sheet open={sheet.open} onClose={sheet.close} title={t.returnBtn} titleId={`ret-${p.saleId}-title`}>
-        <form action={returnSalePartialAction}>
+        <form
+          action={formAction}
+          noValidate
+          onSubmit={(ev) => {
+            // Без сброса формы React 19: отказ сервера не стирает введённое.
+            ev.preventDefault();
+            if (pending) return;
+            const fd = new FormData(ev.currentTarget);
+            startTransition(() => formAction(fd));
+          }}
+        >
+          {state.error && (
+            <Alert variant="danger" title={t.retErrTitle} className="mb-4">
+              {state.error}
+            </Alert>
+          )}
           <input type="hidden" name="saleRecordId" value={p.saleId} />
           <input type="hidden" name="currency" value={p.currency ?? ""} />
           <ListSection title={header}>
@@ -125,7 +138,11 @@ export default function ReturnSaleForm(p: ReturnSaleFormProps) {
             )}
           </ListSection>
           {leftCents !== null && (
-            <ListSection footer={t.r.refundMax(money(leftCents))}>
+            <ListSection
+              footer={t.r.refundMax(
+                formatMoneyCents(leftCents, p.currency === "USD" ? "USD" : "UZS", locale),
+              )}
+            >
               <FormRow
                 label={t.r.refundLabel(currencyLabel(p.currency === "USD" ? "USD" : "UZS", locale))}
                 htmlFor={`${idp}-refund`}
@@ -156,18 +173,25 @@ export default function ReturnSaleForm(p: ReturnSaleFormProps) {
               </FormRow>
             </ListSection>
           )}
-          <ListSection title={t.r.whereStone}>
+          <ListSection
+            title={
+              <span className="inline-flex items-center">
+                {t.r.whereStone}
+                <InfoHint text={t.r.hint} align="start" />
+              </span>
+            }
+          >
             <RadioRow name="destination" value="SAME_PATTERN" defaultChecked label={t.r.samePattern} />
             {bySlabs && <RadioRow name="destination" value="REMAINDER" label={t.r.toRemainder} />}
           </ListSection>
-          <ListSection footer={t.r.hint}>
+          <ListSection>
             <FormRow label={t.r.reason} htmlFor={`${idp}-reason`} stacked>
               <input id={`${idp}-reason`} name="reason" maxLength={500} className={rowInputLeftClass} />
             </FormRow>
           </ListSection>
-          <SubmitButton variant="primary" size="lg" className="mb-2 w-full">
+          <Button type="submit" variant="primary" size="lg" pending={pending} className="mb-2 w-full">
             {t.returnBtn}
-          </SubmitButton>
+          </Button>
         </form>
       </Sheet>
     </>

@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { getCapabilities, currentActorId } from "@/lib/session";
-import { repayDebt } from "@/lib/debts";
+import { repayDebt, BEFORE_SALE_MESSAGE } from "@/lib/debts";
 import {
   addDebtPayment,
   applyClientPayment,
@@ -79,7 +79,9 @@ export async function repayDebtAction(formData: FormData): Promise<void> {
           ? "notfound"
           : result.error.code === "NOT_ACTIVE"
             ? "inactive"
-            : "fail";
+            : result.error.code === "INVALID_INPUT" && result.error.message === BEFORE_SALE_MESSAGE
+              ? "beforesale"
+              : "fail";
     redirect(`${back}${back.includes("?") ? "&" : "?"}err=${code}`);
   }
 
@@ -127,7 +129,14 @@ export async function addDebtPaymentAction(formData: FormData): Promise<void> {
     });
   } catch (e) {
     if (!(e instanceof PaymentError)) throw e;
-    code = e.code === "OVERPAID" || e.code === "INVALID_INPUT" ? "amount" : e.code === "NOT_FOUND" ? "notfound" : "inactive";
+    code =
+      e.code === "BEFORE_SALE"
+        ? "beforesale"
+        : e.code === "OVERPAID" || e.code === "INVALID_INPUT"
+          ? "amount"
+          : e.code === "NOT_FOUND"
+            ? "notfound"
+            : "inactive";
   }
   revalidatePath("/dolzhniki");
   redirect(code === "ok" ? `${back}${join}ok=paid` : `${back}${join}err=${code}`);
