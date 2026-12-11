@@ -27,7 +27,7 @@ import {
 import NoAccess from "@/components/NoAccess";
 import Badge from "@/components/ui/Badge";
 import Button, { buttonClass } from "@/components/ui/Button";
-import SubmitButton from "@/components/ui/SubmitButton";
+import ActionForm, { ActionFormSubmit } from "@/components/ActionForm";
 import Alert from "@/components/ui/Alert";
 import PageHeader from "@/components/ui/PageHeader";
 import Kpi from "@/components/ui/Kpi";
@@ -117,7 +117,7 @@ function DebtPaymentForm({
   const ui = salesUi[locale];
   const idp = `pay-${d.id}`;
   return (
-    <form action={addDebtPaymentAction}>
+    <ActionForm action={addDebtPaymentAction}>
       <input type="hidden" name="debtId" value={d.id} />
       <input type="hidden" name="returnTo" value={returnTo} />
       <ListSection as="div" title={ui.acceptPayment}>
@@ -157,9 +157,9 @@ function DebtPaymentForm({
           />
         </FormRow>
         <BlockRow>
-          <SubmitButton size="lg" variant="primary" className="w-full">
+          <ActionFormSubmit size="lg" variant="primary" className="w-full">
             {t.addPayment}
-          </SubmitButton>
+          </ActionFormSubmit>
         </BlockRow>
       </ListSection>
       {d.clientId && (
@@ -171,7 +171,7 @@ function DebtPaymentForm({
           />
         </ListSection>
       )}
-    </form>
+    </ActionForm>
   );
 }
 

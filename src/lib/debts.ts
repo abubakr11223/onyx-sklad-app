@@ -75,6 +75,7 @@ import type { Currency, DebtStatus, Prisma, PrismaClient } from "@prisma/client"
 import { Prisma as PrismaNS } from "@prisma/client";
 import { APP_TZ, todayTashkentISO } from "@/lib/datetime";
 import { MAX_DECIMAL_14_2 } from "@/lib/decimal";
+import { SALE_RETURNED_SELECT, netSaleFields } from "@/lib/sale-net";
 
 // ───────────────────────── Errors ─────────────────────────
 
@@ -643,6 +644,7 @@ export async function listDebts(
           targetType: true,
           qtySlabs: true,
           qtyAreaM2: true,
+          ...SALE_RETURNED_SELECT,
           managerId: true,
           manager: { select: { name: true } },
           slab: {
@@ -669,7 +671,10 @@ export async function listDebts(
       ? encodeDebtsCursor({ createdAt: last.createdAt, id: last.id })
       : null;
 
-  const items: DebtListItem[] = page.map((d) => ({
+  const items: DebtListItem[] = page.map((d) => {
+    // Объём покупки — ТЕКУЩИЙ: после частичного возврата «5 плит» стали «3».
+    const net = netSaleFields(d.saleRecord);
+    return {
     id: d.id,
     saleRecordId: d.saleRecordId,
     amount: d.amount.toString(),
@@ -696,8 +701,9 @@ export async function listDebts(
       soldAt: d.saleRecord.soldAt,
       price: decimalString(d.saleRecord.price),
       targetType: d.saleRecord.targetType,
-      qtySlabs: d.saleRecord.qtySlabs,
-      qtyAreaM2: decimalString(d.saleRecord.qtyAreaM2),
+      qtySlabs: net.qtySlabs,
+      // «8.250» → «8.25»: тот же вид, что у Decimal.toString() без возвратов.
+      qtyAreaM2: net.qtyAreaM2 === null ? null : String(Number(net.qtyAreaM2)),
       managerId: d.saleRecord.managerId,
       managerName: d.saleRecord.manager.name,
       stoneName:
@@ -715,7 +721,8 @@ export async function listDebts(
         : null,
       patternName: d.saleRecord.batchPattern?.description ?? null,
     },
-  }));
+  };
+  });
 
   return { items, nextCursor };
 }
