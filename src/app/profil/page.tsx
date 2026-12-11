@@ -46,7 +46,7 @@ export default async function ProfilePage({
   const enabled = u.twoFactorEnabled || (enforced && !!u.telegramId);
   const noTg = !u.telegramId;
   const locked = (noTg && !u.twoFactorEnabled) || (enforced && enabled);
-  const footer = noTg ? t.noTelegram : enforced ? t.enforced : enabled ? t.footerOn : t.footerOff;
+  const hint = noTg ? t.noTelegram : enforced ? t.enforced : null;
   const errKey = sp.error as keyof typeof t.saveErrors | undefined;
   const errMsg = errKey ? (t.saveErrors[errKey] ?? t.saveErrors.flag) : null;
 
@@ -70,7 +70,7 @@ export default async function ProfilePage({
         saveLabel={t.save}
         enabled={enabled}
         locked={locked}
-        footer={footer}
+        hint={hint}
       />
     </main>
   );

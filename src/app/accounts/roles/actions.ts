@@ -18,6 +18,7 @@ import {
   setRoleArchived,
   updateRoleDefinition,
 } from "@/lib/role-editor";
+import type { RoleFormState } from "./role-form-state";
 
 const DENIED = "/accounts/roles?error=denied";
 
@@ -25,25 +26,32 @@ function isUniqueViolation(e: unknown): boolean {
   return e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
 }
 
-/** Создать (нет roleId) или сохранить роль. */
-export async function saveRole(formData: FormData): Promise<void> {
+/**
+ * Создать (нет roleId) или сохранить роль — для useActionState: ошибка
+ * возвращается в форму (введённое остаётся на экране, ошибка — у поля),
+ * успех — redirect на карточку роли. `mutationId` защищает создание от
+ * двойного нажатия на сервере.
+ */
+export async function saveRoleState(_prev: RoleFormState, formData: FormData): Promise<RoleFormState> {
   const actorId = await requireOwner(DENIED);
   const roleId = String(formData.get("roleId") ?? "");
-  const back = roleId ? `/accounts/roles/${encodeURIComponent(roleId)}` : "/accounts/roles/new";
+  const mutationId = String(formData.get("mutationId") ?? "").slice(0, 100) || null;
   const parsed = parseRoleForm({
     name: String(formData.get("name") ?? ""),
     baseRole: String(formData.get("baseRole") ?? ""),
     caps: formData.getAll("cap").map(String),
   });
-  if (!parsed.ok) redirect(`${back}?error=${parsed.error}`);
+  if (!parsed.ok) {
+    return { errors: parsed.error === "name" ? { name: "name" } : { baseRole: "base" } };
+  }
 
   let id = roleId;
   try {
     if (roleId) await updateRoleDefinition(actorId, roleId, parsed.value);
-    else id = await createRoleDefinition(actorId, parsed.value);
+    else id = await createRoleDefinition(actorId, parsed.value, undefined, mutationId);
   } catch (e) {
-    if (isUniqueViolation(e)) redirect(`${back}?error=name_taken`);
-    if (e instanceof RoleEditError) redirect(`${back}?error=${e.code}`);
+    if (isUniqueViolation(e)) return { errors: { name: "name_taken" } };
+    if (e instanceof RoleEditError) return { errors: { form: e.code } };
     throw e;
   }
   revalidatePath("/accounts/roles");

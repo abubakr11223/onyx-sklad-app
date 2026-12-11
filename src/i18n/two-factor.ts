@@ -6,7 +6,7 @@ import type { Locale } from "@/lib/i18n/locale";
 const ru = {
   // /login — второй шаг.
   codeTitle: "Код из Telegram",
-  codeHint: "Бот прислал 6-значный код. Он действует 5 минут.",
+  codePlaceholder: "6 цифр",
   codeLabel: "Код",
   codeSubmit: "Подтвердить",
   codeSubmitting: "Проверяем…",
@@ -31,11 +31,8 @@ const ru = {
   profileRow: "Безопасность входа",
   sectionLogin: "Вход по паролю",
   toggleLabel: "Код из Telegram",
-  footerOn: "При входе по паролю бот пришлёт 6-значный код — без него войти нельзя.",
-  footerOff: "Включите, чтобы по одному паролю в аккаунт войти было нельзя.",
-  noTelegram:
-    "Telegram не привязан — включить код нельзя. Откройте бота и отправьте /start или попросите владельца.",
-  enforced: "Обязательно по настройке владельца — отключить нельзя.",
+  noTelegram: "Telegram не привязан: отправьте боту /start.",
+  enforced: "Обязателен по настройке владельца.",
   save: "Сохранить",
   saved: "Настройка сохранена.",
   saveErrors: {
@@ -52,19 +49,19 @@ const ru = {
     owner: "Обязателен владельцу",
     all: "Обязателен всем",
   },
-  policyFooter:
-    "Сотрудник без Telegram входит только по паролю, даже если код обязателен — привяжите ему бота.",
+  policyLabel: "Код обязателен",
+  policyFooter: "Без Telegram код не придёт — вход только по паролю.",
   policySave: "Сохранить",
   policySaved: "Настройка входа сохранена.",
-  uncovered: (n: number) => `Без Telegram (код не придёт): ${n}`,
+  uncovered: (n: number) => `Без Telegram: ${n}`,
   // Карточка сотрудника.
-  employeeFooterNoTg: "Telegram не привязан — включить код нельзя.",
-  employeeFooterEnforced: "Обязателен по общей настройке входа.",
+  employeeFooterNoTg: "Telegram не привязан.",
+  employeeFooterEnforced: "Обязателен по общей настройке.",
 };
 
 const uz: typeof ru = {
   codeTitle: "Telegramdagi kod",
-  codeHint: "Bot 6 xonali kod yubordi. U 5 daqiqa amal qiladi.",
+  codePlaceholder: "6 raqam",
   codeLabel: "Kod",
   codeSubmit: "Tasdiqlash",
   codeSubmitting: "Tekshirilmoqda…",
@@ -87,11 +84,8 @@ const uz: typeof ru = {
   profileRow: "Kirish xavfsizligi",
   sectionLogin: "Parol bilan kirish",
   toggleLabel: "Telegramdagi kod",
-  footerOn: "Parol bilan kirishda bot 6 xonali kod yuboradi — kodsiz kirib bo‘lmaydi.",
-  footerOff: "Yoqing — shunda faqat parol bilan akkauntga kirib bo‘lmaydi.",
-  noTelegram:
-    "Telegram ulanmagan — kodni yoqib bo‘lmaydi. Botni oching va /start yuboring yoki egasidan so‘rang.",
-  enforced: "Egasining sozlamasiga ko‘ra majburiy — o‘chirib bo‘lmaydi.",
+  noTelegram: "Telegram ulanmagan: botga /start yuboring.",
+  enforced: "Egasining sozlamasiga ko‘ra majburiy.",
   save: "Saqlash",
   saved: "Sozlama saqlandi.",
   saveErrors: {
@@ -107,13 +101,13 @@ const uz: typeof ru = {
     owner: "Egasiga majburiy",
     all: "Hammaga majburiy",
   },
-  policyFooter:
-    "Telegrami yo‘q xodim kod majburiy bo‘lsa ham faqat parol bilan kiradi — unga botni ulang.",
+  policyLabel: "Kod majburiy",
+  policyFooter: "Telegramsiz kod bormaydi — faqat parol bilan kiriladi.",
   policySave: "Saqlash",
   policySaved: "Kirish sozlamasi saqlandi.",
-  uncovered: (n: number) => `Telegramsiz (kod bormaydi): ${n}`,
-  employeeFooterNoTg: "Telegram ulanmagan — kodni yoqib bo‘lmaydi.",
-  employeeFooterEnforced: "Umumiy kirish sozlamasiga ko‘ra majburiy.",
+  uncovered: (n: number) => `Telegramsiz: ${n}`,
+  employeeFooterNoTg: "Telegram ulanmagan.",
+  employeeFooterEnforced: "Umumiy sozlamaga ko‘ra majburiy.",
 };
 
 const twoFactor: Record<Locale, typeof ru> = { ru, uz };

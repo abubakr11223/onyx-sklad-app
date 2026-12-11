@@ -32,6 +32,7 @@ import {
 } from "@/lib/two-factor";
 import twoFactorDict from "@/i18n/two-factor";
 import AccountsTabs from "./roles/AccountsTabs";
+import InfoHint from "@/components/InfoHint";
 import { setTwoFactorPolicyAction } from "./two-factor-actions";
 import { mapFlashCode, mapOkFlash } from "@/lib/form-errors";
 import {
@@ -322,17 +323,19 @@ export default async function AccountsPage({
       {/* ── T-16: обязателен ли код из Telegram при входе ── */}
       <form action={setTwoFactorPolicyAction}>
         <FormSection
-          title={tf.policyTitle}
-          footer={
-            <>
-              {tf.policyFooter}
-              {twoFactorUncovered > 0 && (
-                <span className="mt-1 block text-amber">{tf.uncovered(twoFactorUncovered)}</span>
-              )}
-            </>
+          title={
+            <span className="inline-flex items-center gap-1">
+              {tf.policyTitle}
+              <InfoHint text={tf.policyFooter} />
+            </span>
           }
         >
-          <FormRow label={tf.policyTitle} htmlFor="twofa-policy">
+          {twoFactorUncovered > 0 && (
+            <li className="flex min-h-11 items-center px-4">
+              <Badge variant="warning">{tf.uncovered(twoFactorUncovered)}</Badge>
+            </li>
+          )}
+          <FormRow label={tf.policyLabel} htmlFor="twofa-policy">
             <select id="twofa-policy" name="policy" defaultValue={twoFactorPolicy} className={rowSelectClass}>
               {TWO_FACTOR_POLICIES.map((p) => (
                 <option key={p} value={p}>

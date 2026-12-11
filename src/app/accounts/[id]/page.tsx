@@ -161,15 +161,7 @@ export default async function AccountCardPage({
       saveLabel={c.save}
       enabled={twoFactorOn}
       locked={(!u.telegramId && !u.twoFactorEnabled) || (twoFactorEnforced && twoFactorOn)}
-      footer={
-        !u.telegramId
-          ? tf.employeeFooterNoTg
-          : twoFactorEnforced
-            ? tf.employeeFooterEnforced
-            : twoFactorOn
-              ? tf.footerOn
-              : tf.footerOff
-      }
+      hint={!u.telegramId ? tf.employeeFooterNoTg : twoFactorEnforced ? tf.employeeFooterEnforced : null}
     />
   );
 
@@ -368,7 +360,7 @@ export default async function AccountCardPage({
           {isRoleToggleable && (customRoleList.length > 0 || u.roleDefinitionId) && (
             <form action={assignRole}>
               {hidden}
-              <FormSection title={cr.assignTitle} footer={cr.assignFooter}>
+              <FormSection title={cr.assignTitle}>
                 <FormRow label={cr.assignTitle} htmlFor="custom-role">
                   <select
                     id="custom-role"

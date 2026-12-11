@@ -68,9 +68,11 @@ export function LoginPageClient({
       ? m.errThrottled
       : magicError
         ? m.errMagic
-        : twoFactorError
+        : twoFactorError && twoFactorError !== "code"
           ? tf.errors[twoFactorError]
           : null;
+  // Неверный код — ошибка у самого поля, а не баннером сверху.
+  const codeFieldError = codeStep && twoFactorError === "code" ? tf.errors.code : null;
 
   return (
     <main className="login-root">
@@ -111,10 +113,7 @@ export function LoginPageClient({
             {/* T-16 — второй шаг: код из Telegram. */}
             <form action={verifyLoginCode} className="login-form">
               <input type="hidden" name="next" value={next} />
-              <div className="login-code-head">
-                <h2 className="login-code-title">{tf.codeTitle}</h2>
-                <p className="login-code-hint">{tf.codeHint}</p>
-              </div>
+              <h2 className="login-code-title">{tf.codeTitle}</h2>
               <div className="login-group">
                 <label className="login-field">
                   <span className="login-label">{tf.codeLabel}</span>
@@ -125,11 +124,18 @@ export function LoginPageClient({
                     autoComplete="one-time-code"
                     pattern="[0-9 ]*"
                     maxLength={7}
+                    placeholder={tf.codePlaceholder}
                     required
                     autoFocus
-                    aria-invalid={twoFactorError === "code" ? true : undefined}
+                    aria-invalid={codeFieldError ? true : undefined}
+                    aria-describedby={codeFieldError ? "login-code-error" : undefined}
                     className="login-input login-input-code tnum"
                   />
+                  {codeFieldError && (
+                    <span id="login-code-error" role="alert" className="login-field-error">
+                      {codeFieldError}
+                    </span>
+                  )}
                 </label>
               </div>
               <SubmitLogin label={tf.codeSubmit} pendingLabel={tf.codeSubmitting} />
@@ -277,10 +283,9 @@ export function LoginPageClient({
           background: var(--color-malachite-bg);
           color: var(--color-malachite);
         }
-        .login-code-head { display: flex; flex-direction: column; gap: 4px; padding: 0 16px; }
-        .login-code-title { margin: 0; font-size: 20px; line-height: 25px; font-weight: 600; color: var(--color-ink); }
-        .login-code-hint { margin: 0; font-size: 15px; line-height: 20px; color: var(--color-ink-2); }
+        .login-code-title { margin: 0; padding: 0 16px; font-size: 20px; line-height: 25px; font-weight: 600; color: var(--color-ink); }
         .login-input-code { font-size: 24px; letter-spacing: 0.3em; }
+        .login-field-error { padding: 0 0 8px; font-size: 13px; font-weight: 500; color: var(--color-carnelian); }
         .login-button-block { width: 100%; cursor: pointer; }
         .login-link-button {
           width: 100%;

@@ -143,19 +143,56 @@ export class RoleEditError extends Error {
   }
 }
 
+export const ROLE_CREATE_RECEIPT_KIND = "ROLE_CREATE";
+
+/**
+ * Создание роли. `mutationId` (квитанция формы) — защита от двойного
+ * нажатия на сервере: повтор с тем же id возвращает уже созданную роль, а не
+ * вторую (и не «имя занято»).
+ */
 export async function createRoleDefinition(
   actorId: string,
   value: { name: string; baseRole: CustomBaseRole; overrides: RoleOverrides },
-  database: Db = db,
+  database: Pick<PrismaClient, "$transaction" | "mutationReceipt"> = db,
+  mutationId?: string | null,
 ): Promise<string> {
-  return database.$transaction(async (tx) => {
-    const row = await tx.roleDefinition.create({
-      data: { name: value.name, baseRole: value.baseRole, overrides: value.overrides },
-      select: { id: true },
+  const replay = async () =>
+    mutationId
+      ? (
+          await database.mutationReceipt.findUnique({
+            where: { mutationId },
+            select: { entityId: true, kind: true },
+          })
+        )?.entityId ?? null
+      : null;
+  const done = await replay();
+  if (done) return done;
+  try {
+    return await database.$transaction(async (tx) => {
+      const row = await tx.roleDefinition.create({
+        data: { name: value.name, baseRole: value.baseRole, overrides: value.overrides },
+        select: { id: true },
+      });
+      if (mutationId) {
+        await tx.mutationReceipt.create({
+          data: {
+            mutationId,
+            kind: ROLE_CREATE_RECEIPT_KIND,
+            userId: actorId,
+            entityType: "RoleDefinition",
+            entityId: row.id,
+          },
+        });
+      }
+      await audit(tx, actorId, row.id, { kind: "role.create", ...value });
+      return row.id;
     });
-    await audit(tx, actorId, row.id, { kind: "role.create", ...value });
-    return row.id;
-  });
+  } catch (e) {
+    // Параллельный двойной сабмит: второй упал на уникальности — отдаём первый.
+    const raced = await replay();
+    if (raced) return raced;
+    throw e;
+  }
 }
 
 /**

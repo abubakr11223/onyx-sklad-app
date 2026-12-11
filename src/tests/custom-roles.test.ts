@@ -310,3 +310,30 @@ describe("session.getCapabilities", () => {
     expect(findFirst.mock.calls[0][0].select.roleDefinition).toBeTruthy();
   });
 });
+
+describe("создание роли — защита от двойного нажатия", () => {
+  it("повтор с той же квитанцией возвращает ту же роль, вторая не создаётся", async () => {
+    const { createRoleDefinition } = await import("@/lib/role-editor");
+    const receipts = new Map<string, { entityId: string; kind: string }>();
+    let created = 0;
+    const tx = {
+      roleDefinition: { create: async () => ({ id: `r${++created}` }) },
+      mutationReceipt: {
+        create: async ({ data }: { data: { mutationId: string; entityId: string; kind: string } }) =>
+          void receipts.set(data.mutationId, data),
+      },
+      auditLog: { create: async () => ({}) },
+    };
+    const database = {
+      $transaction: (fn: (t: typeof tx) => unknown) => fn(tx),
+      mutationReceipt: {
+        findUnique: async ({ where }: { where: { mutationId: string } }) => receipts.get(where.mutationId) ?? null,
+      },
+    } as never;
+    const value = { name: "X", baseRole: "MANAGER" as const, overrides: {} };
+    const a = await createRoleDefinition("owner", value, database, "m-1");
+    const b = await createRoleDefinition("owner", value, database, "m-1");
+    expect(a).toBe(b);
+    expect(created).toBe(1);
+  });
+});

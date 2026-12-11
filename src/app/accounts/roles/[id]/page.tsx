@@ -7,28 +7,20 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { getRealSessionUser } from "@/lib/session";
 import { getLocale } from "@/lib/i18n/server";
-import { CUSTOM_BASE_ROLES, capabilitiesForUser, isCustomBaseRole } from "@/lib/permissions";
+import { randomUUID } from "node:crypto";
+import { capabilitiesForUser, isCustomBaseRole, overridableCapabilities } from "@/lib/permissions";
 import { capabilityGroups, ownerOnlyCapabilityList, roleCapabilities } from "@/lib/role-editor";
-import { roleLabel } from "@/lib/role-labels";
 import { mapFlashCode, mapOkFlash } from "@/lib/form-errors";
 import customRoles from "@/i18n/custom-roles";
 import NoAccess from "@/components/NoAccess";
 import PageHeader from "@/components/ui/PageHeader";
 import Alert from "@/components/ui/Alert";
-import SubmitButton from "@/components/ui/SubmitButton";
 import ConfirmSubmitButton from "@/components/ConfirmSubmitButton";
-import BottomActionBar from "@/components/ui/BottomActionBar";
 import { ListRow, ListSection } from "@/components/ui/List";
-import {
-  FORM_MAIN,
-  FormRow,
-  FormSection,
-  SelectChevrons,
-  Toggle,
-  rowInputClass,
-  rowSelectClass,
-} from "@/app/_ui-office/ios";
-import { archiveRole, saveRole } from "../actions";
+import { FORM_MAIN } from "@/app/_ui-office/ios";
+import InfoHint from "@/components/InfoHint";
+import { archiveRole } from "../actions";
+import RoleEditorForm from "../RoleEditorForm";
 
 export const dynamic = "force-dynamic";
 
@@ -73,7 +65,7 @@ export default async function RoleEditorPage({
 
   return (
     <main className={FORM_MAIN}>
-      <PageHeader title={role?.name ?? t.newRole} subtitle={t.subtitle} />
+      <PageHeader title={role?.name ?? t.newRole} />
       {okMsg && (
         <Alert variant="success" className="mb-4">
           {okMsg}
@@ -90,57 +82,26 @@ export default async function RoleEditorPage({
         </Alert>
       )}
 
-      <form action={saveRole}>
-        {role && <input type="hidden" name="roleId" value={role.id} />}
-        <FormSection footer={t.baseFooter}>
-          <FormRow label={t.nameLabel} htmlFor="role-name" required>
-            <input
-              id="role-name"
-              name="name"
-              defaultValue={role?.name ?? ""}
-              placeholder={t.namePlaceholder}
-              maxLength={60}
-              required
-              className={rowInputClass}
-            />
-          </FormRow>
-          <FormRow label={t.baseLabel} htmlFor="role-base">
-            <select id="role-base" name="baseRole" defaultValue={baseRole} className={rowSelectClass}>
-              {CUSTOM_BASE_ROLES.map((r) => (
-                <option key={r} value={r}>
-                  {roleLabel(r, locale)}
-                </option>
-              ))}
-            </select>
-            <SelectChevrons />
-          </FormRow>
-        </FormSection>
+      <RoleEditorForm
+        // Новая квитанция на каждый показ формы: двойной тап — одна роль.
+        key={role?.id ?? "new"}
+        roleId={role?.id ?? null}
+        initialName={role?.name ?? ""}
+        initialBase={baseRole}
+        initialChecked={overridableCapabilities().filter((k) => caps[k])}
+        groups={capabilityGroups()}
+        mutationId={randomUUID()}
+        readOnly={!!role?.isArchived}
+      />
 
-        {capabilityGroups().map((g) => (
-          <FormSection key={g.key} title={t.groups[g.key]}>
-            {g.caps.map((k) => (
-              <li key={k} className="group/row">
-                <label className="flex min-h-11 cursor-pointer items-center gap-3 ps-4">
-                  <span className="relative flex min-w-0 flex-1 items-center gap-3 py-2 pe-4 hairline-b">
-                    <span className="min-w-0 flex-1 text-[17px] text-ink desk:text-[15px]">{capLabel(k)}</span>
-                    <Toggle name="cap" value={k} defaultChecked={caps[k]} />
-                  </span>
-                </label>
-              </li>
-            ))}
-          </FormSection>
-        ))}
-
-        {!role?.isArchived && (
-          <BottomActionBar>
-            <SubmitButton size="lg" className="flex-1">
-              {isNew ? t.create : t.save}
-            </SubmitButton>
-          </BottomActionBar>
-        )}
-      </form>
-
-      <ListSection title={t.ownerOnlyTitle} footer={t.ownerOnlyFooter}>
+      <ListSection
+        title={
+          <span className="inline-flex items-center gap-1">
+            {t.ownerOnlyTitle}
+            <InfoHint text={t.ownerOnlyHint} />
+          </span>
+        }
+      >
         {ownerOnlyCapabilityList().map((k) => (
           <ListRow key={k} title={<span className="text-ink-2">{capLabel(k)}</span>} dense />
         ))}
