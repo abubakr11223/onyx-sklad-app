@@ -6,6 +6,7 @@
 // общий поток продажи, sellUnitInTx), отрезать кусок или бой на осколки.
 // Сервер пересчитывает план сам; клиент — только подсказка и превью.
 
+import { submitKeeping } from "@/lib/submit-keeping";
 import { useActionState, useMemo, useState } from "react";
 import ShapeSvg from "@/components/shape/ShapeSvg";
 import InfoTip from "@/components/shape/InfoTip";
@@ -89,7 +90,7 @@ export default function CutForm({
   const locale = useLocale();
   const t = shapeDict[locale].rez;
   const c = common[locale];
-  const [state, action] = useActionState(cutAction, initial);
+  const [state, action, pending] = useActionState(cutAction, initial);
   const [mutationId] = useState(newMutationId);
   const [lines, setLines] = useState<LineDraft[]>([{ type: "offset", side: "1", distance: "" }]);
   const purposes: CutPurpose[] = [
@@ -149,7 +150,7 @@ export default function CutForm({
   );
 
   return (
-    <form action={action} className="flex flex-col gap-6">
+    <form onSubmit={submitKeeping(action)} className="flex flex-col gap-6">
       <input type="hidden" name="unitType" value={unitType} />
       <input type="hidden" name="unitId" value={unitId} />
       <input type="hidden" name="mutationId" value={mutationId} />
@@ -374,6 +375,7 @@ export default function CutForm({
           size="lg"
           className="flex-1"
           disabled={!ready}
+          pending={pending}
         >
           {purpose === "SELL" ? t.submitSell : t.submit}
         </ConfirmSubmitButton>

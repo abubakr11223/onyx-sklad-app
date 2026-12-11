@@ -1,10 +1,11 @@
 "use client";
 
 // Тендер ТЗ T-18 — «Изменить форму»: редактор формы + сохранение.
+import { submitKeeping } from "@/lib/submit-keeping";
 import { useActionState, useState } from "react";
 import ShapeEditor from "@/components/shape/ShapeEditor";
 import { evaluateDraft, type ShapeDraft } from "@/components/shape/shape-draft";
-import SubmitButton from "@/components/ui/SubmitButton";
+import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
 import BottomActionBar from "@/components/ui/BottomActionBar";
 import { FormGroup } from "@/app/_components/ios-form";
@@ -23,14 +24,14 @@ export default function ShapeForm({
   unitId: string;
   initialDraft: ShapeDraft;
 }) {
-  const [state, action] = useActionState(saveShapeAction, initial);
+  const [state, action, pending] = useActionState(saveShapeAction, initial);
   const t = shapeDict[useLocale()];
   // Черновик — в состоянии: после ответа сервера ничего не теряется.
   const [draft, setDraft] = useState<ShapeDraft>(initialDraft);
   const ready = evaluateDraft(draft).ok;
 
   return (
-    <form action={action} className="flex flex-col gap-6">
+    <form onSubmit={submitKeeping(action)} className="flex flex-col gap-6">
       <input type="hidden" name="unitType" value={unitType} />
       <input type="hidden" name="unitId" value={unitId} />
       {state.errors.form && <Alert variant="danger">{state.errors.form}</Alert>}
@@ -38,9 +39,9 @@ export default function ShapeForm({
         <ShapeEditor value={draft} onChange={setDraft} name="shape" error={state.errors.shape} />
       </FormGroup>
       <BottomActionBar>
-        <SubmitButton size="lg" className="flex-1" disabled={!ready}>
+        <Button type="submit" size="lg" className="flex-1" disabled={!ready} pending={pending}>
           {t.forma.save}
-        </SubmitButton>
+        </Button>
       </BottomActionBar>
     </form>
   );

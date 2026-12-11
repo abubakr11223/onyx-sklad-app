@@ -56,6 +56,7 @@ import CardLeadForm from "./CardLeadForm";
 import PartnerRequestForm, { type PartnerRequestTexts } from "./PartnerRequestForm";
 import SimilarStones from "./SimilarStones";
 import UnitPanel from "./UnitPanel";
+import { qrPrintHref } from "@/lib/qr";
 import { SLAB_ON_PLACE_STATUSES } from "@/lib/warehouse-map";
 import slabsDict from "@/i18n/slabs";
 import Badge from "@/components/ui/Badge";
@@ -209,9 +210,11 @@ function ActionLink({ a, cls }: { a: RoleAction; cls: string }) {
  * главная. F2-A: две — в липкой панели внизу (главная справа, крупная);
  * если действий три — третья строкой над панелью.
  */
-function RoleActions({ actions }: { actions: RoleAction[] }) {
-  if (actions.length === 0) return null;
-  const [main, second, ...rest] = actions;
+function RoleActions({ actions, extra = [] }: { actions: RoleAction[]; extra?: RoleAction[] }) {
+  if (actions.length === 0 && extra.length === 0) return null;
+  const [main, second, ...more] = actions;
+  // extra — служебные ссылки («Печать QR»): всегда строкой, в панель не идут.
+  const rest = [...more, ...extra];
   return (
     <>
       {rest.length > 0 && (
@@ -221,10 +224,10 @@ function RoleActions({ actions }: { actions: RoleAction[] }) {
           ))}
         </ListSection>
       )}
-      <BottomActionBar className="xl:static xl:mx-0 xl:bg-transparent xl:px-0 xl:backdrop-blur-none">
+      {main && <BottomActionBar className="xl:static xl:mx-0 xl:bg-transparent xl:px-0 xl:backdrop-blur-none">
         {second && <ActionLink a={second} cls={buttonClass("secondary", "lg", "flex-1")} />}
         <ActionLink a={main} cls={buttonClass("primary", "lg", "flex-1")} />
-      </BottomActionBar>
+      </BottomActionBar>}
     </>
   );
 }
@@ -632,7 +635,17 @@ export default async function StoneByCodePage({
       }
       if (caps.canManageWarehouse) {
         if (view.availability === "IN_STOCK") {
-          roleActions.push({ href: `/razbit?q=${byName}`, label: bc.split });
+          // «Разбить» открывает форму с ЭТИМ камнем: плита — она сама; партия,
+          // узор и кусок — партия-источник (сервер /razbit проверяет id).
+          const { slabId, batchId, batchPatternId } = facts.ids;
+          const splitHref =
+            facts.kind === "SLAB" && slabId
+              ? `/razbit?slab=${encodeURIComponent(slabId)}`
+              : facts.kind !== "STONE_TYPE" && batchId
+                ? `/razbit?batch=${encodeURIComponent(batchId)}` +
+                  (batchPatternId ? `&pattern=${encodeURIComponent(batchPatternId)}` : "")
+                : `/razbit?q=${byName}`;
+          roleActions.push({ href: splitHref, label: bc.split });
         }
         // Перенос между местами — существующие формы склада в карточке вида:
         // «Локации» партии (перенос A→B) и локация плиты. У куска такой
@@ -658,6 +671,11 @@ export default async function StoneByCodePage({
       roleActions.push(...shapeCardLinks(facts.kind, facts.ids, locale, facts.unitStatus));
     }
   }
+  // «Печать QR» этикетки этой плиты / куска — как на других экранах (/qr/print).
+  const extraActions: RoleAction[] =
+    view.viewer === "staff" && caps.canPrintQr && (facts.kind === "SLAB" || facts.kind === "PIECE")
+      ? [{ href: qrPrintHref([facts.code], "label"), label: kamen[locale].byCode.printQr }]
+      : [];
   const photoRequest =
     view.viewer === "staff" && caps.canRequestPhoto
       ? {
@@ -772,7 +790,7 @@ export default async function StoneByCodePage({
               из шоу-рума». U2-B — действия роли (склад / менеджер); клиент и
               партнёр их не видят. Клиенту и партнёру главное действие —
               заявка (ниже, #zayavka). */}
-          <RoleActions actions={roleActions} />
+          <RoleActions actions={roleActions} extra={extraActions} />
           {view.viewer !== "staff" && (
             // Без входа нижней панели вкладок нет — панель у самого края.
             <BottomActionBar

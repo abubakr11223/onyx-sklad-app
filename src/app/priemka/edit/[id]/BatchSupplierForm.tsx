@@ -4,11 +4,12 @@
 // ошибка — у поля выбора, выбор и введённое имя нового поставщика не
 // теряются; после «Сохранить» выбор берётся из обновлённой страницы.
 
+import { submitKeeping } from "@/lib/submit-keeping";
 import { useActionState, useState } from "react";
 import specsDict from "@/i18n/specs";
 import { useLocale } from "@/lib/i18n/client";
 import Alert from "@/components/ui/Alert";
-import SubmitButton from "@/components/ui/SubmitButton";
+import Button from "@/components/ui/Button";
 import { EMPTY_FORM_STATE } from "@/lib/action-form-state";
 import SupplierPicker, { type SupplierOption } from "../../SupplierPicker";
 import { setBatchSupplier } from "../../batch-extra-actions";
@@ -23,7 +24,7 @@ export default function BatchSupplierForm({
   currentId: string;
 }) {
   const t = specsDict[useLocale()];
-  const [state, action] = useActionState(setBatchSupplier, EMPTY_FORM_STATE);
+  const [state, action, pending] = useActionState(setBatchSupplier, EMPTY_FORM_STATE);
   // Успех → пересоздать выбор с новым текущим поставщиком (страница уже обновлена).
   const [okAt, setOkAt] = useState(0);
   if (state.ok && state.at !== okAt) setOkAt(state.at);
@@ -40,7 +41,7 @@ export default function BatchSupplierForm({
       : undefined;
 
   return (
-    <form action={action} className="flex flex-col gap-3">
+    <form onSubmit={submitKeeping(action)} className="flex flex-col gap-3">
       <input type="hidden" name="batchId" value={batchId} />
       {formErr && <Alert variant="danger">{formErr}</Alert>}
       {state.ok && <Alert variant="success">{t.picker.ok}</Alert>}
@@ -51,9 +52,9 @@ export default function BatchSupplierForm({
         idPrefix="batchSupplier"
         error={fieldErr}
       />
-      <SubmitButton variant="secondary" className="w-full sm:w-auto">
+      <Button type="submit" variant="secondary" className="w-full sm:w-auto" pending={pending}>
         {t.picker.save}
-      </SubmitButton>
+      </Button>
     </form>
   );
 }

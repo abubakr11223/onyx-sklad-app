@@ -5,13 +5,13 @@
 // Контракт форм (onyx-ui §4): значения в одном состоянии, ответ сервера их не
 // сбрасывает; ошибки — под своим полем; успех — только из ответа сервера.
 
+import { submitKeeping } from "@/lib/submit-keeping";
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
 import Button from "@/components/ui/Button";
 import BottomActionBar from "@/components/ui/BottomActionBar";
-import SubmitButton from "@/components/ui/SubmitButton";
 import { errorClass, inputClass } from "@/components/ui/Field";
 import { useLocale } from "@/lib/i18n/client";
 import slabsDict from "@/i18n/slabs";
@@ -64,7 +64,7 @@ export default function SlabsBulkForm({
   canEdit: boolean;
 }) {
   const t = slabsDict[useLocale()];
-  const [state, action] = useActionState(saveTrackedSlabs, INITIAL);
+  const [state, action, pending] = useActionState(saveTrackedSlabs, INITIAL);
   const [values, setValues] = useState<Record<string, RowValues>>(() => valuesOf(rows));
   // Сервер прислал строку с другими значениями (сохранили: блок «b» → «B»,
   // «280,0» → «280») — поле показывает записанное, а не набранное. Строки,
@@ -158,7 +158,7 @@ export default function SlabsBulkForm({
   };
 
   return (
-    <form action={action} noValidate>
+    <form onSubmit={submitKeeping(action)} noValidate>
       <input type="hidden" name="batchId" value={batchId} />
       {state.saved !== null && Object.keys(e).length === 0 && (
         <Alert variant="success" className="mb-3">
@@ -235,9 +235,9 @@ export default function SlabsBulkForm({
 
       {canEdit && editable.length > 0 && (
         <BottomActionBar>
-          <SubmitButton size="lg" className="flex-1" disabled={sent.length === 0}>
+          <Button type="submit" size="lg" className="flex-1" disabled={sent.length === 0} pending={pending}>
             {t.save}
-          </SubmitButton>
+          </Button>
         </BottomActionBar>
       )}
     </form>

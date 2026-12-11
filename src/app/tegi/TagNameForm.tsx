@@ -2,12 +2,14 @@
 
 // Тендер T-03 — формы «Новый тег» и «Переименовать» на useActionState:
 // ошибка — у поля, введённое значение не теряется (контролируемое поле),
-// кнопка блокируется на время отправки (SubmitButton → useFormStatus).
+// кнопка блокируется на время отправки (pending из useActionState; отправка —
+// submitKeeping, без авто-сброса формы React 19).
 
+import { submitKeeping } from "@/lib/submit-keeping";
 import { useActionState, useState } from "react";
 import specsDict from "@/i18n/specs";
 import { useLocale } from "@/lib/i18n/client";
-import SubmitButton from "@/components/ui/SubmitButton";
+import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
 import { FormRow, FormSection, rowInputWideClass } from "@/app/_ui-office/ios";
 import { EMPTY_FORM_STATE } from "@/lib/action-form-state";
@@ -17,7 +19,7 @@ const FIELD_ERRORS = new Set(["name", "taken"]);
 
 export function NewTagForm() {
   const t = specsDict[useLocale()].tagsPage;
-  const [state, action] = useActionState(createTag, EMPTY_FORM_STATE);
+  const [state, action, pending] = useActionState(createTag, EMPTY_FORM_STATE);
   const [name, setName] = useState("");
   // Успех → очистить поле (один раз на ответ; «подстройка state при рендере»).
   const [seenAt, setSeenAt] = useState(0);
@@ -29,7 +31,7 @@ export function NewTagForm() {
   const formErr = state.error && !FIELD_ERRORS.has(state.error) ? (t.err[state.error] ?? t.err.failed) : undefined;
 
   return (
-    <form action={action} className="mb-6">
+    <form onSubmit={submitKeeping(action)} className="mb-6">
       {formErr && (
         <Alert variant="danger" className="mb-3">
           {formErr}
@@ -56,22 +58,22 @@ export function NewTagForm() {
           />
         </FormRow>
       </FormSection>
-      <SubmitButton size="lg" className="-mt-2 w-full sm:w-auto">
+      <Button type="submit" size="lg" className="-mt-2 w-full sm:w-auto" pending={pending}>
         {t.add}
-      </SubmitButton>
+      </Button>
     </form>
   );
 }
 
 export function RenameTagForm({ id, name: initial }: { id: string; name: string }) {
   const t = specsDict[useLocale()].tagsPage;
-  const [state, action] = useActionState(renameTag, EMPTY_FORM_STATE);
+  const [state, action, pending] = useActionState(renameTag, EMPTY_FORM_STATE);
   const [name, setName] = useState(initial);
   const err = state.error ? (t.err[state.error] ?? t.err.failed) : undefined;
   const errId = `tag-${id}-err`;
 
   return (
-    <form action={action}>
+    <form onSubmit={submitKeeping(action)}>
       <input type="hidden" name="id" value={id} />
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <label className="block min-w-0 flex-1">
@@ -88,9 +90,9 @@ export function RenameTagForm({ id, name: initial }: { id: string; name: string 
             className={rowInputWideClass}
           />
         </label>
-        <SubmitButton variant="secondary" size="md">
+        <Button type="submit" variant="secondary" size="md" pending={pending}>
           {t.save}
-        </SubmitButton>
+        </Button>
       </div>
       {err && (
         <p id={errId} role="alert" className="mt-1 text-[13px] text-carnelian">

@@ -1,12 +1,16 @@
 "use client";
 
 // T-17 — формы карточки плиты / куска: «Добавить дефект» и «Списать».
-// Контракт форм: значения — в состоянии; ответ сервера с ошибкой их не трогает;
+// Контракт форм: значения — в состоянии; ответ сервера с ошибкой их не трогает
+// (отправка — submitKeeping: без авто-сброса формы React 19, иначе выбранный вид
+// дефекта слетал в DOM и повтор уходил без него);
 // очистка — только по успеху из ответа (okSeq), во время рендера, не в эффекте.
 
+import { submitKeeping } from "@/lib/submit-keeping";
 import { useActionState, useState } from "react";
 import Alert from "@/components/ui/Alert";
 import SubmitButton from "@/components/ui/SubmitButton";
+import Button from "@/components/ui/Button";
 import ConfirmSubmitButton from "@/components/ConfirmSubmitButton";
 import { chipClass } from "@/components/ui/Badge";
 import { errorClass, inputClass, labelClass } from "@/components/ui/Field";
@@ -17,6 +21,8 @@ import { DEFECT_KINDS, MAX_DEFECT_NOTE, MAX_WRITE_OFF_REASON, type UnitKind } fr
 import { addDefect, writeOffUnit, type UnitFormState } from "../unit-actions";
 import WarehouseLocationSelect, { type WarehouseBlockOption } from "@/components/WarehouseLocationSelect";
 import { updateSlabLocation } from "@/app/kamen/actions";
+import { Section } from "@/app/kamen/_ui/ios-blocks";
+import RevealOnMount from "@/components/RevealOnMount";
 
 const INITIAL: UnitFormState = { error: null, okSeq: 0 };
 
@@ -31,7 +37,7 @@ function FieldError({ id, state, field }: { id: string; state: UnitFormState; fi
 
 export function DefectAddForm({ unitKind, unitId, code }: { unitKind: UnitKind; unitId: string; code: string }) {
   const t = slabsDict[useLocale()];
-  const [state, action] = useActionState(addDefect, INITIAL);
+  const [state, action, pending] = useActionState(addDefect, INITIAL);
   const [kind, setKind] = useState<string>("");
   const [note, setNote] = useState("");
   const [seenSeq, setSeenSeq] = useState(0);
@@ -43,7 +49,7 @@ export function DefectAddForm({ unitKind, unitId, code }: { unitKind: UnitKind; 
     setNote("");
   }
   return (
-    <form action={action} className="flex flex-col gap-3">
+    <form onSubmit={submitKeeping(action)} className="flex flex-col gap-3">
       <input type="hidden" name="unitKind" value={unitKind} />
       <input type="hidden" name="unitId" value={unitId} />
       <input type="hidden" name="code" value={code} />
@@ -87,11 +93,16 @@ export function DefectAddForm({ unitKind, unitId, code }: { unitKind: UnitKind; 
         <FieldError id="photo-error" state={state} field="photo" />
       </label>
       {state.error && !state.field && <Alert variant="danger">{state.error}</Alert>}
-      {state.okSeq > 0 && !state.error && <Alert variant="success">{t.defectAdded}</Alert>}
+      {state.okSeq > 0 && !state.error && (
+        // key — каждый новый успех снова в поле зрения (список дефектов выше вырос).
+        <RevealOnMount key={state.okSeq}>
+          <Alert variant="success">{t.defectAdded}</Alert>
+        </RevealOnMount>
+      )}
       <div>
-        <SubmitButton variant="secondary" size="md">
+        <Button type="submit" variant="secondary" size="md" pending={pending}>
           {t.defectSave}
-        </SubmitButton>
+        </Button>
       </div>
     </form>
   );
@@ -148,38 +159,64 @@ export function SlabMoveForm({
   );
 }
 
-export function WriteOffForm({ unitKind, unitId, code }: { unitKind: UnitKind; unitId: string; code: string }) {
+/**
+ * «Списание» — блок целиком: после успеха страница обновляется, статус уже
+ * «списана» и условие показа блока на сервере ложно. Чтобы итог не исчезал
+ * вместе с формой, блок рисует себя сам: форма → «Списано» (в поле зрения);
+ * при обычном открытии списанного камня (done без ответа формы) блока нет.
+ */
+export function WriteOffForm({
+  unitKind,
+  unitId,
+  code,
+  done = false,
+}: {
+  unitKind: UnitKind;
+  unitId: string;
+  code: string;
+  done?: boolean;
+}) {
   const t = slabsDict[useLocale()];
-  const [state, action] = useActionState(writeOffUnit, INITIAL);
+  const [state, action, pending] = useActionState(writeOffUnit, INITIAL);
   const [reason, setReason] = useState("");
-  if (state.okSeq > 0 && !state.error) {
-    return <Alert variant="success">{t.writeOffDone}</Alert>;
+  const justDone = state.okSeq > 0 && !state.error;
+  if (done && !justDone) return null;
+  if (justDone) {
+    return (
+      <Section title={t.writeOffTitle} id="write-off">
+        <RevealOnMount>
+          <Alert variant="success">{t.writeOffDone}</Alert>
+        </RevealOnMount>
+      </Section>
+    );
   }
   return (
-    <form action={action} className="flex flex-col gap-3">
-      <input type="hidden" name="unitKind" value={unitKind} />
-      <input type="hidden" name="unitId" value={unitId} />
-      <input type="hidden" name="code" value={code} />
-      <label className="flex flex-col gap-1">
-        <span className={labelClass}>{t.writeOffReason}</span>
-        <input
-          name="reason"
-          maxLength={MAX_WRITE_OFF_REASON}
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          placeholder={t.writeOffReasonPlaceholder}
-          aria-invalid={state.error && state.field === "reason" ? true : undefined}
-          aria-describedby={state.error && state.field === "reason" ? "reason-error" : undefined}
-          className={inputClass}
-        />
-        <FieldError id="reason-error" state={state} field="reason" />
-      </label>
-      {state.error && !state.field && <Alert variant="danger">{state.error}</Alert>}
-      <div>
-        <ConfirmSubmitButton message={t.writeOffConfirm} variant="danger" size="md">
-          {t.writeOffButton}
-        </ConfirmSubmitButton>
-      </div>
-    </form>
+    <Section title={t.writeOffTitle} id="write-off">
+      <form onSubmit={submitKeeping(action)} className="flex flex-col gap-3">
+        <input type="hidden" name="unitKind" value={unitKind} />
+        <input type="hidden" name="unitId" value={unitId} />
+        <input type="hidden" name="code" value={code} />
+        <label className="flex flex-col gap-1">
+          <span className={labelClass}>{t.writeOffReason}</span>
+          <input
+            name="reason"
+            maxLength={MAX_WRITE_OFF_REASON}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder={t.writeOffReasonPlaceholder}
+            aria-invalid={state.error && state.field === "reason" ? true : undefined}
+            aria-describedby={state.error && state.field === "reason" ? "reason-error" : undefined}
+            className={inputClass}
+          />
+          <FieldError id="reason-error" state={state} field="reason" />
+        </label>
+        {state.error && !state.field && <Alert variant="danger">{state.error}</Alert>}
+        <div>
+          <ConfirmSubmitButton message={t.writeOffConfirm} variant="danger" size="md" pending={pending}>
+            {t.writeOffButton}
+          </ConfirmSubmitButton>
+        </div>
+      </form>
+    </Section>
   );
 }

@@ -340,6 +340,7 @@ const ru = {
     ship: "Отгрузить",
     split: "Разбить",
     move: "Переместить",
+    printQr: "Печать QR",
     requestPhoto: "Запросить фото",
     // G2 — продажа по QR: почему продать нельзя (одна строка).
     unitSold: "Уже продано.",
@@ -664,6 +665,7 @@ const uz: typeof ru = {
     ship: "Jo‘natish",
     split: "Bo‘lish",
     move: "Ko‘chirish",
+    printQr: "QR chop etish",
     requestPhoto: "Foto so‘rash",
     unitSold: "Allaqachon sotilgan.",
     unitHeldBy: (name: string, date: string) => `${name} bronida, ${date} gacha — sotib bo‘lmaydi.`,

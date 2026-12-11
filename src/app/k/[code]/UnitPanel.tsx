@@ -10,6 +10,7 @@ import { formatTashkentDate } from "@/lib/datetime";
 import { WRITE_OFF_FROM, type UnitKind } from "@/lib/slab-units";
 import slabsDict from "@/i18n/slabs";
 import Alert from "@/components/ui/Alert";
+import RevealOnMount from "@/components/RevealOnMount";
 import Badge from "@/components/ui/Badge";
 import ConfirmSubmitButton from "@/components/ConfirmSubmitButton";
 import { Section } from "@/app/kamen/_ui/ios-blocks";
@@ -68,15 +69,20 @@ export default async function UnitPanel({
     : [null, []];
   const canWriteOff =
     caps.canEditBatchQuantity && status !== null && (WRITE_OFF_FROM as readonly string[]).includes(status);
+  // Только что списанный камень: блок остаётся на месте с итогом «Списано»
+  // (сам блок решает, показываться ли: без свежего ответа формы его нет).
+  const writtenOff = caps.canEditBatchQuantity && status === "WRITTEN_OFF";
 
   return (
     <>
       {(place || moveNotice) && (
         <Section title={t.moveTitle} id="move">
           {moveNotice && (
-            <Alert variant={moveNotice.ok ? "success" : "danger"} className="mb-3">
-              {moveNotice.text}
-            </Alert>
+            // Форма возвращает на карточку сверху, а блок «Переместить» — под
+            // сгибом: итог прокручивается в поле зрения.
+            <RevealOnMount className="mb-3">
+              <Alert variant={moveNotice.ok ? "success" : "danger"}>{moveNotice.text}</Alert>
+            </RevealOnMount>
           )}
           {place && (
             <SlabMoveForm
@@ -98,9 +104,9 @@ export default async function UnitPanel({
         flush
       >
         {notice && (
-          <div className="px-4 pt-3">
+          <RevealOnMount className="px-4 pt-3">
             <Alert variant={notice.ok ? "success" : "danger"}>{notice.text}</Alert>
-          </div>
+          </RevealOnMount>
         )}
         {defects.length === 0 ? (
           <p className="px-4 py-3 text-[15px] text-ink-2">{t.defectsEmpty}</p>
@@ -144,10 +150,8 @@ export default async function UnitPanel({
         )}
       </Section>
 
-      {canWriteOff && (
-        <Section title={t.writeOffTitle} id="write-off">
-          <WriteOffForm unitKind={unitKind} unitId={unitId} code={code} />
-        </Section>
+      {(canWriteOff || writtenOff) && (
+        <WriteOffForm unitKind={unitKind} unitId={unitId} code={code} done={writtenOff} />
       )}
     </>
   );

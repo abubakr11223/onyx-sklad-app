@@ -7,6 +7,7 @@
 // Поле-ловушка `website` спрятано от людей (off-screen + aria-hidden +
 // tabIndex -1), автозаполнение браузера его тоже не трогает (autoComplete off).
 
+import { submitKeeping } from "@/lib/submit-keeping";
 import { useActionState } from "react";
 import { submitCardLead, type CardLeadState } from "../actions";
 import Button from "@/components/ui/Button";
@@ -68,7 +69,7 @@ export default function CardLeadForm({
   } as const;
 
   return (
-    <form action={action} className="flex flex-col gap-3" noValidate>
+    <form onSubmit={submitKeeping(action)} className="flex flex-col gap-3" noValidate>
       <input type="hidden" name="code" value={code} />
       {collection && <input type="hidden" name="collection" value={collection} />}
       {/* Ловушка для ботов: человек её не видит и не заполняет. */}

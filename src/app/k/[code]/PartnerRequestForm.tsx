@@ -7,6 +7,7 @@
 //     менеджер свяжется»), и ведёт в «Мои заявки»;
 //   • кнопка заблокирована, пока заявка уходит (двойной тап ловит и сервер).
 
+import { submitKeeping } from "@/lib/submit-keeping";
 import Link from "next/link";
 import { useActionState } from "react";
 import {
@@ -71,7 +72,7 @@ export default function PartnerRequestForm({
   const invalid = (f: keyof typeof v) => (badField === f || (state.error === "volume" && f === "requestedAreaM2") ? true : undefined);
 
   return (
-    <form action={action} className="flex flex-col gap-3" noValidate>
+    <form onSubmit={submitKeeping(action)} className="flex flex-col gap-3" noValidate>
       <input type="hidden" name="stoneTypeId" value={stoneTypeId} />
       <input type="hidden" name="stoneCode" value={stoneCode} />
 
