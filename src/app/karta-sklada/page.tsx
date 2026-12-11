@@ -31,6 +31,8 @@ import {
   mergeMapRows,
 } from "@/lib/warehouse-map";
 import { isUnknownBlock } from "@/lib/locations";
+import { isPhoneRequest } from "@/lib/device";
+import { SearchBar } from "@/app/_ui-office/ios";
 import { formatDim, formatThickness, thicknessToNumber } from "@/lib/dimensions";
 import { getLocale } from "@/lib/i18n/server";
 import karta from "@/i18n/karta";
@@ -198,7 +200,7 @@ function StoneList({
 export default async function KartaSkladaPage({
   searchParams,
 }: {
-  searchParams: Promise<{ edit?: string; ok?: string; err?: string; cell?: string }>;
+  searchParams: Promise<{ edit?: string; ok?: string; err?: string; cell?: string; q?: string }>;
 }) {
   const [caps, locale] = await Promise.all([getCapabilities(), getLocale()]);
   const m = karta[locale];
@@ -429,6 +431,50 @@ export default async function KartaSkladaPage({
     }));
   // ?cell=A~3 — одна ячейка раскрыта целиком, остальные — первые строки.
   const openCell = sp.cell ?? "";
+
+  // Поиск по карте: название камня или код ONX (партии, плиты, куска) →
+  // остаются только блоки и ячейки, где он лежит, уже раскрытые.
+  const q = editMode ? "" : (typeof sp.q === "string" ? sp.q : "").trim().slice(0, 60);
+  const qLow = q.toLocaleLowerCase("ru-RU");
+  // Код плиты/куска: где лежит эта единица (блок, ориентир, партия).
+  const unitHit = q
+    ? ((await db.slab.findFirst({
+        where: { code: { equals: q, mode: "insensitive" }, status: { in: [...SLAB_ON_PLACE_STATUSES] } },
+        select: { block: true, landmark: true, batch: { select: { code: true } } },
+      })) ??
+      (await db.piece.findFirst({
+        where: { code: { equals: q, mode: "insensitive" }, status: { in: [...SLAB_ON_PLACE_STATUSES] } },
+        select: { block: true, landmark: true, batch: { select: { code: true } } },
+      })))
+    : null;
+  const stoneMatches = (s: StoneHere, block: string, landmark: string): boolean =>
+    s.name.toLocaleLowerCase("ru-RU").includes(qLow) ||
+    s.batchCode.toLocaleLowerCase("ru-RU").includes(qLow) ||
+    (unitHit !== null &&
+      unitHit.block === block &&
+      unitHit.landmark.trim() === landmark &&
+      unitHit.batch?.code === s.batchCode);
+  const viewBlocks = q
+    ? blocks
+        .map((b) => ({
+          ...b,
+          noLandmark: b.noLandmark.filter((s) => stoneMatches(s, b.letter, "")),
+          landmarks: b.landmarks
+            .map((l) => ({ ...l, stones: l.stones.filter((s) => stoneMatches(s, b.letter, l.number.trim())) }))
+            .filter((l) => l.stones.length > 0),
+        }))
+        .filter((b) => b.noLandmark.length > 0 || b.landmarks.length > 0)
+    : blocks;
+  // Телефон: блоки свёрнуты в аккордеон (шапка с итогами), широкий экран —
+  // вся карта раскрыта, как раньше. Поиск, правка и ?cell= раскрывают блок.
+  const phone = await isPhoneRequest();
+  const blockTotals = (b: (typeof blocks)[number]) => {
+    const all = [...b.noLandmark, ...b.landmarks.flatMap((l) => l.stones)];
+    const slabs = all.reduce((n, s) => n + (s.slabsHere ?? 0), 0);
+    const area = all.reduce((n, s) => n + (s.areaHereM2 ?? 0), 0);
+    const free = b.landmarks.filter((l) => !l.occupied).length;
+    return { slabs, area, free };
+  };
   const moreHref = (block: string, landmark: string): string | null => {
     const key = mapCellParam(block, landmark);
     if (key === openCell) return null;
@@ -501,7 +547,28 @@ export default async function KartaSkladaPage({
         </Section>
       )}
 
-      {blocks.length === 0 ? (
+      {!editMode && blocks.length > 0 && (
+        <form role="search" className="mb-4 md:max-w-[480px]">
+          <SearchBar
+            id="map-q"
+            defaultValue={q}
+            placeholder={m.searchPlaceholder}
+            label={c.search}
+            submitLabel={m.find}
+          />
+        </form>
+      )}
+
+      {q && viewBlocks.length === 0 ? (
+        <EmptyState
+          title={c.nothingFound}
+          action={
+            <Link href="/karta-sklada" className={buttonClass("secondary", "md")}>
+              {m.showAll}
+            </Link>
+          }
+        />
+      ) : blocks.length === 0 ? (
         <EmptyState
           title={m.emptyTitle}
           action={
@@ -519,8 +586,18 @@ export default async function KartaSkladaPage({
               : m.emptyReadonly}
         </EmptyState>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {blocks.map((blk) => {
+        <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
+          {viewBlocks.map((blk) => {
+            const totals = blockTotals(blk);
+            const totalsLine = [
+              totals.slabs > 0 ? m.slabsApprox(totals.slabs) : "",
+              totals.area > 0 ? `≈${m2Fmt.format(totals.area)} ${c.m2}` : "",
+              totals.free > 0 ? m.freePlaces(totals.free) : "",
+            ]
+              .filter(Boolean)
+              .join(" · ");
+            const open =
+              !phone || editMode || q !== "" || openCell.startsWith(mapCellParam(blk.letter, ""));
             // ТЗ №7 §4 — идентификатор блока для форм правки: сетевой блок шлёт
             // blockId, авто-блок (из приёмки) — свою букву (fromLetter), сервер
             // материализует его при первой правке. Так все блоки редактируются.
@@ -535,27 +612,38 @@ export default async function KartaSkladaPage({
             // остаётся последней защитой (blockHasStone).
             const stonesInBlock = blk.occupied ? 1 : 0;
             return (
-            <section
+            <details
               key={blk.letter}
-              className="relative min-w-0 overflow-hidden rounded-card bg-marble p-4"
+              id={`blk-${blk.letter}`}
+              open={open}
+              className="relative min-w-0 scroll-mt-24 overflow-hidden rounded-card bg-marble px-4"
             >
-              {blk.unknown ? (
-                <h2 className="mb-2 text-[17px] font-semibold text-ink">{m.unknownPlace}</h2>
-              ) : (
-              <div className="mb-2 flex items-baseline justify-between gap-2">
-                <div className="flex items-baseline gap-2">
-                  <span className="font-mono text-[22px] font-semibold leading-none text-ink">
-                    {blk.letter}
-                  </span>
-                  <span className="text-[15px] text-ink-2">
-                    {m.blockWord}
-                  </span>
-                </div>
-                <Badge variant={blk.isFull ? "warning" : "success"}>
-                  {blk.isFull ? m.full : m.hasRoom}
-                </Badge>
-              </div>
-              )}
+              <summary
+                className={`${summaryClass} flex min-h-14 cursor-pointer items-center gap-2 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey/40`}
+              >
+                <span className="min-w-0 flex-1">
+                  {blk.unknown ? (
+                    <span className="block text-[17px] font-semibold text-ink">{m.unknownPlace}</span>
+                  ) : (
+                    <span className="flex items-baseline gap-2">
+                      <span className="font-mono text-[22px] font-semibold leading-none text-ink">
+                        {blk.letter}
+                      </span>
+                      <span className="text-[15px] text-ink-2">{m.blockWord}</span>
+                    </span>
+                  )}
+                  {totalsLine && (
+                    <span className="tnum mt-1 block text-[13px] leading-snug text-ink-2">{totalsLine}</span>
+                  )}
+                </span>
+                {!blk.unknown && (
+                  <Badge variant={blk.isFull ? "warning" : "success"}>
+                    {blk.isFull ? m.full : m.hasRoom}
+                  </Badge>
+                )}
+                <DisclosureChevron />
+              </summary>
+              <div className="pb-4">
 
               {/* Площадь + заметка (просмотр). */}
               {(blk.areaM2 !== null || blk.note) && (
@@ -737,7 +825,8 @@ export default async function KartaSkladaPage({
                   </form>
                 )}
               </div>
-            </section>
+              </div>
+            </details>
             );
           })}
         </div>
