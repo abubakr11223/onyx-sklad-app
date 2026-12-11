@@ -138,7 +138,25 @@ describe("notifyWarehouseOfShipment", () => {
       entityId: "sh1",
       resultJson: expect.objectContaining({ status: "SENT", attempts: 1 }),
     });
-    expect(auditLogCreate).toHaveBeenCalled();
+    // Одна продажа — ОДНА строка «Отгрузка создана» в журнале, а не по строке
+    // на каждый чат складчика; исход каждого чата — внутри неё.
+    expect(auditLogCreate).toHaveBeenCalledTimes(1);
+    expect(auditLogCreate.mock.calls[0][0].data).toMatchObject({
+      userId: "m1",
+      action: "SHIPMENT_CONFIRM",
+      entityType: "Shipment",
+      entityId: "sh1",
+      payload: {
+        event: "telegram_task_dispatch",
+        delivered: true,
+        deliveredCount: 2,
+        workers: 2,
+        chats: [
+          expect.objectContaining({ chatId: "111", delivered: true }),
+          expect.objectContaining({ chatId: "222", delivered: true }),
+        ],
+      },
+    });
     expect(res.dispatchedTo).toBe(2);
     expect(res.noWorkers).toBe(false);
     expect(res.attemptedSends).toBe(2);
@@ -230,6 +248,35 @@ describe("notifyWarehouseOfShipment", () => {
     expect(res.dispatchedTo).toBe(2); // 111 already SENT + 222 new SENT
     expect(res.attemptedSends).toBe(1);
     expect(receiptCreate).toHaveBeenCalledTimes(1);
+    expect(auditLogCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it("повтор, когда все уже получили: никому не пишем и строку в журнал не добавляем", async () => {
+    receiptFindUnique.mockImplementation(async (args: { where: { mutationId: string } }) => ({
+      mutationId: args.where.mutationId,
+      resultJson: { status: "SENT", attempts: 1, lastError: null, messageId: 1, chatId: "x", shipmentId: "sh1" },
+    }));
+    const res = await notifyWarehouseOfShipment("sh1", { actorId: "m1" }, makeDeps());
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(res.dispatchedTo).toBe(2);
+    expect(res.attemptedSends).toBe(0);
+    expect(auditLogCreate).not.toHaveBeenCalled();
+  });
+
+  it("всем складчикам не дошло: одна строка с delivered=false (в журнале — «не доставлено»)", async () => {
+    sendMessage.mockResolvedValue({ ok: false, error: "blocked" });
+    const res = await notifyWarehouseOfShipment("sh1", { actorId: "m1" }, makeDeps());
+    expect(res.dispatchedTo).toBe(0);
+    expect(auditLogCreate).toHaveBeenCalledTimes(1);
+    expect(auditLogCreate.mock.calls[0][0].data.payload).toMatchObject({
+      event: "telegram_task_dispatch",
+      delivered: false,
+      deliveredCount: 0,
+      chats: [
+        expect.objectContaining({ chatId: "111", delivered: false, error: "blocked" }),
+        expect.objectContaining({ chatId: "222", delivered: false, error: "blocked" }),
+      ],
+    });
   });
 
   it("FAILED under max attempts → retry updates receipt", async () => {
