@@ -25,6 +25,8 @@ import {
   type Pt,
 } from "@/lib/razbit-cut";
 
+import type { ShapeDraft } from "@/components/shape/shape-draft";
+
 export type BreakMode = "slab" | "direct";
 
 /** Откуда строка: предложенный кусок №i или обломок целиком по контуру. */
@@ -47,6 +49,8 @@ export interface PieceVals {
   cut?: CutRef;
   /** Размер строки поправили руками — обрез его больше не трогает. */
   cutEdited?: boolean;
+  /** Тендер T-18: форма по сторонам и углам (непрямоугольный кусок). */
+  shape?: ShapeDraft;
 }
 
 export const emptyPiece = (): PieceVals => ({

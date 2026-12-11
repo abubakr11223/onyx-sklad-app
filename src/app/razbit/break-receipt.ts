@@ -55,7 +55,9 @@ export type BreakClaim =
 function resultFromJson(raw: unknown): BreakReceiptResult {
   const j = (raw ?? {}) as Partial<BreakReceiptResult>;
   const url = typeof j.successUrl === "string" ? j.successUrl : "";
-  return { successUrl: url.startsWith("/razbit?") ? url : "/razbit?ok=1" };
+  // Тендер ТЗ T-19 — разрез по чертежу возвращается на свой экран /razbit/rez.
+  const own = url.startsWith("/razbit?") || url.startsWith("/razbit/rez?");
+  return { successUrl: own ? url : "/razbit?ok=1" };
 }
 
 function claimFromRow(row: ReceiptRow): BreakClaim {

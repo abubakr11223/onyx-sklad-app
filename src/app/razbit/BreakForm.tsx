@@ -59,6 +59,16 @@ import WarehouseGridDatalists from "@/components/WarehouseGridDatalists";
 import { formatArea2, formatGabarit } from "@/lib/dimensions";
 import { formatLocation } from "@/lib/locations";
 import WarehouseLocationSelect from "@/components/WarehouseLocationSelect";
+import ShapeEditor from "@/components/shape/ShapeEditor";
+import {
+  draftFieldValue,
+  emptyDraft,
+  evaluateDraft,
+  parseNum,
+  type ShapeDraft,
+} from "@/components/shape/shape-draft";
+import { gabaritIntCm } from "@/lib/geometry";
+import shapeDict from "@/i18n/shape";
 
 export interface SlabOption {
   id: string;
@@ -111,6 +121,27 @@ function areaShown(raw: string): string {
 /** Ручные стороны непрямоугольного куска (без контура) или пусто. */
 function sidesForSubmit(row: PieceVals): string {
   return row.isRect ? "" : row.sides;
+}
+
+/** Тендер T-18: JSON формы (стороны + углы) или пусто. */
+function shapeForSubmit(row: PieceVals): string {
+  return !row.isRect && row.shape ? draftFieldValue(evaluateDraft(row.shape)) : "";
+}
+
+/** Черновик формы → строка: замкнутый контур сам заполняет габарит, стороны и площадь. */
+function withShapeDraft(prev: PieceVals, draft: ShapeDraft): PieceVals {
+  const ev = evaluateDraft(draft);
+  if (!ev.ok || !ev.points || ev.areaM2 === null) return { ...prev, shape: draft };
+  const g = gabaritIntCm(ev.points);
+  return {
+    ...prev,
+    shape: draft,
+    len: String(g.length),
+    width: String(g.width),
+    sides: draft.sides.map((v) => String(Math.max(1, Math.round(parseNum(v) ?? 0)))).join(", "),
+    area: String(ev.areaM2).replace(".", ","),
+    cutEdited: prev.cut !== undefined ? true : prev.cutEdited,
+  };
 }
 
 /** «98 × 58 см» — размер куска на экране. */
@@ -786,6 +817,7 @@ export default function BreakForm({
                   : sidesForSubmit(row)
               }
             />
+            <input type="hidden" name="pShape" value={shapeForSubmit(row)} />
             <input
               type="hidden"
               name="pPhoto"
@@ -896,7 +928,7 @@ export default function BreakForm({
                       className={SWITCH}
                     />
                   </label>
-                  {!row.isRect && (
+                  {!row.isRect && !row.shape && (
                     <Field
                       id={`pSides-${idx}`}
                       inputMode="numeric"
@@ -906,6 +938,32 @@ export default function BreakForm({
                       value={row.sides}
                       onChange={setPiece(id, "sides")}
                       error={e[`p-${idx}-sidesMm`]}
+                    />
+                  )}
+                  {/* Тендер T-18 — стороны и углы с живым чертежом. */}
+                  {!row.isRect && (
+                    <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-[17px] text-ink desk:text-[15px]">
+                      {shapeDict[locale].breakRow.byAngles}
+                      <input
+                        type="checkbox"
+                        checked={row.shape !== undefined}
+                        onChange={(ev) =>
+                          updateRow(id, (prev) => ({
+                            ...prev,
+                            shape: ev.target.checked ? emptyDraft("poly") : undefined,
+                          }))
+                        }
+                        className={SWITCH}
+                      />
+                    </label>
+                  )}
+                  {!row.isRect && row.shape && (
+                    <ShapeEditor
+                      value={row.shape}
+                      idPrefix={`pShape-${idx}`}
+                      allowRect={false}
+                      error={e[`p-${idx}-shape`]}
+                      onChange={(draft) => updateRow(id, (prev) => withShapeDraft(prev, draft))}
                     />
                   )}
                 </>

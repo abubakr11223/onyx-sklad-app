@@ -64,6 +64,7 @@ import { CameraIcon, DisclosureChevron, summaryClass } from "@/components/ui/Ico
 import { LIST_BLOCK } from "@/components/ui/ios";
 import BottomActionBar from "@/components/ui/BottomActionBar";
 import EmptyState from "@/components/ui/EmptyState";
+import { shapeCardLinks } from "@/app/razbit/card-links";
 import { ListRow, ListSection, RowChevronIcon, sectionTitleClass } from "@/components/ui/List";
 import { PhotoImg } from "@/components/ui/PhotoGrid";
 import PhotoLightbox from "@/app/kamen/[id]/PhotoLightbox";
@@ -637,6 +638,8 @@ export default async function StoneByCodePage({
         }
       }
     }
+    // Тендер T-18/T-19 — форма и разрез по чертежу (склад).
+    if (caps.canManageWarehouse) roleActions.push(...shapeCardLinks(facts.kind, facts.ids, locale));
   }
   const photoRequest =
     view.viewer === "staff" && caps.canRequestPhoto

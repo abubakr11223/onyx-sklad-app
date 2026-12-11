@@ -39,6 +39,8 @@ import { claimBreak, completeBreak, releaseBreak } from "./break-receipt";
 import { getLocale } from "@/lib/i18n/server";
 import type { Locale } from "@/lib/i18n/locale";
 import razbit from "@/i18n/razbit";
+import shapeDict from "@/i18n/shape";
+import { parseShapeInput, pieceFieldsFromShape, resolveShapeInput } from "@/lib/razbit-shape-plan";
 
 export type BreakFormErrors = Record<string, string>;
 
@@ -50,6 +52,8 @@ export interface BreakFormState {
 interface FormPieceRow extends RawPieceRow {
   photoKey: string;
   outline: string;
+  /** Тендер T-18: JSON формы по сторонам и углам или пусто. */
+  shape: string;
 }
 
 function readPieceRows(formData: FormData): FormPieceRow[] {
@@ -64,6 +68,7 @@ function readPieceRows(formData: FormData): FormPieceRow[] {
   const landmarks = all("pLandmark");
   const photos = all("pPhoto");
   const outlines = all("pOutline");
+  const shapes = all("pShape");
   return kinds.map((kind, i) => ({
     kind,
     sidesMm: sides[i] ?? "",
@@ -75,6 +80,7 @@ function readPieceRows(formData: FormData): FormPieceRow[] {
     landmark: landmarks[i] ?? "",
     photoKey: (photos[i] ?? "").trim(),
     outline: outlines[i] ?? "",
+    shape: shapes[i] ?? "",
   }));
 }
 
@@ -123,8 +129,21 @@ function parseRows(
       }
     }
 
+    // Тендер T-18 — форма по сторонам и углам: габарит, стороны и площадь
+    // берутся из построенного контура (сервер пересчитывает сам).
+    let shaped: Partial<PieceInput> = {};
+    if (row.shape.trim() !== "") {
+      const resolved = resolveShapeInput(parseShapeInput(row.shape));
+      if (!resolved.ok || !resolved.shape) {
+        rowErrors.shape = shapeDict[locale].dom.badShape;
+      } else {
+        shaped = { shape: resolved.shape, ...pieceFieldsFromShape(resolved.shape.points) };
+      }
+    }
+
     if (parsed.ok && Object.keys(rowErrors).length === 0) {
-      pieces.push(drawingUrl ? { ...parsed.data, drawingUrl } : parsed.data);
+      const data = { ...parsed.data, ...shaped };
+      pieces.push(drawingUrl ? { ...data, drawingUrl } : data);
       photoKeys.push(row.photoKey);
     } else {
       for (const [field, msg] of Object.entries(rowErrors)) {

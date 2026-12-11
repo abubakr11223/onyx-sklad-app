@@ -70,8 +70,8 @@ const ru = {
     byPoints: "Две точки",
     sideN: "Сторона",
     distance: "Отступ от стороны",
-    pointA: "Точка 1: сторона и отступ от её начала",
-    pointB: "Точка 2: сторона и отступ от её начала",
+    pointA: "Точка 1",
+    pointB: "Точка 2",
     offsetFromStart: "От начала стороны",
     addLine: "Добавить линию",
     removeLine: "Убрать линию",
@@ -128,6 +128,9 @@ const ru = {
   card: {
     editShape: "Изменить форму",
     cut: "Разрезать по чертежу",
+  },
+  breakRow: {
+    byAngles: "Стороны и углы",
   },
   defect: {
     CRACK: "трещина",
@@ -205,8 +208,8 @@ const uz: typeof ru = {
     byPoints: "Ikki nuqta",
     sideN: "Tomon",
     distance: "Tomondan masofa",
-    pointA: "1-nuqta: tomon va uning boshidan masofa",
-    pointB: "2-nuqta: tomon va uning boshidan masofa",
+    pointA: "1-nuqta",
+    pointB: "2-nuqta",
     offsetFromStart: "Tomon boshidan",
     addLine: "Chiziq qo‘shish",
     removeLine: "Chiziqni olib tashlash",
@@ -263,6 +266,9 @@ const uz: typeof ru = {
   card: {
     editShape: "Shaklni o‘zgartirish",
     cut: "Chizma bo‘yicha kesish",
+  },
+  breakRow: {
+    byAngles: "Tomonlar va burchaklar",
   },
   defect: {
     CRACK: "yoriq",
