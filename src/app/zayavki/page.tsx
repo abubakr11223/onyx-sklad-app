@@ -11,7 +11,9 @@ import Link from "next/link";
 import { db } from "@/lib/db";
 import { getCapabilities, getCurrentUser } from "@/lib/session";
 import { loadStockLevels } from "@/lib/min-stock";
-import { formatTashkentDateTime } from "@/lib/datetime";
+import { formatTashkentDate, formatTashkentDateTime } from "@/lib/datetime";
+import { leadTimeAbout } from "@/lib/lead-time";
+import { DECLINE_OCCUPIED } from "@/lib/partner-reserve";
 import {
   LEAD_STATUS_FLOW,
   LEADS_PAGE_SIZE,
@@ -67,7 +69,14 @@ const KIND_VARIANT: Record<LeadKind, "neutral" | "warning"> = {
   REQUEST: "warning",
   VIEW: "neutral",
   TEXTURE_DOWNLOAD: "neutral",
+  RESERVE: "warning",
+  LEAD_TIME: "warning",
 };
+
+/** Заявка с объёмом по виду: рядом показываем «Свободно сейчас». */
+const hasVolumeCheck = (l: { kind: LeadKind; requestedSlabs: number | null; requestedAreaM2: unknown }) =>
+  l.kind === "REQUEST" ||
+  (l.kind === "RESERVE" && (l.requestedSlabs !== null || l.requestedAreaM2 !== null));
 
 // Подписи кнопок перехода (m.transition), ошибки и ок — src/i18n/leads.ts.
 
@@ -125,7 +134,7 @@ export default async function ZayavkiPage({
   // §6.8 шаг 3 — свободно сейчас по виду у открытых заявок на объём (общий
   // расчёт остатка min-stock.ts; один запрос на страницу).
   const stockTypeIds = leads
-    .filter((l) => l.kind === "REQUEST" && l.status !== "CLOSED" && l.stoneType)
+    .filter((l) => hasVolumeCheck(l) && l.status !== "CLOSED" && l.stoneType)
     .map((l) => l.stoneType!.id);
   const free = await loadStockLevels(db, stockTypeIds).catch((e) => {
     console.warn("[zayavki] loadStockLevels:", e);
@@ -196,8 +205,10 @@ export default async function ZayavkiPage({
         <ul className={`${LIST_BLOCK} mb-6`}>
           {leads.map((l) => {
             const nextStatuses = LEAD_STATUS_FLOW[l.status];
-            const freeHere =
-              l.kind === "REQUEST" && l.stoneType ? free.get(l.stoneType.id) : undefined;
+            const freeHere = hasVolumeCheck(l) && l.stoneType ? free.get(l.stoneType.id) : undefined;
+            const openReserve = l.kind === "RESERVE" && l.status !== "CLOSED" && !l.reservation;
+            const leadTimeAboutText =
+              l.kind === "LEAD_TIME" ? leadTimeAbout(l.stoneType?.leadTimeDays, locale) : null;
             const freeShort =
               !!freeHere &&
               volumeAvailability(
@@ -287,11 +298,16 @@ export default async function ZayavkiPage({
                     <p className="text-ink-2">{m.viewBody}</p>
                   ) : l.kind === "TEXTURE_DOWNLOAD" ? (
                     <p className="text-ink-2">{m.textureBody(l.stoneCode ?? "")}</p>
-                  ) : l.source === "QR_CATALOG" &&
+                  ) : l.kind === "LEAD_TIME" ? (
+                    <p className="text-ink-2">
+                      {m.leadTimeBody}
+                      {leadTimeAboutText && <> {m.leadTimeKnown(leadTimeAboutText)}</>}
+                    </p>
+                  ) : l.kind === "RESERVE" && l.requestedSlabs === null && l.requestedAreaM2 === null ? null : l.source === "QR_CATALOG" &&
                     l.requestedSlabs === null &&
                     l.requestedAreaM2 === null ? null : (
                     <p>
-                      <span className="text-ink-2">{m.request}</span>{" "}
+                      <span className="text-ink-2">{l.kind === "RESERVE" ? m.reserveWhat : m.request}</span>{" "}
                       {l.requestedSlabs === null && l.requestedAreaM2 === null ? (
                         <span className="text-ink-2">{m.volUnknown}</span>
                       ) : (
@@ -317,7 +333,9 @@ export default async function ZayavkiPage({
                   )}
                   {l.contact && (
                     <p>
-                      <span className="text-ink-2">{l.source === "QR_CATALOG" ? m.phone : m.contact}</span>{" "}
+                      <span className="text-ink-2">
+                        {l.source === "QR_CATALOG" ? m.phone : l.kind === "RESERVE" ? m.reserveFor : m.contact}
+                      </span>{" "}
                       {l.contact}
                     </p>
                   )}
@@ -342,6 +360,33 @@ export default async function ZayavkiPage({
                       >
                         {m.inSalesHistory}
                       </Link>
+                    </p>
+                  )}
+                  {l.reservation && (
+                    <p className={"font-medium " + (l.reservation.status === "ACTIVE" ? "text-malachite" : "text-ink-2")}>
+                      {l.reservation.status === "ACTIVE"
+                        ? m.reservedUntil(formatTashkentDate(l.reservation.expiresAt))
+                        : m.reserveEnded[
+                            l.reservation.status === "COMPLETED"
+                              ? "sold"
+                              : l.reservation.status === "CANCELLED"
+                                ? "cancelled"
+                                : "expired"
+                          ]}
+                      {l.reservation.status === "ACTIVE" && caps.canReserve && (
+                        <>
+                          {" · "}
+                          <Link href="/bron" className="underline">
+                            {m.inReservations}
+                          </Link>
+                        </>
+                      )}
+                    </p>
+                  )}
+                  {l.kind === "RESERVE" && l.closeReason && (
+                    <p>
+                      <span className="text-ink-2">{m.declined}</span>{" "}
+                      {l.closeReason === DECLINE_OCCUPIED ? m.occupied : l.closeReason}
                     </p>
                   )}
                   {l.stoneCode && (
@@ -374,7 +419,18 @@ export default async function ZayavkiPage({
                           {m.makeSale}
                         </Link>
                       )}
-                    {nextStatuses.map((to) => (
+                    {openReserve && caps.canReserve && (
+                      <Link href={`/zayavki/bron/${l.id}`} className={buttonClass("primary", "md")}>
+                        {m.putReserve}
+                      </Link>
+                    )}
+                    {l.kind === "LEAD_TIME" && me?.role === "OWNER" && l.stoneType && !leadTimeAboutText && (
+                      <Link href={`/kamen/${l.stoneType.id}#specs`} className={buttonClass("primary", "md")}>
+                        {m.setLeadTime}
+                      </Link>
+                    )}
+                    {/* Запрос брони закрывают отказом с причиной — партнёр её увидит. */}
+                    {(openReserve ? nextStatuses.filter((to) => to !== "CLOSED") : nextStatuses).map((to) => (
                       <form key={to} action={advanceLead}>
                         <input type="hidden" name="id" value={l.id} />
                         <input type="hidden" name="status" value={to} />
@@ -383,6 +439,11 @@ export default async function ZayavkiPage({
                         </SubmitButton>
                       </form>
                     ))}
+                    {openReserve && (
+                      <Link href={`/zayavki/bron/${l.id}#otkaz`} className={buttonClass("secondary", "md")}>
+                        {m.decline}
+                      </Link>
+                    )}
                   </div>
                 )}
               </RichRow>

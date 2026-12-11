@@ -218,6 +218,11 @@ const ru = {
   partnerTexture: (who: string, stone: string) =>
     `Интерес партнёра: ${who} скачал текстуру ${stone} — закладывает в 3D-проект`,
   partnerRequest: (stone: string, volume: string) => `Заявка партнёра: ${stone}, ${volume}`,
+  partnerReserve: (what: string) => `Партнёр просит бронь: ${what}`,
+  partnerReserveFooter: "Поставить бронь — в «Заявках».",
+  partnerClient: (client: string) => `Для кого: ${client}`,
+  partnerLeadTime: (who: string, stone: string) => `Партнёр ${who} спрашивает срок поставки: ${stone}`,
+  leadAsksTime: "Спрашивает срок поставки.",
   partnerWho: (who: string) => `Партнёр: ${who}`,
   phone: (phone: string) => `Телефон: ${phone}`,
   partnerFree: (free: string) => `Свободно сейчас: ${free}`,
@@ -473,6 +478,11 @@ const uz: typeof ru = {
   partnerTexture: (who: string, stone: string) =>
     `Hamkor qiziqishi: ${who} teksturani yukladi — ${stone}, 3D loyihaga qo‘shmoqda`,
   partnerRequest: (stone: string, volume: string) => `Hamkor arizasi: ${stone}, ${volume}`,
+  partnerReserve: (what: string) => `Hamkor bron so‘rayapti: ${what}`,
+  partnerReserveFooter: "Bron qo‘yish — «Arizalar» bo‘limida.",
+  partnerClient: (client: string) => `Kim uchun: ${client}`,
+  partnerLeadTime: (who: string, stone: string) => `Hamkor ${who} yetkazish muddatini so‘rayapti: ${stone}`,
+  leadAsksTime: "Yetkazish muddatini so‘rayapti.",
   partnerWho: (who: string) => `Hamkor: ${who}`,
   phone: (phone: string) => `Telefon: ${phone}`,
   partnerFree: (free: string) => `Hozir bo‘sh: ${free}`,

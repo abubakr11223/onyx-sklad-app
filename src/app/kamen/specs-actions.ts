@@ -34,6 +34,7 @@ export async function saveStoneSpecs(_prev: ActionFormState, formData: FormData)
     densityGcm3: String(formData.get("densityGcm3") ?? ""),
     waterAbsorptionPct: String(formData.get("waterAbsorptionPct") ?? ""),
     frostResistanceCycles: String(formData.get("frostResistanceCycles") ?? ""),
+    leadTimeDays: String(formData.get("leadTimeDays") ?? ""),
     applications: formData.getAll("applications").map(String),
     tagIds: formData.getAll("tagIds").map(String),
   });
@@ -65,6 +66,7 @@ export async function saveStoneSpecs(_prev: ActionFormState, formData: FormData)
           densityGcm3: v.densityGcm3 === null ? null : v.densityGcm3.toFixed(3),
           waterAbsorptionPct: v.waterAbsorptionPct === null ? null : v.waterAbsorptionPct.toFixed(3),
           frostResistanceCycles: v.frostResistanceCycles,
+          leadTimeDays: v.leadTimeDays,
           applications: { set: v.applications },
         },
       });
@@ -90,6 +92,7 @@ export async function saveStoneSpecs(_prev: ActionFormState, formData: FormData)
             densityGcm3: v.densityGcm3,
             waterAbsorptionPct: v.waterAbsorptionPct,
             frostResistanceCycles: v.frostResistanceCycles,
+            leadTimeDays: v.leadTimeDays,
             applications: v.applications,
             tags: tags.map((t) => t.name).sort(),
           },

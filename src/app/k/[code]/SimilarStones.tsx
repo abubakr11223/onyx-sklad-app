@@ -42,7 +42,7 @@ export default async function SimilarStones({
       <PhotoGrid className="gap-x-4 gap-y-6">
         {items.map((item) => (
           <li key={item.code} className="min-w-0">
-            <StoneTile item={item} t={t} compact />
+            <StoneTile item={item} t={t} locale={locale} compact />
           </li>
         ))}
       </PhotoGrid>

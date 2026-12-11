@@ -121,6 +121,7 @@ describe("buildCardView — клиент не видит цифр, локаци�
         "has3d", // ТЗ №20 J — «Показать в интерьере»
         "interiorPhotoIds", // ТЗ №20 J — «В интерьере»
         "kind",
+        "leadTimeDays", // срок под заказ — только когда нет в наличии
         "name",
         "photoIds",
         "rockType",

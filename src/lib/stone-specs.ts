@@ -9,6 +9,7 @@
 // Цены сюда не входят никогда.
 
 import { parseBoundedDecimal } from "./decimal";
+import { parseLeadTimeDays } from "./lead-time";
 
 /** Порядок чипов «Применение» (= enum StoneApplication в schema.prisma). */
 export const STONE_APPLICATIONS = [
@@ -40,6 +41,8 @@ export interface StoneSpecsInput {
   densityGcm3: string;
   waterAbsorptionPct: string;
   frostResistanceCycles: string;
+  /** Срок поставки под заказ, дней (пусто — неизвестен). */
+  leadTimeDays?: string;
   /** Отмеченные чипы «Применение» (FormData.getAll). */
   applications: readonly string[];
   /** Отмеченные теги (id). */
@@ -51,11 +54,12 @@ export interface ValidStoneSpecs {
   densityGcm3: number | null;
   waterAbsorptionPct: number | null;
   frostResistanceCycles: number | null;
+  leadTimeDays: number | null;
   applications: StoneApplicationCode[];
   tagIds: string[];
 }
 
-export type StoneSpecsError = "country" | "density" | "water" | "frost";
+export type StoneSpecsError = "country" | "density" | "water" | "frost" | "leadTime";
 
 /**
  * Разбор формы «Характеристики». Все поля необязательны: пусто → null.
@@ -88,6 +92,9 @@ export function validateStoneSpecs(
     }
   }
 
+  const leadTime = parseLeadTimeDays(input.leadTimeDays ?? "");
+  if (leadTime === undefined) return { ok: false, error: "leadTime" };
+
   const apps = STONE_APPLICATIONS.filter((a) => input.applications.includes(a));
   const tagIds = [...new Set(input.tagIds.map((t) => t.trim()).filter(Boolean))];
 
@@ -98,6 +105,7 @@ export function validateStoneSpecs(
       densityGcm3: density.value === null ? null : round3(density.value),
       waterAbsorptionPct: water.value === null ? null : round3(water.value),
       frostResistanceCycles: frost,
+      leadTimeDays: leadTime,
       applications: [...apps],
       tagIds,
     },

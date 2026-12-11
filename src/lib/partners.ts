@@ -15,6 +15,8 @@ import type { SendMessageOptions, SendResult } from "./telegram";
 import { leadClaimKeyboard } from "./public-lead";
 import { parsePositiveDecimal, parsePositiveInt } from "./validators/intake";
 import { netDecStr } from "./sale-net";
+import { knownLeadTimeDays } from "./lead-time";
+import { partnerLeadState, type PartnerLeadState } from "./partner-reserve";
 
 import leadsDict from "@/i18n/leads";
 import partnersDict from "@/i18n/partners";
@@ -283,6 +285,20 @@ export function formatPartnerLeadNotification(
   const phone = f.partnerPhone ? `\n${m.phone(f.partnerPhone)}` : "";
   if (f.kind === "VIEW") return `${m.partnerViewing(who(f, locale), stone)}${phone}`;
   if (f.kind === "TEXTURE_DOWNLOAD") return `${m.partnerTexture(who(f, locale), stone)}${phone}`;
+  if (f.kind === "LEAD_TIME") return `${m.partnerLeadTime(who(f, locale), stone)}${phone}`;
+  if (f.kind === "RESERVE") {
+    // Плита / кусок — без объёма («объём не указан» тут сбивает с толку).
+    const what =
+      f.requestedSlabs != null || f.requestedAreaM2 != null
+        ? `${stone}, ${volume(f.requestedSlabs, f.requestedAreaM2)}`
+        : stone;
+    const out = [m.partnerReserve(what), m.partnerWho(who(f, locale))];
+    if (f.partnerPhone) out.push(m.phone(f.partnerPhone));
+    if (f.contact) out.push(m.partnerClient(f.contact));
+    if (f.note) out.push(m.comment(f.note));
+    out.push(m.partnerReserveFooter);
+    return out.join("\n");
+  }
   const lines = [
     m.partnerRequest(stone, volume(f.requestedSlabs, f.requestedAreaM2)),
     m.partnerWho(who(f, locale)),
@@ -394,7 +410,7 @@ export async function notifyPartnerLeadSafe(
         send(
           r.telegramId,
           formatPartnerLeadNotification(facts, r.locale),
-          lead.kind === "REQUEST"
+          lead.kind === "REQUEST" || lead.kind === "RESERVE" || lead.kind === "LEAD_TIME"
             ? { reply_markup: leadClaimKeyboard(lead.id, r.locale) }
             : undefined,
         ),
@@ -411,11 +427,21 @@ export async function notifyPartnerLeadSafe(
 
 export interface MyLeadRow {
   id: string;
+  kind: LeadKind;
+  /** Статус глазами партнёра (запрос брони: бронь до … / отклонена / уже занят). */
+  state: PartnerLeadState;
+  /** «Для кого» запроса брони. */
+  clientText: string | null;
+  /** Просил объём, а в бронь встала конкретная плита: «Плита №5 · ONX-T8J66». */
+  reservedUnit: string | null;
+  /** Ответ на «Узнать срок»: срок вида, когда владелец его указал. */
+  leadTimeDays: number | null;
   status: LeadStatus;
   createdAt: Date;
   stoneName: string | null;
   stoneCode: string | null;
-  volume: string;
+  /** «10 плит · 25 м²»; null — объём к этой заявке не относится (плита, срок). */
+  volume: string | null;
   siteText: string | null;
   due: string | null;
   note: string | null;
@@ -442,18 +468,25 @@ export async function loadMyManager(
   return { name: m.name, phone: m.phone };
 }
 
-/** Только свои явные заявки (интересы партнёру не показываем — это служебное). */
+/** Виды заявок, которые партнёр видит у себя (интересы — служебное). */
+export const MY_LEAD_KINDS: LeadKind[] = ["REQUEST", "RESERVE", "LEAD_TIME"];
+
+/**
+ * Только свои явные заявки (интересы партнёру не показываем — это служебное):
+ * заявки на объём, запросы брони и вопросы о сроке.
+ */
 export async function loadMyLeads(
-  db: Pick<PrismaClient, "lead">,
+  db: Pick<PrismaClient, "lead" | "slab" | "piece">,
   partnerId: string,
   locale: Locale = "ru",
 ): Promise<MyLeadRow[]> {
   const rows = await db.lead.findMany({
-    where: { createdById: partnerId, kind: "REQUEST" },
+    where: { createdById: partnerId, kind: { in: MY_LEAD_KINDS } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: MY_LEADS_LIMIT,
     select: {
       id: true,
+      kind: true,
       status: true,
       createdAt: true,
       requestedSlabs: true,
@@ -461,22 +494,62 @@ export async function loadMyLeads(
       siteText: true,
       dueDate: true,
       note: true,
+      contact: true,
       stoneCode: true,
-      stoneType: { select: { name: true, code: true } },
+      closeReason: true,
+      reservation: { select: { status: true, expiresAt: true, slab: { select: { label: true, code: true } } } },
+      stoneType: { select: { name: true, code: true, leadTimeDays: true } },
       assignedManager: { select: { name: true } },
     },
   });
+  // Открытый запрос брони на конкретную плиту / кусок: свободна ли она ещё
+  // (то же, что партнёр видит в карточке словом «В наличии» / «Нет в наличии»).
+  const openCodes = [
+    ...new Set(
+      rows
+        .filter((r) => r.kind === "RESERVE" && r.status !== "CLOSED" && r.stoneCode)
+        .map((r) => r.stoneCode!),
+    ),
+  ];
+  const unitFree = new Map<string, boolean>();
+  if (openCodes.length > 0) {
+    const sel = { code: true, status: true, needsCheck: true } as const;
+    const [slabs, pieces] = await Promise.all([
+      db.slab.findMany({ where: { code: { in: openCodes } }, select: sel }),
+      db.piece.findMany({ where: { code: { in: openCodes } }, select: sel }),
+    ]);
+    for (const u of [...slabs, ...pieces]) {
+      unitFree.set(u.code, u.status === "AVAILABLE" && !u.needsCheck);
+    }
+  }
   return rows.map((r) => ({
     id: r.id,
+    kind: r.kind,
+    state: partnerLeadState({
+      kind: r.kind,
+      status: r.status,
+      closeReason: r.closeReason,
+      reservation: r.reservation,
+      unitFree: r.stoneCode ? (unitFree.get(r.stoneCode) ?? null) : null,
+    }),
+    clientText: r.kind === "RESERVE" ? r.contact : null,
+    reservedUnit:
+      r.reservation?.status === "ACTIVE" && r.reservation.slab && r.reservation.slab.code !== r.stoneCode
+        ? `${r.reservation.slab.label} · ${r.reservation.slab.code}`
+        : null,
+    leadTimeDays: r.kind === "LEAD_TIME" ? knownLeadTimeDays(r.stoneType?.leadTimeDays) : null,
     status: r.status,
     createdAt: r.createdAt,
     stoneName: r.stoneType?.name ?? null,
     stoneCode: r.stoneCode ?? r.stoneType?.code ?? null,
-    volume: volumeText(
-      r.requestedSlabs,
-      r.requestedAreaM2 == null ? null : Number(r.requestedAreaM2),
-      locale,
-    ),
+    volume:
+      r.kind !== "REQUEST" && r.requestedSlabs == null && r.requestedAreaM2 == null
+        ? null
+        : volumeText(
+            r.requestedSlabs,
+            r.requestedAreaM2 == null ? null : Number(r.requestedAreaM2),
+            locale,
+          ),
     siteText: r.siteText,
     due: formatDueDate(r.dueDate),
     note: r.note,
@@ -655,7 +728,7 @@ export async function loadPartnerSummary(
   for (const c of counts) {
     const r = c.createdById ? rows.get(c.createdById) : undefined;
     if (!r) continue;
-    if (c.kind === "REQUEST") r.requests += c._count._all;
+    if (c.kind === "REQUEST" || c.kind === "RESERVE" || c.kind === "LEAD_TIME") r.requests += c._count._all;
     else r.interests += c._count._all;
   }
   for (const s of sold) {

@@ -401,7 +401,7 @@ export default async function CatalogPage({
         <PhotoGrid label={t.catalogTitle} className="gap-x-4 gap-y-6">
           {shown.map((item) => (
             <li key={item.code} className="min-w-0">
-              <StoneTile item={item} t={t}>
+              <StoneTile item={item} t={t} locale={locale}>
                 {item.traitMatch !== undefined && item.traitMatch >= 2 && (
                   <p className="text-[13px] font-semibold text-honey-ink">{t.aiMatch}</p>
                 )}

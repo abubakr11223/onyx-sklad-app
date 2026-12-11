@@ -42,6 +42,7 @@ import { formatSizeRange, loadBatchAvailability, typeFormatSummary, type TypeFor
 import { loadPlateFitStoneTypeIds, parsePoiskDim } from "./poisk-size-fit";
 import { availabilityOf, type CardAvailability, type CardViewer } from "./public-card";
 import { uniqRocks } from "./catalog-chips";
+import { knownLeadTimeDays } from "./lead-time";
 
 export type CatalogViewer = CardViewer;
 
@@ -123,6 +124,8 @@ export interface CatalogFacts {
   free: StockLevel;
   freePieces: number;
   inShowroom: boolean;
+  /** Срок поставки под заказ, дней (null — неизвестен). Не секрет. */
+  leadTimeDays?: number | null;
 }
 
 /** Почему сотрудник видит вид, которого нет в публичном каталоге. */
@@ -200,6 +203,8 @@ interface CatalogItemBase {
   sizeRange: string | null;
   thicknesses: string[];
   availability: CardAvailability;
+  /** Срок поставки под заказ, дней (null — неизвестен). */
+  leadTimeDays: number | null;
   /** ТЗ №20 K — совпадение признаков с ИИ-запросом (только при ИИ-поиске). */
   traitMatch?: number;
 }
@@ -241,6 +246,7 @@ export function buildCatalogItem(f: CatalogFacts, viewer: CatalogViewer): Catalo
     sizeRange: formatSizeRange(f.formats),
     thicknesses: formatThicknesses(f.formats),
     availability: catalogAvailability(f),
+    leadTimeDays: knownLeadTimeDays(f.leadTimeDays),
   };
   if (viewer === "client") return { viewer, ...base };
   const freeSlabs = Math.max(0, Math.floor(f.free.slabs));
@@ -349,6 +355,7 @@ export interface CatalogTypeRow {
   rockType: string;
   color: string | null;
   showInCatalog: boolean;
+  leadTimeDays?: number | null;
 }
 
 export const CATALOG_TYPE_SELECT = {
@@ -358,6 +365,7 @@ export const CATALOG_TYPE_SELECT = {
   rockType: true,
   color: true,
   showInCatalog: true,
+  leadTimeDays: true,
 } as const;
 
 /**
@@ -519,6 +527,7 @@ export async function loadCatalogFacts(
       free: levels.get(t.id) ?? { slabs: 0, areaM2: 0 },
       freePieces: freePieces.get(t.id) ?? 0,
       inShowroom: (showSlabs.get(t.id) ?? 0) + (showPieces.get(t.id) ?? 0) > 0,
+      leadTimeDays: t.leadTimeDays ?? null,
     };
   });
 }
