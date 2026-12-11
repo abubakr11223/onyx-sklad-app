@@ -119,7 +119,9 @@ export type SellableUnitStatus =
   | "BROKEN_OFFCUT"
   | "RETURNED"
   | "SAMPLE"
-  | "SHOWROOM";
+  | "SHOWROOM"
+  | "SPLIT"
+  | "WRITTEN_OFF";
 
 export interface UnitSaleDecisionInput {
   unitStatus: SellableUnitStatus;
@@ -218,6 +220,10 @@ export function decideUnitSale(input: UnitSaleDecisionInput): UnitSaleDecision {
     case "SHOWROOM":
       // TZ №15 Slice 3 — sell from showroom (SHOWROOM → SOLD, conditional).
       return { ok: true, expectedStatus: "SHOWROOM", viaReservation: false };
+    case "SPLIT":
+    case "WRITTEN_OFF":
+      // Тендер ТЗ T-17/T-19: разделённая или списанная единица не продаётся.
+      return fail("INVALID_STATUS", t.brokenOffcut);
   }
 }
 

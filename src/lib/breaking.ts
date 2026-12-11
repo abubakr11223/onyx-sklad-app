@@ -229,6 +229,14 @@ export function canBreak(status: UnitStatus, locale: Locale = "ru"): CanBreakRes
         code: "SLAB_IN_SHOWROOM",
         message: d.slabShowroom,
       };
+    case "SPLIT":
+    case "WRITTEN_OFF":
+      // Тендер ТЗ T-17/T-19: плиты уже нет как целой единицы.
+      return {
+        allowed: false,
+        code: "SLAB_ALREADY_BROKEN",
+        message: d.slabBroken,
+      };
   }
 }
 

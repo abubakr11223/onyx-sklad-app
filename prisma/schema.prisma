@@ -9,7 +9,7 @@ generator client {
 }
 
 datasource db {
-  provider = "postgresql"
+  provider  = "postgresql"
   // Runtime (serverless funksiyalar) — pooled ulanish (Neon pgbouncer / lokal Postgres).
   url       = env("DATABASE_URL")
   // Migratsiya/introspeksiya — to'g'ridan-to'g'ri (pooler orqali migrate ishlamaydi).
@@ -30,6 +30,10 @@ enum UnitStatus {
   SAMPLE // sample issued (TZ10)
   /// TZ №15 Slice 3 — on display stand; not free stock, not sold.
   SHOWROOM
+  /// Тендер ТЗ §4.4.1 (T-19) — плита разрезана по чертежу: части — новые единицы.
+  SPLIT
+  /// Тендер ТЗ §4.2 (T-17) — списана (не продаётся, в истории остаётся).
+  WRITTEN_OFF
 }
 
 /// data-model.md §1.5.
@@ -140,6 +144,26 @@ enum AuditAction {
   /// на файл; payload — тип, счётчики, sha256 файла (повтор файла остатков
   /// отклоняется по нему).
   IMPORT
+  /// Тендер ТЗ (T-02/T-03/T-21) — правка карточки клиента / вида камня / поставщика.
+  CLIENT_EDIT
+  STONE_EDIT
+  SUPPLIER_EDIT
+  BATCH_DOCUMENT
+  /// T-11 — задачи менеджеров.
+  TASK_CREATE
+  TASK_DONE
+  /// T-17/T-18/T-19 — поштучный учёт, дефекты, форма, резка по чертежу, списание.
+  SLABS_TRACK
+  DEFECT_ADD
+  SHAPE_EDIT
+  CUT
+  WRITE_OFF
+  /// T-14 — настраиваемые роли.
+  ROLE_EDIT
+  /// T-16 — вход с кодом из Telegram.
+  LOGIN_2FA
+  /// T-09 — выгрузка отчёта (Excel / PDF).
+  REPORT_EXPORT
 }
 
 /// data-model.md §1.12 / ADR-006.
@@ -302,45 +326,52 @@ enum LeadKind {
 
 /// §1.1 — Вид (sort) камня. Katalog darajasi (L1).
 model StoneType {
-  id             String   @id @default(cuid())
-  name           String   @unique
-  rockType       String // porода — S1 da string, enum emas (yangi porodalar joyida qo'shiladi)
-  color          String?
-  description    String?
-  properties     Json?
-  basePrice      Decimal? @db.Decimal(12, 2)
-  purchasePrice  Decimal? @db.Decimal(12, 2) // FAQAT Owner + ruxsatli Manager
-  textureFileUrl String?
-  qrSlug         String   @unique
+  id                    String             @id @default(cuid())
+  name                  String             @unique
+  rockType              String // porода — S1 da string, enum emas (yangi porodalar joyida qo'shiladi)
+  color                 String?
+  description           String?
+  properties            Json?
+  basePrice             Decimal?           @db.Decimal(12, 2)
+  purchasePrice         Decimal?           @db.Decimal(12, 2) // FAQAT Owner + ruxsatli Manager
+  textureFileUrl        String?
+  qrSlug                String             @unique
   /// ТЗ №20 G — постоянный код «ONX-XXXXX» (QR-этикетка). Генерирует БД
   /// (onx_new_code(), уникален по всем пяти таблицам), никогда не меняется.
-  code           String   @unique @default(dbgenerated("onx_new_code()"))
-  isArchived     Boolean  @default(false)
+  code                  String             @unique @default(dbgenerated("onx_new_code()"))
+  isArchived            Boolean            @default(false)
   /// ТЗ №20 C — порог «Заканчивается» по виду в целом (null = не следим).
-  minStockQty    Decimal? @db.Decimal(12, 3)
-  minStockUnit   StockUnit?
+  minStockQty           Decimal?           @db.Decimal(12, 3)
+  minStockUnit          StockUnit?
   /// ТЗ №20 C — сейчас ниже порога и сигнал уже отправлен (сброс — выше порога).
-  lowStockAlertedAt DateTime?
+  lowStockAlertedAt     DateTime?
   /// ТЗ №20 H (§9.1) — «Ориентир цены», сум/м² и $/м². Задаёт владелец, видят
   /// только сотрудники; в продаже — подсказка, цену по-прежнему вводят руками.
-  priceHintUzsM2 Decimal? @db.Decimal(14, 2)
-  priceHintUsdM2 Decimal? @db.Decimal(14, 2)
+  priceHintUzsM2        Decimal?           @db.Decimal(14, 2)
+  priceHintUsdM2        Decimal?           @db.Decimal(14, 2)
   /// ТЗ №20 I (§10.1) — «Показывать в каталоге». По умолчанию включён,
   /// выключает владелец. Клиенту/партнёру вид виден в /katalog, только если
   /// флаг включён И есть хотя бы одно фото; сотрудник видит все виды.
-  showInCatalog  Boolean  @default(true)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  showInCatalog         Boolean            @default(true)
+  /// Тендер ТЗ §4.1 (T-03) — технические характеристики (все необязательны).
+  originCountry         String?
+  densityGcm3           Decimal?           @db.Decimal(6, 3)
+  waterAbsorptionPct    Decimal?           @db.Decimal(6, 3)
+  frostResistanceCycles Int?
+  applications          StoneApplication[] @default([])
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
 
-  batches Batch[]
-  slabs   Slab[]
-  pieces  Piece[]
-  photos  Photo[]
-  leads   Lead[]
-  scans   StoneCodeScan[]
+  tags            StoneTypeTag[]
+  batches         Batch[]
+  slabs           Slab[]
+  pieces          Piece[]
+  photos          Photo[]
+  leads           Lead[]
+  scans           StoneCodeScan[]
   collectionItems CollectionItem[]
-  textures StoneTexture[]
-  traits   StoneTraits[]
+  textures        StoneTexture[]
+  traits          StoneTraits[]
 
   @@index([rockType])
   @@index([color])
@@ -379,6 +410,10 @@ model Batch {
   /// Decimal(5,1): на складе есть 18 мм = 1,8 см (решение владельца 2026-08-10).
   thicknessMm      Decimal? @db.Decimal(5, 1)
   needsCheck       Boolean  @default(false)
+  /// Тендер ТЗ §4.3.1 (T-21) — поставщик из справочника (supplierNote — legacy текст).
+  supplierId       String?
+  /// Тендер ТЗ §4.2 (T-17) — поштучный учёт: при приёмке заводится каждая плита.
+  trackSlabs       Boolean  @default(false)
   /// ТЗ №20 G — постоянный код партии (не меняется при правке/выделении плит).
   code             String   @unique @default(dbgenerated("onx_new_code()"))
   createdAt        DateTime @default(now())
@@ -390,17 +425,20 @@ model Batch {
   pieces        Piece[]
   reservations  Reservation[]
   photoRequests PhotoRequest[]
-  sales          SaleRecord[]
-  samples        Sample[]
-  patterns       BatchPattern[]
-  shipmentLines  ShipmentLine[]
-  photos         Photo[] // ТЗ №16 B — общее фото партии
+  sales         SaleRecord[]
+  samples       Sample[]
+  patterns      BatchPattern[]
+  shipmentLines ShipmentLine[]
+  photos        Photo[] // ТЗ №16 B — общее фото партии
   /// ТЗ №20 J — текстура для 3D однородной партии (без узоров).
-  texture        StoneTexture?
+  texture       StoneTexture?
   /// ТЗ №20 K — признаки однородной партии (цвет, тон, рисунок).
-  traits         StoneTraits?
+  traits        StoneTraits?
+  supplier      Supplier?       @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  documents     BatchDocument[]
 
   @@index([stoneTypeId])
+  @@index([supplierId])
   @@index([arrivedAt])
   @@index([stoneTypeId, needsCheck])
 }
@@ -437,7 +475,7 @@ model BatchPattern {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
-  batch         Batch          @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  batch         Batch           @relation(fields: [batchId], references: [id], onDelete: Cascade)
   photos        Photo[]
   photoRequests PhotoRequest[]
   sales         SaleRecord[]
@@ -460,19 +498,19 @@ model BatchPattern {
 /// §1.3 — partiya lokatsiyasi. Bitta partiya bir nechta joyda — NORMA (TZ §4.5).
 /// (batchId, block, landmark) bo'yicha unique ATAYLAB yo'q.
 model BatchLocation {
-  id         String   @id @default(cuid())
-  batchId    String
-  block      String // «А», «Б», «В»…
-  landmark   String // «2» yoki «1–2» — erkin format
-  slabsHere  Int?
-  areaHereM2 Decimal? @db.Decimal(12, 3)
+  id             String   @id @default(cuid())
+  batchId        String
+  block          String // «А», «Б», «В»…
+  landmark       String // «2» yoki «1–2» — erkin format
+  slabsHere      Int?
+  areaHereM2     Decimal? @db.Decimal(12, 3)
   /// ТЗ №18 §3 — «Что здесь»: какой узор лежит в этом месте.
   /// NULL = «весь приход» (старые строки и партии без узоров) — миграция данных
   /// не нужна (§6). SetNull: удаление узора при правке не сносит локацию.
   batchPatternId String?
-  note       String?
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+  note           String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
   batch         Batch          @relation(fields: [batchId], references: [id], onDelete: Restrict)
   batchPattern  BatchPattern?  @relation(fields: [batchPatternId], references: [id], onDelete: SetNull)
@@ -496,7 +534,7 @@ model Slab {
   lengthMm        Int?
   widthMm         Int?
   /// Decimal(5,1): 18 мм = 1,8 см (решение владельца 2026-08-10, ТЗ №12).
-  thicknessMm     Decimal? @db.Decimal(5, 1)
+  thicknessMm     Decimal?   @db.Decimal(5, 1)
   areaM2          Decimal?   @db.Decimal(12, 3)
   isAreaEstimated Boolean    @default(true)
   block           String
@@ -511,21 +549,25 @@ model Slab {
   /// G3 — заметка о цене отдельной плиты с приёмки («от $900»). Пишут и видят
   /// только роли с canSeePrices.
   priceNote       String?
+  /// Тендер ТЗ §4.2.1 (T-18) — произвольная форма (см): {sides, angles, points}.
+  /// null — прямоугольник lengthMm × widthMm.
+  shape           Json?
   createdAt       DateTime   @default(now())
   updatedAt       DateTime   @updatedAt
 
-  batch           Batch          @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  defects            SlabDefect[]
+  batch              Batch               @relation(fields: [batchId], references: [id], onDelete: Restrict)
   batchPattern       BatchPattern?       @relation(fields: [batchPatternId], references: [id], onDelete: Restrict)
-  stoneType       StoneType      @relation(fields: [stoneTypeId], references: [id], onDelete: Restrict)
-  photoRequest    PhotoRequest?  @relation("SlabSeparatedByRequest", fields: [photoRequestId], references: [id])
-  separatedBy     User           @relation("SlabSeparatedBy", fields: [separatedById], references: [id], onDelete: Restrict)
-  photos          Photo[]
-  reservations    Reservation[]
-  pieces          Piece[] // bo'linganda chiqqan qoldiqlar
-  sales           SaleRecord[]
-  samples         Sample[]
-  shipmentLines   ShipmentLine[]
-  reshootRequests PhotoRequest[] @relation("PhotoRequestReshootSlab")
+  stoneType          StoneType           @relation(fields: [stoneTypeId], references: [id], onDelete: Restrict)
+  photoRequest       PhotoRequest?       @relation("SlabSeparatedByRequest", fields: [photoRequestId], references: [id])
+  separatedBy        User                @relation("SlabSeparatedBy", fields: [separatedById], references: [id], onDelete: Restrict)
+  photos             Photo[]
+  reservations       Reservation[]
+  pieces             Piece[] // bo'linganda chiqqan qoldiqlar
+  sales              SaleRecord[]
+  samples            Sample[]
+  shipmentLines      ShipmentLine[]
+  reshootRequests    PhotoRequest[]      @relation("PhotoRequestReshootSlab")
   showroomPlacements ShowroomPlacement[]
 
   @@unique([batchId, label])
@@ -559,9 +601,11 @@ model Piece {
   // DDL: prisma/migrations/20260731102837_piece_bounding_area/migration.sql
   boundingAreaMm2  Int        @default(dbgenerated("(\"boundingLengthMm\" * \"boundingWidthMm\")"))
   /// Decimal(5,1): 18 мм = 1,8 см (решение владельца 2026-08-10, ТЗ №12).
-  thicknessMm      Decimal? @db.Decimal(5, 1)
+  thicknessMm      Decimal?   @db.Decimal(5, 1)
   areaM2           Decimal?   @db.Decimal(12, 3)
   drawingUrl       String? // AI-chertyoj (TZ §5.5), S1 da bo'sh turadi
+  /// Тендер ТЗ §4.2.1 (T-18) — форма по сторонам и углам (см): {sides, angles, points}.
+  shape            Json?
   block            String
   landmark         String
   needsCheck       Boolean    @default(false)
@@ -571,17 +615,18 @@ model Piece {
   createdAt        DateTime   @default(now())
   updatedAt        DateTime   @updatedAt
 
-  stoneType    StoneType     @relation(fields: [stoneTypeId], references: [id], onDelete: Restrict)
-  batch        Batch?        @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  stoneType          StoneType           @relation(fields: [stoneTypeId], references: [id], onDelete: Restrict)
+  batch              Batch?              @relation(fields: [batchId], references: [id], onDelete: Restrict)
   batchPattern       BatchPattern?       @relation(fields: [batchPatternId], references: [id], onDelete: Restrict)
-  originSlab   Slab?         @relation(fields: [originSlabId], references: [id], onDelete: Restrict)
-  createdBy    User          @relation("PieceCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  photos       Photo[]
-  reservations Reservation[]
+  originSlab         Slab?               @relation(fields: [originSlabId], references: [id], onDelete: Restrict)
+  createdBy          User                @relation("PieceCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  defects            SlabDefect[]
+  photos             Photo[]
+  reservations       Reservation[]
   showroomPlacements ShowroomPlacement[]
-  sales         SaleRecord[]
-  samples       Sample[]
-  shipmentLines ShipmentLine[]
+  sales              SaleRecord[]
+  samples            Sample[]
+  shipmentLines      ShipmentLine[]
 
   @@index([status, boundingLengthMm, boundingWidthMm])
   @@index([batchId])
@@ -611,35 +656,35 @@ model Piece {
 /// SQL darajasida: partial unique (slabId / pieceId WHERE status='ACTIVE') +
 /// CHECK: targetType ga mos FK to'ldirilgan, qolganlari null.
 model Reservation {
-  id              String            @id @default(cuid())
-  targetType      ReservationTarget
-  slabId          String?
-  pieceId         String?
-  batchId         String? // BATCH_VOLUME uchun
+  id                String            @id @default(cuid())
+  targetType        ReservationTarget
+  slabId            String?
+  pieceId           String?
+  batchId           String? // BATCH_VOLUME uchun
   /// ТЗ №19 B2 — бронь из узора (BATCH_VOLUME). NULL = однородная партия / legacy.
-  batchPatternId  String?
-  qtySlabs        Int? // faqat BATCH_VOLUME
-  qtyAreaM2       Decimal?          @db.Decimal(12, 3) // faqat BATCH_VOLUME
+  batchPatternId    String?
+  qtySlabs          Int? // faqat BATCH_VOLUME
+  qtyAreaM2         Decimal?          @db.Decimal(12, 3) // faqat BATCH_VOLUME
   /// ТЗ №19 B2 — клиент из справочника (ТЗ №11). NULL = legacy-текст.
-  clientId        String?
-  managerId       String
-  customerName    String // majburiy — «на всякий случай» brondan himoya
-  customerContact String?
-  expiresAt       DateTime // now + AppConfig.reservationDays (default 3 kun)
+  clientId          String?
+  managerId         String
+  customerName      String // majburiy — «на всякий случай» brondan himoya
+  customerContact   String?
+  expiresAt         DateTime // now + AppConfig.reservationDays (default 3 kun)
   /// Срок, о котором менеджеру уже напомнили в Telegram (cron expire-reservations).
   /// ≠ expiresAt (NULL или бронь продлили) → напомнить снова, уже о новом сроке.
   remindedExpiresAt DateTime?
-  status          ReservationStatus @default(ACTIVE)
-  resolvedAt      DateTime?
-  createdAt       DateTime          @default(now())
-  updatedAt       DateTime          @updatedAt
+  status            ReservationStatus @default(ACTIVE)
+  resolvedAt        DateTime?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
 
-  slab    Slab?  @relation(fields: [slabId], references: [id], onDelete: Restrict)
-  piece   Piece? @relation(fields: [pieceId], references: [id], onDelete: Restrict)
-  batch   Batch? @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  slab         Slab?         @relation(fields: [slabId], references: [id], onDelete: Restrict)
+  piece        Piece?        @relation(fields: [pieceId], references: [id], onDelete: Restrict)
+  batch        Batch?        @relation(fields: [batchId], references: [id], onDelete: Restrict)
   batchPattern BatchPattern? @relation(fields: [batchPatternId], references: [id], onDelete: SetNull)
   client       Client?       @relation(fields: [clientId], references: [id], onDelete: SetNull)
-  manager User   @relation("ReservationManager", fields: [managerId], references: [id], onDelete: Restrict)
+  manager      User          @relation("ReservationManager", fields: [managerId], references: [id], onDelete: Restrict)
 
   @@index([status, expiresAt]) // cron: muddati o'tgan bronlar
   @@index([managerId, status]) // «kim nimani muzlatgan»
@@ -654,57 +699,67 @@ model Reservation {
 
 /// §1.7 — foydalanuvchi, 4 rol. Auth mexanikasi keyingi sprint; model ikkala kirishga tayyor.
 model User {
-  id                  String   @id @default(cuid())
+  id                  String       @id @default(cuid())
   name                String
   role                Role
-  phone               String?  @unique
-  telegramId          String?  @unique
-  email               String?  @unique
+  phone               String?      @unique
+  telegramId          String?      @unique
+  email               String?      @unique
   passwordHash        String?
   // Аудит ТЗ №7 #9 — эпоха session-токена. Инкремент → все ранее выпущенные
   // session-токены пользователя становятся невалидными («log out everywhere»).
   // Апается на смене пароля (accounts/actions.ts) и в будущем — вручную владельцем.
-  tokenVersion        Int      @default(0)
-  canSeePurchasePrice Boolean  @default(false) // Owner uchun e'tiborga olinmaydi (doim ko'radi)
-  isActive            Boolean  @default(true)
+  tokenVersion        Int          @default(0)
+  canSeePurchasePrice Boolean      @default(false) // Owner uchun e'tiborga olinmaydi (doim ko'radi)
+  isActive            Boolean      @default(true)
   /// ТЗ №20 L (§13.1) — только для роли PARTNER: тип и закреплённый менеджер
   /// (его уведомляют заявки и интересы партнёра; null — все менеджеры).
   partnerType         PartnerType?
   partnerManagerId    String?
   /// Язык интерфейса сотрудника: переключатель RU | UZ сохраняет выбор сюда,
   /// при входе с нового устройства cookie onyx_lang ставится из этого поля.
-  locale              Locale   @default(ru)
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  locale              Locale       @default(ru)
+  /// Тендер ТЗ §5.2 (T-16) — второй шаг входа: код в Telegram.
+  twoFactorEnabled    Boolean      @default(false)
+  /// Тендер ТЗ §4.10.2 (T-14) — настраиваемая роль поверх базовой (null = базовая).
+  roleDefinitionId    String?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
 
-  reservations          Reservation[]  @relation("ReservationManager")
-  slabsSeparated        Slab[]         @relation("SlabSeparatedBy")
-  piecesCreated         Piece[]        @relation("PieceCreatedBy")
-  photoRequestsCreated  PhotoRequest[] @relation("PhotoRequestManager")
-  photoRequestsAssigned PhotoRequest[] @relation("PhotoRequestAssignee")
+  roleDefinition        RoleDefinition?     @relation(fields: [roleDefinitionId], references: [id], onDelete: SetNull)
+  tasksAssigned         ManagerTask[]       @relation("TaskAssignee")
+  tasksCreated          ManagerTask[]       @relation("TaskCreatedBy")
+  loginCodes            LoginCode[]
+  defectsAdded          SlabDefect[]        @relation("DefectCreatedBy")
+  batchDocuments        BatchDocument[]     @relation("BatchDocumentUploadedBy")
+  reservations          Reservation[]       @relation("ReservationManager")
+  slabsSeparated        Slab[]              @relation("SlabSeparatedBy")
+  piecesCreated         Piece[]             @relation("PieceCreatedBy")
+  photoRequestsCreated  PhotoRequest[]      @relation("PhotoRequestManager")
+  photoRequestsAssigned PhotoRequest[]      @relation("PhotoRequestAssignee")
   photosTaken           Photo[]
   auditLogs             AuditLog[]
   sales                 SaleRecord[]
   paymentsReceived      Payment[]
-  leadsCreated          Lead[]         @relation("LeadCreatedBy")
-  leadsAssigned         Lead[]         @relation("LeadAssignedManager")
-  clientsCreated        Client[]       @relation("ClientManager")
-  sitesCreated          Site[]         @relation("SiteManager")
-  samplesIssued         Sample[]       @relation("SampleManager")
-  shipmentsCreated      Shipment[]     @relation("ShipmentManager")
+  leadsCreated          Lead[]              @relation("LeadCreatedBy")
+  leadsAssigned         Lead[]              @relation("LeadAssignedManager")
+  clientsCreated        Client[]            @relation("ClientManager")
+  sitesCreated          Site[]              @relation("SiteManager")
+  samplesIssued         Sample[]            @relation("SampleManager")
+  shipmentsCreated      Shipment[]          @relation("ShipmentManager")
   showroomSends         ShowroomPlacement[] @relation("ShowroomSentBy")
   /// ТЗ №20 F — оформленные возвраты и принятые складом.
-  saleReturnsCreated    SaleReturn[]   @relation("SaleReturnCreatedBy")
-  saleReturnsAccepted   SaleReturn[]   @relation("SaleReturnAcceptedBy")
+  saleReturnsCreated    SaleReturn[]        @relation("SaleReturnCreatedBy")
+  saleReturnsAccepted   SaleReturn[]        @relation("SaleReturnAcceptedBy")
   /// ТЗ №20 I — подборки для клиентов, которые собрал сотрудник.
-  collections           Collection[]   @relation("CollectionManager")
+  collections           Collection[]        @relation("CollectionManager")
   /// ТЗ №20 J — загруженные текстуры для 3D.
-  texturesUploaded      StoneTexture[] @relation("TextureUploadedBy")
+  texturesUploaded      StoneTexture[]      @relation("TextureUploadedBy")
   /// ТЗ №20 L — закреплённый менеджер партнёра / партнёры менеджера.
-  partnerManager        User?          @relation("PartnerManager", fields: [partnerManagerId], references: [id], onDelete: SetNull)
-  partners              User[]         @relation("PartnerManager")
+  partnerManager        User?               @relation("PartnerManager", fields: [partnerManagerId], references: [id], onDelete: SetNull)
+  partners              User[]              @relation("PartnerManager")
   /// ТЗ №20 K — кто вручную правил признаки камня.
-  traitsEdited          StoneTraits[]  @relation("TraitsEditedBy")
+  traitsEdited          StoneTraits[]       @relation("TraitsEditedBy")
 }
 
 /// §1.8 — fotozapros (Telegram vazifasi). IN_PROGRESS statusi ataylab yo'q.
@@ -722,8 +777,8 @@ model PhotoRequest {
   createdAt       DateTime           @default(now())
   updatedAt       DateTime           @updatedAt
 
-  manager        User           @relation("PhotoRequestManager", fields: [managerId], references: [id], onDelete: Restrict)
-  assignee       User?          @relation("PhotoRequestAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  manager        User            @relation("PhotoRequestManager", fields: [managerId], references: [id], onDelete: Restrict)
+  assignee       User?           @relation("PhotoRequestAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
   batch          Batch           @relation(fields: [batchId], references: [id], onDelete: Restrict)
   batchLocation  BatchLocation?  @relation(fields: [batchLocationId], references: [id], onDelete: Restrict)
   batchPattern   BatchPattern?   @relation(fields: [batchPatternId], references: [id], onDelete: Cascade)
@@ -851,40 +906,40 @@ model AppConfig {
 ///   Без них возможна двойная выдача одной плиты двумя менеджерами.
 ///
 model Sample {
-  id                 String       @id @default(cuid())
-  targetType         SaleTarget
-  slabId             String?
-  pieceId            String?
-  batchId            String?
+  id                String       @id @default(cuid())
+  targetType        SaleTarget
+  slabId            String?
+  pieceId           String?
+  batchId           String?
   /// ТЗ №19 — образец из узора (BATCH_VOLUME). NULL = однородная партия / legacy.
   batchPatternId    String?
-  qtySlabs           Int?
-  qtyAreaM2          Decimal?     @db.Decimal(12, 3)
-  clientId           String
-  issuedAt           DateTime     @default(now())
-  returnDueDate      DateTime
-  depositAmount      Decimal?     @db.Decimal(14, 2)
-  depositCurrency    Currency?
-  depositReturnedAt  DateTime?
-  comment            String?
-  photoUrl           String?
-  locationNote       String?
-  managerId          String
-  status             SampleStatus @default(ACTIVE)
-  saleRecordId       String?      @unique
-  linkedRequestId    String?
-  createdAt          DateTime     @default(now())
-  updatedAt          DateTime     @updatedAt
+  qtySlabs          Int?
+  qtyAreaM2         Decimal?     @db.Decimal(12, 3)
+  clientId          String
+  issuedAt          DateTime     @default(now())
+  returnDueDate     DateTime
+  depositAmount     Decimal?     @db.Decimal(14, 2)
+  depositCurrency   Currency?
+  depositReturnedAt DateTime?
+  comment           String?
+  photoUrl          String?
+  locationNote      String?
+  managerId         String
+  status            SampleStatus @default(ACTIVE)
+  saleRecordId      String?      @unique
+  linkedRequestId   String?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
 
-  client     Client      @relation(fields: [clientId], references: [id], onDelete: Restrict)
-  manager    User        @relation("SampleManager", fields: [managerId], references: [id], onDelete: Restrict)
-  slab       Slab?       @relation(fields: [slabId], references: [id], onDelete: Restrict)
-  piece      Piece?      @relation(fields: [pieceId], references: [id], onDelete: Restrict)
-  batch      Batch?      @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  client       Client        @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  manager      User          @relation("SampleManager", fields: [managerId], references: [id], onDelete: Restrict)
+  slab         Slab?         @relation(fields: [slabId], references: [id], onDelete: Restrict)
+  piece        Piece?        @relation(fields: [pieceId], references: [id], onDelete: Restrict)
+  batch        Batch?        @relation(fields: [batchId], references: [id], onDelete: Restrict)
   batchPattern BatchPattern? @relation(fields: [batchPatternId], references: [id], onDelete: SetNull)
-  saleRecord SaleRecord? @relation(fields: [saleRecordId], references: [id], onDelete: Restrict)
+  saleRecord   SaleRecord?   @relation(fields: [saleRecordId], references: [id], onDelete: Restrict)
   /// TZ №15 Slice 2 — at most one shipment task per sample (1:1 sibling).
-  shipment   Shipment?
+  shipment     Shipment?
 
   @@index([status, returnDueDate])
   @@index([clientId, status])
@@ -896,39 +951,51 @@ model Sample {
 }
 
 model Client {
-  id            String     @id @default(cuid())
+  id            String        @id @default(cuid())
   name          String // ФИО или название компании
   type          ClientType
   phone         String // обязателен; дубли мягко ловятся в коде (этап 2)
   /// Только цифры телефона — считает САМА база (GENERATED … STORED, миграция
   /// 20261208090000). Поиск по любой части номера: «6669», «66 69». Не писать.
-  phoneDigits   String?    @default(dbgenerated("regexp_replace(phone, '[^0-9]'::text, ''::text, 'g'::text)"))
+  phoneDigits   String?       @default(dbgenerated("regexp_replace(phone, '[^0-9]'::text, ''::text, 'g'::text)"))
   extraContacts String? // доп. контакты (свободный текст)
   comment       String?
   /// Язык документов клиента: накладная (/otgruzki/[id]) печатается на нём,
   /// независимо от языка интерфейса сотрудника.
-  locale        Locale     @default(ru)
+  locale        Locale        @default(ru)
   /// Кто завёл карточку (владелец/менеджер). Скоуп «менеджер — свои».
   managerId     String
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @updatedAt
+  /// Тендер ТЗ §4.7.1 (T-02) — подробный тип поверх B2C/B2B (null = не указан).
+  kind          ClientKind?
+  email         String?
+  /// {telegram?, whatsapp?, instagram?} — свободный текст.
+  messengers    Json?
+  source        ClientSource?
+  sourceNote    String?
+  /// Реквизиты юрлица: {inn, mfo, account, bank, legalAddress, director}.
+  requisites    Json?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
 
-  manager    User         @relation("ClientManager", fields: [managerId], references: [id], onDelete: Restrict)
-  sites      Site[]
-  sales      SaleRecord[]
-  debts      Debt[]
-  samples    Sample[]
-  shipments  Shipment[]
+  manager      User          @relation("ClientManager", fields: [managerId], references: [id], onDelete: Restrict)
+  tasks        ManagerTask[]
+  sites        Site[]
+  sales        SaleRecord[]
+  debts        Debt[]
+  samples      Sample[]
+  shipments    Shipment[]
   reservations Reservation[]
   /// ТЗ №20 H — заявки с карточки по QR, телефон совпал с этим клиентом.
-  leads      Lead[]
+  leads        Lead[]
   /// ТЗ №20 I — подборки, собранные для этого клиента.
-  collections Collection[]
+  collections  Collection[]
 
   @@index([managerId, createdAt])
   @@index([phone])
   @@index([type, name])
   @@index([name])
+  @@index([kind])
+  @@index([email])
 }
 
 /// TZ №10+11 §3 — объект / стройка. Привязан к клиенту-заказчику.
@@ -1032,38 +1099,38 @@ model SaleRecord {
 /// Status OPEN/PARTIAL/DONE is DERIVED from line qty shipped vs ordered (+ cancelledAt).
 /// Stock write-off stays on the commercial TX — confirm does NOT change UnitStatus / Sample.
 model Shipment {
-  id           String       @id @default(cuid())
-  kind         ShipmentKind @default(SALE)
+  id             String                @id @default(cuid())
+  kind           ShipmentKind          @default(SALE)
   /// Required for SALE; unique → one shipment per sale.
-  saleRecordId String?      @unique
+  saleRecordId   String?               @unique
   /// Required for SAMPLE; unique → one shipment per sample (sibling, not second Sample).
-  sampleId     String?      @unique
-  managerId    String
-  clientId     String?
-  siteId       String?
-  note         String?
+  sampleId       String?               @unique
+  managerId      String
+  clientId       String?
+  siteId         String?
+  note           String?
   /// ТЗ №15 §8.5 — «приоритет/срочность задачи»: клиент ждёт, складчик берёт
   /// эту задачу первой. Обычный флаг, а не отдельный статус: срочность не
   /// меняет жизненный цикл отгрузки, только порядок в очереди.
-  isUrgent     Boolean      @default(false)
+  isUrgent       Boolean               @default(false)
   /// ТЗ №20 B — когда клиент заберёт (null = как можно скорее).
-  plannedAt    DateTime?
+  plannedAt      DateTime?
   /// ТЗ №20 B — в plannedAt задано и время (иначе только дата).
-  plannedHasTime Boolean    @default(false)
-  deliveryMode ShipmentDeliveryMode?
-  createdAt    DateTime     @default(now())
+  plannedHasTime Boolean               @default(false)
+  deliveryMode   ShipmentDeliveryMode?
+  createdAt      DateTime              @default(now())
   /// Set when every line is fully shipped (derived DONE).
-  completedAt  DateTime?
+  completedAt    DateTime?
   /// Sale/sample returned before any/full ship — task cancelled.
-  cancelledAt  DateTime?
-  updatedAt    DateTime     @updatedAt
+  cancelledAt    DateTime?
+  updatedAt      DateTime              @updatedAt
 
-  saleRecord SaleRecord?    @relation(fields: [saleRecordId], references: [id], onDelete: Restrict)
-  sample     Sample?        @relation(fields: [sampleId], references: [id], onDelete: Restrict)
-  manager    User           @relation("ShipmentManager", fields: [managerId], references: [id], onDelete: Restrict)
-  client     Client?        @relation(fields: [clientId], references: [id], onDelete: Restrict)
-  site       Site?          @relation(fields: [siteId], references: [id], onDelete: Restrict)
-  lines      ShipmentLine[]
+  saleRecord        SaleRecord?        @relation(fields: [saleRecordId], references: [id], onDelete: Restrict)
+  sample            Sample?            @relation(fields: [sampleId], references: [id], onDelete: Restrict)
+  manager           User               @relation("ShipmentManager", fields: [managerId], references: [id], onDelete: Restrict)
+  client            Client?            @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  site              Site?              @relation(fields: [siteId], references: [id], onDelete: Restrict)
+  lines             ShipmentLine[]
   /// TZ15 Slice 3 — optional reverse link from SHOWROOM shipment to placement.
   showroomPlacement ShowroomPlacement?
 
@@ -1077,19 +1144,19 @@ model Shipment {
 /// Source of truth for «in showroom now» is UnitStatus.SHOWROOM; this row carries
 /// stand note / who / when. closedAt set on return / sell / sample from showroom.
 model ShowroomPlacement {
-  id          String     @id @default(cuid())
-  targetType  SaleTarget // SLAB | PIECE only
-  slabId      String?
-  pieceId     String?
+  id         String     @id @default(cuid())
+  targetType SaleTarget // SLAB | PIECE only
+  slabId     String?
+  pieceId    String?
   /// Which stand / display comment (manager or warehouse free text).
-  standNote   String?
-  sentById    String
-  sentAt      DateTime   @default(now())
-  closedAt    DateTime?
+  standNote  String?
+  sentById   String
+  sentAt     DateTime   @default(now())
+  closedAt   DateTime?
   /// Sibling SHOWROOM shipment (physical move task); optional after confirm archive.
-  shipmentId  String?    @unique
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
+  shipmentId String?    @unique
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
 
   slab     Slab?     @relation(fields: [slabId], references: [id], onDelete: Restrict)
   piece    Piece?    @relation(fields: [pieceId], references: [id], onDelete: Restrict)
@@ -1104,28 +1171,28 @@ model ShowroomPlacement {
 
 /// Ordered vs shipped quantities — source of truth for derived shipment status.
 model ShipmentLine {
-  id                 String     @id @default(cuid())
-  shipmentId         String
-  targetType         SaleTarget
-  slabId             String?
-  pieceId            String?
-  batchId            String?
+  id               String     @id @default(cuid())
+  shipmentId       String
+  targetType       SaleTarget
+  slabId           String?
+  pieceId          String?
+  batchId          String?
   /// ТЗ №19 C1 — из какого узора и какого места брать (возврат — туда же).
   batchPatternId   String?
   batchLocationId  String?
-  qtyOrderedSlabs    Int?
-  qtyOrderedAreaM2   Decimal?   @db.Decimal(12, 3)
-  qtyShippedSlabs    Int        @default(0)
-  qtyShippedAreaM2   Decimal    @default(0) @db.Decimal(12, 3)
+  qtyOrderedSlabs  Int?
+  qtyOrderedAreaM2 Decimal?   @db.Decimal(12, 3)
+  qtyShippedSlabs  Int        @default(0)
+  qtyShippedAreaM2 Decimal    @default(0) @db.Decimal(12, 3)
   /// block/landmark snapshot at sale (warehouse speed).
-  locationSnapshot   String?
-  createdAt          DateTime   @default(now())
-  updatedAt          DateTime   @updatedAt
+  locationSnapshot String?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
 
-  shipment Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
-  slab     Slab?    @relation(fields: [slabId], references: [id], onDelete: Restrict)
-  piece    Piece?   @relation(fields: [pieceId], references: [id], onDelete: Restrict)
-  batch    Batch?   @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  shipment      Shipment       @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  slab          Slab?          @relation(fields: [slabId], references: [id], onDelete: Restrict)
+  piece         Piece?         @relation(fields: [pieceId], references: [id], onDelete: Restrict)
+  batch         Batch?         @relation(fields: [batchId], references: [id], onDelete: Restrict)
   batchPattern  BatchPattern?  @relation(fields: [batchPatternId], references: [id], onDelete: SetNull)
   batchLocation BatchLocation? @relation(fields: [batchLocationId], references: [id], onDelete: SetNull)
 
@@ -1141,25 +1208,25 @@ model ShipmentLine {
 /// Catalog unit prices (StoneType.basePrice) stay Decimal(12,2); this is a total.
 /// dueDate: end of Asia/Tashkent calendar day (see debts.normalizeDebtDueDate).
 model Debt {
-  id            String     @id @default(cuid())
-  saleRecordId  String     @unique
-  amount        Decimal    @db.Decimal(14, 2)
-  currency      Currency
-  status        DebtStatus @default(ACTIVE)
-  dueDate       DateTime?
-  comment       String?
-  repaidAt      DateTime?
+  id               String     @id @default(cuid())
+  saleRecordId     String     @unique
+  amount           Decimal    @db.Decimal(14, 2)
+  currency         Currency
+  status           DebtStatus @default(ACTIVE)
+  dueDate          DateTime?
+  comment          String?
+  repaidAt         DateTime?
   /// Reserved for future partial repayment (§6). Full repay sets = amount.
-  repaidAmount  Decimal?   @db.Decimal(14, 2)
+  repaidAmount     Decimal?   @db.Decimal(14, 2)
   /// ТЗ №20 D — напоминание «завтра срок» уже отправлено.
-  remindedDueAt DateTime?
+  remindedDueAt    DateTime?
   /// ТЗ №20 D — последний отправленный порог просрочки (дни: 1 / 7 / 30), 0 = не было.
-  overdueRemindDay Int     @default(0)
+  overdueRemindDay Int        @default(0)
   /// TZ №10+11 — denormalized link for client card debts. null = legacy / no Client.
   /// Source of truth for customer text remains SaleRecord; this speeds client-card queries.
-  clientId      String?
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @updatedAt
+  clientId         String?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
 
   saleRecord SaleRecord @relation(fields: [saleRecordId], references: [id], onDelete: Restrict)
   client     Client?    @relation(fields: [clientId], references: [id], onDelete: Restrict)
@@ -1177,28 +1244,28 @@ model Debt {
 /// приёма складом в «Отгрузках» (pending*, acceptedAt). parts — раскладка по
 /// строкам отгрузки: [{ lineId, batchPatternId, batchLocationId, slabs, areaM2, shipped }].
 model SaleReturn {
-  id              String             @id @default(cuid())
+  id              String            @id @default(cuid())
   saleRecordId    String
   qtySlabs        Int?
-  qtyAreaM2       Decimal?           @db.Decimal(12, 3)
-  refundAmount    Decimal            @db.Decimal(14, 2)
-  debtReduction   Decimal            @default(0) @db.Decimal(14, 2)
-  cashRefund      Decimal            @default(0) @db.Decimal(14, 2)
+  qtyAreaM2       Decimal?          @db.Decimal(12, 3)
+  refundAmount    Decimal           @db.Decimal(14, 2)
+  debtReduction   Decimal           @default(0) @db.Decimal(14, 2)
+  cashRefund      Decimal           @default(0) @db.Decimal(14, 2)
   /// Способ возврата денег (для cashRefund > 0).
   method          PaymentMethod?
-  destination     ReturnDestination  @default(SAME_PATTERN)
+  destination     ReturnDestination @default(SAME_PATTERN)
   reason          String?
   /// Этот возврат закрыл продажу целиком (SaleRecord.returnedAt).
-  isFull          Boolean            @default(false)
-  immediateSlabs  Int                @default(0)
-  immediateAreaM2 Decimal            @default(0) @db.Decimal(12, 3)
-  pendingSlabs    Int                @default(0)
-  pendingAreaM2   Decimal            @default(0) @db.Decimal(12, 3)
+  isFull          Boolean           @default(false)
+  immediateSlabs  Int               @default(0)
+  immediateAreaM2 Decimal           @default(0) @db.Decimal(12, 3)
+  pendingSlabs    Int               @default(0)
+  pendingAreaM2   Decimal           @default(0) @db.Decimal(12, 3)
   parts           Json
   acceptedAt      DateTime?
   acceptedById    String?
   createdById     String
-  createdAt       DateTime           @default(now())
+  createdAt       DateTime          @default(now())
 
   saleRecord SaleRecord @relation(fields: [saleRecordId], references: [id], onDelete: Restrict)
   createdBy  User       @relation("SaleReturnCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
@@ -1249,10 +1316,10 @@ model Lead {
   createdAt         DateTime   @default(now())
   updatedAt         DateTime   @updatedAt
 
-  createdBy       User?      @relation("LeadCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  stoneType       StoneType? @relation(fields: [stoneTypeId], references: [id], onDelete: Restrict)
-  assignedManager User?      @relation("LeadAssignedManager", fields: [assignedManagerId], references: [id], onDelete: Restrict)
-  client          Client?    @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  createdBy       User?       @relation("LeadCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  stoneType       StoneType?  @relation(fields: [stoneTypeId], references: [id], onDelete: Restrict)
+  assignedManager User?       @relation("LeadAssignedManager", fields: [assignedManagerId], references: [id], onDelete: Restrict)
+  client          Client?     @relation(fields: [clientId], references: [id], onDelete: SetNull)
   saleRecord      SaleRecord? @relation(fields: [saleRecordId], references: [id], onDelete: SetNull)
 
   @@index([status, createdAt]) // очередь менеджера: новые сверху
@@ -1269,10 +1336,10 @@ model Lead {
 model StoneCodeScan {
   code        String
   /// Календарный день по Ташкенту.
-  day         DateTime  @db.Date
+  day         DateTime @db.Date
   stoneTypeId String
-  count       Int       @default(0)
-  updatedAt   DateTime  @updatedAt
+  count       Int      @default(0)
+  updatedAt   DateTime @updatedAt
 
   stoneType StoneType @relation(fields: [stoneTypeId], references: [id], onDelete: Cascade)
 
@@ -1369,13 +1436,13 @@ model ConsumedMagicLinkToken {
 /// winner's entityId. No expiresAt / no prune — late replay after prune
 /// would double-create stock; intake volume is low.
 model MutationReceipt {
-  mutationId  String   @id
-  kind        String // «INTAKE» (sale/reserve intentionally out of scope)
-  userId      String?
-  entityType  String // «Batch»
-  entityId    String
-  resultJson  Json? // e.g. { stoneName, patternIds } for redirect without re-query
-  createdAt   DateTime @default(now())
+  mutationId String   @id
+  kind       String // «INTAKE» (sale/reserve intentionally out of scope)
+  userId     String?
+  entityType String // «Batch»
+  entityId   String
+  resultJson Json? // e.g. { stoneName, patternIds } for redirect without re-query
+  createdAt  DateTime @default(now())
 
   @@index([kind, createdAt])
   @@index([userId, createdAt])
@@ -1432,12 +1499,12 @@ model WarehouseBlock {
   /// ТЗ №17 §9 — заготовка под 2D-схему склада. Сейчас НЕ заполняется и в
   /// интерфейсе не показывается. Поля заведены заранее, чтобы схему можно было
   /// надстроить поверх готовых данных без миграции модели.
-  x         Int?
-  y         Int?
-  width     Int?
-  height    Int?
-  zone      String? // «двор», «навес», «помещение»…
-  type      String? // «ряд», «контейнер», «площадка», «помещение»
+  x      Int?
+  y      Int?
+  width  Int?
+  height Int?
+  zone   String? // «двор», «навес», «помещение»…
+  type   String? // «ряд», «контейнер», «площадка», «помещение»
 
   landmarks WarehouseLandmark[]
 
@@ -1458,21 +1525,21 @@ model WarehouseLandmark {
 /// ТЗ №20 A — платёж по продаже. Долг по продаже = цена − Σ PAYMENT + Σ REFUND
 /// не выше цены (валюта платежа = валюта продажи, смешанных валют нет).
 model Payment {
-  id           String        @id @default(cuid())
-  saleRecordId String
+  id                 String        @id @default(cuid())
+  saleRecordId       String
   /// Платёж в погашение долга (после продажи); null = оплата при оформлении.
-  debtId       String?
-  kind         PaymentKind   @default(PAYMENT)
-  amount       Decimal       @db.Decimal(14, 2)
-  currency     Currency
+  debtId             String?
+  kind               PaymentKind   @default(PAYMENT)
+  amount             Decimal       @db.Decimal(14, 2)
+  currency           Currency
   /// CASH | CARD | TRANSFER (CREDIT не бывает).
-  method       PaymentMethod
-  paidAt       DateTime
-  receivedById String
-  comment      String?
+  method             PaymentMethod
+  paidAt             DateTime
+  receivedById       String
+  comment            String?
   /// ТЗ №20 2.4 — одна сумма клиента, разложенная по нескольким долгам.
   clientPaymentGroup String?
-  createdAt    DateTime      @default(now())
+  createdAt          DateTime      @default(now())
 
   saleRecord SaleRecord @relation(fields: [saleRecordId], references: [id], onDelete: Restrict)
   debt       Debt?      @relation(fields: [debtId], references: [id], onDelete: SetNull)
@@ -1490,26 +1557,26 @@ model Payment {
 /// скачивания собирается при первом запросе и пересобирается, если поменялись
 /// данные в info.txt (zipSignature).
 model StoneTexture {
-  id             String   @id @default(cuid())
-  stoneTypeId    String
-  batchId        String?  @unique
-  batchPatternId String?  @unique
+  id              String   @id @default(cuid())
+  stoneTypeId     String
+  batchId         String?  @unique
+  batchPatternId  String?  @unique
   /// storageKey оригинала (JPG ≥ 4000 px по длинной стороне).
-  originalKey    String
+  originalKey     String
   /// storageKey превью 2048 px (для 3D-сцены).
-  previewKey     String
-  widthPx        Int
-  heightPx       Int
+  previewKey      String
+  widthPx         Int
+  heightPx        Int
   previewWidthPx  Int
   previewHeightPx Int
-  sizeBytes      Int
+  sizeBytes       Int
   /// Пропорции фото не совпали с длиной × шириной плиты (>10%) — сохранили с предупреждением.
-  aspectMismatch Boolean  @default(false)
-  zipKey         String?
-  zipSignature   String?
-  uploadedById   String?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  aspectMismatch  Boolean  @default(false)
+  zipKey          String?
+  zipSignature    String?
+  uploadedById    String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   stoneType    StoneType     @relation(fields: [stoneTypeId], references: [id], onDelete: Cascade)
   batch        Batch?        @relation(fields: [batchId], references: [id], onDelete: Cascade)
@@ -1564,4 +1631,172 @@ model AiSearchLog {
   createdAt    DateTime        @default(now())
 
   @@index([createdAt])
+}
+
+// ───────────────── Тендер ТЗ (docs/tz-tender-reja.md) ─────────────────
+
+/// T-02 — подробный тип клиента (§4.7.1).
+enum ClientKind {
+  INDIVIDUAL // физическое лицо
+  COMPANY // юридическое лицо
+  DESIGN_STUDIO // дизайн-студия
+  CONTRACTOR // подрядчик
+  DEVELOPER // застройщик
+}
+
+/// T-02 — источник привлечения клиента.
+enum ClientSource {
+  SHOWROOM
+  REFERRAL
+  INSTAGRAM
+  TELEGRAM
+  WEBSITE
+  PARTNER
+  REPEAT
+  OTHER
+}
+
+/// T-03 — рекомендации по применению (§4.1).
+enum StoneApplication {
+  FLOOR
+  WALL
+  FACADE
+  WET_AREA
+  COUNTERTOP
+  STAIRS
+  OUTDOOR
+}
+
+/// T-17 — тип дефекта плиты (§4.2).
+enum DefectKind {
+  CRACK // трещина
+  CHIP // скол
+  STAIN // пятно
+  HOLE // каверна / раковина
+  VEIN // слабая прожилка
+  OTHER
+}
+
+/// T-03 — свободные теги видов камня; создаёт владелец без разработчика.
+model Tag {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  createdAt DateTime @default(now())
+
+  stoneTypes StoneTypeTag[]
+}
+
+model StoneTypeTag {
+  stoneTypeId String
+  tagId       String
+
+  stoneType StoneType @relation(fields: [stoneTypeId], references: [id], onDelete: Cascade)
+  tag       Tag       @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([stoneTypeId, tagId])
+  @@index([tagId])
+}
+
+/// T-21 — справочник поставщиков (§4.3.1).
+model Supplier {
+  id         String   @id @default(cuid())
+  name       String   @unique
+  country    String?
+  phone      String?
+  contact    String?
+  comment    String?
+  isArchived Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  batches Batch[]
+}
+
+/// T-21 — сопроводительные документы поставки (PDF / фото).
+model BatchDocument {
+  id           String   @id @default(cuid())
+  batchId      String
+  url          String
+  fileName     String
+  mimeType     String?
+  sizeBytes    Int?
+  uploadedById String
+  createdAt    DateTime @default(now())
+
+  batch      Batch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  uploadedBy User  @relation("BatchDocumentUploadedBy", fields: [uploadedById], references: [id], onDelete: Restrict)
+
+  @@index([batchId])
+}
+
+/// T-11 — задачи менеджеров с напоминаниями (§4.7.3).
+model ManagerTask {
+  id          String    @id @default(cuid())
+  title       String
+  comment     String?
+  assigneeId  String
+  createdById String
+  clientId    String?
+  dueAt       DateTime
+  doneAt      DateTime?
+  /// Напоминание в Telegram уже отправлено для этого dueAt.
+  remindedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  assignee  User    @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  createdBy User    @relation("TaskCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  client    Client? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+
+  @@index([assigneeId, doneAt, dueAt])
+  @@index([clientId])
+  @@index([doneAt, remindedAt, dueAt])
+}
+
+/// T-17 — дефекты плиты или куска (§4.2).
+model SlabDefect {
+  id          String     @id @default(cuid())
+  slabId      String?
+  pieceId     String?
+  kind        DefectKind
+  note        String?
+  photoUrl    String?
+  createdById String
+  createdAt   DateTime   @default(now())
+
+  slab      Slab?  @relation(fields: [slabId], references: [id], onDelete: Cascade)
+  piece     Piece? @relation(fields: [pieceId], references: [id], onDelete: Cascade)
+  createdBy User   @relation("DefectCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([slabId])
+  @@index([pieceId])
+}
+
+/// T-14 — роль, созданная владельцем: базовая роль + переопределённые права.
+model RoleDefinition {
+  id         String   @id @default(cuid())
+  name       String   @unique
+  baseRole   Role
+  /// Partial<Capabilities>: {canSell: false, …}. Права владельца не выдаются.
+  overrides  Json     @default("{}")
+  isArchived Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  users User[]
+}
+
+/// T-16 — одноразовый код входа, отправленный в Telegram (хранится хеш).
+model LoginCode {
+  id         String    @id @default(cuid())
+  userId     String
+  codeHash   String
+  expiresAt  DateTime
+  attempts   Int       @default(0)
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
 }
