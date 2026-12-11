@@ -95,7 +95,7 @@ export interface SaleError {
 export type SaleFail = { ok: false; error: SaleError };
 
 /** Ошибка внутри $transaction — откатывает её и превращается в SaleFail. */
-class SaleLogicError extends Error {
+export class SaleLogicError extends Error {
   constructor(public readonly saleError: SaleError) {
     super(saleError.message);
   }
@@ -804,201 +804,211 @@ export interface SellUnitOk {
  * типизированная ошибка «уже продан» (TZ §7.1).
  */
 export async function sellUnit(input: SellUnitInput): Promise<SellUnitOk | SaleFail> {
-  const t = T(input.locale);
   try {
-    return await db.$transaction(async (tx) => {
-      const actor = await loadActor(tx, input.managerId, input.locale);
-      const customerName = validateCustomer(input.customerName, input.locale);
-      const price = validatePrice(input.price, input.locale);
-      const customerContact = input.customerContact?.trim() || null;
-      const payment = validateSalePayment(input, price, customerContact);
-
-      const now = new Date();
-      const unitSelect = {
-        id: true,
-        status: true,
-        needsCheck: true,
-        block: true,
-        landmark: true,
-        reservations: {
-          where: { status: "ACTIVE" as const },
-          select: { id: true, managerId: true, expiresAt: true },
-        },
-      };
-      const unit =
-        input.targetType === "SLAB"
-          ? await tx.slab.findUnique({ where: { id: input.unitId }, select: unitSelect })
-          : await tx.piece.findUnique({ where: { id: input.unitId }, select: unitSelect });
-      if (!unit) {
-        throw new SaleLogicError({ code: "NOT_FOUND", message: t.stoneNotFound });
-      }
-
-      // A2: истёкшая ACTIVE-бронь (sweep ещё не прошёл) фактически свободна —
-      // не блокирует продажу и не гасится как выполненная. Эффективная — только
-      // ещё не истёкшая; истёкшие закрываем EXPIRED в этой же транзакции.
-      const effectiveReservation =
-        unit.reservations.find((r) => isHoldEffective(r.expiresAt, now)) ?? null;
-      const expiredReservations = unit.reservations.filter(
-        (r) => !isHoldEffective(r.expiresAt, now),
-      );
-      const decision = decideUnitSale({
-        unitStatus: unit.status,
-        needsCheck: unit.needsCheck,
-        activeReservationManagerId: effectiveReservation?.managerId ?? null,
-        expiredReservationPresent: expiredReservations.length > 0,
-        actingManagerId: actor.id,
-        actingRole: actor.role,
-        canSell: actor.canSell,
-        locale: input.locale,
-      });
-      if (!decision.ok) throw new SaleLogicError(decision.error);
-
-      // Условный UPDATE (data-model §2, требование к реализации): WHERE фиксирует
-      // ожидаемый статус и needsCheck=false. 0 строк = параллельная продажа/бронь.
-      const where = {
-        id: unit.id,
-        status: decision.expectedStatus,
-        needsCheck: false,
-      };
-      const updated =
-        input.targetType === "SLAB"
-          ? await tx.slab.updateMany({ where, data: { status: "SOLD" } })
-          : await tx.piece.updateMany({ where, data: { status: "SOLD" } });
-      if (updated.count === 0) {
-        throw new SaleLogicError({
-          code: "ALREADY_SOLD",
-          message: t.soldFirst,
-        });
-      }
-
-      // TZ №15 Slice 3 — selling from showroom closes placement + cancels OPEN showroom ship.
-      if (decision.expectedStatus === "SHOWROOM") {
-        await cancelOpenShowroomShipmentForUnit(tx, {
-          slabId: input.targetType === "SLAB" ? unit.id : null,
-          pieceId: input.targetType === "PIECE" ? unit.id : null,
-          now,
-        });
-        await closeOpenShowroomPlacement(tx, {
-          slabId: input.targetType === "SLAB" ? unit.id : null,
-          pieceId: input.targetType === "PIECE" ? unit.id : null,
-          now,
-        });
-      }
-
-      // Переход №4: бронь → COMPLETED той же транзакцией.
-      let completedReservationId: string | null = null;
-      if (decision.viaReservation && effectiveReservation) {
-        const res = await tx.reservation.updateMany({
-          where: { id: effectiveReservation.id, status: "ACTIVE" },
-          data: { status: "COMPLETED", resolvedAt: new Date() },
-        });
-        if (res.count === 0) {
-          throw new SaleLogicError({
-            code: "CONFLICT",
-            message: t.reservationRace,
-          });
-        }
-        completedReservationId = effectiveReservation.id;
-      }
-
-      // A2: продали из-под ИСТЁКШИХ броней (viaReservation=false) — закрываем их
-      // EXPIRED в этой же транзакции, чтобы на проданной единице не осталась
-      // «висящая» ACTIVE-бронь до следующего sweep.
-      if (!decision.viaReservation && expiredReservations.length > 0) {
-        await tx.reservation.updateMany({
-          where: {
-            id: { in: expiredReservations.map((r) => r.id) },
-            status: "ACTIVE",
-          },
-          data: { status: "EXPIRED", resolvedAt: new Date() },
-        });
-      }
-
-      const clientId = input.clientId?.trim() || null;
-      const siteId = input.siteId?.trim() || null;
-
-      const sale = await tx.saleRecord.create({
-        data: {
-          managerId: actor.id,
-          customerName,
-          customerContact,
-          targetType: input.targetType,
-          slabId: input.targetType === "SLAB" ? unit.id : null,
-          pieceId: input.targetType === "PIECE" ? unit.id : null,
-          price: price === null ? null : price.toFixed(2),
-          paymentMethod: payment.paymentMethod,
-          currency: payment.currency,
-          clientId,
-          siteId,
-          soldAt: now,
-        },
-        select: { id: true },
-      });
-
-      // TZ №9 — CREDIT: Debt in the SAME transaction as SaleRecord.
-      await maybeCreateDebtForCreditSale(tx, {
-        saleId: sale.id,
-        payment,
-        price,
-        clientId,
-        receivedById: actor.id,
-        paidAt: now,
-        locale: input.locale,
-      });
-
-      await tx.auditLog.create({
-        data: {
-          userId: actor.id,
-          action: "SALE",
-          entityType: input.targetType === "SLAB" ? "Slab" : "Piece",
-          entityId: unit.id,
-          payload: {
-            saleId: sale.id,
-            customerName,
-            customerContact,
-            price,
-            paymentMethod: payment.paymentMethod,
-            currency: payment.currency,
-            prevStatus: unit.status,
-            newStatus: "SOLD",
-            viaReservation: decision.viaReservation,
-            completedReservationId,
-          },
-        },
-      });
-
-      // TZ №15 Slice 1 — OPEN shipment same TX (stock already SOLD above).
-      const loc =
-        "block" in unit && "landmark" in unit
-          ? formatLocation(unit.block, unit.landmark)
-          : null;
-      const { shipmentId } = await createSaleShipment(tx, {
-        saleRecordId: sale.id,
-        managerId: actor.id,
-        clientId,
-        siteId,
-        plan: input.shipmentPlan ?? null,
-        line: {
-          targetType: input.targetType,
-          slabId: input.targetType === "SLAB" ? unit.id : null,
-          pieceId: input.targetType === "PIECE" ? unit.id : null,
-          locationSnapshot: loc,
-        },
-      });
-
-      return {
-        ok: true as const,
-        saleId: sale.id,
-        unitId: unit.id,
-        viaReservation: decision.viaReservation,
-        completedReservationId,
-        shipmentId,
-      };
-    });
+    return await db.$transaction((tx) => sellUnitInTx(tx, input));
   } catch (e) {
     if (e instanceof SaleLogicError) return { ok: false, error: e.saleError };
     throw e;
   }
+}
+
+/**
+ * Тело sellUnit внутри УЖЕ открытой транзакции — для составных операций,
+ * где продажа — часть одной записи (тендер ТЗ T-19: разрез по чертежу →
+ * проданная часть). Ошибки — SaleLogicError (вызывающий откатывает tx).
+ */
+export async function sellUnitInTx(
+  tx: Prisma.TransactionClient,
+  input: SellUnitInput,
+): Promise<SellUnitOk> {
+  const t = T(input.locale);
+  const actor = await loadActor(tx, input.managerId, input.locale);
+  const customerName = validateCustomer(input.customerName, input.locale);
+  const price = validatePrice(input.price, input.locale);
+  const customerContact = input.customerContact?.trim() || null;
+  const payment = validateSalePayment(input, price, customerContact);
+
+  const now = new Date();
+  const unitSelect = {
+    id: true,
+    status: true,
+    needsCheck: true,
+    block: true,
+    landmark: true,
+    reservations: {
+      where: { status: "ACTIVE" as const },
+      select: { id: true, managerId: true, expiresAt: true },
+    },
+  };
+  const unit =
+    input.targetType === "SLAB"
+      ? await tx.slab.findUnique({ where: { id: input.unitId }, select: unitSelect })
+      : await tx.piece.findUnique({ where: { id: input.unitId }, select: unitSelect });
+  if (!unit) {
+    throw new SaleLogicError({ code: "NOT_FOUND", message: t.stoneNotFound });
+  }
+
+  // A2: истёкшая ACTIVE-бронь (sweep ещё не прошёл) фактически свободна —
+  // не блокирует продажу и не гасится как выполненная. Эффективная — только
+  // ещё не истёкшая; истёкшие закрываем EXPIRED в этой же транзакции.
+  const effectiveReservation =
+    unit.reservations.find((r) => isHoldEffective(r.expiresAt, now)) ?? null;
+  const expiredReservations = unit.reservations.filter(
+    (r) => !isHoldEffective(r.expiresAt, now),
+  );
+  const decision = decideUnitSale({
+    unitStatus: unit.status,
+    needsCheck: unit.needsCheck,
+    activeReservationManagerId: effectiveReservation?.managerId ?? null,
+    expiredReservationPresent: expiredReservations.length > 0,
+    actingManagerId: actor.id,
+    actingRole: actor.role,
+    canSell: actor.canSell,
+    locale: input.locale,
+  });
+  if (!decision.ok) throw new SaleLogicError(decision.error);
+
+  // Условный UPDATE (data-model §2, требование к реализации): WHERE фиксирует
+  // ожидаемый статус и needsCheck=false. 0 строк = параллельная продажа/бронь.
+  const where = {
+    id: unit.id,
+    status: decision.expectedStatus,
+    needsCheck: false,
+  };
+  const updated =
+    input.targetType === "SLAB"
+      ? await tx.slab.updateMany({ where, data: { status: "SOLD" } })
+      : await tx.piece.updateMany({ where, data: { status: "SOLD" } });
+  if (updated.count === 0) {
+    throw new SaleLogicError({
+      code: "ALREADY_SOLD",
+      message: t.soldFirst,
+    });
+  }
+
+  // TZ №15 Slice 3 — selling from showroom closes placement + cancels OPEN showroom ship.
+  if (decision.expectedStatus === "SHOWROOM") {
+    await cancelOpenShowroomShipmentForUnit(tx, {
+      slabId: input.targetType === "SLAB" ? unit.id : null,
+      pieceId: input.targetType === "PIECE" ? unit.id : null,
+      now,
+    });
+    await closeOpenShowroomPlacement(tx, {
+      slabId: input.targetType === "SLAB" ? unit.id : null,
+      pieceId: input.targetType === "PIECE" ? unit.id : null,
+      now,
+    });
+  }
+
+  // Переход №4: бронь → COMPLETED той же транзакцией.
+  let completedReservationId: string | null = null;
+  if (decision.viaReservation && effectiveReservation) {
+    const res = await tx.reservation.updateMany({
+      where: { id: effectiveReservation.id, status: "ACTIVE" },
+      data: { status: "COMPLETED", resolvedAt: new Date() },
+    });
+    if (res.count === 0) {
+      throw new SaleLogicError({
+        code: "CONFLICT",
+        message: t.reservationRace,
+      });
+    }
+    completedReservationId = effectiveReservation.id;
+  }
+
+  // A2: продали из-под ИСТЁКШИХ броней (viaReservation=false) — закрываем их
+  // EXPIRED в этой же транзакции, чтобы на проданной единице не осталась
+  // «висящая» ACTIVE-бронь до следующего sweep.
+  if (!decision.viaReservation && expiredReservations.length > 0) {
+    await tx.reservation.updateMany({
+      where: {
+        id: { in: expiredReservations.map((r) => r.id) },
+        status: "ACTIVE",
+      },
+      data: { status: "EXPIRED", resolvedAt: new Date() },
+    });
+  }
+
+  const clientId = input.clientId?.trim() || null;
+  const siteId = input.siteId?.trim() || null;
+
+  const sale = await tx.saleRecord.create({
+    data: {
+      managerId: actor.id,
+      customerName,
+      customerContact,
+      targetType: input.targetType,
+      slabId: input.targetType === "SLAB" ? unit.id : null,
+      pieceId: input.targetType === "PIECE" ? unit.id : null,
+      price: price === null ? null : price.toFixed(2),
+      paymentMethod: payment.paymentMethod,
+      currency: payment.currency,
+      clientId,
+      siteId,
+      soldAt: now,
+    },
+    select: { id: true },
+  });
+
+  // TZ №9 — CREDIT: Debt in the SAME transaction as SaleRecord.
+  await maybeCreateDebtForCreditSale(tx, {
+    saleId: sale.id,
+    payment,
+    price,
+    clientId,
+    receivedById: actor.id,
+    paidAt: now,
+    locale: input.locale,
+  });
+
+  await tx.auditLog.create({
+    data: {
+      userId: actor.id,
+      action: "SALE",
+      entityType: input.targetType === "SLAB" ? "Slab" : "Piece",
+      entityId: unit.id,
+      payload: {
+        saleId: sale.id,
+        customerName,
+        customerContact,
+        price,
+        paymentMethod: payment.paymentMethod,
+        currency: payment.currency,
+        prevStatus: unit.status,
+        newStatus: "SOLD",
+        viaReservation: decision.viaReservation,
+        completedReservationId,
+      },
+    },
+  });
+
+  // TZ №15 Slice 1 — OPEN shipment same TX (stock already SOLD above).
+  const loc =
+    "block" in unit && "landmark" in unit
+      ? formatLocation(unit.block, unit.landmark)
+      : null;
+  const { shipmentId } = await createSaleShipment(tx, {
+    saleRecordId: sale.id,
+    managerId: actor.id,
+    clientId,
+    siteId,
+    plan: input.shipmentPlan ?? null,
+    line: {
+      targetType: input.targetType,
+      slabId: input.targetType === "SLAB" ? unit.id : null,
+      pieceId: input.targetType === "PIECE" ? unit.id : null,
+      locationSnapshot: loc,
+    },
+  });
+
+  return {
+    ok: true as const,
+    saleId: sale.id,
+    unitId: unit.id,
+    viaReservation: decision.viaReservation,
+    completedReservationId,
+    shipmentId,
+  };
 }
 
 export interface SellBatchVolumeInput extends SalePaymentFields, SaleClientFields {

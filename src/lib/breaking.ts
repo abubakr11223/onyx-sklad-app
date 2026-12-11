@@ -15,6 +15,7 @@ import type { PieceKind, UnitStatus, Prisma } from "@prisma/client";
 import { db } from "./db";
 import { computeFreeRemainder } from "./inventory";
 import { lockBatchForUpdate } from "./batch-lock";
+import type { ShapeData } from "./geometry";
 import {
   allocateFromLocations,
   loadPatternStock,
@@ -311,6 +312,11 @@ export interface PieceInput {
    * данные куска — на расчёт остатка (§3) не влияет. Нет → null.
    */
   drawingUrl?: string | null;
+  /**
+   * Тендер ТЗ T-18 — форма куска по сторонам и углам ({sides, angles, points},
+   * см). Габарит и площадь уже посчитаны из неё (razbit-shape.ts). Нет → null.
+   */
+  shape?: ShapeData | null;
 }
 
 /** Сырая строка формы (одна строка «кусок» на странице /razbit). */
@@ -543,6 +549,7 @@ async function createSlabPieces(
         areaM2: p.areaM2 === null ? null : String(p.areaM2),
         // Чертёж по фото из «Разбить» (TZ §5.5); без фото — null.
         drawingUrl: p.drawingUrl ?? null,
+        ...(p.shape ? { shape: p.shape as unknown as Prisma.InputJsonValue } : {}),
         block: p.block,
         landmark: p.landmark,
         createdById: byUserId,
@@ -1166,6 +1173,7 @@ export async function registerDirectPiecesMany(
           thicknessMm: p.thicknessMm ?? attr.defaultThicknessMm,
           areaM2: pp.areaM2 === null ? null : String(pp.areaM2),
           drawingUrl: p.drawingUrl ?? params.drawingUrl ?? null,
+          ...(p.shape ? { shape: p.shape as unknown as Prisma.InputJsonValue } : {}),
           block: p.block,
           landmark: p.landmark,
           createdById: params.byUserId,
