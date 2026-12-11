@@ -21,7 +21,6 @@ import { capabilitiesForUser, isWarehouseRole } from "@/lib/permissions";
 import type { Role } from "@/lib/permissions";
 import { CREATABLE_ROLES, MIN_PASSWORD_LENGTH } from "@/lib/accounts";
 import {
-  createAccount,
   approveTelegramRequest,
   rejectTelegramRequest,
 } from "./actions";
@@ -32,6 +31,7 @@ import {
 } from "@/lib/two-factor";
 import twoFactorDict from "@/i18n/two-factor";
 import AccountsTabs from "./roles/AccountsTabs";
+import NewAccountForm from "./NewAccountForm";
 import InfoHint from "@/components/InfoHint";
 import { setTwoFactorPolicyAction } from "./two-factor-actions";
 import { mapFlashCode, mapOkFlash } from "@/lib/form-errors";
@@ -55,8 +55,6 @@ import {
   RichRow,
   SearchBar,
   SelectChevrons,
-  rowInputClass,
-  rowInputWideClass,
   rowSelectClass,
 } from "@/app/_ui-office/ios";
 
@@ -388,65 +386,7 @@ export default async function AccountsPage({
           <span className="flex-1">{m.newAccount}</span>
           <ChevronDownIcon className="shrink-0 text-ink-2 transition-transform duration-150 group-open/new:rotate-180" />
         </summary>
-        <form action={createAccount} className="mt-4">
-          <FormSection footer={m.phoneHint}>
-            <FormRow label={c.name} htmlFor="name" required>
-              <input id="name" name="name" placeholder={m.namePlaceholder} required className={rowInputClass} />
-            </FormRow>
-            <FormRow label={m.loginLabel} htmlFor="new-email" stacked required>
-              <input
-                id="new-email"
-                name="email"
-                type="email"
-                autoComplete="off"
-                autoCapitalize="none"
-                required
-                className={rowInputWideClass}
-              />
-            </FormRow>
-            <FormRow
-              label={m.passwordLabel}
-              htmlFor="new-password"
-              stacked
-              required
-              hint={m.passwordPlaceholder(MIN_PASSWORD_LENGTH)}
-            >
-              <input
-                id="new-password"
-                name="password"
-                type="password"
-                autoComplete="new-password"
-                minLength={MIN_PASSWORD_LENGTH}
-                required
-                className={rowInputWideClass}
-              />
-            </FormRow>
-            <FormRow label={m.roleLabel} htmlFor="new-role">
-              <select id="new-role" name="role" defaultValue="MANAGER" className={rowSelectClass}>
-                {CREATABLE_ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {roleLabel(r as Role, locale)}
-                  </option>
-                ))}
-              </select>
-              <SelectChevrons />
-            </FormRow>
-            <FormRow label={c.phone} htmlFor="new-phone">
-              <input
-                id="new-phone"
-                name="phone"
-                type="tel"
-                inputMode="tel"
-                autoComplete="off"
-                placeholder="+998"
-                className={rowInputClass}
-              />
-            </FormRow>
-          </FormSection>
-          <SubmitButton size="lg" className="-mt-2 w-full">
-            {m.createAccount}
-          </SubmitButton>
-        </form>
+        <NewAccountForm />
       </details>
     </main>
   );

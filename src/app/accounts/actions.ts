@@ -24,6 +24,7 @@ import { sendMessage } from "@/lib/telegram";
 import { LANG_PICKER_TEXT, languageKeyboard, tgText } from "@/lib/telegram-i18n";
 import { roleLabel } from "@/lib/role-labels";
 import type { Role } from "@/lib/permissions";
+import { formError, type ActionFormState } from "@/lib/action-form-state";
 import {
   canonicalPhone,
   isCreatableRole,
@@ -85,6 +86,28 @@ async function logAccountAction(
  * rad etadi (isCreatableRole).
  */
 export async function createAccount(formData: FormData): Promise<void> {
+  const error = await createAccountCore(formData);
+  if (error) redirect(`/accounts?error=${error}`);
+  revalidatePath("/accounts");
+  redirect("/accounts?ok=created");
+}
+
+/**
+ * То же для формы на useActionState (NewAccountForm): ошибка возвращается
+ * кодом — введённое остаётся в форме; успех — redirect, как раньше.
+ */
+export async function createAccountState(
+  _prev: ActionFormState,
+  formData: FormData,
+): Promise<ActionFormState> {
+  const error = await createAccountCore(formData);
+  if (error) return formError(error);
+  revalidatePath("/accounts");
+  redirect("/accounts?ok=created");
+}
+
+/** Создаёт аккаунт; возвращает код ошибки формы или null (создан). */
+async function createAccountCore(formData: FormData): Promise<string | null> {
   const actorId = await requireOwner();
 
   const parsed = validateNewAccount({
@@ -94,7 +117,7 @@ export async function createAccount(formData: FormData): Promise<void> {
     role: String(formData.get("role") ?? ""),
     phone: String(formData.get("phone") ?? ""),
   });
-  if (!parsed.ok) redirect(`/accounts?error=${parsed.error}`);
+  if (!parsed.ok) return parsed.error;
 
   const { name, email, password, role, phone } = parsed.value;
   const passwordHash = await hashUserPassword(password);
@@ -130,13 +153,11 @@ export async function createAccount(formData: FormData): Promise<void> {
       const hitPhone = Array.isArray(target)
         ? target.includes("phone")
         : String(target ?? "").includes("phone");
-      redirect(`/accounts?error=${hitPhone ? "phone_taken" : "email_taken"}`);
+      return hitPhone ? "phone_taken" : "email_taken";
     }
     throw e;
   }
-
-  revalidatePath("/accounts");
-  redirect("/accounts?ok=created");
+  return null;
 }
 
 /**
