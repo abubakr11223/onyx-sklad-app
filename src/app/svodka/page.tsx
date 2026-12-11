@@ -41,6 +41,7 @@ import type { MoneyCurrency } from "@/lib/clients";
 import type { Locale } from "@/lib/i18n/locale";
 import { getLocale } from "@/lib/i18n/server";
 import RatingControls from "./RatingControls";
+import OwnerDashboard from "./OwnerDashboard";
 import { RATING_SORT_OPTIONS, ratingSortOption, ratingSortParams } from "./rating-sort";
 import svodka from "@/i18n/svodka";
 import common from "@/i18n/common";
@@ -927,6 +928,9 @@ export default async function SvodkaPage({
   return (
     <main className={LIST_MAIN}>
       <PageHeader title={t.ownerTitle} />
+
+      {/* Тендер T-10 §4.9 — «Требует внимания», склад сейчас, динамика 12 мес. */}
+      <OwnerDashboard caps={caps} locale={locale} />
 
       <form className="mb-6 max-w-[760px]">
         <FormSection
