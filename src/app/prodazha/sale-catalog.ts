@@ -16,6 +16,7 @@ import {
 } from "@/lib/volume-holds";
 import { computeFreeHint } from "@/app/bron/free-hint";
 import { sortNeedsCheckLast } from "@/lib/checks";
+import { sortByLabelNatural } from "@/lib/natural-sort";
 import { formatTashkentDate } from "@/lib/datetime";
 import {
   CATALOG_BATCHES_CAP,
@@ -67,6 +68,14 @@ export async function loadSaleCatalog(args: {
   /** Фильтр по названию вида (?catalogQ=, глубокие ссылки из заявок/карточки). */
   catalogQ: string;
   now: Date;
+  /**
+   * Единый выбор камня: вид выбирают в StonePicker (сервер, по страницам), а
+   * сюда приходят только id нужных видов — цели продажи одного вида, а не весь
+   * каталог. Пустой массив → пустой каталог.
+   */
+  stoneTypeIds?: readonly string[];
+  /** Вернуть вид, даже если продать у него нечего (форма скажет об этом сама). */
+  keepEmpty?: boolean;
 }): Promise<SaleCatalog> {
   const { caps, actorId, locale, now } = args;
   const t = prodazhaDict[locale];
@@ -75,7 +84,11 @@ export async function loadSaleCatalog(args: {
   const stoneTypeWhere = {
     isArchived: false,
     ...(nameFilter ?? {}),
+    ...(args.stoneTypeIds ? { id: { in: [...args.stoneTypeIds] } } : {}),
   };
+  if (args.stoneTypeIds && args.stoneTypeIds.length === 0) {
+    return { stoneTypes: [], catalogTruncated: false, nestedTruncated: false, typesShown: 0, stoneTypesTotal: 0 };
+  }
 
   const [stoneTypesRawAll, stoneTypesTotal] = await Promise.all([
     db.stoneType.findMany({
@@ -118,6 +131,8 @@ export async function loadSaleCatalog(args: {
                 isAreaEstimated: true,
                 block: true,
                 landmark: true,
+                // T-17 — бейдж «Дефект» в пикере.
+                _count: { select: { defects: true } },
                 reservations: {
                   where: { status: "ACTIVE" },
                   select: { manager: { select: { name: true } } },
@@ -162,6 +177,7 @@ export async function loadSaleCatalog(args: {
             areaM2: true,
             block: true,
             landmark: true,
+            _count: { select: { defects: true } },
             reservations: {
               where: { status: "ACTIVE" },
               select: {
@@ -317,7 +333,7 @@ export async function loadSaleCatalog(args: {
     .map((st) => {
       const slabs = sortNeedsCheckLast(
         st.batches
-          .flatMap((b) => b.slabs)
+          .flatMap((b) => sortByLabelNatural(b.slabs))
           .filter((s) => s.status === "AVAILABLE" || s.status === "RESERVED")
           .map((s) => ({
             id: s.id,
@@ -339,6 +355,7 @@ export async function loadSaleCatalog(args: {
             place: formatLocation(s.block, s.landmark, locale),
             photoId: s.photos[0]?.id ?? null,
             reservedBy: s.reservations[0]?.manager.name ?? null,
+            defects: s._count?.defects ?? 0,
           })),
       );
 
@@ -356,6 +373,7 @@ export async function loadSaleCatalog(args: {
             id: p.id,
             kindRu: sl.pieceKind[p.kind] ?? p.kind,
             needsCheck: p.needsCheck,
+            defects: p._count?.defects ?? 0,
             detail: [
               t.gabarit(sl.dims(p.boundingLengthMm, p.boundingWidthMm)),
               p.areaM2 !== null && `≈${m2Fmt.format(Number(p.areaM2))} ${sl.m2}`,
@@ -521,7 +539,10 @@ export async function loadSaleCatalog(args: {
     })
     .filter(
       (st) =>
-        st.slabs.length > 0 || st.pieces.length > 0 || st.batches.some((b) => b.hasFree),
+        args.keepEmpty ||
+        st.slabs.length > 0 ||
+        st.pieces.length > 0 ||
+        st.batches.some((b) => b.hasFree),
     )
     .map((st) => ({ ...st, batches: st.batches.filter((b) => b.hasFree || b.needsCheck) }));
 

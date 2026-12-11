@@ -4,9 +4,12 @@
 // Вся запись — ОДНОЙ транзакцией: StoneType (если новый) + Batch +
 // BatchLocation[] + AuditLog(INTAKE) — правило data-model.md §1.10.
 
+import { parseSupplierChoice } from "@/lib/suppliers";
+import specsDict from "@/i18n/specs";
 import { scheduleTraitsRefresh } from "@/lib/traits-hook";
 import { Prisma } from "@prisma/client";
-import { redirect } from "next/navigation";
+import { redirect, RedirectType } from "next/navigation";
+import { purgeRouterCache } from "@/lib/router-cache";
 import { db } from "@/lib/db";
 import { getCapabilities, currentActorId } from "@/lib/session";
 import { sendMessage } from "@/lib/telegram";
@@ -34,6 +37,8 @@ import { checkMinStockSafe } from "@/lib/min-stock-hook";
 import { planIntakeStorage } from "@/lib/intake-separate";
 import { getLocale } from "@/lib/i18n/server";
 import priemka from "@/i18n/priemka";
+import slabsDict from "@/i18n/slabs";
+import { SlabTrackingError } from "@/lib/slab-tracking";
 
 export interface IntakeFormState {
   errors: IntakeErrors;
@@ -153,9 +158,27 @@ export async function submitIntake(
   }
   const data = result.data;
 
+  // T-17 — «Учёт поштучно»: нужна каждая плита, значит — число плит партии.
+  const trackSlabs = formData.get("trackSlabs") === "1";
+  if (trackSlabs && planIntakeStorage(data).slabsTotal === null) {
+    const msg = slabsDict[locale].trackNeedsCount;
+    return { errors: ensureFormError({ slabsTotal: msg, trackSlabs: msg }, undefined, locale) };
+  }
+
   // ТЗ №17 §6 — локация только из карты склада. Форма даёт селекты, но прямой
   // POST их обходит: без этой проверки справочник по-прежнему засорялся бы
   // блоками-опечатками, которые приёмка создаёт сама.
+  // Тендер ТЗ T-21 — поставщик из справочника или «+ новый поставщик».
+  const supplierChoice = parseSupplierChoice(
+    String(formData.get("supplierId") ?? ""),
+    String(formData.get("newSupplierName") ?? ""),
+  );
+  if (!supplierChoice.ok) {
+    return {
+      errors: ensureFormError({ supplierId: specsDict[locale].picker.newErr }, undefined, locale),
+    };
+  }
+
   const gridErrors = await validateLocationsAgainstGrid(data.locations, locale);
   if (Object.keys(gridErrors).length > 0) {
     return { errors: ensureFormError(gridErrors, undefined, locale) };
@@ -184,23 +207,31 @@ export async function submitIntake(
     separateSlabIds: string[];
     stoneTypeId: string | null;
     replay: boolean;
+    trackedSlabs: number | null;
   };
   try {
-    summary = await db.$transaction(async (tx) =>
-      createIntakeWithReceipt(tx, {
-        mutationId,
-        actorId,
-        data,
-        canSeePrices: caps.canSeePrices,
-        slugify,
-        randomSuffix,
-        locale,
-      }),
+    summary = await db.$transaction(
+      async (tx) =>
+        createIntakeWithReceipt(tx, {
+          mutationId,
+          actorId,
+          data,
+          canSeePrices: caps.canSeePrices,
+          slugify,
+          randomSuffix,
+          locale,
+          trackSlabs,
+          supplier: supplierChoice.value,
+        }),
+      // T-17 — поштучная партия: тысячи плит одной транзакцией.
+      trackSlabs ? { timeout: 60_000, maxWait: 10_000 } : undefined,
     );
   } catch (e) {
     // Concurrent race: this tx rolled back; winner's batch is committed.
     if (e instanceof IntakeConcurrentClaimError) {
       summary = e.winner;
+    } else if (e instanceof SlabTrackingError) {
+      return { errors: ensureFormError({ trackSlabs: e.message }, undefined, locale) };
     } else if (e instanceof IntakeFieldError) {
       return { errors: ensureFormError({ [e.field]: e.message }, undefined, locale) };
     } else if (
@@ -360,6 +391,15 @@ export async function submitIntake(
   // ТЗ №20 K (§12.1) — признаки узоров по новым фото: после ответа, в фоне.
   scheduleTraitsRefresh([summary.batchId]);
 
+  // T-17 — поштучная партия: сразу список заведённых плит (массовая правка).
+  // «Назад» после записи не должен показывать форму из кэша роутера (плита
+  // уже разбита / партия уже принята): кэш сбрасываем, а запись истории с
+  // формой заменяем итогом.
+  purgeRouterCache("/priemka");
+  if (summary.trackedSlabs !== null) {
+    redirect(`/priemka/plity/${summary.batchId}?new=${summary.trackedSlabs}`, RedirectType.replace);
+  }
+
   // W7-A — id партии: баннер успеха ведёт в карточку камня и к печати QR.
   const params = new URLSearchParams({
     ok: "1",
@@ -371,5 +411,5 @@ export async function submitIntake(
   if (totals.slabsTotal !== null) params.set("slabs", String(totals.slabsTotal));
   if (totals.areaTotalM2 !== null) params.set("area", String(totals.areaTotalM2));
   if (totals.separate.length > 0) params.set("sep", String(totals.separate.length));
-  redirect(`/priemka?${params.toString()}`);
+  redirect(`/priemka?${params.toString()}`, RedirectType.replace);
 }

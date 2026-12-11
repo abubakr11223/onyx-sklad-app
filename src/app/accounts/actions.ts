@@ -24,6 +24,7 @@ import { sendMessage } from "@/lib/telegram";
 import { LANG_PICKER_TEXT, languageKeyboard, tgText } from "@/lib/telegram-i18n";
 import { roleLabel } from "@/lib/role-labels";
 import type { Role } from "@/lib/permissions";
+import { formError, type ActionFormState } from "@/lib/action-form-state";
 import {
   canonicalPhone,
   isCreatableRole,
@@ -85,6 +86,28 @@ async function logAccountAction(
  * rad etadi (isCreatableRole).
  */
 export async function createAccount(formData: FormData): Promise<void> {
+  const error = await createAccountCore(formData);
+  if (error) redirect(`/accounts?error=${error}`);
+  revalidatePath("/accounts");
+  redirect("/accounts?ok=created");
+}
+
+/**
+ * То же для формы на useActionState (NewAccountForm): ошибка возвращается
+ * кодом — введённое остаётся в форме; успех — redirect, как раньше.
+ */
+export async function createAccountState(
+  _prev: ActionFormState,
+  formData: FormData,
+): Promise<ActionFormState> {
+  const error = await createAccountCore(formData);
+  if (error) return formError(error);
+  revalidatePath("/accounts");
+  redirect("/accounts?ok=created");
+}
+
+/** Создаёт аккаунт; возвращает код ошибки формы или null (создан). */
+async function createAccountCore(formData: FormData): Promise<string | null> {
   const actorId = await requireOwner();
 
   const parsed = validateNewAccount({
@@ -94,7 +117,7 @@ export async function createAccount(formData: FormData): Promise<void> {
     role: String(formData.get("role") ?? ""),
     phone: String(formData.get("phone") ?? ""),
   });
-  if (!parsed.ok) redirect(`/accounts?error=${parsed.error}`);
+  if (!parsed.ok) return parsed.error;
 
   const { name, email, password, role, phone } = parsed.value;
   const passwordHash = await hashUserPassword(password);
@@ -130,13 +153,11 @@ export async function createAccount(formData: FormData): Promise<void> {
       const hitPhone = Array.isArray(target)
         ? target.includes("phone")
         : String(target ?? "").includes("phone");
-      redirect(`/accounts?error=${hitPhone ? "phone_taken" : "email_taken"}`);
+      return hitPhone ? "phone_taken" : "email_taken";
     }
     throw e;
   }
-
-  revalidatePath("/accounts");
-  redirect("/accounts?ok=created");
+  return null;
 }
 
 /**
@@ -229,7 +250,9 @@ export async function changeRole(formData: FormData): Promise<void> {
   if (target.role === role) redirect(`${back}?ok=role`); // no-op
 
   await db.$transaction(async (tx) => {
-    await tx.user.update({ where: { id: userId }, data: { role } });
+    // T-14: ручная смена базовой роли снимает настраиваемую (иначе роль
+    // и её baseRole разошлись бы — переопределения всё равно отбросились бы).
+    await tx.user.update({ where: { id: userId }, data: { role, roleDefinitionId: null } });
     await logAccountAction(tx, actorId, userId, {
       kind: "account.role",
       from: target.role,
@@ -415,7 +438,8 @@ export async function changeTelegramId(formData: FormData): Promise<void> {
         if (existing && existing.id !== userId) {
           await tx.user.update({
             where: { id: existing.id },
-            data: { telegramId: null },
+            // T-16: без Telegram код входа не доставить — защита снимается вместе с ним.
+            data: { telegramId: null, twoFactorEnabled: false },
           });
           await logAccountAction(tx, actorId, existing.id, {
             kind: "account.telegram_moved",
@@ -425,7 +449,11 @@ export async function changeTelegramId(formData: FormData): Promise<void> {
           });
         }
       }
-      await tx.user.update({ where: { id: userId }, data: { telegramId } });
+      await tx.user.update({
+        where: { id: userId },
+        // T-16: отвязка (пусто) снимает и код входа — иначе сотрудник заперт.
+        data: telegramId ? { telegramId } : { telegramId: null, twoFactorEnabled: false },
+      });
       await logAccountAction(tx, actorId, userId, {
         kind: "account.telegram",
         telegramId,
@@ -498,7 +526,7 @@ export async function unlinkTelegram(formData: FormData): Promise<void> {
   await db.$transaction(async (tx) => {
     await tx.user.update({
       where: { id: userId },
-      data: { telegramId: null },
+      data: { telegramId: null, twoFactorEnabled: false }, // T-16: без Telegram кода нет
     });
     await logAccountAction(tx, actorId, userId, {
       kind: "account.telegram_unlink",
@@ -603,7 +631,7 @@ export async function approveTelegramRequest(formData: FormData): Promise<void> 
       for (const s of stale) {
         await tx.user.update({
           where: { id: s.id },
-          data: { telegramId: null },
+          data: { telegramId: null, twoFactorEnabled: false }, // T-16
         });
         await logAccountAction(tx, actorId, s.id, {
           kind: "tg.approve_stole",
@@ -693,3 +721,4 @@ export async function rejectTelegramRequest(formData: FormData): Promise<void> {
   revalidatePath("/accounts");
   redirect("/accounts?ok=tg_rejected");
 }
+

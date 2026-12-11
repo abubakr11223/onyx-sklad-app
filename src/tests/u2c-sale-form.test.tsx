@@ -8,6 +8,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 vi.mock("@/app/prodazha/actions", () => ({
   submitSale: vi.fn(),
   returnSalePartialAction: vi.fn(),
+  returnSalePartialState: vi.fn(),
 }));
 vi.mock("@/app/prodazha/client-actions", () => ({
   searchClientsForSale: async () => ({ ok: true, clients: [] }),
@@ -20,7 +21,12 @@ vi.mock("@/app/obraztsy/actions", () => ({
   sellSampleAction: vi.fn(),
 }));
 
+vi.mock("@/components/stone-picker/api", async () =>
+  (await import("./helpers/stone-picker-mock")).pickerApiMock(),
+);
+
 import SaleForm, { type StoneTypeGroup } from "@/app/prodazha/SaleForm";
+import { mockType, setPickerData } from "./helpers/stone-picker-mock";
 
 afterEach(cleanup);
 
@@ -64,11 +70,13 @@ describe("SaleForm — продажа", () => {
 });
 
 describe("SaleForm kind=sample — выдача образца", () => {
-  it("шаг 2: «Что выдаём», без «Вся партия»", () => {
+  it("шаг 2: «Что выдаём», без «Вся партия»", async () => {
+    // Шаг 1 — единый выбор камня (StonePicker): вид приходит с сервера.
+    setPickerData({ types: [mockType("st-1", "Оникс Белый")] });
     render(<SaleForm kind="sample" stoneTypes={STONES} />);
-    fireEvent.click(screen.getByRole("button", { name: /Оникс Белый/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /Оникс Белый/ }));
     // F2-B: iOS-флоу — шаг без номера, камень отдельной строкой.
-    expect(screen.getByRole("heading", { name: "Что выдаём" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Что выдаём" })).toBeTruthy();
     expect(screen.getByText("Оникс Белый")).toBeTruthy();
   });
 

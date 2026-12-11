@@ -213,8 +213,10 @@ export async function addCollectionItem(
       select: { id: true },
     }),
     db.collectionItem.count({ where: { collectionId: ed.c.id } }),
-    db.stoneType.findUnique({ where: { id: hit.stoneTypeId }, select: { name: true } }),
+    db.stoneType.findUnique({ where: { id: hit.stoneTypeId }, select: { name: true, isArchived: true } }),
   ]);
+  // Архивный вид клиенту не показываем — в подборку его не добавить.
+  if (stone?.isArchived) return { ok: false, error: "stone" };
   if (!existing && count >= COLLECTION_ITEMS_MAX) return { ok: false, error: "full" };
 
   const itemId = await db.$transaction(async (tx) => {
@@ -499,6 +501,8 @@ export async function loadPublicCollection(
       title: true,
       closedAt: true,
       items: {
+        // Вид ушёл в архив после добавления — клиенту его карточка закрыта.
+        where: { stoneType: { isArchived: false } },
         orderBy: [{ sort: "asc" }, { createdAt: "asc" }],
         take: COLLECTION_ITEMS_MAX,
         select: {

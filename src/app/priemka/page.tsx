@@ -21,6 +21,7 @@ import { getLocale } from "@/lib/i18n/server";
 import priemka from "@/i18n/priemka";
 import common from "@/i18n/common";
 import { sortBlockOptions, sortLandmarks } from "@/lib/warehouse-grid";
+import { loadPlaceHints } from "@/lib/location-suggest";
 
 export const dynamic = "force-dynamic";
 
@@ -54,13 +55,11 @@ export default async function PriemkaPage({
   const q = (first(sp.q) ?? "").trim();
   // U2 — список партий отдельно от формы приёмки (форма короче на телефоне).
   const listView = first(sp.list) === "1";
+  // Партий сотни — список порциями: «Показать ещё» увеличивает ?n=.
+  const LIST_STEP = 80;
+  const listTake = Math.min(2000, Math.max(LIST_STEP, Number(first(sp.show)) || LIST_STEP));
 
-  const [stoneTypes, gridBlocks, batchRows] = await Promise.all([
-    db.stoneType.findMany({
-      where: { isArchived: false },
-      orderBy: { name: "asc" },
-      select: { id: true, name: true, rockType: true },
-    }),
+  const [gridBlocks, batchRows, suppliers, placeHints] = await Promise.all([
     // ТЗ №6 §5.4 — единый справочник: блоки/ориентиры из сетки склада
     db.warehouseBlock.findMany({
       orderBy: { sortOrder: "asc" },
@@ -68,13 +67,14 @@ export default async function PriemkaPage({
     }),
     // Список грузим только для его вида — форме он не нужен.
     !listView ? Promise.resolve([]) : db.batch.findMany({
-      orderBy: { arrivedAt: "desc" },
-      take: 80,
+      orderBy: [{ arrivedAt: "desc" }, { id: "desc" }],
+      take: listTake + 1,
       where: q
         ? {
             OR: [
               { stoneType: { name: { contains: q, mode: "insensitive" } } },
               { supplierNote: { contains: q, mode: "insensitive" } },
+              { supplier: { name: { contains: q, mode: "insensitive" } } },
             ],
           }
         : undefined,
@@ -82,11 +82,13 @@ export default async function PriemkaPage({
         id: true,
         arrivedAt: true,
         supplierNote: true,
+        supplier: { select: { name: true } },
         slabsTotal: true,
         areaTotalM2: true,
         lengthMm: true,
         widthMm: true,
         thicknessMm: true,
+        trackSlabs: true,
         stoneType: { select: { name: true } },
         // W1-B — узоры для строки-сводки и раскрывающегося списка в «Ранее
         // принятых партиях» (только отображение, без расчёта остатка).
@@ -106,6 +108,16 @@ export default async function PriemkaPage({
         },
       },
     }),
+    // Тендер ТЗ T-21 — справочник поставщиков и подсказки места (только форме).
+    listView
+      ? Promise.resolve([])
+      : db.supplier.findMany({
+          where: { isArchived: false },
+          orderBy: { name: "asc" },
+          take: 2000,
+          select: { id: true, name: true },
+        }),
+    listView ? Promise.resolve(undefined) : loadPlaceHints(db),
   ]);
 
   // ТЗ №17 §6 — ориентиры в селекте по возрастанию номера: строковая сортировка
@@ -166,8 +178,10 @@ export default async function PriemkaPage({
 
   const today = todayTashkentISO();
 
-  const listItems: BatchListItem[] = batchRows.map((b) => ({
+  const listHasMore = batchRows.length > listTake;
+  const listItems: BatchListItem[] = batchRows.slice(0, listTake).map((b) => ({
     id: b.id,
+    tracked: b.trackSlabs,
     stoneName: b.stoneType.name,
     arrivedAt: b.arrivedAt,
     slabsTotal: b.slabsTotal,
@@ -177,6 +191,7 @@ export default async function PriemkaPage({
     widthMm: b.widthMm,
     thicknessMm: thicknessToNumber(b.thicknessMm),
     supplierNote: b.supplierNote,
+    supplierName: b.supplier?.name ?? null,
     patterns: b.patterns.map((p) => ({
       id: p.id,
       description: p.description,
@@ -208,7 +223,16 @@ export default async function PriemkaPage({
             {changeN ? m.changedFields(changeN) : null}
           </Alert>
         )}
-        <BatchList batches={listItems} q={q} locale={locale} />
+        <BatchList
+          batches={listItems}
+          q={q}
+          locale={locale}
+          moreHref={
+            listHasMore
+              ? `/priemka?list=1${q ? `&q=${encodeURIComponent(q)}` : ""}&show=${listTake + LIST_STEP}`
+              : null
+          }
+        />
       </main>
     );
   }
@@ -265,10 +289,11 @@ export default async function PriemkaPage({
       )}
 
       <IntakeForm
-        stoneTypes={stoneTypes}
         defaultDate={today}
         blocks={blocks}
         canSeePrices={caps.canSeePrices}
+        suppliers={suppliers}
+        placeHints={placeHints}
       />
     </main>
   );

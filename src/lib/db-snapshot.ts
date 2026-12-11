@@ -40,7 +40,11 @@ export const SNAPSHOT_TABLES = [
   "warehouseLandmark",
   "kartaCell",
   "stoneType",
+  "tag", // тендер T-03 — теги видов камня
+  "stoneTypeTag",
+  "supplier", // тендер T-21 — справочник поставщиков (до batch: FK)
   "batch",
+  "batchDocument", // тендер T-21 — документы поставки (файлы — в хранилище фото)
   "batchPattern",
   "batchLocation",
   "slab",
@@ -67,6 +71,10 @@ export const SNAPSHOT_TABLES = [
   "photoDispatch",
   "photo",
   "telegramAccessRequest",
+  // Тендер ТЗ — роли, поставщики, теги, документы поставки, задачи, дефекты.
+  "roleDefinition",
+  "managerTask",
+  "slabDefect",
   "auditLog",
 ] as const;
 
@@ -78,6 +86,8 @@ export const SNAPSHOT_EXCLUDED = [
   "ConsumedMagicLinkToken",
   "TelegramWebhookReceipt",
   "MutationReceipt",
+  // Одноразовые коды входа живут 5 минут — в копии они бессмысленны.
+  "LoginCode",
 ] as const;
 
 export interface Snapshot {

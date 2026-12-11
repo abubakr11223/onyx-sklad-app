@@ -63,11 +63,42 @@ async function main(): Promise<void> {
       );
       return;
     }
-    const updated = await prisma.user.update({
-      where: { id: existing.id },
-      data: { passwordHash, isActive: true },
+    // T-16 — аварийный вход: если бот недоступен, владелец с «кодом из
+    // Telegram» не войдёт. Сброс пароля с сервера снимает и код: личную
+    // галочку и общую настройку «обязателен» (её потом включают заново).
+    const policy = await prisma.appConfig.findUnique({
+      where: { key: "auth.twoFactor.required" },
+      select: { value: true },
+    });
+    const policyOn = policy?.value === "owner" || policy?.value === "all";
+    const updated = await prisma.$transaction(async (tx) => {
+      const u = await tx.user.update({
+        where: { id: existing.id },
+        data: { passwordHash, isActive: true, twoFactorEnabled: false },
+      });
+      if (policyOn) {
+        await tx.appConfig.update({
+          where: { key: "auth.twoFactor.required" },
+          data: { value: "off" },
+        });
+      }
+      if (existing.twoFactorEnabled || policyOn) {
+        await tx.auditLog.create({
+          data: {
+            userId: existing.id,
+            action: "LOGIN_2FA",
+            entityType: "User",
+            entityId: existing.id,
+            payload: { kind: "cli_reset", policyFrom: policy?.value ?? "off" },
+          },
+        });
+      }
+      return u;
     });
     console.log(`OWNER paroli yangilandi: id=${updated.id}, email=${email}`);
+    if (existing.twoFactorEnabled || policyOn) {
+      console.log("Telegram kodi bilan kirish o'chirildi (kod / Вход с кодом из Telegram — выключен).");
+    }
     return;
   }
 

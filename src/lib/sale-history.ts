@@ -154,6 +154,9 @@ export type SaleHistoryRow = {
   slab: {
     id: string;
     label: string;
+    code?: string | null;
+    lengthMm?: number | null;
+    widthMm?: number | null;
     status: string;
     stoneType: { name: string };
   } | null;
@@ -200,6 +203,9 @@ const SALE_INCLUDE = {
     select: {
       id: true,
       label: true,
+      code: true,
+      lengthMm: true,
+      widthMm: true,
       status: true,
       stoneType: { select: { name: true } },
     },

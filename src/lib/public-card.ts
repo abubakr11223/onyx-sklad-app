@@ -25,7 +25,8 @@ import type { Capabilities } from "./permissions";
 import type { StoneCodeHit, StoneCodeKind } from "./stone-code";
 import { loadStockLevels, loadStockLevelsByBatch, type StockLevel } from "./min-stock";
 import { formatLocationsShort, loadPatternStock } from "./pattern-stock";
-import { formatLocation } from "./locations";
+import { formatLocation, isUnknownBlock } from "./locations";
+import { SLAB_ON_PLACE_STATUSES } from "./warehouse-map";
 import { formatDim, formatThickness } from "./dimensions";
 import { loadQrLabels } from "./qr";
 import { reservationListScope } from "./reservations";
@@ -485,12 +486,13 @@ export async function loadCardFacts(
         rockType: true,
         color: true,
         description: true,
+        isArchived: true,
         // Ориентир цены — только в служебную часть (ниже), не в витрину.
         priceHintUzsM2: isStaff,
         priceHintUsdM2: isStaff,
       },
     }),
-    loadQrLabels(db, [hit.code]),
+    loadQrLabels(db, [hit.code], locale),
     db.photo.findMany({
       where: {
         // Фото партии (BATCH, паллета при приёмке) — складское, только сотрудникам.
@@ -524,6 +526,10 @@ export async function loadCardFacts(
   const photoIds = ownPhotos.length > 0 ? ownPhotos.map((p) => p.id) : interiorIds;
   const interiorPhotoIds = ownPhotos.length > 0 ? interiorIds : [];
   if (!st) return null;
+  // Архивный вид клиенту и партнёру не показываем (как /q и каталог) — иначе
+  // по старой ссылке он «в наличии» и принимает заявки. Сотрудник по этикетке
+  // карточку видит: плиты архивного вида ещё могут лежать на складе.
+  if (st.isArchived && !isStaff) return null;
   const label = labels[0] ?? null;
 
   // ── Наличие ──
@@ -679,6 +685,63 @@ export async function loadCardFacts(
       : null,
   ]);
 
+  // У поштучной партии «масса» места = 0: камень лежит плитами на СВОИХ местах.
+  // Без этого строка партии говорила «локация не указана» рядом с адресом плиты.
+  const hasLive = (locs: readonly { slabsHere: number | null }[]) =>
+    locs.some((l) => l.slabsHere === null || l.slabsHere > 0);
+  const slabPlaceBatchIds = batches
+    .filter((b) => b._count.patterns > 0 || !hasLive(b.locations))
+    .map((b) => b.id);
+  const slabPlaces = slabPlaceBatchIds.length
+    ? await db.slab.groupBy({
+        by: ["batchId", "batchPatternId", "block", "landmark"],
+        where: { batchId: { in: slabPlaceBatchIds }, status: { in: [...SLAB_ON_PLACE_STATUSES] } },
+        _count: { _all: true },
+      })
+    : [];
+  /** Места строки: счётчики партии, а если там пусто — места её плит. */
+  const rowLocation = (
+    locs: readonly { block: string; landmark: string; slabsHere: number | null }[],
+    rowBatchId: string,
+    patternId: string | null,
+  ): string => {
+    if (hasLive(locs)) return formatLocationsShort(locs, locale);
+    const own = slabPlaces
+      .filter(
+        (g) =>
+          g.batchId === rowBatchId &&
+          (patternId === null || g.batchPatternId === patternId) &&
+          !isUnknownBlock(g.block),
+      )
+      .sort((a, b) => b._count._all - a._count._all);
+    const places = new Map<string, { block: string; landmark: string; slabsHere: number }>();
+    for (const g of own) {
+      const k = `${g.block}\u0000${g.landmark.trim()}`;
+      const cur = places.get(k);
+      if (cur) cur.slabsHere += g._count._all;
+      else places.set(k, { block: g.block, landmark: g.landmark.trim(), slabsHere: g._count._all });
+    }
+    // Карточка конкретной плиты/куска: её адрес уже показан строкой выше.
+    if (places.size === 0) return unitLocation ? "" : formatLocationsShort(locs, locale);
+    return formatLocationsShort([...places.values()].slice(0, 3), locale) + (places.size > 3 ? " …" : "");
+  };
+
+  // Свободно по узору = остаток узора в «массе» + его уже выделенные плиты в
+  // наличии (как у карточки самого узора выше): у поштучной партии с узорами
+  // весь камень — плиты, без них строка узора показывала «0 пл. · 0 м²».
+  const patternBatchIds = batches.filter((b) => b._count.patterns > 0).map((b) => b.id);
+  const patternSlabs = patternBatchIds.length
+    ? await db.slab.groupBy({
+        by: ["batchPatternId"],
+        where: { batchId: { in: patternBatchIds }, batchPatternId: { not: null }, status: "AVAILABLE" },
+        _count: { _all: true },
+        _sum: { areaM2: true },
+      })
+    : [];
+  const slabsOfPattern = new Map(
+    patternSlabs.map((g) => [g.batchPatternId, { slabs: g._count._all, areaM2: toNum(g._sum.areaM2) ?? 0 }]),
+  );
+
   const rows: StaffStockRow[] = [];
   for (const b of batches) {
     if (b._count.patterns === 0) {
@@ -693,7 +756,7 @@ export async function loadCardFacts(
         freeAreaM2: lvl.areaM2,
         heldSlabs: 0,
         heldAreaM2: 0,
-        location: formatLocationsShort(b.locations, locale),
+        location: rowLocation(b.locations, b.id, null),
         lengthCm: b.lengthMm,
         widthCm: b.widthMm,
       });
@@ -713,11 +776,11 @@ export async function loadCardFacts(
           p.thicknessMm ?? toNum(b.thicknessMm),
           locale,
         ),
-        freeSlabs: p.availableSlabs,
-        freeAreaM2: p.availableAreaM2,
+        freeSlabs: p.availableSlabs + (slabsOfPattern.get(p.id)?.slabs ?? 0),
+        freeAreaM2: p.availableAreaM2 + (slabsOfPattern.get(p.id)?.areaM2 ?? 0),
         heldSlabs: p.hold.slabs,
         heldAreaM2: p.hold.areaM2,
-        location: formatLocationsShort(p.locations, locale),
+        location: rowLocation(p.locations, b.id, p.id),
         lengthCm: p.lengthMm ?? b.lengthMm,
         widthCm: p.widthMm ?? b.widthMm,
       });
@@ -725,7 +788,10 @@ export async function loadCardFacts(
   }
 
   // «В шоу-рум» с карточки вида — первая партия, где есть свободные плиты.
-  const freeRow = rows.find((r) => r.freeSlabs > 0);
+  // (в шоу-рум уходит плита из «массы» узора — выделенные плиты не в счёт).
+  const freeRow = rows.find(
+    (r) => r.freeSlabs - (r.id === r.batchId ? 0 : (slabsOfPattern.get(r.id)?.slabs ?? 0)) > 0,
+  );
   const showroomBatchId = freeRow
     ? freeRow.id === freeRow.batchId
       ? freeRow.batchId

@@ -44,6 +44,7 @@ import ClientPicker from "./ClientPicker";
 import { matchingReservationId } from "./auto-consume";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
+import InfoHint from "@/components/InfoHint";
 import Badge, { chipClass } from "@/components/ui/Badge";
 import BottomActionBar from "@/components/ui/BottomActionBar";
 import SegmentedControl from "@/components/ui/SegmentedControl";
@@ -57,6 +58,7 @@ import {
 import { siteTypeLabel, type SiteType } from "@/lib/clients";
 import { useLocale } from "@/lib/i18n/client";
 import prodazhaDict from "@/i18n/prodazha";
+import slabsDict from "@/i18n/slabs";
 import common from "@/i18n/common";
 import salesLabels from "@/i18n/sales-labels";
 import salesUi from "@/i18n/sales-ui";
@@ -72,14 +74,15 @@ import {
   BlockRow,
   FormRow,
   RowSelect,
-  SearchIconSlot,
   rowInputClass,
   rowInputLeftClass,
   rowSelectClass,
-  searchInputClass,
 } from "./_ui/rows";
 import { merge } from "@/components/ui/ios";
+import { formatMoney, formatMoneyShort } from "@/lib/money";
 import StoneThumb from "./_ui/StoneThumb";
+import StonePicker, { type PickerCodeTarget } from "@/components/stone-picker/StonePicker";
+import { loadSaleStone } from "./stone-actions";
 import {
   BankIcon,
   CardIcon,
@@ -103,12 +106,16 @@ export interface SlabOption {
   reservedBy: string | null;
   /** F2-B — фото плиты (последний снимок) для миниатюры; null — заглушка. */
   photoId?: string | null;
+  /** T-17 — сколько дефектов отмечено (бейдж «Дефект»). */
+  defects?: number;
 }
 
 export interface PieceOption {
   id: string;
   kindRu: string;
   needsCheck: boolean;
+  /** T-17 — сколько дефектов отмечено. */
+  defects?: number;
   detail: string;
   areaText?: string | null;
   place: string;
@@ -227,6 +234,11 @@ const PAY_ICON: Record<PayMode, ReactNode> = {
   SPLIT: <SplitIcon />,
 };
 
+// T-17 — у плиты / куска отмечены дефекты (видно до выбора).
+function DefectBadge({ n }: { n: number }) {
+  return <Badge variant="danger">{slabsDict[useLocale()].defectBadge(n)}</Badge>;
+}
+
 // «требует проверки» — предупреждение (ЯНТАРНЫЙ), а не ошибка (TZ §7.1, аудит).
 function NeedsCheckBadge() {
   const t = prodazhaDict[useLocale()].f;
@@ -245,6 +257,12 @@ function InfoRow({ label, value, strong = false }: { label: ReactNode; value: Re
       }
     />
   );
+}
+
+/** «2026-12-20» из <input type="date"> → «20.12.2026» для чека (иное — как есть). */
+function dmy(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+  return m ? `${m[3]}.${m[2]}.${m[1]}` : iso;
 }
 
 /** Округления «Получено» для чипов наличных (UZS — тысячи, USD — десятки). */
@@ -342,14 +360,58 @@ export function initialStoneAndTarget(
   };
 }
 
+/** Шаг 2: сколько плит / кусков вида показываем за раз («Показать ещё»). */
+const UNITS_PAGE = 30;
+
+/**
+ * Единый выбор камня, скан QR: код плиты / куска / партии / узора → цель
+ * продажи по тем же правилам, что у глубокой ссылки (initialStoneAndTarget).
+ */
+function pickFromCode(
+  group: StoneTypeGroup,
+  hint: PickerCodeTarget,
+  t: (typeof prodazhaDict)["ru"]["f"],
+): { target: Target | null; focusBatchId?: string | null } {
+  const mode: SaleMode | null =
+    hint.kind === "SLAB"
+      ? "SLAB"
+      : hint.kind === "PIECE"
+        ? "PIECE"
+        : hint.kind === "PATTERN"
+          ? "PATTERN_VOLUME"
+          : hint.kind === "BATCH"
+            ? "BATCH_VOLUME"
+            : null;
+  if (!mode) return { target: null };
+  const slab = mode === "SLAB" ? group.slabs.find((x) => x.id === hint.id) : undefined;
+  const piece = mode === "PIECE" ? group.pieces.find((x) => x.id === hint.id) : undefined;
+  const res = initialStoneAndTarget(
+    [group],
+    {
+      stoneTypeId: group.id,
+      mode,
+      unitId: hint.id,
+      title: slab ? `${group.name} — ${slab.label}` : piece ? `${group.name} — ${piece.kindRu}` : "",
+      subtitle: slab ? `${slab.detail} · ${slab.place}` : piece ? `${piece.detail} · ${piece.place}` : "",
+    },
+    t,
+  );
+  return { target: res.target, focusBatchId: res.focusBatchId ?? null };
+}
+
 export default function SaleForm({
   stoneTypes,
   initialPick = null,
   leadPrefill = null,
   kind = "sale",
-  searchAction = "/prodazha",
-  catalogTruncated = false,
+  initialStoneId = null,
+  initialQuery = "",
 }: {
+  /**
+   * Уже загруженные виды (цели продажи): только те, что известны из ссылки
+   * (?slab=, заявка партнёра, ?catalogQ=). Остальные вид подгружает по выбору
+   * в едином StonePicker (loadSaleStone) — весь каталог в форму не приходит.
+   */
   stoneTypes: StoneTypeGroup[];
   /** Server tomonda resolve qilingan preselect; null = oddiy ochilish. */
   initialPick?: SaleFormInitialPick | null;
@@ -360,9 +422,10 @@ export default function SaleForm({
    * возврата и залог вместо оплаты. В форме продажи галочки «образец» больше нет.
    */
   kind?: "sale" | "sample";
-  /** Куда уходит поиск вида по Enter, если каталог обрезан лимитом. */
-  searchAction?: string;
-  catalogTruncated?: boolean;
+  /** Вид открыт сразу (ссылка с карточки камня) — шаг 2. */
+  initialStoneId?: string | null;
+  /** Запрос в поиске выбора камня (?catalogQ= без точного совпадения). */
+  initialQuery?: string;
 }) {
   const locale = useLocale();
   const t = prodazhaDict[locale].f;
@@ -371,7 +434,9 @@ export default function SaleForm({
   const boot =
     !boot0.stone && leadPrefill
       ? { stone: stoneTypes.find((s) => s.id === leadPrefill.stoneTypeId) ?? null, target: null }
-      : boot0;
+      : !boot0.stone && initialStoneId
+        ? { stone: stoneTypes.find((s) => s.id === initialStoneId) ?? null, target: null }
+        : boot0;
   const cm = common[locale];
   const sl = salesLabels[locale];
   const ui = salesUi[locale];
@@ -393,8 +458,12 @@ export default function SaleForm({
   // TZ №10+11 §6 — клиент из справочника (не свободный текст); поиск и
   // создание — в общем ClientPicker (тот же, что в брони).
   const [selectedClient, setSelectedClient] = useState<ClientHit | null>(null);
-  // U2-C — фильтр списка видов на шаге 1 (вместо отдельной строки «Найти»).
-  const [stoneFilter, setStoneFilter] = useState("");
+  // Единый выбор камня: вид выбран в StonePicker — его цели подгружаются с
+  // сервера (loadSaleStone); пока идёт загрузка, шаг 1 показывает «Загрузка…».
+  const [stoneLoading, setStoneLoading] = useState<string | null>(null);
+  const [stoneLoadError, setStoneLoadError] = useState(false);
+  // Шаг 2: длинные списки плит / кусков — по 30, «Показать ещё».
+  const [unitsShown, setUnitsShown] = useState(UNITS_PAGE);
   // Объект (необязательно)
   const [siteMode, setSiteMode] = useState<"none" | "existing" | "new">("none");
   const [sites, setSites] = useState<SiteHit[]>([]);
@@ -517,8 +586,11 @@ export default function SaleForm({
   // Dedupe while preserving order (form often mirrors first field error).
   const sampleErrorListUnique = [...new Set(sampleErrorList)];
   const curLabel = currencyLabel(currency, locale);
-  const money = (n: number | string) => `${formatMoneyGrouped(String(n))} ${curLabel}`;
-  const priceText = priceDisplay.trim() ? `${formatMoneyGrouped(priceDisplay)} ${curLabel}` : "";
+  // Единый вид денег приложения: «$1 234,50» / «1 234 сум» (src/lib/money.ts).
+  const money = (n: number) => formatMoney(n, currency, locale);
+  const priceText = priceDisplay.trim() ? money(priceNum) : "";
+  // Кнопка на телефоне — одна строка: длинная сумма сокращается, полная — выше.
+  const priceShort = priceDisplay.trim() ? formatMoneyShort(priceNum, currency, locale) : "";
 
   // After a rejected submit, stay on confirmation (step 4) so the error is
   // where the user just pressed «Подтвердить». Controlled fields keep values.
@@ -719,7 +791,7 @@ export default function SaleForm({
     summaryRows.push({ label: cm.client, value: selectedClient?.name ?? "—" });
     if (issueAsSample) {
       summaryRows.push({ label: t.sumType, value: t.sample, strong: true });
-      summaryRows.push({ label: t.returnDue, value: returnDueDateSample || "—" });
+      summaryRows.push({ label: t.returnDue, value: dmy(returnDueDateSample) || "—" });
     } else {
       summaryRows.push({
         label: cm.sum,
@@ -736,11 +808,10 @@ export default function SaleForm({
                 ? t.allCredit
                 : paidRows
                     .map(
-                      (r) =>
-                        `${formatMoneyGrouped(String(r.amount))} ${payMethodLabel(r.method, locale)}`,
+                      (r) => `${payMethodLabel(r.method, locale)} ${money(r.amount)}`,
                     )
                     .join(" + ")) +
-              (isCredit ? t.creditPart(formatMoneyGrouped(String(debtLeft))) : ""),
+              (isCredit ? t.creditPart(money(debtLeft)) : ""),
       });
     }
   }
@@ -792,90 +863,48 @@ export default function SaleForm({
 
   // ── Шаг 1: вид камня ──
   if (!stone) {
-    // U2-C — фильтр по названию прямо в шаге (живой, без «Найти»). Enter
-    // уходит на сервер (?catalogQ=) только когда список обрезан лимитом —
-    // тогда нужного вида может не быть среди показанных.
-    // Поиск — всегда (просьба продаж): по названию, породе, номеру плиты
-    // и названию партии — продавец часто знает номер с этикетки.
-    const fq = stoneFilter.trim().toLocaleLowerCase("ru");
-    const has = (v: string) => v.toLocaleLowerCase("ru").includes(fq);
-    const shownTypes = fq
-      ? stoneTypes.filter(
-          (st) =>
-            has(st.name) ||
-            has(st.rockType) ||
-            st.slabs.some((sl) => has(sl.label)) ||
-            st.batches.some((b) => has(b.title)),
-        )
-      : stoneTypes;
-    const showFilter = stoneTypes.length > 0 || catalogTruncated;
+    // Единый выбор камня (как на всех экранах): поиск на сервере, породы,
+    // «Недавние», QR. Выбрали вид — подгружаем только его цели продажи.
+    const chooseStone = async (type: { id: string }, hint?: PickerCodeTarget) => {
+      setStoneLoadError(false);
+      setUnitsShown(UNITS_PAGE);
+      let group = stoneTypes.find((x) => x.id === type.id) ?? null;
+      if (!group) {
+        setStoneLoading(type.id);
+        try {
+          group = await loadSaleStone(type.id);
+        } catch {
+          group = null;
+        }
+        setStoneLoading(null);
+        if (!group) {
+          setStoneLoadError(true);
+          return;
+        }
+      }
+      // QR плиты / куска / партии / узора — сразу цель (те же правила, что у
+      // ссылки ?slab= / ?batch=): недоступное остаётся на шаге 2.
+      const hinted = hint && hint.kind !== "STONE_TYPE" ? pickFromCode(group, hint, t) : null;
+      setStone(group);
+      if (hinted?.target) pickTarget(hinted.target);
+      else if (hinted?.focusBatchId) setFocusBatchId(hinted.focusBatchId);
+    };
     return withSummary(
       <>
-        {showFilter && (
-          <form
-            method="get"
-            action={searchAction}
-            role="search"
-            className="relative mb-5"
-            onSubmit={(ev) => {
-              if (!catalogTruncated) ev.preventDefault();
-            }}
-          >
-            <SearchIconSlot />
-            <input
-              type="search"
-              name="catalogQ"
-              enterKeyHint="search"
-              aria-label={t.stoneFilterAria}
-              placeholder={t.stoneFilterPh}
-              value={stoneFilter}
-              onChange={(ev) => setStoneFilter(ev.target.value)}
-              autoComplete="off"
-              className={searchInputClass}
-            />
-          </form>
+        {stoneLoadError && (
+          <Alert variant="danger" className="mb-4">
+            {t.nothingToSell}
+          </Alert>
         )}
-        {stoneTypes.length === 0 || shownTypes.length === 0 ? (
-          <ListSection title={ui.stoneTitle}>
-            <ListRow
-              title={
-                <span className="text-ink-2">
-                  {stoneTypes.length === 0 ? t.nothingToSell : t.noStoneMatch}
-                </span>
-              }
-            />
-          </ListSection>
-        ) : (
-          <ListSection title={ui.stoneTitle}>
-            {shownTypes.map((st) => {
-              const parts = [
-                st.rockType,
-                st.slabs.length > 0 && t.countSlabs(st.slabs.length),
-                st.pieces.length > 0 && t.countPieces(st.pieces.length),
-                st.batches.length > 0 && t.countBatches(st.batches.length),
-              ]
-                .filter(Boolean)
-                .join(" · ");
-              return (
-                <ListRow
-                  key={st.id}
-                  onClick={() => setStone(st)}
-                  chevron
-                  media={<StoneThumb photoId={st.photoId} />}
-                  title={<span className="font-semibold">{st.name}</span>}
-                  subtitle={parts}
-                  after={
-                    st.lowStock ? (
-                      <Badge variant="warning" title={t.lowTitle(st.lowStock)}>
-                        {t.low}
-                      </Badge>
-                    ) : undefined
-                  }
-                />
-              );
-            })}
-          </ListSection>
-        )}
+        <div className={stoneLoading ? "pointer-events-none opacity-60 transition-opacity" : undefined} aria-busy={stoneLoading ? true : undefined}>
+          <StonePicker
+            context={kind === "sample" ? "sample" : "sale"}
+            level="type"
+            inline
+            initialQuery={initialQuery}
+            onPickType={(type, hint) => void chooseStone(type, hint)}
+          />
+        </div>
       </>,
     );
   }
@@ -911,13 +940,14 @@ export default function SaleForm({
 
         {!focused && stone.slabs.length > 0 && (
           <ListSection title={t.slabsHeading}>
-            {stone.slabs.map((s) => {
+            {stone.slabs.slice(0, unitsShown).map((s) => {
               const badge = (
                 <>
                   {s.status === "RESERVED" && s.reservedBy && (
                     <Badge variant="warning">{t.reservedBy(s.reservedBy)}</Badge>
                   )}
                   {s.needsCheck && <NeedsCheckBadge />}
+                  {(s.defects ?? 0) > 0 && <DefectBadge n={s.defects ?? 0} />}
                 </>
               );
               return (
@@ -944,12 +974,15 @@ export default function SaleForm({
                 />
               );
             })}
+            {stone.slabs.length > unitsShown && (
+              <ListRow tone="honey" onClick={() => setUnitsShown((n) => n + UNITS_PAGE)} title={cm.showMore} />
+            )}
           </ListSection>
         )}
 
         {!focused && stone.pieces.length > 0 && (
           <ListSection title={t.piecesHeading}>
-            {stone.pieces.map((p) => (
+            {stone.pieces.slice(0, unitsShown).map((p) => (
               <ListRow
                 key={p.id}
                 onClick={
@@ -968,15 +1001,19 @@ export default function SaleForm({
                 title={<span className={p.needsCheck ? "text-ink-3" : "font-medium"}>{p.kindRu}</span>}
                 subtitle={`${p.detail} · ${p.place}`}
                 after={
-                  p.reservedFor || p.needsCheck ? (
+                  p.reservedFor || p.needsCheck || (p.defects ?? 0) > 0 ? (
                     <>
                       {p.reservedFor && <Badge variant="warning">{t.reservedFor(p.reservedFor)}</Badge>}
                       {p.needsCheck && <NeedsCheckBadge />}
+                      {(p.defects ?? 0) > 0 && <DefectBadge n={p.defects ?? 0} />}
                     </>
                   ) : undefined
                 }
               />
             ))}
+            {stone.pieces.length > unitsShown && (
+              <ListRow tone="honey" onClick={() => setUnitsShown((n) => n + UNITS_PAGE)} title={cm.showMore} />
+            )}
           </ListSection>
         )}
 
@@ -1019,7 +1056,6 @@ export default function SaleForm({
                         {issueAsSample ? t.pickVolume : t.sellVolume}
                       </span>
                     }
-                    subtitle={ui.volumeSub}
                   />
                 )}
                 {b.patterns.map((pat) => {
@@ -1129,6 +1165,8 @@ export default function SaleForm({
     overpaid,
     isCredit,
     sampleDueDate: returnDueDateSample,
+    sampleDeposit: depositAmount,
+    debtDueDate,
   };
   const siteName =
     siteMode === "existing" && selectedSiteId
@@ -1158,7 +1196,7 @@ export default function SaleForm({
     // и приёмке. Сообщение держится, пока это поле не заполнено.
     // F2-B: оплата (переплата, долг) проверяется на экране «Оплата».
     const liveMissing = firstMissingSaleStep(
-      { ...stepInput, overpaid: false, isCredit: false },
+      { ...stepInput, overpaid: false, isCredit: false, debtDueDate: "" },
       locale,
     );
     const shownMissing =
@@ -1199,7 +1237,15 @@ export default function SaleForm({
           {targetRow}
           {/* ТЗ №19 B1 — «если локаций несколько — спросить, из какой». */}
           {isVolume && (target.locations?.length ?? 0) > 1 && (
-            <FormRow label={t.whereFrom} htmlFor="f-batchLocation" hint={t.whereFromHint}>
+            <FormRow
+              label={
+                <span className="inline-flex items-center">
+                  {t.whereFrom}
+                  <InfoHint text={t.whereFromHint} align="start" />
+                </span>
+              }
+              htmlFor="f-batchLocation"
+            >
               <RowSelect>
                 <select
                   id="f-batchLocation"
@@ -1219,7 +1265,7 @@ export default function SaleForm({
         </ListSection>
 
         {isVolume && (
-          <ListSection title={cm.quantity} footer={e.qty ? undefined : ui.volumeHint}>
+          <ListSection title={cm.quantity}>
             <FormRow label={ui.slabsRow} htmlFor="f-qtySlabs" error={qtyErr}>
               <input
                 id="f-qtySlabs"
@@ -1275,7 +1321,14 @@ export default function SaleForm({
             бронь остаётся hold'ом и её объём в продажу не входит. U2-C: бронь
             выбранного клиента отмечена сама. */}
         {!issueAsSample && myReservations.length > 0 && (
-          <ListSection title={t.myResTitle} footer={t.noTickKeeps}>
+          <ListSection
+            title={
+              <span className="inline-flex items-center">
+                {t.myResTitle}
+                <InfoHint text={t.noTickKeeps} align="start" />
+              </span>
+            }
+          >
             {myReservations.map((r) => (
               <li key={r.id} className="group/row">
                 <label className="flex min-h-11 cursor-pointer items-center gap-3 ps-4 active:bg-ink/[0.06]">
@@ -1478,7 +1531,7 @@ export default function SaleForm({
 
         {/* U2-C — выдача образца (/obraztsy/vydat): срок возврата и залог. */}
         {issueAsSample && (
-          <ListSection title={t.sample} footer={t.sampleNote}>
+          <ListSection title={t.sample}>
             <FormRow
               label={t.sampleDue}
               htmlFor="f-sample-due"
@@ -1494,13 +1547,18 @@ export default function SaleForm({
                 className={rowInputClass}
               />
             </FormRow>
-            <FormRow label={t.deposit} htmlFor="f-deposit" error={sampleState.errors.depositAmount}>
+            <FormRow
+              label={t.deposit}
+              htmlFor="f-deposit"
+              error={missMsg("depositAmount") ?? sampleState.errors.depositAmount}
+            >
               <input
                 id="f-deposit"
                 inputMode="decimal"
                 placeholder="0"
                 value={depositAmount}
                 onChange={(ev) => setDepositAmount(ev.target.value)}
+                aria-invalid={missMsg("depositAmount") ?? sampleState.errors.depositAmount ? true : undefined}
                 className={rowInputClass}
               />
               <span className="shrink-0 text-[17px] text-ink-2">{curLabel}</span>
@@ -1532,7 +1590,7 @@ export default function SaleForm({
             {issueAsSample
               ? t.nextSample
               : priceNum > 0
-                ? ui.payCta(priceText)
+                ? ui.payCta(priceShort)
                 : ui.payCtaEmpty}
           </Button>
         </BottomActionBar>
@@ -1557,12 +1615,17 @@ export default function SaleForm({
       return;
     }
     ev.preventDefault();
-    if (miss.key === "payments" || miss.key === "clientPhone") {
+    if (miss.key === "payments" || miss.key === "clientPhone" || miss.key === "debtDueDate") {
       setPayMissing(miss);
       requestAnimationFrame(() => {
         const el =
-          document.getElementById(miss.key === "payments" ? "f-pay-amount-0" : "f-pay-error") ??
-          document.getElementById("f-pay-error");
+          document.getElementById(
+            miss.key === "payments"
+              ? "f-pay-amount-0"
+              : miss.key === "debtDueDate"
+                ? "f-debtDue"
+                : "f-pay-error",
+          ) ?? document.getElementById("f-pay-error");
         el?.scrollIntoView?.({ block: "center" });
         (el as HTMLElement | null)?.focus?.({ preventScroll: true });
       });
@@ -1608,7 +1671,7 @@ export default function SaleForm({
         <InfoRow
           label={t.pickupWhen}
           value={[
-            plannedDate && `${plannedDate}${plannedTime ? `, ${plannedTime}` : ""}`,
+            plannedDate && `${dmy(plannedDate)}${plannedTime ? `, ${plannedTime}` : ""}`,
             deliveryMode === "PICKUP" && t.pickupLower,
             deliveryMode === "DELIVERY" && t.deliveryLower,
           ]
@@ -1623,22 +1686,29 @@ export default function SaleForm({
             (paidRowsShown.length === 0
               ? t.allCredit
               : paidRowsShown
-                  .map((r) => `${formatMoneyGrouped(String(r.amount))} ${payMethodLabel(r.method, locale)}`)
-                  .join(" + ")) + (isCredit ? t.creditPart(formatMoneyGrouped(String(debtLeft))) : "")
+                  .map((r) => `${payMethodLabel(r.method, locale)} ${money(r.amount)}`)
+                  .join(" + ")) + (isCredit ? t.creditPart(money(debtLeft)) : "")
           }
         />
       )}
-      {!issueAsSample && isCredit && debtDueDate.trim() && <InfoRow label={t.debtTerm} value={debtDueDate} />}
+      {!issueAsSample && isCredit && debtDueDate.trim() && <InfoRow label={t.debtTerm} value={dmy(debtDueDate)} />}
       {!issueAsSample && isCredit && debtComment.trim() && <InfoRow label={t.debtComment} value={debtComment} />}
       {!issueAsSample && (
-        <InfoRow label={cm.price} value={<span className="tnum">{priceText || `— ${curLabel}`}</span>} strong />
+        <InfoRow label={cm.price} value={<span className="tnum">{priceText || "—"}</span>} strong />
       )}
       {issueAsSample && (
         <>
           <InfoRow label={t.sumType} value={t.sample} strong />
-          <InfoRow label={t.returnDue} value={returnDueDateSample || "—"} />
+          <InfoRow label={t.returnDue} value={dmy(returnDueDateSample) || "—"} />
           {depositAmount.trim() && (
-            <InfoRow label={t.deposit} value={<span className="tnum">{`${depositAmount.trim()} ${curLabel}`}</span>} />
+            <InfoRow
+              label={t.deposit}
+              value={
+                <span className="tnum">
+                  {money(Number(depositAmount.replace(/\s/g, "").replace(",", ".")) || 0)}
+                </span>
+              }
+            />
           )}
         </>
       )}
@@ -1690,7 +1760,7 @@ export default function SaleForm({
         <>
           <BigAmount
             label={ui.toPay}
-            amount={priceText || `0 ${curLabel}`}
+            amount={priceText || money(0)}
             sub={[selectedClient?.name, ui.positions].filter(Boolean).join(" · ")}
           />
 
@@ -1698,7 +1768,7 @@ export default function SaleForm({
             id="f-pay-section"
             title={ui.methodTitle}
             footer={
-              payMissing ? (
+              payMissing && payMissing.key !== "debtDueDate" ? (
                 <span id="f-pay-error" tabIndex={-1} className="font-medium text-carnelian focus:outline-none">
                   {payMissing.message}
                 </span>
@@ -1721,7 +1791,6 @@ export default function SaleForm({
                           : payMethodLabel(m, locale)}
                     </span>
                   }
-                  subtitle={ui.methodSub[m]}
                   after={
                     on ? (
                       <span className="text-honey-ink">
@@ -1736,7 +1805,7 @@ export default function SaleForm({
           </ListSection>
 
           {payMode === "CASH" && priceNum > 0 && (
-            <ListSection title={payMethodLabel("CASH", locale)} footer={ui.cashNote}>
+            <ListSection title={payMethodLabel("CASH", locale)}>
               <FormRow label={ui.received} htmlFor="f-cash-got">
                 <input
                   id="f-cash-got"
@@ -1787,7 +1856,7 @@ export default function SaleForm({
               footer={
                 <span className={`tnum ${overpaid ? "font-medium text-carnelian" : ""}`}>
                   {t.paid} {money(paidTotal)} ·{" "}
-                  {overpaid ? t.overpaid : t.inDebt(formatMoneyGrouped(String(Math.max(0, debtLeft))))}
+                  {overpaid ? t.overpaid : t.inDebt(money(Math.max(0, debtLeft)))}
                 </span>
               }
             >
@@ -1876,12 +1945,20 @@ export default function SaleForm({
                 label={ui.debtRow}
                 value={<span className="tnum font-semibold text-carnelian">{money(debtLeft)}</span>}
               />
-              <FormRow label={t.debtDue} htmlFor="f-debtDue" error={e.debtDueDate} hint={t.optionalHint}>
+              <FormRow
+                label={t.debtDue}
+                htmlFor="f-debtDue"
+                error={(payMissing?.key === "debtDueDate" ? payMissing.message : undefined) ?? e.debtDueDate}
+                hint={t.optionalHint}
+              >
                 <input
                   id="f-debtDue"
                   type="date"
                   value={debtDueDate}
-                  onChange={(ev) => setDebtDueDate(ev.target.value)}
+                  onChange={(ev) => {
+                    setDebtDueDate(ev.target.value);
+                    if (payMissing?.key === "debtDueDate") setPayMissing(null);
+                  }}
                   className={rowInputClass}
                 />
               </FormRow>
@@ -1900,10 +1977,6 @@ export default function SaleForm({
       )}
 
       {receipt}
-
-      <p className="-mt-3 mb-4 px-4 text-[13px] text-ink-2">
-        {issueAsSample ? t.sampleAfter : t.saleAfter}
-      </p>
 
       <form id={formId} action={issueAsSample ? sampleAction : formAction} onSubmit={onSubmitSale}>
         <input type="hidden" name="mode" value={target.mode} />
@@ -1984,8 +2057,8 @@ export default function SaleForm({
               : t.confirmSample
             : pending
               ? t.processing
-              : priceText
-                ? ui.confirmAmount(priceText)
+              : priceShort
+                ? ui.confirmAmount(priceShort)
                 : t.confirmSale}
         </Button>
       </BottomActionBar>

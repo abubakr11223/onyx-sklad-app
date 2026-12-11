@@ -331,7 +331,8 @@ function parseReceiptJson(
  * Send (or skip) one warehouse worker. Idempotent:
  *   • existing SENT receipt → no send, count as delivered
  *   • existing FAILED with attempts >= MAX → no send
- *   • else sendMessage, create/update MutationReceipt + AuditLog
+ *   • else sendMessage, create/update MutationReceipt
+ * AuditLog пишет вызывающий — ОДНОЙ строкой на рассылку, а не на каждый чат.
  */
 async function dispatchOneWorker(
   deps: ShipmentNotifyDeps,
@@ -341,7 +342,13 @@ async function dispatchOneWorker(
     chatId: string;
     text: string;
   },
-): Promise<{ delivered: boolean; sentNow: boolean }> {
+): Promise<{
+  delivered: boolean;
+  sentNow: boolean;
+  error?: string | null;
+  attempts?: number;
+  messageId?: number | null;
+}> {
   const { db, sendMessage } = deps;
   const mutationId = shipmentNotifyReceiptId(args.shipmentId, args.chatId);
 
@@ -389,29 +396,13 @@ async function dispatchOneWorker(
     });
   }
 
-  // Non-fatal audit — never block remaining workers if log write fails.
-  try {
-    await db.auditLog.create({
-      data: {
-        userId: args.actorId,
-        action: "SHIPMENT_CONFIRM",
-        entityType: "Shipment",
-        entityId: args.shipmentId,
-        payload: {
-          event: "telegram_task_dispatch",
-          chatId: args.chatId,
-          delivered: res.ok,
-          error: res.ok ? null : res.error,
-          attempts,
-          messageId: res.ok ? res.messageId : null,
-        },
-      },
-    });
-  } catch {
-    // swallow — delivery outcome already in MutationReceipt
-  }
-
-  return { delivered: res.ok, sentNow: true };
+  return {
+    delivered: res.ok,
+    sentNow: true,
+    error: res.ok ? null : res.error,
+    attempts,
+    messageId: res.ok ? res.messageId : null,
+  };
 }
 
 // ───────────────────────── Main entry ─────────────────────────
@@ -540,16 +531,20 @@ export async function notifyWarehouseOfShipment(
   let attemptedSends = 0;
 
   // Sequential — same as photo-requests (ordered DB writes, few workers).
+  const chats: Prisma.InputJsonObject[] = [];
   for (const w of eligible) {
     const chatId = w.telegramId as string;
-    const { delivered, sentNow } = await dispatchOneWorker(deps, {
+    const { delivered, sentNow, error, attempts, messageId } = await dispatchOneWorker(deps, {
       shipmentId: ship.id,
       actorId,
       chatId,
       // Текст — на языке этого складчика (User.locale).
       text: buildShipmentTaskText(ship, userLocale(w)),
     });
-    if (sentNow) attemptedSends += 1;
+    if (sentNow) {
+      attemptedSends += 1;
+      chats.push({ chatId, delivered, error: error ?? null, attempts: attempts ?? 1, messageId: messageId ?? null });
+    }
     if (delivered) dispatchedTo += 1;
     recipients.push({
       userId: w.id,
@@ -559,6 +554,34 @@ export async function notifyWarehouseOfShipment(
       isDemoAccount: false,
       skipped: false,
     });
+  }
+
+  // Одна продажа — ОДНА строка «Отгрузка создана» в «Истории»: итог рассылки
+  // целиком (раньше — строка на каждый чат складчика, и журнал показывал одну
+  // продажу несколькими одинаковыми записями). Повторный вызов, который никому
+  // не писал (все уже получили), строки не добавляет. Сбой записи журнала
+  // рассылку не роняет: исход каждого чата уже в MutationReceipt.
+  if (attemptedSends > 0) {
+    try {
+      await db.auditLog.create({
+        data: {
+          userId: actorId,
+          action: "SHIPMENT_CONFIRM",
+          entityType: "Shipment",
+          entityId: ship.id,
+          payload: {
+            event: "telegram_task_dispatch",
+            // true — задачу получил хотя бы один складчик.
+            delivered: dispatchedTo > 0,
+            deliveredCount: dispatchedTo,
+            workers: eligible.length,
+            chats,
+          },
+        },
+      });
+    } catch {
+      // swallow — delivery outcome already in MutationReceipt
+    }
   }
 
   return {

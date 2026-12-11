@@ -1,6 +1,8 @@
 // TZ №8 v2 — server component: auth check + env + tg deep-link. Vizual butun
 // LoginPageClient'da (statik logo + forma, animatsiyasiz). Behavior avvalgidek.
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { TWO_FACTOR_COOKIE, verifyTwoFactorToken } from "@/lib/auth";
 import { getRealSessionUser } from "@/lib/session";
 import { safeLocalPath } from "@/lib/safe-path";
 import { LoginPageClient } from "./LoginPageClient";
@@ -8,7 +10,7 @@ import { LoginPageClient } from "./LoginPageClient";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ next?: string; error?: string }>;
+  searchParams: Promise<{ next?: string; error?: string; step?: string; ok?: string }>;
 }) {
   const sp = await searchParams;
   // Тот же фильтр, что у серверного действия входа: «/\host», «//host»,
@@ -22,6 +24,19 @@ export default async function LoginPage({
 
   const me = await getRealSessionUser();
   if (me) redirect(next);
+
+  // T-16 — второй шаг показываем, только если «полувход» действителен
+  // (иначе обычная форма: устаревшая ссылка ?step=code не прячет пароль).
+  const pending =
+    sp.step === "code"
+      ? await verifyTwoFactorToken((await cookies()).get(TWO_FACTOR_COOKIE)?.value ?? "")
+      : null;
+  const codeStep = pending?.ok === true;
+  // Коды ошибок второго шага (src/i18n/two-factor.ts → errors).
+  const TWO_FACTOR_ERRORS = ["code", "code_expired", "code_send", "no_telegram", "resend_wait"] as const;
+  const twoFactorError = (TWO_FACTOR_ERRORS as readonly string[]).includes(sp.error ?? "")
+    ? (sp.error as (typeof TWO_FACTOR_ERRORS)[number])
+    : null;
 
   const botUsername =
     process.env.TELEGRAM_BOT_USERNAME ??
@@ -38,6 +53,9 @@ export default async function LoginPage({
       throttledError={throttledError}
       magicError={magicError}
       tgDeepLink={tgDeepLink}
+      codeStep={codeStep}
+      twoFactorError={twoFactorError}
+      codeResent={codeStep && sp.ok === "resent"}
     />
   );
 }

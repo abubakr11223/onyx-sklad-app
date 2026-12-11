@@ -4,23 +4,23 @@
 // (вид сотрудника) и в каталоге. Гейт: canManageCollections.
 import type { Metadata } from "next";
 import Link from "next/link";
+import PickStone from "./PickStone";
 import { db } from "@/lib/db";
 import { getCapabilities, currentActorId } from "@/lib/session";
 import { findByCode } from "@/lib/stone-code";
-import { clientVisibleWhere } from "@/lib/clients";
 import {
   COLLECTION_COMMENT_MAX,
   COLLECTION_TITLE_MAX,
   listCollections,
 } from "@/lib/collections";
+import CollectionClientField from "../CollectionClientField";
 import { addToCollectionAction } from "../actions";
 import { collectionErrorText } from "../messages";
 import NoAccess from "@/components/NoAccess";
 import BottomActionBar from "@/components/ui/BottomActionBar";
 import { sectionTitleClass } from "@/components/ui/List";
-import { BLOCK_INPUT, FORM_ROW, ROW_INPUT, ROW_SELECT, ROWS, Section } from "@/app/kamen/_ui/ios-blocks";
+import { BLOCK_INPUT, FORM_ROW, ROW_INPUT, ROWS, Section } from "@/app/kamen/_ui/ios-blocks";
 import Alert from "@/components/ui/Alert";
-import { buttonClass } from "@/components/ui/Button";
 import SubmitButton from "@/components/ui/SubmitButton";
 
 import { getLocale } from "@/lib/i18n/server";
@@ -49,27 +49,25 @@ export default async function AddToCollectionPage({
   const t = podborki[locale];
   const hit = await findByCode(db, sp.code ?? "");
   if (!hit) {
+    const noCode = !(sp.code ?? "").trim();
     return (
       <main className="mx-auto w-full max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
-        <Alert variant="danger">{t.errors.stone}</Alert>
-        <Link href="/katalog" className={buttonClass("secondary", "md", "mt-4")}>
-          {t.openCatalog}
-        </Link>
+        <h1 className="mb-4 text-display font-bold text-ink">{t.addEyebrow}</h1>
+        {!noCode && (
+          <Alert variant="danger" className="mb-4">
+            {t.errors.stone}
+          </Alert>
+        )}
+        <PickStone />
       </main>
     );
   }
-  const [stone, open, clients] = await Promise.all([
+  const [stone, open] = await Promise.all([
     db.stoneType.findUnique({
       where: { id: hit.stoneTypeId },
       select: { name: true, rockType: true, color: true },
     }),
     listCollections(db, { caps, actorId, onlyOpen: true, take: 50 }),
-    db.client.findMany({
-      where: clientVisibleWhere({ canSeeAllClients: caps.canSeeAllClients, actorId }),
-      orderBy: [{ name: "asc" }],
-      take: 500,
-      select: { id: true, name: true, phone: true },
-    }),
   ]);
   const kind = hit.kind !== "STONE_TYPE" ? t.kind[hit.kind] : null;
 
@@ -133,25 +131,13 @@ export default async function AddToCollectionPage({
           </div>
         </fieldset>
 
-        <Section title={t.newOption} footer={t.newOnlyHint} flush>
-          <div className={ROWS}>
-            <label className={FORM_ROW}>
-              <span className="shrink-0">{t.newName}</span>
-              <input name="title" maxLength={COLLECTION_TITLE_MAX} placeholder={t.namePh} className={ROW_INPUT} />
-            </label>
-            <label className={FORM_ROW}>
-              <span className="shrink-0">{t.clientOptional}</span>
-              <select name="clientId" defaultValue="" className={ROW_SELECT}>
-                <option value="">{t.noClient}</option>
-                {clients.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} · {c.phone}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+        <Section title={t.newOption} flush>
+          <label className={FORM_ROW}>
+            <span className="shrink-0">{t.newName}</span>
+            <input name="title" maxLength={COLLECTION_TITLE_MAX} placeholder={t.namePh} className={ROW_INPUT} />
+          </label>
         </Section>
+        <CollectionClientField inputId="collection-client" title={t.clientOptional} />
 
         <Section title={t.commentLabel} flush>
           <textarea

@@ -24,6 +24,7 @@ import { listShipments } from "@/lib/shipments";
 import { photoTasksListWhere } from "@/lib/photo-requests";
 import { leadsPageWhere } from "@/lib/leads";
 import { listDebts } from "@/lib/debts";
+import { overdueTasksWhere } from "@/lib/manager-tasks";
 import { formatDebtMoney } from "@/lib/debts-ui";
 
 /** Сколько строк задачи показывать на главной. */
@@ -162,7 +163,7 @@ export async function loadHomePreviews(
               customerName: true,
               expiresAt: true,
               qtySlabs: true,
-              slab: { select: { label: true, stoneType: { select: { name: true } } } },
+              slab: { select: { label: true, code: true, stoneType: { select: { name: true } } } },
               piece: { select: { code: true, stoneType: { select: { name: true } } } },
               batch: { select: { stoneType: { select: { name: true } } } },
             },
@@ -177,12 +178,35 @@ export async function loadHomePreviews(
             return {
               id: r.id,
               title: r.customerName,
-              subtitle: join(stone, r.slab?.label, r.piece?.code),
+              subtitle: join(stone, r.slab?.label, r.slab?.code ?? r.piece?.code),
               after: day === todayKey ? labels.today(hhmm(r.expiresAt, locale)) : labels.until(day),
               afterTone: "honey" as const,
               href: "/bron?expiring=1",
             };
           }) ?? null,
+        ];
+      }
+      case "tasksOverdue": {
+        // Тендер ТЗ T-11 — просроченные задачи (тот же where, что счётчик).
+        const rows = await guard(
+          db.managerTask.findMany({
+            where: overdueTasksWhere({ canSeeAllClients: caps.canSeeAllClients, actorId }, now),
+            orderBy: [{ dueAt: "asc" }, { id: "asc" }],
+            take,
+            select: { id: true, title: true, dueAt: true, client: { select: { name: true } } },
+          }),
+          t.key,
+        );
+        return [
+          t.key,
+          rows?.map((r) => ({
+            id: r.id,
+            title: r.title,
+            subtitle: r.client?.name ?? null,
+            after: shortDay(r.dueAt, locale),
+            afterTone: "danger" as const,
+            href: `/zadachi/${r.id}`,
+          })) ?? null,
         ];
       }
       case "newLeads": {

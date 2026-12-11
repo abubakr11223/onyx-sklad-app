@@ -27,6 +27,7 @@ const worker = () => capabilitiesFor("WAREHOUSE", OPTS);
 describe("Зав. складом = складчик во всём, кроме количества", () => {
   // ТЗ №17 §6 добавил второе отличие: карту склада размечает зав. складом.
   // ТЗ №20 C (§15) — третье: «Минимальный остаток» и блок «Заканчивается».
+  // Тендер T-21 — четвёртое: справочник поставщиков ведёт зав. складом.
   it("матрицы совпадают по КАЖДОМУ праву, кроме количества, карты склада и мин. остатка", () => {
     const a = worker();
     const b = lead();
@@ -34,7 +35,7 @@ describe("Зав. складом = складчик во всём, кроме к
       (k) => a[k] !== b[k],
     );
     expect(differing.sort()).toEqual(
-      ["canEditBatchQuantity", "canEditWarehouseMap", "canSetMinStock"].sort(),
+      ["canEditBatchQuantity", "canEditWarehouseMap", "canManageSuppliers", "canSetMinStock"].sort(),
     );
   });
 

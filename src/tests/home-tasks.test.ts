@@ -16,6 +16,7 @@ import { shipmentsListWhere } from "@/lib/shipments";
 import { leadsPageWhere } from "@/lib/leads";
 import { filtersFromSearchParams, saleHistoryWhere } from "@/lib/sale-history";
 import { NEEDS_CHECK_WHERE } from "@/lib/poisk-check";
+import { overdueTasksWhere } from "@/lib/manager-tasks";
 
 const caps = (role: Role) => capabilitiesFor(role, { canSeePurchasePrice: role === "OWNER" });
 
@@ -73,6 +74,7 @@ function fakeDb(opts: { counts?: Record<string, number>; fail?: string[] } = {})
     lead: model("lead"),
     debt: model("debt"),
     saleRecord: model("saleRecord"),
+    managerTask: model("managerTask"),
   };
   return { db: db as unknown as PrismaClient, calls };
 }
@@ -91,7 +93,7 @@ describe("homeRoleOf / homeTaskKeys", () => {
 
   it("2–4 плитки на роль, без «Партий» и дублей меню", () => {
     expect(homeTaskKeys("warehouse")).toEqual(["shipToday", "photos", "needsCheck"]);
-    expect(homeTaskKeys("manager")).toEqual(["reservationsExpiring", "newLeads"]);
+    expect(homeTaskKeys("manager")).toEqual(["tasksOverdue", "reservationsExpiring", "newLeads"]);
     expect(homeTaskKeys("owner")).toEqual([
       "debts",
       "salesToday",
@@ -156,10 +158,11 @@ describe("loadHomeTasks — склад", () => {
 
 describe("loadHomeTasks — менеджер", () => {
   it("только СВОИ брони со сроком до конца завтра + новые заявки", async () => {
-    const { db, calls } = fakeDb({ counts: { reservation: 3, lead: 5 } });
+    const { db, calls } = fakeDb({ counts: { reservation: 3, lead: 5, managerTask: 2 } });
     const tasks = await loadHomeTasks(db, { caps: caps("MANAGER"), actorId: "u-m", now: NOW });
 
     expect(tasks.map((t) => [t.key, t.count, t.href])).toEqual([
+      ["tasksOverdue", 2, "/zadachi?tab=overdue"],
       ["reservationsExpiring", 3, "/bron?expiring=1"],
       ["newLeads", 5, "/zayavki?status=NEW"],
     ]);
@@ -169,6 +172,11 @@ describe("loadHomeTasks — менеджер", () => {
       expiresAt: { gt: NOW, lte: new Date("2026-12-06T23:59:59.999+05:00") },
     });
     expect(whereOf(calls, "lead")).toEqual(leadsPageWhere({ status: "NEW", cursor: null }));
+    // T-11 — просроченные задачи: тот же where, что вкладка «Просрочено» (свои).
+    expect(whereOf(calls, "managerTask")).toEqual(
+      overdueTasksWhere({ canSeeAllClients: false, actorId: "u-m" }, NOW),
+    );
+    expect(JSON.stringify(whereOf(calls, "managerTask"))).toContain("u-m");
     // Должники менеджеру не видны — плитки нет и запроса нет.
     expect(calls.some((x) => x.model === "debt")).toBe(false);
   });

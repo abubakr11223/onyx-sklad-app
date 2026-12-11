@@ -25,7 +25,10 @@ export default function ConfirmSubmitButton({
   className,
   disabled,
   title,
+  pending: pendingProp = false,
 }: {
+  /** Форма отправляется вручную (submitKeeping) — pending из useActionState. */
+  pending?: boolean;
   /** Текст диалога — обязан называть, ЧТО именно удаляется. */
   message: string;
   children: ReactNode;
@@ -35,7 +38,8 @@ export default function ConfirmSubmitButton({
   disabled?: boolean;
   title?: string;
 }) {
-  const { pending } = useFormStatus();
+  const { pending: formPending } = useFormStatus();
+  const pending = formPending || pendingProp;
   const t = common[useLocale()];
   const btnRef = useRef<HTMLButtonElement>(null);
   const confirmedRef = useRef(false);
@@ -56,10 +60,17 @@ export default function ConfirmSubmitButton({
     const btn = btnRef.current;
     const form = btn?.form;
     if (!btn || !form) return;
-    confirmedRef.current = true;
     // Отправить форму этой кнопкой (её name/value — как при обычном нажатии).
-    if (typeof form.requestSubmit === "function") form.requestSubmit(btn);
-    else btn.click();
+    // requestSubmit события click НЕ вызывает — флаг «подтверждено» нужен только
+    // запасному пути btn.click() и снимается сразу: иначе после ошибки сервера
+    // следующее нажатие ушло бы без диалога (списание без подтверждения).
+    if (typeof form.requestSubmit === "function") {
+      form.requestSubmit(btn);
+      return;
+    }
+    confirmedRef.current = true;
+    btn.click();
+    confirmedRef.current = false;
   }
 
   return (

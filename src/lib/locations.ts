@@ -225,6 +225,18 @@ export function validateQtyMove(
   return { ok: true, data: { qtySlabs, qtyAreaM2 } };
 }
 
+/**
+ * Сколько м² уходит вместе с плитами, когда кладовщик указал только плиты:
+ * доля площади источника по числу плит (все плиты — вся площадь). Без этого
+ * плиты переезжали, а их м² оставались на старом месте. null — площадь
+ * источника неизвестна или плит там нет.
+ */
+export function areaForMovedSlabs(qtySlabs: number, source: QtyMoveSource): number | null {
+  if (source.areaHereM2 === null || !source.slabsHere || source.slabsHere <= 0) return null;
+  if (qtySlabs >= source.slabsHere) return source.areaHereM2;
+  return Math.round(((source.areaHereM2 * qtySlabs) / source.slabsHere) * 1000) / 1000;
+}
+
 // ───────────────── SK-1b (3): локация на уровне ПЛИТЫ (Slab) ─────────────────
 
 /** У Slab только block/landmark (обязательны), поля note НЕТ (schema). */
@@ -273,8 +285,25 @@ export function formatLocation(
   const t = stockLabels[locale];
   // ТЗ №18 §3 — без ориентира выводим ТОЛЬКО блок: ни «· ориентир —», ни
   // пустого хвоста. «Блок A1» — это законченный адрес, а не обрезанный.
+  // Место неизвестно (плита выделена из партии без локации — UNKNOWN_BLOCK):
+  // словами, а не «Блок ? · ориентир ?».
+  if (isUnknownBlock(block)) return t.noLocation;
   const lm = (landmark ?? "").trim();
-  return lm ? t.blockLandmark(block, lm) : t.block(block);
+  return lm && lm !== UNKNOWN_BLOCK ? t.blockLandmark(block, lm) : t.block(block);
+}
+
+/**
+ * Значение Slab/Piece.block «место не указано». Колонка NOT NULL, а единица из
+ * партии без локации (старые партии, перевод в поштучный учёт, шоурум, фото из
+ * Telegram) всё равно должна завестись — ей пишется этот знак. На экран он
+ * НЕ выводится: formatLocation даёт «локация не указана», поля формы — пусто.
+ */
+export const UNKNOWN_BLOCK = "?";
+
+/** Блок не задан: пусто или UNKNOWN_BLOCK. */
+export function isUnknownBlock(block: string | null | undefined): boolean {
+  const b = (block ?? "").trim();
+  return b === "" || b === UNKNOWN_BLOCK;
 }
 
 /**
@@ -283,9 +312,17 @@ export function formatLocation(
  * служебные слова, имя блока и ориентир оставляем как записано.
  */
 export function localizeLocationSnapshot(snapshot: string, locale: Locale): string {
-  if (locale === "ru") return snapshot;
   const m = /^Блок (.+?)(?: · ориентир (.+))?$/.exec(snapshot.trim());
+  // Старые снимки «Блок ? · ориентир ?» (место не было указано) — словами.
+  if (m && isUnknownBlock(m[1])) return stockLabels[locale].noLocation;
+  if (locale === "ru") return snapshot;
   return m ? formatLocation(m[1], m[2] ?? "", locale) : snapshot;
+}
+
+/** Снимок адреса говорит «место неизвестно» («Блок ?…»). */
+export function isUnknownLocationSnapshot(snapshot: string | null | undefined): boolean {
+  const m = /^Блок (.+?)(?: · ориентир (.+))?$/.exec((snapshot ?? "").trim());
+  return !!m && isUnknownBlock(m[1]);
 }
 
 // ───────────────── ТЗ №18 — «локация без ориентира» ──────────────────

@@ -2,10 +2,12 @@
 // Double-issue: UnitStatus SAMPLE + partial unique on Sample (DB).
 // Free stock: SAMPLE units not AVAILABLE → excluded from search like RESERVED.
 
+import { SLAB_NAME_SELECT, stoneSlabName } from "@/lib/slab-name";
 import { PaymentError, settleSaleInTx } from "./payments";
 import { checkPatternAvailable, loadPatternStock, patternsOfBatch } from "./pattern-stock";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
+import { capabilitiesForUser } from "@/lib/permissions";
 import { lockBatchForUpdate } from "@/lib/batch-lock";
 import { computeFreeRemainder } from "@/lib/inventory";
 import { checkVolumeSaleGuard } from "@/lib/sales";
@@ -100,7 +102,7 @@ export function checkSampleVolumeAgainstFree(args: {
   if (qa != null && qa > 0 && args.freeAreaM2 != null) {
     const avail = args.freeAreaM2 - args.holdAreaM2;
     if (qa > avail + 1e-6) {
-      const freeTxt = Math.max(0, avail).toFixed(3).replace(/\.?0+$/, "");
+      const freeTxt = Math.max(0, avail).toFixed(3).replace(/\.?0+$/, "").replace(".", ",");
       return {
         ok: false,
         message: t.shortArea(freeTxt, args.holdAreaM2 > 0),
@@ -172,7 +174,7 @@ async function loadActor(tx: Db, managerId: string, locale: Locale = "ru") {
   const t = salesLabels[locale].sample;
   const u = await tx.user.findUnique({
     where: { id: managerId },
-    select: { id: true, role: true, isActive: true },
+    select: { id: true, role: true, isActive: true, roleDefinition: { select: { baseRole: true, overrides: true, isArchived: true } } },
   });
   if (!u || !u.isActive) {
     throw new SampleLogicError({
@@ -180,7 +182,8 @@ async function loadActor(tx: Db, managerId: string, locale: Locale = "ru") {
       message: t.managerNotFound,
     });
   }
-  if (u.role !== "OWNER" && u.role !== "MANAGER") {
+  // T-14 — образцы ведёт продажа (раздел /obraztsy — canSell), с учётом роли.
+  if (!capabilitiesForUser(u).canSell) {
     throw new SampleLogicError({
       code: "FORBIDDEN_ROLE",
       message: t.forbiddenRole,
@@ -243,6 +246,10 @@ export async function issueSample(
           code: "INVALID_INPUT",
           message: t.dueRequired,
         });
+      }
+      // Срок возврата в прошлом — опечатка: образец сразу стал бы «просроченным».
+      if (input.returnDueDate.getTime() < Date.now()) {
+        throw new SampleLogicError({ code: "INVALID_INPUT", message: t.duePast });
       }
 
       let depositAmount: string | null = null;
@@ -728,6 +735,9 @@ export async function extendSampleDueDate(args: {
           message: t.badDate,
         });
       }
+      if (args.returnDueDate.getTime() < Date.now()) {
+        throw new SampleLogicError({ code: "INVALID_INPUT", message: t.duePast });
+      }
       const upd = await tx.sample.updateMany({
         where: { id: args.sampleId, status: "ACTIVE" },
         data: { returnDueDate: args.returnDueDate },
@@ -1076,7 +1086,7 @@ export async function listSamples(
       managerId: true,
       client: { select: { name: true, phone: true } },
       manager: { select: { name: true } },
-      slab: { select: { label: true, stoneType: { select: { name: true } } } },
+      slab: { select: { ...SLAB_NAME_SELECT, stoneType: { select: { name: true } } } },
       piece: {
         select: { kind: true, stoneType: { select: { name: true } } },
       },
@@ -1105,7 +1115,7 @@ export async function listSamples(
 
   return rows.map((r) => {
     let stoneLabel = "—";
-    if (r.slab) stoneLabel = `${r.slab.stoneType.name} — ${r.slab.label}`;
+    if (r.slab) stoneLabel = stoneSlabName(r.slab.stoneType.name, r.slab, args.locale ?? "ru");
     else if (r.piece) {
       const k = L.pieceKind[r.piece.kind] ?? r.piece.kind;
       stoneLabel = `${r.piece.stoneType.name} — ${k}`;

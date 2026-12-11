@@ -73,8 +73,9 @@
 
 import type { Currency, DebtStatus, Prisma, PrismaClient } from "@prisma/client";
 import { Prisma as PrismaNS } from "@prisma/client";
-import { APP_TZ } from "@/lib/datetime";
+import { APP_TZ, todayTashkentISO } from "@/lib/datetime";
 import { MAX_DECIMAL_14_2 } from "@/lib/decimal";
+import { SALE_RETURNED_SELECT, netSaleFields } from "@/lib/sale-net";
 
 // ───────────────────────── Errors ─────────────────────────
 
@@ -189,6 +190,12 @@ export interface DebtListItem {
     qtyAreaM2: string | null;
     managerId: string;
     managerName: string;
+    /** Название камня проданной позиции (null — legacy без связи). */
+    stoneName?: string | null;
+    /** Плита продажи: номер, размер, код — чтобы отличить её в списке. */
+    slab?: { label: string; code: string | null; lengthMm: number | null; widthMm: number | null } | null;
+    /** Узор объёмной продажи (если продавали из узора). */
+    patternName?: string | null;
   };
 }
 
@@ -345,6 +352,11 @@ export async function createDebtForSale(
 
 // ───────────────────────── repayDebt ─────────────────────────
 
+/** Текст отказа «погашение раньше продажи» (экшен мапит его в код ?err=beforesale). */
+export const BEFORE_SALE_MESSAGE = "Дата погашения раньше даты продажи";
+
+const tashkentDayKey = (d: Date): string => todayTashkentISO(d);
+
 export async function repayDebt(
   db: PrismaClient | Prisma.TransactionClient,
   input: RepayDebtInput,
@@ -363,10 +375,14 @@ export async function repayDebt(
   const run = async (tx: Prisma.TransactionClient): Promise<RepayDebtResult> => {
     const debt = await tx.debt.findUnique({
       where: { id: debtId },
-      select: { id: true, status: true, amount: true },
+      select: { id: true, status: true, amount: true, saleRecord: { select: { soldAt: true } } },
     });
     if (!debt) {
       return { ok: false, error: fail("NOT_FOUND", "Долг не найден") };
+    }
+    // Погашение не может быть раньше дня продажи (Ташкент; тот же день — можно).
+    if (tashkentDayKey(input.repaidAt) < tashkentDayKey(debt.saleRecord.soldAt)) {
+      return { ok: false, error: fail("INVALID_INPUT", BEFORE_SALE_MESSAGE) };
     }
     if (debt.status === "REPAID") {
       return { ok: false, error: fail("ALREADY_REPAID", "Долг уже погашен") };
@@ -628,8 +644,21 @@ export async function listDebts(
           targetType: true,
           qtySlabs: true,
           qtyAreaM2: true,
+          ...SALE_RETURNED_SELECT,
           managerId: true,
           manager: { select: { name: true } },
+          slab: {
+            select: {
+              label: true,
+              code: true,
+              lengthMm: true,
+              widthMm: true,
+              stoneType: { select: { name: true } },
+            },
+          },
+          piece: { select: { stoneType: { select: { name: true } } } },
+          batch: { select: { stoneType: { select: { name: true } } } },
+          batchPattern: { select: { description: true } },
         },
       },
     },
@@ -642,7 +671,10 @@ export async function listDebts(
       ? encodeDebtsCursor({ createdAt: last.createdAt, id: last.id })
       : null;
 
-  const items: DebtListItem[] = page.map((d) => ({
+  const items: DebtListItem[] = page.map((d) => {
+    // Объём покупки — ТЕКУЩИЙ: после частичного возврата «5 плит» стали «3».
+    const net = netSaleFields(d.saleRecord);
+    return {
     id: d.id,
     saleRecordId: d.saleRecordId,
     amount: d.amount.toString(),
@@ -669,12 +701,28 @@ export async function listDebts(
       soldAt: d.saleRecord.soldAt,
       price: decimalString(d.saleRecord.price),
       targetType: d.saleRecord.targetType,
-      qtySlabs: d.saleRecord.qtySlabs,
-      qtyAreaM2: decimalString(d.saleRecord.qtyAreaM2),
+      qtySlabs: net.qtySlabs,
+      // «8.250» → «8.25»: тот же вид, что у Decimal.toString() без возвратов.
+      qtyAreaM2: net.qtyAreaM2 === null ? null : String(Number(net.qtyAreaM2)),
       managerId: d.saleRecord.managerId,
       managerName: d.saleRecord.manager.name,
+      stoneName:
+        d.saleRecord.slab?.stoneType.name ??
+        d.saleRecord.piece?.stoneType.name ??
+        d.saleRecord.batch?.stoneType.name ??
+        null,
+      slab: d.saleRecord.slab
+        ? {
+            label: d.saleRecord.slab.label,
+            code: d.saleRecord.slab.code,
+            lengthMm: d.saleRecord.slab.lengthMm,
+            widthMm: d.saleRecord.slab.widthMm,
+          }
+        : null,
+      patternName: d.saleRecord.batchPattern?.description ?? null,
     },
-  }));
+  };
+  });
 
   return { items, nextCursor };
 }

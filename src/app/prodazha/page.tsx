@@ -3,6 +3,7 @@
 // SaleForm, каталог — sale-catalog.ts) и «История» (фильтр + keyset, W8-B).
 // Выдача образца — отдельный экран /obraztsy/vydat (ссылка «Выдать образец»).
 
+import { stoneSlabName } from "@/lib/slab-name";
 import { loadLeadSalePrefill } from "@/lib/partners";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -15,9 +16,10 @@ import {
   filtersFromSearchParams,
   saleHistoryAccess,
   saleHistoryTotals,
+  parseTashkentDayStart,
 } from "@/lib/sale-history";
-import { getCapabilities, currentActorId } from "@/lib/session";
-import { formatTashkentDateTime } from "@/lib/datetime";
+import { getCapabilities, getCurrentUser } from "@/lib/session";
+import { formatTashkentDate, formatTashkentDateTime } from "@/lib/datetime";
 import NoAccess from "@/components/NoAccess";
 import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
@@ -40,12 +42,11 @@ import {
   searchInputClass,
 } from "./_ui/rows";
 import { CheckIcon, ClockIcon, TruckIcon } from "./_ui/icons";
-import { numberLocale } from "@/lib/i18n/locale";
-import { currencyLabel } from "@/lib/validators/sale-payment";
 import salesUi from "@/i18n/sales-ui";
 import SaleForm, { type SaleFormInitialPick } from "./SaleForm";
 import { confirmReturnAction, returnSaleAction } from "./actions";
 import ReturnSaleForm from "./ReturnSaleForm";
+import ConfirmSubmitButton from "@/components/ConfirmSubmitButton";
 import HistoryHashRedirect from "./HistoryHashRedirect";
 import { formatReturnQty, partialReturnLabel } from "@/lib/sale-returns";
 import {
@@ -58,6 +59,9 @@ import {
   type SaleVolumePreselectRow,
 } from "./sale-preselect";
 import { formatSaleListPrice, formatSaleTotals } from "./format-sale-price";
+import { formatMoney, formatMoneyNumber } from "@/lib/money";
+import { parseSalePaidSplit } from "./sale-paid-split";
+import { payMethodLabel } from "@/lib/payment-rows";
 import { loadSaleCatalog } from "./sale-catalog";
 import { saleViewFromParams } from "./sale-view";
 import {
@@ -113,7 +117,9 @@ export default async function ProdazhaPage({
   const customer = first(sp.customer);
   const retOk = first(sp.retOk);
   const retErr = first(sp.retErr);
-  const actorId = await currentActorId();
+  const actor = await getCurrentUser();
+  const actorId = actor?.id ?? null;
+  const actorRole = actor?.role ?? null;
 
   const ui = salesUi[locale];
 
@@ -264,7 +270,7 @@ export default async function ProdazhaPage({
               {recentSales.map((s) => {
                 let title = t.saleFallback;
                 let qty: string | null = null;
-                if (s.slab) title = `${s.slab.stoneType.name} — ${s.slab.label}`;
+                if (s.slab) title = stoneSlabName(s.slab.stoneType.name, s.slab, locale);
                 else if (s.piece)
                   title = `${s.piece.stoneType.name} — ${sl.pieceKind[s.piece.kind] ?? s.piece.kind}`;
                 else if (s.batch) {
@@ -424,9 +430,14 @@ export default async function ProdazhaPage({
                     {returnable && !isVolume && (
                       <form action={returnSaleAction} className="mt-1">
                         <input type="hidden" name="saleRecordId" value={s.id} />
-                        <SubmitButton variant="ghost" size="md" className="-ms-3">
+                        <ConfirmSubmitButton
+                          variant="ghost"
+                          size="md"
+                          className="-ms-3"
+                          message={t.returnConfirm(title, s.customerName)}
+                        >
                           {t.returnBtn}
-                        </SubmitButton>
+                        </ConfirmSubmitButton>
                       </form>
                     )}
 
@@ -484,7 +495,7 @@ export default async function ProdazhaPage({
   // ── Вкладка «Продажа» ──
   // Catalog bound: optional name filter (?catalogQ= — глубокие ссылки из
   // заявок и карточки; Enter в фильтре шага 1, когда список обрезан).
-  let catalogQ = (first(sp.catalogQ) ?? "").trim();
+  const catalogQ = (first(sp.catalogQ) ?? "").trim();
   // ТЗ №20 L (§13.3) — «Оформить продажу» из заявки партнёра.
   const leadClosed = first(sp.leadClosed) === "1";
   // W7-B / §6.1 шаг 8: ?slab= | ?piece= deep-link. Query ishonchsiz — DB + canSell.
@@ -525,11 +536,22 @@ export default async function ProdazhaPage({
     }
   }
   const volResolved = resolveSaleVolumePreselect({ canSell: caps.canSell, query: volQ, row: volRow, locale });
-  if (volResolved.ok && catalogQ === "") catalogQ = volResolved.stoneName;
 
-  const [catalog, leadPrefill, preUnit] = await Promise.all([
-    loadSaleCatalog({ caps, actorId, locale, catalogQ, now }),
+  // Единый выбор камня: вид выбирают в StonePicker (поиск на сервере, по
+  // страницам), весь каталог в форму больше не грузится. ?catalogQ= — точное
+  // название вида (ссылки с карточки камня и из заявок) открывает сразу его,
+  // иначе становится запросом в поиске выбора.
+  const [leadPrefill, namedType] = await Promise.all([
     loadLeadSalePrefill(db, first(sp.fromLead)),
+    catalogQ !== ""
+      ? db.stoneType.findFirst({
+          where: { isArchived: false, name: { equals: catalogQ, mode: "insensitive" } },
+          select: { id: true },
+        })
+      : Promise.resolve(null),
+  ]);
+
+  const preUnit = await (
     preKind === "SLAB" && preId
       ? db.slab.findUnique({
           where: { id: preId },
@@ -564,8 +586,28 @@ export default async function ProdazhaPage({
               },
             },
           })
-        : Promise.resolve(null),
-  ]);
+        : Promise.resolve(null)
+  );
+
+  // Цели продажи грузим только для вида, который уже известен из ссылки.
+  const preloadIds = [
+    ...new Set(
+      [
+        preUnit?.stoneTypeId,
+        volResolved.ok ? volResolved.stoneTypeId : null,
+        leadPrefill?.stoneTypeId,
+        namedType?.id,
+      ].filter((x): x is string => Boolean(x)),
+    ),
+  ];
+  const catalog = await loadSaleCatalog({
+    caps,
+    actorId,
+    locale,
+    catalogQ: "",
+    now,
+    stoneTypeIds: preloadIds,
+  });
 
   // Deep-link preselect (sof resolve). Parametr yo'q → form oddiy ochiladi.
   let initialPick: SaleFormInitialPick | null = null;
@@ -599,6 +641,7 @@ export default async function ProdazhaPage({
       requestedId: preId,
       unit: row,
       locale,
+      isOwner: actorRole === "OWNER",
     });
     // W1-C — камень на витрине продаётся из шоу-рума (тот же диалог, что по
     // QR): старые ссылки ?slab=/?piece= на него ведут прямо в этот диалог.
@@ -641,12 +684,29 @@ export default async function ProdazhaPage({
     const curOk = cur === "UZS" || cur === "USD";
     const payRaw = first(sp.pay) ?? "";
     const debtNum = Number(first(sp.debt) ?? "");
-    const moneyFmt = new Intl.NumberFormat(numberLocale(locale), { maximumFractionDigits: 2 });
-    const money = (n: number) => `${moneyFmt.format(n)}${curOk ? ` ${currencyLabel(cur, locale)}` : ""}`;
+    // Единый вид денег: «$150,50» / «1 500 000 сум» (src/lib/money.ts).
+    const money = (n: number) =>
+      curOk ? formatMoney(n, cur, locale) : formatMoneyNumber(n, "USD");
     const showMoney = caps.canSeePrices && Number.isFinite(sumNum) && sumNum > 0;
     const payLabel =
       payRaw in sl.payMethod ? sl.payMethod[payRaw as keyof typeof sl.payMethod] : null;
     const hasDebt = showMoney && Number.isFinite(debtNum) && debtNum > 0;
+    // Реальная раскладка: сколько каким способом + долг со сроком. Старые
+    // ссылки без ?paid= показывают прежний единственный способ.
+    const paidSplit = showMoney ? parseSalePaidSplit(first(sp.paid)) : [];
+    const dueDay = hasDebt ? parseTashkentDayStart(first(sp.due) ?? "") : null;
+    const paidLine = paidSplit
+      .map((r) => `${payMethodLabel(r.method, locale).toLowerCase()} ${money(r.amount)}`)
+      .join(" + ");
+    const debtLine = hasDebt
+      ? `${ui.debtLower} ${money(debtNum)}${dueDay ? ` ${ui.debtUntil(formatTashkentDate(dueDay))}` : ""}`
+      : "";
+    const mixed = paidSplit.length > 1 || (hasDebt && paidSplit.length > 0);
+    const paySummary = mixed
+      ? [paidLine, debtLine].filter(Boolean).join(" · ")
+      : hasDebt
+        ? debtLine
+        : payLabel;
     return (
       <main className="mx-auto w-full max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
         <HistoryHashRedirect />
@@ -663,7 +723,7 @@ export default async function ProdazhaPage({
           {showMoney ? (
             <BigAmount
               amount={money(sumNum)}
-              sub={[payLabel, customer].filter(Boolean).join(" · ") || undefined}
+              sub={[paySummary, customer].filter(Boolean).join(" · ") || undefined}
             />
           ) : (
             customer && <p className="mb-6 text-[17px] text-ink-2">{customer}</p>
@@ -679,16 +739,25 @@ export default async function ProdazhaPage({
         <ListSection title={ui.receipt}>
           <ListRow title={what} />
           {customer && <ListRow header={c.client} title={customer} />}
-          {payLabel && <ListRow header={ui.successPayment} title={payLabel} />}
+          {paidSplit.length > 0
+            ? paidSplit.map((r) => (
+                <ListRow
+                  key={r.method}
+                  header={payMethodLabel(r.method, locale)}
+                  title={<span className="tnum">{money(r.amount)}</span>}
+                />
+              ))
+            : payLabel && !hasDebt && <ListRow header={ui.successPayment} title={payLabel} />}
           {hasDebt && (
             <ListRow
               header={ui.debtTitle}
               title={<span className="tnum text-carnelian">{money(debtNum)}</span>}
+              subtitle={dueDay ? ui.debtUntil(formatTashkentDate(dueDay)) : undefined}
             />
           )}
         </ListSection>
 
-        <ListSection footer={ui.undoHint}>
+        <ListSection>
           {caps.canSeeShipments && (
             <ListRow
               href="/otgruzki"
@@ -737,19 +806,6 @@ export default async function ProdazhaPage({
         </Alert>
       )}
 
-      {catalog.catalogTruncated && (
-        <Alert variant="warning" title={t.catalogLimited} className="mb-4">
-          <p>
-            {sl.capNotice(catalog.typesShown, catalog.stoneTypesTotal, t.capWhatTypes)}
-          </p>
-          {catalog.nestedTruncated && (
-            <p className="mt-1 text-sm">
-              {t.nestedTruncated}
-            </p>
-          )}
-        </Alert>
-      )}
-
       {leadClosed && (
         <Alert variant="success" className="mb-3">
           {t.leadClosed}
@@ -759,7 +815,8 @@ export default async function ProdazhaPage({
         stoneTypes={catalog.stoneTypes}
         initialPick={initialPick}
         leadPrefill={leadPrefill}
-        catalogTruncated={catalog.catalogTruncated}
+        initialStoneId={namedType?.id ?? null}
+        initialQuery={namedType ? "" : catalogQ}
       />
     </main>
   );

@@ -498,6 +498,30 @@ function sameNum(a: number | null, b: number | null): boolean {
  * 5) replace locations; update patterns (with sold floors)
  * 6) AuditLog ADJUSTMENT old→new
  */
+/**
+ * T-17 — площадь поштучной партии при правке: прежняя + (добавленные плиты ×
+ * номинал нового габарита). Размер сам по себе м² не меняет (чисто).
+ */
+export function trackedBatchArea(
+  curSlabs: number | null,
+  curArea: number | null,
+  curManual: boolean,
+  next: { slabsTotal: number | null; lengthMm: number | null; widthMm: number | null },
+): { areaTotalM2: number | null; areaManual: boolean } {
+  if (curSlabs === null || curArea === null || next.slabsTotal === null) {
+    return { areaTotalM2: curArea, areaManual: curManual };
+  }
+  const added = next.slabsTotal - curSlabs;
+  const unit =
+    next.lengthMm && next.widthMm
+      ? (next.lengthMm * next.widthMm) / 10_000
+      : curSlabs > 0
+        ? curArea / curSlabs
+        : 0;
+  const area = added === 0 ? curArea : Math.max(0, Math.round((curArea + added * unit) * 1000) / 1000);
+  return { areaTotalM2: area, areaManual: curManual };
+}
+
 export async function applyBatchEdit(
   input: BatchEditInput,
   deps: { db?: PrismaClient } = {},
@@ -515,6 +539,7 @@ export async function applyBatchEdit(
       select: {
         id: true,
         stoneTypeId: true,
+        trackSlabs: true,
         slabsTotal: true,
         areaTotalM2: true,
         areaManual: true,
@@ -568,6 +593,13 @@ export async function applyBatchEdit(
 
     // Concurrency pin: counters or totals already moved → conflict.
     const curArea = batch.areaTotalM2 === null ? null : Number(batch.areaTotalM2);
+    // T-17 — поштучная партия = её плиты: м² партии следуют за плитами (обмер —
+    // на экране «Плиты партии»), а не за габаритом партии. Иначе правка размера
+    // оставляла бы «хвост» м² без плит. Меняется только число плит: каждая
+    // добавленная плита — плюс её номинал (их потом заводит «Завести оставшиеся»).
+    if (batch.trackSlabs && batch.patterns.length === 0) {
+      input = { ...input, ...trackedBatchArea(batch.slabsTotal, curArea, batch.areaManual, input) };
+    }
     const curSoldArea = Number(batch.areaSoldDirectM2);
     if (
       batch.slabsSoldDirect !== input.expected.slabsSoldDirect ||
@@ -739,6 +771,28 @@ export async function applyBatchEdit(
     for (const np of newPats) checkSizes(np.slabSizes, np.slabsCount, "patterns");
     const newPatsSized = newPats.map((np) => withSizes(np));
 
+    // T-17 — поштучная партия С УЗОРАМИ: м² узора = м² его плит (обмер — на
+    // экране «Плиты партии»). Размер узора площадь не меняет; меняется только
+    // число плит — каждая добавленная/убранная плита = её номинал. Иначе правка
+    // размера сдвигала м² узора и партии (Σ узоров) в сторону от суммы плит, и у
+    // партии появлялся «хвост» м² без плит (или минус). Присланные м² игнорируем.
+    if (batch.trackSlabs && batch.patterns.length > 0) {
+      input = {
+        ...input,
+        patterns: input.patterns.map((p) => {
+          const old = patById.get(p.id);
+          if (!old) return p;
+          const slabs = input.canEditQuantity ? p.slabsCount : old.slabsCount;
+          const next = trackedBatchArea(old.slabsCount, Number(old.areaM2), old.areaManual, {
+            slabsTotal: slabs,
+            lengthMm: p.lengthMm,
+            widthMm: p.widthMm,
+          });
+          return { ...p, areaM2: next.areaTotalM2 ?? p.areaM2 };
+        }),
+      };
+    }
+
     // ТЗ №19 §D — у партии с узорами «Плиты / Площадь» ВЫЧИСЛЯЕМЫЕ: = Σ узоров
     // (новые значения узоров поверх текущих). Введённое в форме игнорируется.
     // Кто не может менять количество — оставляем текущий итог партии: узоры он
@@ -769,6 +823,8 @@ export async function applyBatchEdit(
       patterns: input.patterns.map((p) => {
         const old = oldPatById.get(p.id);
         if (!old || old.areaManual !== false) return p;
+        // T-17 — у поштучной партии м² узора идут за плитами (см. выше).
+        if (batch.trackSlabs) return p;
         // Владелец сам выбрал «Вручную/Авто» (форма уже посчитала авто).
         if (input.canEditQuantity && p.areaManual !== undefined) return p;
         // W11-A — размеры плит — тоже размер: поменяли → м² = сумма плит.
@@ -832,6 +888,7 @@ export async function applyBatchEdit(
     if (
       derived === null &&
       !input.canEditQuantity &&
+      !batch.trackSlabs &&
       batch.areaManual === false &&
       batch.slabsTotal !== null &&
       (input.lengthMm !== batch.lengthMm || input.widthMm !== batch.widthMm) &&

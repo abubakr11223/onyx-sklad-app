@@ -15,7 +15,13 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import ReserveForm, { type StoneGroup } from "@/app/bron/ReserveForm";
+import ReserveForm from "@/app/bron/ReserveForm";
+import { pickStoneUnit, setPickerFromStoneGroups, type StoneGroup } from "./helpers/stone-picker-mock";
+
+vi.mock("@/components/stone-picker/api", async () =>
+  (await import("./helpers/stone-picker-mock")).pickerApiMock(),
+);
+
 import {
   emptyReserveValues,
   nextReserveValues,
@@ -54,17 +60,10 @@ const STONES: StoneGroup[] = [
 ];
 
 const renderForm = () =>
-  render(<ReserveForm stones={STONES} defaultDays={7} />);
+  render(<ReserveForm defaultDays={7} />);
 
-/** Выбор вида камня + цели (target управляем — живёт в состоянии). */
-function pickStoneAndTarget(targetValue: string) {
-  fireEvent.change(screen.getByLabelText(/вид камня/i), {
-    target: { value: "st-1" },
-  });
-  fireEvent.change(screen.getByLabelText(/что бронируем/i), {
-    target: { value: targetValue },
-  });
-}
+/** Выбор камня и цели в едином выборе камня (target живёт в состоянии). */
+const pickStoneAndTarget = (targetValue: string) => pickStoneUnit("bron-stone", targetValue);
 
 /** Клиент выбирается из справочника: ввод → подсказка → клик. */
 async function pickClient() {
@@ -83,6 +82,7 @@ const submit = async () => {
 
 beforeEach(() => {
   createReservation.mockReset();
+  setPickerFromStoneGroups(STONES);
 });
 
 afterEach(() => {
@@ -122,7 +122,7 @@ describe("ReserveForm — ввод переживает отказ сервер�
     } satisfies ReserveFormState);
 
     renderForm();
-    pickStoneAndTarget("SLAB:s-1");
+    await pickStoneAndTarget("SLAB:s-1");
     await pickClient();
     fireEvent.change(screen.getByLabelText(/срок, дней/i), {
       target: { value: "3x" },
@@ -140,8 +140,9 @@ describe("ReserveForm — ввод переживает отказ сервер�
     expect(screen.getByText("Иван Петров")).toBeTruthy();
     expect(screen.getByDisplayValue("3x")).toBeTruthy();
     expect(
-      (screen.getByLabelText(/что бронируем/i) as HTMLSelectElement).value,
+      (document.querySelector('input[name="target"]') as HTMLInputElement).value,
     ).toBe("SLAB:s-1");
+    expect(screen.getByText("Оникс Белый — Плита №1")).toBeTruthy();
   });
 
   it("отказ по объёму: плиты и м² партии не сбрасываются", async () => {
@@ -151,7 +152,7 @@ describe("ReserveForm — ввод переживает отказ сервер�
     } satisfies ReserveFormState);
 
     renderForm();
-    pickStoneAndTarget("BATCH:b-1");
+    await pickStoneAndTarget("BATCH:b-1");
     await pickClient();
 
     fireEvent.change(screen.getByLabelText(/сколько плит/i), {
@@ -176,7 +177,7 @@ describe("ReserveForm — ввод переживает отказ сервер�
   it("без клиента из справочника бронь не отправить", async () => {
     // U1-C: кнопка не серая молча — тап показывает, чего не хватает.
     renderForm();
-    pickStoneAndTarget("SLAB:s-1");
+    await pickStoneAndTarget("SLAB:s-1");
     await submit();
     expect(createReservation).not.toHaveBeenCalled();
     expect(
@@ -194,7 +195,7 @@ describe("ReserveForm — ввод переживает отказ сервер�
     );
 
     renderForm();
-    pickStoneAndTarget("SLAB:s-1");
+    await pickStoneAndTarget("SLAB:s-1");
     await pickClient();
 
     const btn = screen.getByRole("button", { name: /забронировать/i });

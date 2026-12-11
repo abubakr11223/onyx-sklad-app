@@ -31,6 +31,7 @@ import { buttonClass } from "@/components/ui/Button";
 import { ListRow, ListSection, RowChevronIcon } from "@/components/ui/List";
 import { PhotoImg, PhotoPlaceholder } from "@/components/ui/PhotoGrid";
 import { KeyRow, ROWS, Section } from "@/app/kamen/_ui/ios-blocks";
+import StoneSpecsSection from "@/app/kamen/_ui/StoneSpecsSection";
 
 export const dynamic = "force-dynamic";
 
@@ -229,9 +230,6 @@ export default async function QrStonePage({
             </div>
           )}
 
-          {view.mediaMode === "warehouse_photos_only" && (
-            <p className="mt-2 text-[13px] text-ink-2">{t.warehousePhotosOnly}</p>
-          )}
         </div>
 
         <div className="min-w-0">
@@ -263,6 +261,9 @@ export default async function QrStonePage({
               </p>
             )}
           </Section>
+
+          {/* Тендер ТЗ T-03 — характеристики и применение (не секрет; цен нет). */}
+          <StoneSpecsSection stoneTypeId={st.id} locale={locale} />
 
           {(view.textureFileUrl || staff) && (
             <ListSection>

@@ -2,9 +2,10 @@
 // Stock / Sample row leave free stock at commercial TX (sale or issueSample).
 // Confirm records physical hand-over only — never UnitStatus, never Sample create.
 
+import { stoneSlabName } from "@/lib/slab-name";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { db } from "@/lib/db";
-import { isWarehouseRole } from "@/lib/permissions";
+import { capabilitiesForUser } from "@/lib/permissions";
 import { THICKNESS_UNKNOWN_LABEL, formatArea2, formatGabarit, thicknessToNumber } from "@/lib/dimensions";
 import {
   parseTashkentDayEnd,
@@ -417,12 +418,13 @@ async function confirmShipmentOnce(
   return await db.$transaction(async (tx) => {
     const actor = await tx.user.findUnique({
       where: { id: args.actorId },
-      select: { id: true, role: true, isActive: true },
+      select: { id: true, role: true, isActive: true, roleDefinition: { select: { baseRole: true, overrides: true, isArchived: true } } },
     });
     if (!actor?.isActive) {
       throw new ShipmentError("FORBIDDEN", "Пользователь не найден");
     }
-    if (actor.role !== "OWNER" && !isWarehouseRole(actor.role)) {
+    // T-14 — canConfirmShipment (OWNER + склад в базовой матрице) с учётом роли.
+    if (!capabilitiesForUser(actor).canConfirmShipment) {
       throw new ShipmentError(
         "FORBIDDEN",
         "Отгрузку подтверждает складчик или владелец",
@@ -830,6 +832,7 @@ const shipmentListSelect = {
       slab: {
         select: {
           label: true,
+          code: true,
           stoneType: { select: { name: true } },
         },
       },
@@ -853,6 +856,7 @@ const shipmentListSelect = {
       slab: {
         select: {
           label: true,
+          code: true,
           stoneType: { select: { name: true } },
         },
       },
@@ -889,6 +893,7 @@ const shipmentListSelect = {
       slab: {
         select: {
           label: true,
+          code: true,
           // ТЗ №15 §3.1 — «размеры (см)»: складчик должен видеть габарит
           // того, что выдаёт, не открывая карточку камня.
           lengthMm: true,
@@ -941,7 +946,7 @@ function mapShipmentListRow(
   const line0 = r.lines[0];
   let stoneLabel = "—";
   if (sale?.slab) {
-    stoneLabel = `${sale.slab.stoneType.name} — ${sale.slab.label}`;
+    stoneLabel = stoneSlabName(sale.slab.stoneType.name, { label: sale.slab.label, code: sale.slab.code });
   } else if (sale?.piece) {
     const k = sale.piece.kind === "BROKEN" ? t.unitBroken : t.unitRemainder;
     stoneLabel = `${sale.piece.stoneType.name} — ${k}`;
@@ -955,14 +960,14 @@ function mapShipmentListRow(
         ? `${sale.batch.stoneType.name} · ${pats[0]}`
         : `${sale.batch.stoneType.name} — ${t.unitVolume}`;
   } else if (sample?.slab) {
-    stoneLabel = `${sample.slab.stoneType.name} — ${sample.slab.label}`;
+    stoneLabel = stoneSlabName(sample.slab.stoneType.name, { label: sample.slab.label, code: sample.slab.code });
   } else if (sample?.piece) {
     const k = sample.piece.kind === "BROKEN" ? t.unitBroken : t.unitRemainder;
     stoneLabel = `${sample.piece.stoneType.name} — ${k}`;
   } else if (sample?.batch) {
     stoneLabel = `${sample.batch.stoneType.name} — ${t.unitVolumeSample}`;
   } else if (line0?.slab) {
-    stoneLabel = `${line0.slab.stoneType.name} — ${line0.slab.label}`;
+    stoneLabel = stoneSlabName(line0.slab.stoneType.name, { label: line0.slab.label, code: line0.slab.code });
   } else if (line0?.piece) {
     const k = line0.piece.kind === "BROKEN" ? t.unitBroken : t.unitRemainder;
     stoneLabel = `${line0.piece.stoneType.name} — ${k}`;
@@ -1570,11 +1575,19 @@ export async function loadShipmentDocument(
   });
 
   // Кто выдал — последняя запись подтверждения в Истории.
-  const confirm = await database.auditLog.findFirst({
+  // Тем же действием пишутся рассылка задачи в Telegram (при продаже) и фото
+  // факта — у них payload.event; «выдал» — только настоящее подтверждение.
+  const confirmRows = await database.auditLog.findMany({
     where: { action: "SHIPMENT_CONFIRM", entityType: "Shipment", entityId: ship.id },
     orderBy: { createdAt: "desc" },
-    select: { createdAt: true, user: { select: { name: true } } },
+    take: 50,
+    select: { createdAt: true, payload: true, user: { select: { name: true } } },
   });
+  const confirm =
+    confirmRows.find((r) => {
+      const p = r.payload;
+      return !(typeof p === "object" && p !== null && "event" in p);
+    }) ?? null;
 
   const qty = (slabs: number | null, area: number | null): string | null => {
     const parts: string[] = [];

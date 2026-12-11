@@ -37,6 +37,7 @@ const ru = {
       description: "Справочник клиентов: продажи, долги, объекты",
     },
     obekty: { label: "Объекты", short: "Объекты", description: "Стройки: отгрузки, суммы, статус" },
+    zadachi: { label: "Задачи", short: "Задачи", description: "Звонки, встречи и сроки: сегодня, просрочено, календарь" },
     obraztsy: { label: "Образцы", short: "Образцы", description: "Камень на руках у клиента" },
     katalog: {
       label: "Каталог",
@@ -59,11 +60,19 @@ const ru = {
       short: "Сводка",
       description: "Рейтинг клиентов, продажи по менеджерам",
     },
+    otchety: {
+      label: "Отчёты",
+      short: "Отчёты",
+      description: "Склад и продажи: стоимость, прибыль, Excel и PDF",
+    },
     import: {
       label: "Импорт из Excel",
       short: "Импорт",
       description: "Загрузить камни, остатки и клиентов из таблицы",
     },
+    // Тендер ТЗ T-21 / T-03.
+    postavshchiki: { label: "Поставщики", short: "Поставщ.", description: "Откуда приходит камень" },
+    tegi: { label: "Теги", short: "Теги", description: "Метки видов камня и архив видов" },
   } satisfies Record<string, Item>,
   mainNav: "Основная навигация",
   homeTitle: "Onyx — главная",
@@ -114,6 +123,11 @@ const uz: typeof ru = {
       short: "Obyektlar",
       description: "Qurilishlar: jo‘natmalar, summalar, holat",
     },
+    zadachi: {
+      label: "Vazifalar",
+      short: "Vazifalar",
+      description: "Qo‘ng‘iroqlar, uchrashuvlar va muddatlar: bugun, o‘tgan, kalendar",
+    },
     obraztsy: { label: "Namunalar", short: "Namuna", description: "Mijoz qo‘lidagi tosh" },
     katalog: {
       label: "Katalog",
@@ -140,11 +154,22 @@ const uz: typeof ru = {
       short: "Hisobot",
       description: "Mijozlar reytingi, menejerlar bo‘yicha sotuvlar",
     },
+    otchety: {
+      label: "Hisobotlar",
+      short: "Hisobotlar",
+      description: "Ombor va sotuv: qiymat, foyda, Excel va PDF",
+    },
     import: {
       label: "Excel’dan import",
       short: "Import",
       description: "Toshlar, qoldiqlar va mijozlarni jadvaldan yuklash",
     },
+    postavshchiki: {
+      label: "Yetkazib beruvchilar",
+      short: "Yetk. ber.",
+      description: "Tosh qayerdan keladi",
+    },
+    tegi: { label: "Teglar", short: "Teglar", description: "Tosh turlari belgilari va turlar arxivi" },
   },
   mainNav: "Asosiy navigatsiya",
   homeTitle: "Onyx — bosh sahifa",

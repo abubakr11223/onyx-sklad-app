@@ -69,14 +69,14 @@ describe("validateSalePayment — happy paths", () => {
         currency: "USD",
         price: "5000",
         customerContact: "901234567",
-        debtDueDate: "2026-09-01",
+        debtDueDate: "2099-09-01",
         debtComment: "  доставка  ",
       }),
     );
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.data.currency).toBe("USD");
-    expect(r.data.debtDueDate).toEqual(new Date("2026-09-01T00:00:00"));
+    expect(r.data.debtDueDate).toEqual(new Date("2099-09-01T00:00:00"));
     expect(r.data.debtComment).toBe("доставка");
   });
 

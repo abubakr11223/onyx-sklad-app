@@ -92,3 +92,16 @@ describe("Откаты — неизвестное не превращается 
     expect(actionVariant("SALE")).toBe("success");
   });
 });
+
+describe("задачи менеджера в журнале", () => {
+  it("«Новая задача» показывает текст задачи и клиента, а не слово «Задача»", async () => {
+    const { describeHistoryEntry: describeEntry } = await import("@/lib/history-labels");
+    const d = describeEntry(
+      { action: "TASK_CREATE", entityType: "ManagerTask", entityId: "t1", payload: { title: "Позвонить по КП", clientId: "c1" } },
+      { clients: new Map([["c1", "ООО «Премиум Отделка»"]]) },
+    );
+    expect(d.summary).toBe("Позвонить по КП · клиент ООО «Премиум Отделка»");
+    const done = describeEntry({ action: "TASK_DONE", entityType: "ManagerTask", entityId: "t1", payload: { title: "Встреча" } });
+    expect(done.summary).toBe("Встреча");
+  });
+});

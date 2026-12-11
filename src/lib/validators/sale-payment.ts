@@ -2,6 +2,7 @@
 // Чистая валидация (без БД): server action и unit-тесты. Имена enum
 // (PaymentMethod / Currency) — binding из CONTRACT.md.
 
+import { todayTashkentISO } from "@/lib/datetime";
 import { MAX_DECIMAL_14_2, parseBoundedDecimal } from "@/lib/decimal";
 import {
   checkSalePayments,
@@ -107,6 +108,8 @@ function isCurrency(s: string): s is SaleCurrency {
 export function validateSalePayment(
   input: SalePaymentInput,
   locale: Locale = "ru",
+  /** «Сегодня» в Ташкенте (ГГГГ-ММ-ДД) — срок долга не может быть раньше. */
+  today: string = todayTashkentISO(),
 ): SalePaymentResult {
   const L = salesLabels[locale];
   const t = L.v;
@@ -211,6 +214,9 @@ export function validateSalePayment(
         Number.isNaN(new Date(`${rawDate}T00:00:00`).getTime())
       ) {
         errors.debtDueDate = t.badDate;
+      } else if (rawDate < today) {
+        // Долг «со сроком в прошлом» сразу попадал в просроченные (опечатка в годе).
+        errors.debtDueDate = t.debtDuePast;
       } else {
         debtDueDate = new Date(`${rawDate}T00:00:00`);
       }

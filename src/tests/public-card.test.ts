@@ -308,6 +308,32 @@ describe("loadCardFacts — служебное для клиента даже н
   });
 });
 
+describe("loadCardFacts — архивный вид", () => {
+  it("клиенту и партнёру карточка архивного вида не отдаётся", async () => {
+    const db = {
+      stoneType: {
+        findUnique: async () => ({ name: "Старый", rockType: "Мрамор", color: null, description: null, isArchived: true }),
+        findMany: async () => [],
+      },
+      batch: { findMany: async () => [] },
+      batchPattern: { findMany: async () => [] },
+      slab: { findMany: async () => [], findUnique: async () => null },
+      piece: { findMany: async () => [] },
+      photo: { findMany: async () => [] },
+      stoneTexture: { findMany: async () => [] },
+    };
+    const hit = {
+      kind: "STONE_TYPE" as const,
+      code: "ONX-AAAAA",
+      stoneTypeId: "st1",
+      ids: { stoneTypeId: "st1", batchId: null, batchPatternId: null, slabId: null, pieceId: null },
+    };
+    for (const viewer of ["client", "partner"] as const) {
+      expect(await loadCardFacts(db as never, hit, { viewer, caps: DENY_ALL, actorId: null })).toBeNull();
+    }
+  });
+});
+
 // ───────────────────────── Заявка клиента: анти-спам ─────────────────────────
 
 describe("parsePublicLeadForm", () => {
@@ -713,7 +739,7 @@ describe("ориентир цены", () => {
   it("формат и «История»", () => {
     // Разделитель разрядов в ru-RU — неразрывный пробел; сравниваем по смыслу.
     expect(formatPriceHint(450000, 35.5)?.replace(/[  ]/g, " ")).toBe(
-      "450 000 сум/м² · $35,5/м²",
+      "450 000 сум/м² · $35,50/м²",
     );
     expect(formatPriceHint(null, null)).toBeNull();
     const d = describeHistoryEntry({

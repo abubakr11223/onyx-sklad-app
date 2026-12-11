@@ -5,6 +5,7 @@
 //    galereya, RequestPhotoForm) yoki Telegram-botda; qoidalar bir xil.
 // W9-A: dispatch is a deliberate broadcast to every linked WAREHOUSE worker;
 // page shows WHO received Telegram delivery and which workers are TG-connected.
+import InfoHint from "@/components/InfoHint";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { db } from "@/lib/db";
@@ -17,6 +18,10 @@ import {
 } from "@/lib/photo-requests";
 import { closePhotoRequest, uploadRequestPhoto } from "./actions";
 import RequestPhotoForm from "./RequestPhotoForm";
+import { requestPhoto } from "@/app/poisk/actions";
+import StonePickerField from "@/components/stone-picker/StonePickerField";
+import Field, { inputClass } from "@/components/ui/Field";
+import { Section } from "@/app/kamen/_ui/ios-blocks";
 import { BULK_CLOSE_DEFAULT_DAYS } from "./bulk-close";
 import BulkClosePanel from "./BulkClosePanel";
 import { unlinkTelegram } from "@/app/accounts/actions";
@@ -145,7 +150,8 @@ export default async function FotozaprosPage({
   }
 
   const canManageRequests = caps.canRequestPhoto;
-  const isOwner = actor?.role === "OWNER";
+  // «Отвязать Telegram» — действие управления аккаунтами (unlinkTelegram).
+  const isOwner = caps.canManageAccounts;
   const listWhere = photoTasksListWhere({
     canRequestPhoto: canManageRequests,
     actorId: actor?.id ?? null,
@@ -272,7 +278,6 @@ export default async function FotozaprosPage({
     <main className="max-w-[1200px] p-4 pb-12 md:p-6 xl:p-8">
       <PageHeader
         title={canManageRequests ? m.titleManage : m.titleTasks}
-        subtitle={canManageRequests ? m.introManage : m.introTasks}
       />
 
       {sp.closed === "ok" && (
@@ -308,6 +313,25 @@ export default async function FotozaprosPage({
         </Alert>
       )}
 
+      {canManageRequests && (
+        <Section className="max-w-[760px]" title={m.newTitle}>
+          <form action={requestPhoto} className="flex flex-col gap-3">
+            <input type="hidden" name="next" value="/fotozapros" />
+            <Field id="photo-stone" label={m.newStone}>
+              <StonePickerField context="photo" level="unit" name="batchId" id="photo-stone" required />
+            </Field>
+            <input
+              name="comment"
+              maxLength={500}
+              placeholder={m.newCommentPh}
+              aria-label={m.newCommentPh}
+              className={inputClass}
+            />
+            <SubmitButton className="w-full md:w-auto md:self-start">{m.newSubmit}</SubmitButton>
+          </form>
+        </Section>
+      )}
+
       {canManageRequests && pendingAll > 0 && (
         <BulkClosePanel
           pendingAll={pendingAll}
@@ -341,12 +365,8 @@ export default async function FotozaprosPage({
             as="div"
             className="mb-0"
             title={m.workersTitle}
-            footer={
-              <>
-                {m.workersIntro}
-                {unlinkedActive.length > 0 && <span className="mt-1 block">{m.linkHint}</span>}
-              </>
-            }
+            titleAfter={<InfoHint text={m.workersIntro} className="-my-2.5 -me-2.5 desk:-my-1 desk:-me-1" />}
+            footer={unlinkedActive.length > 0 ? m.linkHint : undefined}
           >
             {warehouseUsers.map((u) => {
               const demo = isDemoWarehouseAccount(u);

@@ -39,6 +39,8 @@ import {
 import { getCapabilities, getRealSessionUser } from "@/lib/session";
 import { formatTashkentDate } from "@/lib/datetime";
 import { formatPriceHint } from "@/lib/price-hint";
+import { formatMoney, moneyInputValue } from "@/lib/money";
+import { loadCostCurrency } from "@/lib/reports/sales";
 import { recordPassiveView } from "@/lib/leads";
 import { requestPhoto } from "@/app/poisk/actions";
 import { requestLead } from "./lead-actions";
@@ -56,6 +58,7 @@ import {
 } from "@/app/kamen/actions";
 import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
+import slabsDict from "@/i18n/slabs";
 import {
   clampPatternRemainder,
   patternStatus,
@@ -95,6 +98,9 @@ import {
   traitColorLabel,
 } from "@/lib/stone-traits";
 import InteriorUploader from "./InteriorUploader";
+import StoneSpecsSection from "../_ui/StoneSpecsSection";
+import { OwnerStoneSpecsPanel } from "./StoneSpecsEditor";
+import specsDict from "@/i18n/specs";
 import BatchPhotoForm from "../BatchPhotoForm";
 import { deleteBatchPhoto, uploadBatchPhotos } from "../batch-photo-actions";
 import ConfirmSubmitButton from "@/components/ConfirmSubmitButton";
@@ -103,9 +109,9 @@ import { resolveDriver } from "@/lib/storage/photo-storage";
 import { INTERIOR_MAX } from "@/lib/textures";
 import { formatThickness, thicknessToNumber } from "@/lib/dimensions";
 import { formatPatternGabarit, slabSizesFromJson } from "@/lib/slab-sizes";
-import { formatLocation } from "@/lib/locations";
+import { formatLocation, isUnknownBlock, UNKNOWN_BLOCK } from "@/lib/locations";
 import { qrPrintHref } from "@/lib/qr";
-import { capabilitiesFor } from "@/lib/permissions";
+import { capabilitiesForUser } from "@/lib/permissions";
 import {
   formatStockQty,
   formatThreshold,
@@ -130,10 +136,6 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 const m2Fmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
-const priceFmt = new Intl.NumberFormat("ru-RU", {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
 
 // Стиль узкого инлайн-поля склада (SK-1) — бренд-токены, но фиксированная
 // ширина под горизонтальную форму (Field даёт w-full/столбец). min-h-11 —
@@ -252,11 +254,12 @@ function SlabLocationForm({
       <input type="hidden" name="next" value={backTo} />
       <label className="flex items-center gap-1.5 text-ink-2">
         {c.locBlock}
-        <input name="block" defaultValue={block} className={inlineInput + " w-16"} />
+        {/* Место не указано (UNKNOWN_BLOCK) — пустое поле, а не «?». */}
+        <input name="block" defaultValue={isUnknownBlock(block) ? "" : block} className={inlineInput + " w-16"} />
       </label>
       <label className="flex items-center gap-1.5 text-ink-2">
         {c.locLandmark}
-        <input name="landmark" defaultValue={landmark} className={inlineInput + " w-20"} />
+        <input name="landmark" defaultValue={landmark === UNKNOWN_BLOCK ? "" : landmark} className={inlineInput + " w-20"} />
       </label>
       <SubmitButton variant="secondary" size="md">
         {m.saveSlabLocation}
@@ -396,6 +399,14 @@ function propertyRows(properties: unknown): Array<[string, string]> {
   ]);
 }
 
+/**
+ * T-17 — плиты в наличии в карточке камня: страницами («Показать ещё», ?sl=N).
+ * У каждой плиты свои формы (место, «проверить», QR, фото) — сотни плит разом
+ * давали мегабайты HTML. Весь список партии — /priemka/plity (постранично).
+ */
+const KAMEN_SLAB_PAGE = 30;
+const KAMEN_SLAB_MAX = 120;
+
 export default async function KamenPage({
   params,
   searchParams,
@@ -447,12 +458,22 @@ export default async function KamenPage({
   // §6.7 «B»: результат генерации AI-интерьеров.
   const aiOk = firstParam(sp.aiOk);
   const aiErr = firstParam(sp.aiErr);
+  // Тендер ТЗ T-03: характеристики / теги / архив вида.
+  const archOk = firstParam(sp.archOk);
+  const archErr = firstParam(sp.archErr);
 
   // R2 — rol gate: наличие/фото/локации видит и склад, а вот цену (canSeePrices)
   // и «Запросить фото» (§7, canRequestPhoto) — только соответствующие роли.
   // getCapabilities() — в общий Promise.all, чтобы не добавлять лишний
   // последовательный round-trip на самой горячей странице.
-  const [st, photoCfg, caps, me, interiors, ownInteriors, textures, traitRows] = await Promise.all([
+  // Сколько плит в наличии показать (шаг KAMEN_SLAB_PAGE, потолок KAMEN_SLAB_MAX).
+  const slabsAsked = Number(firstParam(sp.sl));
+  const slabLimit =
+    Number.isInteger(slabsAsked) && slabsAsked > 0
+      ? Math.min(KAMEN_SLAB_MAX, slabsAsked)
+      : KAMEN_SLAB_PAGE;
+  const availableSlabWhere = { stoneTypeId: id, status: "AVAILABLE" as const };
+  const [st, slabRows, slabTotals, photoCfg, caps, me, interiors, ownInteriors, textures, traitRows] = await Promise.all([
     // BATCH-B (perf): весь склад не тянем. Для формулы §3 — счётчики партий +
     // агрегаты (getBatchRemainders ниже); для показа — только AVAILABLE плиты/куски
     // и последние 12 фото. Наличие и «свежесть» фото (TG-C) считаются так же.
@@ -483,6 +504,8 @@ export default async function KamenPage({
         textureFileUrl: true,
         description: true,
         properties: true,
+        // Тендер ТЗ T-03 — архив вида (плашка «В архиве»).
+        isArchived: true,
         batches: {
           orderBy: { arrivedAt: "asc" },
           select: {
@@ -490,6 +513,10 @@ export default async function KamenPage({
             code: true,
             arrivedAt: true,
             needsCheck: true,
+            // T-17 — партия ведётся поштучно (бейдж + ссылка на список плит).
+            trackSlabs: true,
+            // T-17 — сколько плит в наличии всего (список ниже ограничен).
+            _count: { select: { slabs: { where: { status: "AVAILABLE" } }, documents: true } },
             slabsTotal: true,
             areaTotalM2: true,
             lengthMm: true,
@@ -499,6 +526,9 @@ export default async function KamenPage({
             areaAdjustedM2: true,
             slabsSoldDirect: true,
             areaSoldDirectM2: true,
+            // Тендер ТЗ T-21 — поставщик и документы поставки (только склад видит блок).
+            supplierNote: true,
+            supplier: { select: { name: true } },
             locations: { orderBy: { createdAt: "asc" } },
             // ТЗ №16 B — общее фото партии (как пришла). Отдельно от фото узора:
             // для однородной партии без узоров это единственное фото камня.
@@ -532,33 +562,6 @@ export default async function KamenPage({
                 },
               },
             },
-            // Показываем только плиты «в наличии» (SOLD/RESERVED не рендерим).
-            slabs: {
-              where: { status: "AVAILABLE" },
-              select: {
-                id: true,
-                code: true,
-                label: true,
-                lengthMm: true,
-                widthMm: true,
-                thicknessMm: true,
-                areaM2: true,
-                isAreaEstimated: true,
-                block: true,
-                landmark: true,
-                needsCheck: true,
-                // G3 — заметка о цене отдельной плиты (видят только canSeePrices).
-                priceNote: true,
-                // On-demand separation (§6.1): у выделенной плиты — своё фото
-                // (Photo.slabId). Показываем миниатюры под ярлыком, чтобы менеджер/
-                // клиент видел «Плита №N + её фото». take:4 — не тянем весь хвост.
-                photos: {
-                  select: { id: true },
-                  orderBy: { createdAt: "desc" },
-                  take: 4,
-                },
-              },
-            },
           },
         },
         pieces: {
@@ -581,6 +584,51 @@ export default async function KamenPage({
         // «Показать все» — задел на следующий батч (пагинация фото).
         photos: { orderBy: { createdAt: "desc" }, take: 12 },
       },
+    }),
+    // Показываем только плиты «в наличии» (SOLD/RESERVED не рендерим): первая
+    // страница, «проверить» — в конце, дальше по партиям в порядке приёмки.
+    db.slab.findMany({
+      where: availableSlabWhere,
+      orderBy: [
+        { needsCheck: "asc" },
+        { batch: { arrivedAt: "asc" } },
+        { batchId: "asc" },
+        { createdAt: "asc" },
+        { id: "asc" },
+      ],
+      take: slabLimit,
+    select: {
+        batchId: true,
+      id: true,
+      code: true,
+      label: true,
+      // T-17 — бейдж «Дефект» в списке плит.
+      _count: { select: { defects: true } },
+      lengthMm: true,
+      widthMm: true,
+      thicknessMm: true,
+      areaM2: true,
+      isAreaEstimated: true,
+      block: true,
+      landmark: true,
+      needsCheck: true,
+      // G3 — заметка о цене отдельной плиты (видят только canSeePrices).
+      priceNote: true,
+      // On-demand separation (§6.1): у выделенной плиты — своё фото
+      // (Photo.slabId). Показываем миниатюры под ярлыком, чтобы менеджер/
+      // клиент видел «Плита №N + её фото». take:4 — не тянем весь хвост.
+      photos: {
+        select: { id: true },
+        orderBy: { createdAt: "desc" },
+        take: 4,
+      },
+    },
+    }),
+    // Сводка «N плит · X м²» — по всем плитам в наличии, а не по показанным.
+    db.slab.aggregate({
+      where: availableSlabWhere,
+      _count: { _all: true, areaM2: true },
+      _sum: { areaM2: true },
     }),
     db.appConfig.findUnique({
       where: { key: PHOTO_STALE_MONTHS_KEY },
@@ -634,22 +682,23 @@ export default async function KamenPage({
   // ТЗ №20 C (§15): порог задают владелец и зав. складом (реальная сессия,
   // как и сервер-гейт setMinStock); менеджер видит, но не меняет.
   const canSetMin =
-    !!me && capabilitiesFor(me.role, { canSeePurchasePrice: false }).canSetMinStock;
+    !!me && capabilitiesForUser(me).canSetMinStock;
   // ТЗ №20 H (§15): ориентир задаёт только владелец — по реальной сессии.
   // ТЗ №20 I (§15): флаг «Показывать в каталоге» — только владелец.
   const canToggleCat =
-    !!me && capabilitiesFor(me.role, { canSeePurchasePrice: false }).canToggleCatalog;
+    !!me && capabilitiesForUser(me).canToggleCatalog;
   const canSetHint =
-    !!me && capabilitiesFor(me.role, { canSeePurchasePrice: false }).canSetPriceHint;
+    !!me && capabilitiesForUser(me).canSetPriceHint;
   // §6.7 «B»: интерьеры генерируют OWNER/MANAGER (стоит денег — B2C-маркетинг).
-  const canGenAI = me?.role === "OWNER" || me?.role === "MANAGER";
+  // T-14 — то же право, что у серверного generateInteriors.
+  const canGenAI = !!me && capabilitiesForUser(me).canUploadInterior;
   // TZ §5.3: фото старше N месяцев → пометка «возможно, переснять» (default 6).
   const photoStaleMonths = parsePhotoStaleMonthsConfig(photoCfg?.value);
 
   // W8-A / §6.8.5 — passive interest: identified PARTNER opened this stone card.
   // One call per navigation (not per list tile). No anonymous / non-PARTNER.
   // Failures must not break the card (manager queue is secondary to browsing).
-  if (st && me?.role === "PARTNER") {
+  if (st && me && capabilitiesForUser(me).requestsRouteToManager) {
     try {
       await recordPassiveView(db, {
         createdById: me.id,
@@ -701,11 +750,13 @@ export default async function KamenPage({
       },
       remainders.get(b.id) ?? EMPTY_AGGREGATE,
     );
-    // b.slabs уже отфильтрованы до AVAILABLE в запросе — как в /poisk.
-    // needsCheck sink to end (nit backlog).
-    const availableSlabs = sortNeedsCheckLast(b.slabs);
-    return { batch: b, free, availableSlabs };
+    return { batch: b, free };
   });
+  // Плиты в наличии: показанная страница и итог по виду.
+  const availableSlabs = slabRows;
+  const availableSlabCount = slabTotals._count._all;
+  const shownByBatch = new Map<string, number>();
+  for (const s of slabRows) shownByBatch.set(s.batchId, (shownByBatch.get(s.batchId) ?? 0) + 1);
   // Аудит ТЗ №7 #20 — узор-остаток на дисплее clamp'ится по свободному остатку
   // партии; здесь готовим карту batchId → free, чтобы использовать в render'е.
   const batchFreeMap = new Map(batches.map((x) => [x.batch.id, x.free]));
@@ -785,7 +836,7 @@ export default async function KamenPage({
   const hasStock =
     slabsFreeSum > 0 ||
     areaFreeSum > 0 ||
-    batches.some((x) => x.availableSlabs.length > 0) ||
+    availableSlabCount > 0 ||
     availablePieces.length > 0;
 
   // ТЗ №20 C — порог и свободный остаток вида тем же расчётом, что сигнал
@@ -798,6 +849,10 @@ export default async function KamenPage({
   const minLow = minThreshold && minLevel ? isBelowThreshold(minThreshold, minLevel) : false;
 
   const basePrice = toNum(st.basePrice);
+  // Цены вида (продажная / закупочная) ведутся в валюте каталога (настройка
+  // AppConfig, по умолчанию $) — показываем единым видом денег: «$205 за м²».
+  const priceCur = await loadCostCurrency(db);
+  const pricePerM2 = (n: number) => `${formatMoney(n, priceCur, locale)} ${m.perM2}`;
   // §5.8: закупочная цена + маржа — только для canSeePurchasePrice (OWNER;
   // менеджер — лишь если явно разрешено User.canSeePurchasePrice). Маржа =
   // продажная − закупочная, считается только когда известны ОБЕ цены.
@@ -828,8 +883,10 @@ export default async function KamenPage({
   // только когда есть что продать. Ссылки — те же, что у карточки /k
   // (public-card.ts: каталог продажи/брони, отфильтрованный по названию).
   const byName = encodeURIComponent(st.name);
-  const sellHref = caps.canSell && hasStock ? `/prodazha?catalogQ=${byName}` : null;
-  const reserveHref = caps.canReserve && hasStock ? `/bron?catalogQ=${byName}` : null;
+  // Архивного вида нет в списках продажи и брони — кнопки вели бы в пустой поиск.
+  const sellable = hasStock && !st.isArchived;
+  const sellHref = caps.canSell && sellable ? `/prodazha?catalogQ=${byName}` : null;
+  const reserveHref = caps.canReserve && sellable ? `/bron?catalogQ=${byName}` : null;
   const hintText = caps.canSeePriceHint
     ? formatPriceHint(st.priceHintUzsM2, st.priceHintUsdM2, locale)
     : null;
@@ -868,6 +925,7 @@ export default async function KamenPage({
           </div>
 
           <div className="flex flex-col gap-3 empty:hidden [&:not(:empty)]:mb-5">
+            {st.isArchived && <Alert variant="warning">{specsDict[locale].archive.note}</Alert>}
             {photoOk && <Alert variant="success">{m.photoSent}</Alert>}
             {photoNoDelivery && <Alert variant="warning">{m.photoNoDelivery}</Alert>}
             {photoErr && <Alert variant="danger">{photoErrorText(photoErr, locale)}</Alert>}
@@ -893,16 +951,13 @@ export default async function KamenPage({
               canSeePrices (OWNER/MANAGER); §5.8: закупочную и маржу — только
               canSeePurchasePrice (маржа — под ОБОИМИ флагами). §6.7: точные
               остатки — canSeeExactRemainder, остальным — наличие словом. */}
-          <ListSection
-            footer={hintText && !canSetHint ? m.hintBody : undefined}
-            className="mb-2"
-          >
+          <ListSection className="mb-2">
             {caps.canSeePrices && basePrice !== null && (
               <ListRow
                 title={m.priceTitle}
                 after={
                   <span className="font-semibold text-ink">
-                    {priceFmt.format(basePrice)} {m.perM2}
+                    {pricePerM2(basePrice)}
                   </span>
                 }
               />
@@ -910,11 +965,11 @@ export default async function KamenPage({
             {caps.canSeePurchasePrice && purchasePrice !== null && (
               <ListRow
                 title={noColon(m.pricePurchase)}
-                after={`${priceFmt.format(purchasePrice)} ${m.perM2}`}
+                after={pricePerM2(purchasePrice)}
               />
             )}
             {caps.canSeePrices && caps.canSeePurchasePrice && margin !== null && (
-              <ListRow title={noColon(m.priceMargin)} after={`${priceFmt.format(margin)} ${m.perM2}`} />
+              <ListRow title={noColon(m.priceMargin)} after={pricePerM2(margin)} />
             )}
             {hintText && <ListRow title={m.hintTitle} after={hintText} />}
             {!caps.canSeeExactRemainder ? (
@@ -975,27 +1030,24 @@ export default async function KamenPage({
         {/* 2. Наличие: отдельные плиты и бой — как в /poisk (иначе полностью
             разобранная партия читается как «нет в наличии»). */}
         {caps.canSeeExactRemainder &&
-          (batches.some((x) => x.availableSlabs.length > 0) || availablePieces.length > 0) && (
+          (availableSlabCount > 0 || availablePieces.length > 0) && (
             <Section title={m.avTitle} id="slabs" flush>
-              {batches.some((x) => x.availableSlabs.length > 0) &&
+              {availableSlabCount > 0 &&
                 (() => {
-                  const all = batches.flatMap(({ availableSlabs }) => availableSlabs);
-                  const areas = all.filter((x) => x.areaM2 !== null);
+                  const all = availableSlabs;
+                  const hidden = availableSlabCount - all.length;
                   return (
                     <div className="px-4 py-3">
                       <h3 className="text-[15px] font-semibold text-ink-2">{m.separateSlabs}</h3>
                       {/* W1-B — список плит (с фото и правкой места) — по клику. */}
                       <CollapsibleList
                         className="text-[17px]"
-                        count={all.length}
+                        count={availableSlabCount}
+                        defaultOpen={firstParam(sp.sl) !== undefined}
                         summary={[
-                          m.slabsCount(all.length),
-                          areas.length > 0
-                            ? formatQtyParts(
-                                null,
-                                areas.reduce((acc, x) => acc + Number(x.areaM2), 0),
-                                locale,
-                              )
+                          m.slabsCount(availableSlabCount),
+                          slabTotals._count.areaM2 > 0
+                            ? formatQtyParts(null, Number(slabTotals._sum.areaM2 ?? 0), locale)
                             : null,
                         ]
                           .filter(Boolean)
@@ -1008,6 +1060,11 @@ export default async function KamenPage({
                                 <span className="text-[17px] font-semibold text-ink">{s.label}</span>
                                 <CodeTag code={s.code} />
                                 {s.needsCheck && <NeedsCheckBadge m={m} />}
+                                {s._count.defects > 0 && (
+                                  <Link href={`/k/${s.code}#defects`}>
+                                    <Badge variant="danger">{slabsDict[locale].defectBadge(s._count.defects)}</Badge>
+                                  </Link>
+                                )}
                                 {caps.canPrintQr && <QrLink codes={[s.code]} />}
                               </div>
                               <p className="tnum mt-0.5 text-[15px] text-ink-2">
@@ -1097,6 +1154,28 @@ export default async function KamenPage({
                           ))}
                         </ul>
                       </CollapsibleList>
+                      {/* T-17 — список ограничен: показываем, сколько скрыто, и ведём к полному. */}
+                      {hidden > 0 && all.length < KAMEN_SLAB_MAX && (
+                        <Link
+                          href={`/kamen/${id}?sl=${Math.min(KAMEN_SLAB_MAX, all.length + KAMEN_SLAB_PAGE)}#slabs`}
+                          scroll={false}
+                          className={buttonClass("secondary", "md", "mt-3 w-full")}
+                        >
+                          {c.showMore} · {all.length} / {availableSlabCount}
+                        </Link>
+                      )}
+                      {batches
+                        .filter((x) => (x.batch._count?.slabs ?? 0) > (shownByBatch.get(x.batch.id) ?? 0))
+                        .map((x) => (
+                          <Link
+                            key={x.batch.id}
+                            href={`/priemka/plity/${x.batch.id}?st=AVAILABLE`}
+                            className="tnum mt-2 flex min-h-11 items-center text-[15px] text-honey-ink desk:min-h-8"
+                          >
+                            {x.batch.code} ·{" "}
+                            {slabsDict[locale].openListN(x.batch._count?.slabs ?? 0)}
+                          </Link>
+                        ))}
                     </div>
                   );
                 })()}
@@ -1195,7 +1274,33 @@ export default async function KamenPage({
                       <CodeTag code={b.code} />
                       {b.needsCheck && <NeedsCheckBadge m={m} />}
                       {caps.canPrintQr && <QrLink codes={[b.code]} />}
+                      {b.trackSlabs && <Badge variant="info">{slabsDict[locale].trackedBadge}</Badge>}
                     </div>
+                    {/* T-17 — плиты партии (массовая правка) / перевод в поштучный учёт. */}
+                    {(b.trackSlabs ? caps.canManageWarehouse || caps.canEditBatchQuantity : caps.canEditBatchQuantity) && (
+                      <Link
+                        href={`/priemka/plity/${b.id}`}
+                        className="mt-1 inline-flex min-h-11 items-center text-[15px] text-honey-ink desk:min-h-8"
+                      >
+                        {b.trackSlabs ? slabsDict[locale].openList : slabsDict[locale].convertButton}
+                      </Link>
+                    )}
+                    {(b.supplier || b.supplierNote) && (
+                      <p className="mt-0.5 text-ink-2">
+                        {specsDict[locale].picker.label}: {[b.supplier?.name, b.supplierNote].filter(Boolean).join(" · ")}
+                      </p>
+                    )}
+                    {b._count.documents > 0 && (
+                      <p className="mt-0.5">
+                        {caps.canManageWarehouse ? (
+                          <Link href={`/priemka/edit/${b.id}#docs`} className="font-medium text-honey-ink">
+                            {specsDict[locale].docs.count(b._count.documents)}
+                          </Link>
+                        ) : (
+                          <span className="text-ink-2">{specsDict[locale].docs.count(b._count.documents)}</span>
+                        )}
+                      </p>
+                    )}
                     {b.lengthMm != null && b.widthMm != null && (
                       <p className="tnum mt-0.5 text-ink-2">
                         {m.slabColon} {b.lengthMm}×{b.widthMm}
@@ -1564,6 +1669,9 @@ export default async function KamenPage({
           </Section>
         )}
 
+        {/* Тендер ТЗ T-03 — характеристики, применение, теги. */}
+        <StoneSpecsSection stoneTypeId={st.id} locale={locale} />
+
         {/* 6. Фото — вечное хранение + дата съёмки и «свежесть» (TZ §5.3).
             Клик по миниатюре — фото во весь экран. */}
         <Section title={m.photosTitle} id="photos">
@@ -1620,7 +1728,7 @@ export default async function KamenPage({
         {/* 8. Запросить объём (A1, TZ §6.8) — партнёрский флоу (PARTNER,
             requestsRouteToManager). Каждый запрос → Lead(NEW) для менеджера. */}
         {caps.requestsRouteToManager && (
-          <Section title={m.reqVolTitle} footer={m.reqVolBody} flush>
+          <Section title={m.reqVolTitle} flush>
             <form action={requestLead}>
               <input type="hidden" name="stoneTypeId" value={st.id} />
               <input type="hidden" name="next" value={back} />
@@ -1656,9 +1764,10 @@ export default async function KamenPage({
           <Section
             title={m.minTitle}
             titleAfter={minLow ? <Badge variant="warning">{m.runningLow}</Badge> : undefined}
+            hint={m.minHint}
             flush
           >
-            <div className="px-4 py-3 text-[17px] text-ink">
+            <div className={"px-4 py-3 text-[17px] text-ink" + (!minThreshold && canSetMin ? " hidden" : "")}>
               {minThreshold ? (
                 <>
                   {m.thresholdColon}{" "}
@@ -1677,7 +1786,7 @@ export default async function KamenPage({
                   )}
                 </>
               ) : (
-                <span className="text-ink-2">{m.minNotSet}</span>
+                <span className="text-ink-2">{m.notSet}</span>
               )}
             </div>
             {(minOk || minErr) && (
@@ -1689,7 +1798,7 @@ export default async function KamenPage({
               </div>
             )}
             {canSetMin && (
-              <form action={setMinStock} className="border-t border-line">
+              <form action={setMinStock} className={minThreshold ? "border-t border-line" : ""}>
                 <input type="hidden" name="stoneTypeId" value={st.id} />
                 <input type="hidden" name="next" value={back} />
                 <div className={ROWS}>
@@ -1730,7 +1839,7 @@ export default async function KamenPage({
         {/* ТЗ №20 H — «Ориентир цены»: подсказка для продажи, не цена. Значение —
             в блоке сверху; здесь — правка (только владелец). */}
         {caps.canSeePriceHint && (canSetHint || hintOk || hintErr) && (
-          <Section title={m.hintTitle} footer={m.hintBody} flush>
+          <Section title={m.hintTitle} hint={m.hintBody} flush>
             {(hintOk || hintErr) && (
               <div className="p-4 pb-0">
                 {hintOk && <Alert variant="success">{m.hintOk}</Alert>}
@@ -1739,7 +1848,7 @@ export default async function KamenPage({
                 )}
               </div>
             )}
-            {!hintText && <p className="px-4 pt-3 text-[15px] text-ink-2">{m.notSet}</p>}
+            {!hintText && !canSetHint && <p className="px-4 py-3 text-[15px] text-ink-2">{m.notSet}</p>}
             {canSetHint && (
               <form action={setPriceHint}>
                 <input type="hidden" name="stoneTypeId" value={st.id} />
@@ -1751,7 +1860,7 @@ export default async function KamenPage({
                       id="priceHintUzsM2"
                       name="priceHintUzsM2"
                       inputMode="decimal"
-                      defaultValue={st.priceHintUzsM2 !== null ? String(st.priceHintUzsM2) : ""}
+                      defaultValue={moneyInputValue(st.priceHintUzsM2)}
                       placeholder={m.notSetPh}
                       className={ROW_INPUT + " tnum"}
                     />
@@ -1762,7 +1871,7 @@ export default async function KamenPage({
                       id="priceHintUsdM2"
                       name="priceHintUsdM2"
                       inputMode="decimal"
-                      defaultValue={st.priceHintUsdM2 !== null ? String(st.priceHintUsdM2) : ""}
+                      defaultValue={moneyInputValue(st.priceHintUsdM2)}
                       placeholder={m.notSetPh}
                       className={ROW_INPUT + " tnum"}
                     />
@@ -1788,15 +1897,7 @@ export default async function KamenPage({
                 {st.showInCatalog ? m.catShown : m.catHidden}
               </Badge>
             }
-            footer={
-              <>
-                {m.catBodyPre}{" "}
-                <Link href="/katalog" className="font-semibold text-honey-ink underline">
-                  {m.catBodyLink}
-                </Link>{" "}
-                {m.catBodyPost}
-              </>
-            }
+            hint={`${m.catBodyPre} ${m.catBodyLink} ${m.catBodyPost}`}
             className={canToggleCat || catOk || catErr ? "" : "[&>div:nth-child(2)]:hidden"}
           >
             {catOk && <Alert variant="success" className="mb-3">{m.catOk}</Alert>}
@@ -1820,7 +1921,7 @@ export default async function KamenPage({
 
         {/* §6.7 — публичная QR-ссылка для шоу-рума (страница за login-gate —
             видят все сотрудники). */}
-        <Section title={m.qrTitle} footer={m.qrBody} flush>
+        <Section title={m.qrTitle} flush>
           <Link
             href={`/q/${st.qrSlug}`}
             target="_blank"
@@ -1832,7 +1933,7 @@ export default async function KamenPage({
         </Section>
 
         {/* §6.7 «B» — AI-интерьеры камня (генерирует OWNER/MANAGER по фото). */}
-        <Section title={m.aiTitle} footer={m.aiBody}>
+        <Section title={m.aiTitle}>
           {aiOk && <Alert variant="success" className="mb-3">{m.aiCreated(aiOk)}</Alert>}
           {aiErr && (
             <Alert variant="danger" className="mb-3">
@@ -1875,7 +1976,7 @@ export default async function KamenPage({
         </Section>
 
         {/* ТЗ №20 J (§11.1) — «В интерьере»: фото/рендеры готовых работ. */}
-        <Section title={m.inInterior} footer={m.inInteriorBody(INTERIOR_MAX)} id="interior">
+        <Section title={m.inInterior} hint={m.inInteriorBody(INTERIOR_MAX)} id="interior">
           {intDel && <Alert variant="success" className="mb-3">{m.photoDeleted}</Alert>}
           {intErr && (
             <Alert variant="danger" className="mb-3">
@@ -1947,7 +2048,7 @@ export default async function KamenPage({
             <Section
               title={m.texTitle}
               id="texture"
-              footer={m.texHint}
+              hint={m.texHint}
               titleAfter={
                 any ? (
                   <Link href={`/k/${st.code}/3d`} target="_blank" className={buttonClass("ghost", "md", "-me-2")}>
@@ -2027,7 +2128,7 @@ export default async function KamenPage({
           const trOk = firstParam(sp.trOk) === "1";
           const trErr = firstParam(sp.trErr);
           return (
-            <Section title={m.trTitle} footer={m.trBody} id="traits" flush>
+            <Section title={m.trTitle} hint={m.trBody} id="traits" flush>
               {(trOk || trErr) && (
                 <div className="p-4 pb-1">
                   {trOk && <Alert variant="success">{m.trOk}</Alert>}
@@ -2125,6 +2226,17 @@ export default async function KamenPage({
           );
         })()}
 
+        {/* Тендер ТЗ T-03 — характеристики, теги и архив: ТОЛЬКО владелец. */}
+        {isOwner && (
+          <OwnerStoneSpecsPanel
+            stoneTypeId={st.id}
+            back={back}
+            locale={locale}
+            archOk={archOk}
+            archErr={archErr}
+          />
+        )}
+
         {/* OWN-02 (ТЗ №2) — редактирование карточки: ТОЛЬКО владелец.
             Свёрнуто, чтобы не мешать обычному просмотру. */}
         {isOwner && (
@@ -2155,7 +2267,7 @@ export default async function KamenPage({
                     <input
                       name="basePrice"
                       inputMode="decimal"
-                      defaultValue={basePrice ?? ""}
+                      defaultValue={moneyInputValue(basePrice)}
                       placeholder="95"
                       className={ROW_INPUT + " tnum"}
                     />
@@ -2165,7 +2277,7 @@ export default async function KamenPage({
                     <input
                       name="purchasePrice"
                       inputMode="decimal"
-                      defaultValue={purchasePrice ?? ""}
+                      defaultValue={moneyInputValue(purchasePrice)}
                       placeholder="60"
                       className={ROW_INPUT + " tnum"}
                     />

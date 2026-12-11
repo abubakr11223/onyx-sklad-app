@@ -6,7 +6,7 @@
 import { db } from "@/lib/db";
 import { runGlobalSearch } from "@/lib/global-search";
 import { QR_ROLES } from "@/lib/hubs";
-import { capabilitiesFor } from "@/lib/permissions";
+import { capabilitiesForUser } from "@/lib/permissions";
 import { getCurrentUser } from "@/lib/session";
 import { getLocale } from "@/lib/i18n/server";
 
@@ -19,7 +19,7 @@ export async function GET(req: Request) {
   if (!user) return new Response("unauthorized", { status: 401 });
   if (!QR_ROLES.includes(user.role)) return new Response("forbidden", { status: 403 });
   const q = (new URL(req.url).searchParams.get("q") ?? "").slice(0, MAX_QUERY);
-  const caps = capabilitiesFor(user.role, { canSeePurchasePrice: user.canSeePurchasePrice });
+  const caps = capabilitiesForUser(user);
   const result = await runGlobalSearch(db, q, caps, user.id, await getLocale());
   return Response.json(result, { headers: { "Cache-Control": "private, no-store" } });
 }

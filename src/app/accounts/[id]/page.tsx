@@ -14,7 +14,7 @@ import { getLocale } from "@/lib/i18n/server";
 import common from "@/i18n/common";
 import accountsDict from "@/i18n/accounts";
 import { roleLabel } from "@/lib/role-labels";
-import { isWarehouseRole } from "@/lib/permissions";
+import { capabilitiesForUser, isWarehouseRole } from "@/lib/permissions";
 import type { Role } from "@/lib/permissions";
 import { MIN_PASSWORD_LENGTH, TOGGLEABLE_ROLES, isToggleableRole } from "@/lib/accounts";
 import {
@@ -28,6 +28,13 @@ import {
   unlinkTelegram,
   setCanSeePurchasePrice,
 } from "../actions";
+import { policyRequiresTwoFactor, readTwoFactorPolicy } from "@/lib/two-factor";
+import twoFactorDict from "@/i18n/two-factor";
+import { setEmployeeTwoFactor } from "../two-factor-actions";
+import TwoFactorToggle from "@/components/TwoFactorToggle";
+import { listActiveRoles } from "@/lib/role-editor";
+import { assignRole } from "../roles/actions";
+import customRoles from "@/i18n/custom-roles";
 import { mapFlashCode, mapOkFlash } from "@/lib/form-errors";
 import { isDemoWarehouseAccount, telegramIdMatchesOwner } from "@/lib/photo-requests";
 import NoAccess from "@/components/NoAccess";
@@ -65,7 +72,8 @@ export default async function AccountCardPage({
 }) {
   // ⚠️ Тот же гейт, что у /accounts: только реальная OWNER-сессия, не demo-shim.
   const me = await getRealSessionUser();
-  if (!me || me.role !== "OWNER") {
+  // T-14 — canManageAccounts: право владельца, ролью не выдаётся (OWNER_ONLY).
+  if (!me || !capabilitiesForUser(me).canManageAccounts) {
     return (
       <main className={FORM_MAIN}>
         <NoAccess />
@@ -78,10 +86,18 @@ export default async function AccountCardPage({
   const locale = await getLocale();
   const m = accountsDict[locale];
   const c = common[locale];
-  const okMsg = mapOkFlash(sp.ok, m.ok, m.okFallback);
+  const tf = twoFactorDict[locale];
+  const cr = customRoles[locale];
+  const okMsg = mapOkFlash(sp.ok, { ...m.ok, twofa: tf.saved, customrole: cr.ok.assigned }, m.okFallback);
   const errMsg = mapFlashCode(
     sp.error,
-    { ...m.errors, password: m.errorPassword(MIN_PASSWORD_LENGTH) },
+    {
+      ...m.errors,
+      password: m.errorPassword(MIN_PASSWORD_LENGTH),
+      twofa_no_telegram: tf.saveErrors.no_telegram,
+      twofa_enforced: tf.saveErrors.enforced,
+      ...Object.fromEntries(Object.entries(cr.errors).map(([k, v]) => [`customrole_${k}`, v])),
+    },
     m.errorFallback,
   );
 
@@ -96,9 +112,16 @@ export default async function AccountCardPage({
       phone: true,
       telegramId: true,
       canSeePurchasePrice: true,
+      twoFactorEnabled: true,
+      roleDefinitionId: true,
+      roleDefinition: { select: { name: true } },
     },
   });
   if (!u) notFound();
+  const [twoFactorPolicy, customRoleList] = await Promise.all([
+    readTwoFactorPolicy(),
+    isToggleableRole(u.role) ? listActiveRoles() : Promise.resolve([]),
+  ]);
 
   const isSelf = u.id === me.id;
   const isOwner = u.role === "OWNER";
@@ -126,6 +149,22 @@ export default async function AccountCardPage({
     </>
   );
 
+  // T-16 — код из Telegram при входе: свой аккаунт или активный не-владелец.
+  const twoFactorEnforced = policyRequiresTwoFactor(twoFactorPolicy, u.role);
+  const twoFactorOn = u.twoFactorEnabled || (twoFactorEnforced && !!u.telegramId);
+  const twoFactorBlock = (isSelf || (u.isActive && isManageable)) && (
+    <TwoFactorToggle
+      action={setEmployeeTwoFactor}
+      hidden={hidden}
+      title={tf.policyTitle}
+      label={tf.toggleLabel}
+      saveLabel={c.save}
+      enabled={twoFactorOn}
+      locked={(!u.telegramId && !u.twoFactorEnabled) || (twoFactorEnforced && twoFactorOn)}
+      hint={!u.telegramId ? tf.employeeFooterNoTg : twoFactorEnforced ? tf.employeeFooterEnforced : null}
+    />
+  );
+
   return (
     <main className={FORM_MAIN}>
       <PageHeader
@@ -133,6 +172,7 @@ export default async function AccountCardPage({
         subtitle={
           <span className="inline-flex flex-wrap items-center gap-1.5">
             <Badge variant="neutral">{roleLabel(u.role as Role, locale)}</Badge>
+            {u.roleDefinition && <Badge variant="info">{u.roleDefinition.name}</Badge>}
             {u.isActive ? (
               <Badge variant="success">{m.active}</Badge>
             ) : (
@@ -289,6 +329,8 @@ export default async function AccountCardPage({
         </>
       )}
 
+      {twoFactorBlock}
+
       {isOwner && !isSelf && (
         <p className="mb-6 rounded-card bg-marble px-4 py-4 text-[15px] text-ink-2">{m.errors.owner_protected}</p>
       )}
@@ -311,6 +353,31 @@ export default async function AccountCardPage({
                   <SelectChevrons />
                 </FormRow>
                 <SaveRow>{m.changeRole}</SaveRow>
+              </FormSection>
+            </form>
+          )}
+          {/* T-14 — своя роль (базовая роль + переопределения). */}
+          {isRoleToggleable && (customRoleList.length > 0 || u.roleDefinitionId) && (
+            <form action={assignRole}>
+              {hidden}
+              <FormSection title={cr.assignTitle}>
+                <FormRow label={cr.assignTitle} htmlFor="custom-role">
+                  <select
+                    id="custom-role"
+                    name="roleDefinitionId"
+                    defaultValue={u.roleDefinitionId ?? ""}
+                    className={rowSelectClass}
+                  >
+                    <option value="">{cr.assignNone}</option>
+                    {customRoleList.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name} · {roleLabel(r.baseRole as Role, locale)}
+                      </option>
+                    ))}
+                  </select>
+                  <SelectChevrons />
+                </FormRow>
+                <SaveRow>{cr.assignSave}</SaveRow>
               </FormSection>
             </form>
           )}

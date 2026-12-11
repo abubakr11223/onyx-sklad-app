@@ -203,6 +203,17 @@ export interface Capabilities {
    * каталог, склад и справочник — только владелец.
    */
   canImportData: boolean;
+  /**
+   * Тендер ТЗ §4.1 (T-03) — справочник тегов видов камня (создать,
+   * переименовать, удалить) и архив видов. Только владелец.
+   */
+  canManageTags: boolean;
+  /**
+   * Тендер ТЗ §4.3.1 (T-21) — справочник поставщиков (завести, править,
+   * архив). Владелец и зав. складом. Выбрать поставщика (и завести нового по
+   * имени) в приёмке может любой, кто принимает партии (canManageWarehouse).
+   */
+  canManageSuppliers: boolean;
 }
 
 /**
@@ -245,6 +256,8 @@ export interface Capabilities {
  * | canDownloadTexture       | true  | true             | true      | true    |
  * | canManagePartners        | true  | true             | false     | false   |
  * | canImportData            | true  | false            | false     | false   |
+ * | canManageTags            | true  | false            | false     | false   |
+ * | canManageSuppliers       | true  | false            | LEAD only | false   |
  *
  * (*) OWNER.canSeePurchasePrice — `opts` dan QAT'IY NAZAR har doim true
  * (schema: User.canSeePurchasePrice OWNER uchun e'tiborga olinmaydi).
@@ -292,6 +305,8 @@ export const DENY_ALL: Capabilities = {
   canDownloadTexture: false,
   canManagePartners: false,
   canImportData: false,
+  canManageTags: false,
+  canManageSuppliers: false,
 };
 
 export function capabilitiesFor(
@@ -336,6 +351,8 @@ export function capabilitiesFor(
         canDownloadTexture: true,
         canManagePartners: true, // ТЗ №20 L
         canImportData: true, // импорт из Excel — только владелец
+        canManageTags: true, // T-03 — теги и архив видов
+        canManageSuppliers: true, // T-21 — справочник поставщиков
       };
     case "MANAGER":
       return {
@@ -376,6 +393,8 @@ export function capabilitiesFor(
         canDownloadTexture: true,
         canManagePartners: true, // ТЗ №20 L — заводит партнёров, закрепляется
         canImportData: false,
+        canManageTags: false,
+        canManageSuppliers: false,
       };
     case "WAREHOUSE":
     case "WAREHOUSE_LEAD":
@@ -422,6 +441,9 @@ export function capabilitiesFor(
         canDownloadTexture: true,
         canManagePartners: false,
         canImportData: false,
+        canManageTags: false,
+        // T-21 — справочник поставщиков ведёт зав. складом (и владелец).
+        canManageSuppliers: role === "WAREHOUSE_LEAD",
       };
     case "PARTNER":
       return {
@@ -460,10 +482,164 @@ export function capabilitiesFor(
         canDownloadTexture: true, // ТЗ №20 J — дизайнер закладывает камень в 3D-проект
         canManagePartners: false,
         canImportData: false,
+        canManageTags: false,
+        canManageSuppliers: false,
       };
     default:
       // Union'dan tashqari qiymat (kelajakdagi 5-chi rol / noto'g'ri cast) —
       // deny-by-default: undefined qaytmaydi, ortiqcha ruxsat berilmaydi.
       return DENY_ALL;
   }
+}
+
+// ───────────────────────── T-14: настраиваемые роли (тендер §4.10.2) ─────────────────────────
+//
+// RoleDefinition = базовая роль (обычная колонка матрицы выше) + точечные
+// переопределения прав (Partial<Capabilities>). Эффективные права:
+//
+//     capabilitiesFor(baseRole) ⊕ overrides
+//
+// Жёсткие правила (проверяются ЗДЕСЬ, а не только в UI — UI можно обойти,
+// а JSON в БД можно поправить руками):
+//   1) базовая роль — только из CUSTOM_BASE_ROLES (никогда OWNER);
+//   2) права владельца (OWNER_ONLY_CAPABILITIES) переопределением не
+//      выдаются — `true` для них молча отбрасывается; снять (`false`) можно;
+//   3) NON_OVERRIDABLE_CAPABILITIES не переопределяются вовсе: это не права,
+//      а свойства самой роли/сотрудника;
+//   4) неизвестные ключи и не-boolean значения отбрасываются (deny-by-default);
+//   5) владелец (role OWNER) настраиваемую роль не получает: его права всегда
+//      полная колонка OWNER.
+//
+// Модуль по-прежнему чистый: определение роли передаёт вызывающий
+// (session.ts читает его вместе с пользователем).
+
+/** Базовые роли, на которых можно строить настраиваемую. OWNER — никогда. */
+export const CUSTOM_BASE_ROLES = ["MANAGER", "WAREHOUSE", "WAREHOUSE_LEAD"] as const;
+export type CustomBaseRole = (typeof CUSTOM_BASE_ROLES)[number];
+
+export function isCustomBaseRole(role: unknown): role is CustomBaseRole {
+  return typeof role === "string" && (CUSTOM_BASE_ROLES as readonly string[]).includes(role);
+}
+
+/**
+ * Не переопределяются ролью:
+ *  • canSeePurchasePrice — решается флагом сотрудника (User.canSeePurchasePrice);
+ *  • requestsRouteToManager — признак партнёрского потока, а не право.
+ */
+export const NON_OVERRIDABLE_CAPABILITIES: readonly (keyof Capabilities)[] = [
+  "canSeePurchasePrice",
+  "requestsRouteToManager",
+];
+
+const ALL_CAPABILITY_KEYS = Object.keys(DENY_ALL) as (keyof Capabilities)[];
+const NON_OWNER_ROLES: Role[] = ["MANAGER", "WAREHOUSE", "WAREHOUSE_LEAD", "PARTNER"];
+
+/**
+ * Права владельца: всё, что в матрице есть ТОЛЬКО у OWNER (вычисляется из
+ * самой матрицы — новое право «только владельцу» защищено автоматически,
+ * без правки этого списка), плюс управление аккаунтами явно (корень доступа:
+ * кто раздаёт права — тот владелец).
+ */
+export const OWNER_ONLY_CAPABILITIES: ReadonlySet<keyof Capabilities> = new Set<keyof Capabilities>([
+  "canManageAccounts",
+  ...ALL_CAPABILITY_KEYS.filter((k) => {
+    if (!capabilitiesFor("OWNER", { canSeePurchasePrice: true })[k]) return false;
+    return NON_OWNER_ROLES.every((r) => !capabilitiesFor(r, { canSeePurchasePrice: true })[k]);
+  }),
+]);
+
+export function isOwnerOnlyCapability(key: keyof Capabilities): boolean {
+  return OWNER_ONLY_CAPABILITIES.has(key);
+}
+
+/** Права, которые показываются галочками в редакторе роли (и только они принимаются). */
+export function overridableCapabilities(): (keyof Capabilities)[] {
+  return ALL_CAPABILITY_KEYS.filter(
+    (k) => !NON_OVERRIDABLE_CAPABILITIES.includes(k) && !OWNER_ONLY_CAPABILITIES.has(k),
+  );
+}
+
+export type RoleOverrides = Partial<Capabilities>;
+
+/**
+ * Очистка переопределений (из БД или из формы): только известные
+ * переопределяемые ключи с boolean-значением; `true` для прав владельца —
+ * отбрасывается. Никогда не бросает.
+ */
+export function sanitizeRoleOverrides(raw: unknown): RoleOverrides {
+  const out: RoleOverrides = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  const src = raw as Record<string, unknown>;
+  for (const k of ALL_CAPABILITY_KEYS) {
+    const v = src[k];
+    if (typeof v !== "boolean") continue;
+    if (NON_OVERRIDABLE_CAPABILITIES.includes(k)) continue;
+    if (v && OWNER_ONLY_CAPABILITIES.has(k)) continue;
+    out[k] = v;
+  }
+  return out;
+}
+
+/** Минимальная форма RoleDefinition, нужная для расчёта прав. */
+export interface RoleDefinitionLike {
+  baseRole: string;
+  overrides: unknown;
+  isArchived?: boolean | null;
+  /** Название настраиваемой роли («Старший менеджер»). */
+  name?: string | null;
+}
+
+/**
+ * Название ДЕЙСТВУЮЩЕЙ настраиваемой роли сотрудника или null (тогда
+ * показывают подпись базовой роли). Условия те же, что у capabilitiesForUser:
+ * роль не в архиве, сотрудник не владелец, база роли совпадает с его ролью.
+ */
+export function customRoleName(
+  role: Role,
+  definition?: RoleDefinitionLike | null,
+): string | null {
+  if (!definition || definition.isArchived || role === "OWNER") return null;
+  if (!isCustomBaseRole(definition.baseRole) || definition.baseRole !== role) return null;
+  return definition.name?.trim() || null;
+}
+
+/**
+ * Эффективные права сотрудника с учётом настраиваемой роли.
+ *
+ * Нет роли / роль в архиве / сотрудник — владелец → обычная матрица.
+ * Базовая роль определения недопустима (OWNER, PARTNER, мусор) → DENY_ALL
+ * (fail-closed: битое определение не должно ни расширять, ни молча
+ * «возвращать» права). Базовая роль определения не совпадает с User.role
+ * (рассинхрон) → матрица User.role без переопределений: оба значения пишет
+ * только владелец одной транзакцией, расхождение — ошибка данных, и
+ * доверять переопределениям в ней нельзя.
+ */
+export function effectiveCapabilities(
+  role: Role,
+  opts: { canSeePurchasePrice: boolean },
+  definition?: RoleDefinitionLike | null,
+): Capabilities {
+  if (!definition || definition.isArchived || role === "OWNER") {
+    return capabilitiesFor(role, opts);
+  }
+  if (!isCustomBaseRole(definition.baseRole)) return DENY_ALL;
+  if (definition.baseRole !== role) return capabilitiesFor(role, opts);
+  return { ...capabilitiesFor(role, opts), ...sanitizeRoleOverrides(definition.overrides) };
+}
+
+/**
+ * Удобная форма для вызывающих с «пользователем на руках» (session.ts,
+ * маршруты API, бот): `capabilitiesForUser(user)` вместо
+ * `capabilitiesFor(user.role, …)` — тогда настраиваемая роль учитывается везде.
+ */
+export function capabilitiesForUser(user: {
+  role: Role | string;
+  canSeePurchasePrice?: boolean | null;
+  roleDefinition?: RoleDefinitionLike | null;
+}): Capabilities {
+  return effectiveCapabilities(
+    user.role as Role,
+    { canSeePurchasePrice: user.canSeePurchasePrice === true },
+    user.roleDefinition ?? null,
+  );
 }

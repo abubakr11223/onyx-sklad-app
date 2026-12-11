@@ -14,6 +14,7 @@ import jsQR from "jsqr";
 vi.mock("@/app/prodazha/actions", () => ({
   submitSale: vi.fn(),
   returnSalePartialAction: vi.fn(),
+  returnSalePartialState: vi.fn(),
 }));
 vi.mock("@/app/prodazha/client-actions", () => ({
   searchClientsForSale: async () => ({ ok: true, clients: [] }),

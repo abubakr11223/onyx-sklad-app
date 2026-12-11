@@ -213,6 +213,7 @@ describe("repayDebt", () => {
       id: "d1",
       status: "ACTIVE",
       amount: new Prisma.Decimal("100.00"),
+      saleRecord: { soldAt: new Date(NOW.getTime() - 86_400_000) },
     });
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
     const auditCreate = vi.fn().mockResolvedValue({});
@@ -243,6 +244,7 @@ describe("repayDebt", () => {
           id: "d1",
           status: "REPAID",
           amount: new Prisma.Decimal(1),
+          saleRecord: { soldAt: NOW },
         }),
         updateMany: vi.fn(),
       },
@@ -258,6 +260,33 @@ describe("repayDebt", () => {
     });
     expect(res.ok).toBe(false);
     if (!res.ok) expect(res.error.code).toBe("ALREADY_REPAID");
+  });
+
+  it("дата погашения раньше дня продажи → отказ, долг не тронут", async () => {
+    const updateMany = vi.fn();
+    const tx = {
+      debt: {
+        findUnique: vi.fn().mockResolvedValue({
+          id: "d1",
+          status: "ACTIVE",
+          amount: new Prisma.Decimal(1),
+          saleRecord: { soldAt: NOW },
+        }),
+        updateMany,
+      },
+      auditLog: { create: vi.fn() },
+    };
+    const db = {
+      $transaction: (cb: (t: unknown) => Promise<unknown>) => cb(tx),
+    } as unknown as Parameters<typeof repayDebt>[0];
+    const res = await repayDebt(db, {
+      debtId: "d1",
+      actorId: "o",
+      repaidAt: new Date(NOW.getTime() - 3 * 86_400_000),
+    });
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error.code).toBe("INVALID_INPUT");
+    expect(updateMany).not.toHaveBeenCalled();
   });
 });
 

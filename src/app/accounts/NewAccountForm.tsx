@@ -1,0 +1,145 @@
+"use client";
+
+// «Новый аккаунт» — форма на useActionState с контролируемыми полями.
+// Раньше была обычная <form action> с redirect(`?error=`): при любой ошибке
+// (занятый логин, короткий пароль, складчик без телефона) владелец терял ВСЁ
+// введённое. Теперь ошибка показывается у своего поля, ввод остаётся; успех —
+// прежний redirect на /accounts?ok=created.
+// Отправка — preventDefault + startTransition (не `action=`): React 19 после
+// экшена сбрасывает форму, и <select> роли вернулся бы к «Менеджер».
+
+import { startTransition, useActionState, useState, type FormEvent } from "react";
+import Alert from "@/components/ui/Alert";
+import Button from "@/components/ui/Button";
+import {
+  FormRow,
+  FormSection,
+  SelectChevrons,
+  rowInputClass,
+  rowInputWideClass,
+  rowSelectClass,
+} from "@/app/_ui-office/ios";
+import { EMPTY_FORM_STATE } from "@/lib/action-form-state";
+import { CREATABLE_ROLES, MIN_PASSWORD_LENGTH } from "@/lib/accounts";
+import { useLocale } from "@/lib/i18n/client";
+import type { Role } from "@/lib/permissions";
+import { roleLabel } from "@/lib/role-labels";
+import accountsDict from "@/i18n/accounts";
+import common from "@/i18n/common";
+import { createAccountState } from "./actions";
+
+type Values = { name: string; email: string; password: string; role: string; phone: string };
+const EMPTY: Values = { name: "", email: "", password: "", role: "MANAGER", phone: "" };
+
+/** Код ошибки → поле формы; остальное (denied, …) — общий баннер. */
+function errorField(code: string | null): keyof Values | null {
+  if (code === "name" || code === "role" || code === "password") return code;
+  if (code === "email" || code === "email_taken") return "email";
+  if (code === "phone" || code === "phone_taken") return "phone";
+  return null;
+}
+
+export default function NewAccountForm() {
+  const locale = useLocale();
+  const m = accountsDict[locale];
+  const c = common[locale];
+  const [state, action, pending] = useActionState(createAccountState, EMPTY_FORM_STATE);
+  const [v, setV] = useState<Values>(EMPTY);
+
+  const set = (k: keyof Values) => (e: { target: { value: string } }) =>
+    setV((prev) => ({ ...prev, [k]: e.target.value }));
+
+  const errors: Record<string, string> = { ...m.errors, password: m.errorPassword(MIN_PASSWORD_LENGTH) };
+  const errText = state.error ? (errors[state.error] ?? m.errorFallback) : undefined;
+  const field = errorField(state.error);
+  const at = (k: keyof Values) => (field === k ? errText : undefined);
+
+  const handleSubmit = (ev: FormEvent<HTMLFormElement>) => {
+    ev.preventDefault();
+    if (pending) return;
+    const fd = new FormData(ev.currentTarget);
+    startTransition(() => action(fd));
+  };
+
+  return (
+    <form onSubmit={handleSubmit} noValidate className="mt-4">
+      {errText && !field && (
+        <Alert variant="danger" className="mb-3">
+          {errText}
+        </Alert>
+      )}
+      <FormSection footer={m.phoneHint}>
+        <FormRow label={c.name} htmlFor="name" required error={at("name")}>
+          <input
+            id="name"
+            name="name"
+            value={v.name}
+            onChange={set("name")}
+            placeholder={m.namePlaceholder}
+            aria-invalid={field === "name" ? true : undefined}
+            className={rowInputClass}
+          />
+        </FormRow>
+        <FormRow label={m.loginLabel} htmlFor="new-email" stacked required error={at("email")}>
+          <input
+            id="new-email"
+            name="email"
+            type="email"
+            autoComplete="off"
+            autoCapitalize="none"
+            value={v.email}
+            onChange={set("email")}
+            aria-invalid={field === "email" ? true : undefined}
+            className={rowInputWideClass}
+          />
+        </FormRow>
+        <FormRow
+          label={m.passwordLabel}
+          htmlFor="new-password"
+          stacked
+          required
+          hint={at("password") ? undefined : m.passwordPlaceholder(MIN_PASSWORD_LENGTH)}
+          error={at("password")}
+        >
+          <input
+            id="new-password"
+            name="password"
+            type="password"
+            autoComplete="new-password"
+            value={v.password}
+            onChange={set("password")}
+            aria-invalid={field === "password" ? true : undefined}
+            className={rowInputWideClass}
+          />
+        </FormRow>
+        <FormRow label={m.roleLabel} htmlFor="new-role" error={at("role")}>
+          <select id="new-role" name="role" value={v.role} onChange={set("role")} className={rowSelectClass}>
+            {CREATABLE_ROLES.map((r) => (
+              <option key={r} value={r}>
+                {roleLabel(r as Role, locale)}
+              </option>
+            ))}
+          </select>
+          <SelectChevrons />
+        </FormRow>
+        <FormRow label={c.phone} htmlFor="new-phone" error={at("phone")}>
+          <input
+            id="new-phone"
+            name="phone"
+            type="tel"
+            inputMode="tel"
+            autoComplete="off"
+            placeholder="+998"
+            value={v.phone}
+            onChange={set("phone")}
+            aria-invalid={field === "phone" ? true : undefined}
+            className={rowInputClass}
+          />
+        </FormRow>
+      </FormSection>
+      <Button type="submit" size="lg" pending={pending} className="-mt-2 w-full">
+        {m.createAccount}
+      </Button>
+    </form>
+  );
+}

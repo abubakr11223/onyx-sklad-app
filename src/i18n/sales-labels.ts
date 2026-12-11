@@ -10,6 +10,9 @@ import { countRu, pluralRu } from "@/lib/list-summary";
 import type { Locale } from "@/lib/i18n/locale";
 import { catalogCapNoticeRu } from "@/lib/catalog-bounds";
 
+/** м² в тексте — с десятичной запятой («10,5»), как везде в интерфейсе. */
+const dc = (n: number): string => String(n).replace(".", ",");
+
 const ru = {
   // ── Справочники значений ──
   target: {
@@ -132,11 +135,11 @@ const ru = {
     slabsInt: "Количество плит — целое число больше нуля",
     slabsMax: (rem: number, sold: number, returned: number) =>
       `Вернуть можно не больше ${rem} ${pluralRu(rem, "плиты", "плит", "плит")} (продано ${sold}, уже возвращено ${returned})`,
-    areaRange: (rem: number) => `Площадь возврата — от 0 до ${rem} м²`,
+    areaRange: (rem: number) => `Площадь возврата — от 0 до ${dc(rem)} м²`,
     noQty: "В продаже нет количества — возврат невозможен",
     areaPositive: "Площадь возврата — больше нуля",
     areaMax: (rem: number, sold: number, returned: number) =>
-      `Вернуть можно не больше ${rem} м² (продано ${sold}, уже возвращено ${returned})`,
+      `Вернуть можно не больше ${dc(rem)} м² (продано ${dc(sold)}, уже возвращено ${dc(returned)})`,
     partialSlabs: (ret: number, qty: number) =>
       `Возврат частичный: ${ret} из ${qty} ${qty % 10 === 1 && qty % 100 !== 11 ? "плиты" : "плит"}`,
     partialArea: (ret: string, qty: string) => `Возврат частичный: ${ret} из ${qty} м²`,
@@ -200,6 +203,7 @@ const ru = {
     forbiddenRole: "Образцы оформляет менеджер или владелец",
     pickClient: "Выберите клиента",
     dueRequired: "Укажите срок возврата образца",
+    duePast: "Срок возврата образца уже прошёл — укажите сегодня или позже",
     depositPositive: "Залог — положительная сумма",
     depositCurrency: "Валюта залога: UZS или USD",
     noStone: "Не выбран камень",
@@ -238,6 +242,7 @@ const ru = {
     rowAmount: "Сумма оплаты — положительное число",
     rowMethod: "Выберите способ оплаты: наличные, карта или перечисление",
     overpaid: "Оплачено больше цены продажи — проверьте суммы",
+    beforeSale: (soldOn: string) => `Дата платежа раньше даты продажи (${soldOn})`,
   },
 
   // ── validators: sale-payment, sale-client, volume-qty ──
@@ -250,6 +255,7 @@ const ru = {
     priceGt0: "Цена должна быть больше нуля",
     priceFormat: "Цена — положительное число, например 1500 или 12,5",
     badDate: "Неверная дата (нужен формат ГГГГ-ММ-ДД)",
+    debtDuePast: "Срок долга уже прошёл — укажите сегодня или позже",
     clientRequired: "Выберите или создайте клиента — обязательное поле",
     siteRequired: "Выберите объект или отметьте «Без объекта»",
     nameRequired: "Укажите имя или название",
@@ -399,11 +405,11 @@ const uz: typeof ru = {
     slabsInt: "Plitalar soni — noldan katta butun son",
     slabsMax: (rem: number, sold: number, returned: number) =>
       `Ko‘pi bilan ${rem} plita qaytarish mumkin (sotilgan ${sold}, qaytarilgan ${returned})`,
-    areaRange: (rem: number) => `Qaytarish maydoni — 0 dan ${rem} m² gacha`,
+    areaRange: (rem: number) => `Qaytarish maydoni — 0 dan ${dc(rem)} m² gacha`,
     noQty: "Sotuvda miqdor yo‘q — qaytarib bo‘lmaydi",
     areaPositive: "Qaytarish maydoni noldan katta bo‘lishi kerak",
     areaMax: (rem: number, sold: number, returned: number) =>
-      `Ko‘pi bilan ${rem} m² qaytarish mumkin (sotilgan ${sold}, qaytarilgan ${returned})`,
+      `Ko‘pi bilan ${dc(rem)} m² qaytarish mumkin (sotilgan ${dc(sold)}, qaytarilgan ${dc(returned)})`,
     partialSlabs: (ret: number, qty: number) => `Qisman qaytarilgan: ${ret} / ${qty} plita`,
     partialArea: (ret: string, qty: string) => `Qisman qaytarilgan: ${ret} / ${qty} m²`,
     partialOnlyVolume: "Qisman qaytarish — faqat hajm bo‘yicha sotuvlar uchun (plita / m²)",
@@ -465,6 +471,7 @@ const uz: typeof ru = {
     forbiddenRole: "Namunalarni menejer yoki egasi rasmiylashtiradi",
     pickClient: "Mijozni tanlang",
     dueRequired: "Namunani qaytarish muddatini kiriting",
+    duePast: "Namunani qaytarish muddati o‘tib ketgan — bugun yoki keyingi sanani kiriting",
     depositPositive: "Garov — musbat summa",
     depositCurrency: "Garov valyutasi: UZS yoki USD",
     noStone: "Tosh tanlanmagan",
@@ -501,6 +508,7 @@ const uz: typeof ru = {
     rowAmount: "To‘lov summasi — musbat son",
     rowMethod: "To‘lov usulini tanlang: naqd, karta yoki o‘tkazma",
     overpaid: "Sotuv narxidan ko‘p to‘langan — summalarni tekshiring",
+    beforeSale: (soldOn: string) => `To‘lov sanasi sotuv sanasidan oldin (${soldOn})`,
   },
 
   v: {
@@ -512,6 +520,7 @@ const uz: typeof ru = {
     priceGt0: "Narx noldan katta bo‘lishi kerak",
     priceFormat: "Narx — musbat son, masalan 1500 yoki 12,5",
     badDate: "Sana noto‘g‘ri (YYYY-MM-DD formatida kiriting)",
+    debtDuePast: "Qarz muddati o‘tib ketgan — bugun yoki keyingi sanani kiriting",
     clientRequired: "Mijozni tanlang yoki yarating — majburiy maydon",
     siteRequired: "Obyektni tanlang yoki «Obyektsiz» ni belgilang",
     nameRequired: "Ism yoki nomini kiriting",

@@ -46,10 +46,14 @@ export function poiskDescribeHref(params: URLSearchParams): string {
 /** Обычный поиск /poisk (название / размер): форма → адрес результата. */
 export function poiskSearchHref(fd: { get(name: string): unknown }): string {
   const p = new URLSearchParams();
-  for (const k of ["q", "l", "w"] as const) {
+  // Тендер ТЗ T-03 — tag / app (чипы) переживают новый поиск.
+  for (const k of ["q", "l", "w", "tag", "app"] as const) {
     const v = String(fd.get(k) ?? "").trim().slice(0, 120);
     if (v) p.set(k, v);
   }
+  // Тендер T-20 — форма заказа («стороны|углы», poisk-shape.ts).
+  const fs = String(fd.get("fs") ?? "").trim();
+  if (fs && fs.length <= 400) p.set("fs", fs);
   const s = p.toString();
   return `/poisk${s ? `?${s}` : ""}`;
 }

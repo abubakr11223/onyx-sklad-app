@@ -21,6 +21,7 @@
 
 import { useState } from "react";
 import Field, { inputClass } from "@/components/ui/Field";
+import InfoHint from "@/components/InfoHint";
 import { useLocale } from "@/lib/i18n/client";
 import common from "@/i18n/common";
 
@@ -107,19 +108,16 @@ export default function WarehouseLocationSelect({
       <Field
         id={`locLandmark-${index}`}
         // ТЗ №18 §2 — ориентир НЕОБЯЗАТЕЛЕН: звёздочки нет. Блок остаётся со
-        // звёздочкой — без него у локации нет адреса.
-        label={m.locLandmark}
-        error={landmarkError}
-        hint={
-          // ТЗ №18 §4 — подсказка вместо запрета. Прежний текст «в этом блоке
-          // нет ориентиров — добавьте их в „Карте склада"» читался как ошибка и
-          // был ею: форма не давала сохранить. Теперь говорим, что будет, если
-          // не выбирать — и показываем это в обоих случаях: и когда ориентиров
-          // в блоке нет, и когда они есть, но складчик их не выбрал.
-          block && landmark === "" && !landmarkError
-            ? m.locLandmarkHint
-            : undefined
+        // звёздочкой — без него у локации нет адреса. Что будет, если ориентир
+        // не выбирать (ТЗ №18 §4), — за значком ⓘ у подписи, а не абзацем под
+        // полем (отрицательный отступ: значок не раздвигает строку подписей).
+        label={
+          <span className="inline-flex items-center">
+            {m.locLandmark}
+            <InfoHint text={m.locLandmarkHint} className="-my-3 desk:-my-1" />
+          </span>
         }
+        error={landmarkError}
       >
         <select
           id={`locLandmark-${index}`}

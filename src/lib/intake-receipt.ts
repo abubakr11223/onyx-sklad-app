@@ -5,12 +5,15 @@
 //
 // Pure helpers + transactional create are unit-tested with a fake tx (no DB).
 
+import { resolveSupplierChoice, type SupplierChoice } from "./suppliers";
+import specsDict from "@/i18n/specs";
 import type { Locale } from "@/lib/i18n/locale";
 import priemka from "@/i18n/priemka";
 import { Prisma, type PrismaClient } from "@prisma/client";
 import type { ValidIntake } from "@/lib/validators/intake";
 import { planIntakeStorage } from "@/lib/intake-separate";
 import { separateSlabInTx } from "@/lib/slab-separation";
+import { trackBatchSlabsInTx } from "@/lib/slab-tracking";
 
 /** Interactive transaction client (omit connection helpers). */
 export type IntakeReceiptTx = Omit<
@@ -39,6 +42,8 @@ export interface IntakeReceiptResultJson {
   patternLocationIds?: (string | null)[];
   /** G3 — id отдельных плит (выровнено с data.separateSlabs). */
   separateSlabIds?: string[];
+  /** T-17 — партия заведена поштучно: сколько плит создано. */
+  trackedSlabs?: number;
 }
 
 export interface IntakeCreateSummary {
@@ -60,6 +65,8 @@ export interface IntakeCreateSummary {
   stoneTypeId: string | null;
   /** true → domain write was skipped; returned existing batch from receipt. */
   replay: boolean;
+  /** T-17 — «Учёт поштучно»: сколько плит заведено (null — партия объёмом). */
+  trackedSlabs: number | null;
 }
 
 /**
@@ -84,6 +91,10 @@ export interface CreateIntakeWithReceiptArgs {
   randomSuffix: () => string;
   /** Язык текстов IntakeFieldError (экран приёмки); по умолчанию русский. */
   locale?: Locale;
+  /** T-17 — «Учёт поштучно»: каждая плита партии — свой Slab сразу при приёмке. */
+  trackSlabs?: boolean;
+  /** Тендер ТЗ T-21 — поставщик из справочника / новый по имени (нет — без поставщика). */
+  supplier?: SupplierChoice;
 }
 
 function summaryFromReceipt(
@@ -105,6 +116,7 @@ function summaryFromReceipt(
       : [],
     stoneTypeId: null,
     replay: true,
+    trackedSlabs: typeof j.trackedSlabs === "number" ? j.trackedSlabs : null,
   };
 }
 
@@ -217,8 +229,18 @@ export async function createIntakeWithReceipt(
   // intake-separate.ts). Без отдельных плит план = data (как раньше).
   const plan = planIntakeStorage(data);
   // Выделенной плите нужен автор (Slab.separatedById NOT NULL).
-  if (plan.separate.length > 0 && !actorId) {
+  if ((plan.separate.length > 0 || args.trackSlabs) && !actorId) {
     throw new IntakeFieldError("form", priemka[args.locale ?? "ru"].receipt.noActor);
+  }
+
+  // Тендер ТЗ T-21 — поставщик: тот же tx, что и партия (новый заводится здесь).
+  let supplierId: string | null = null;
+  if (args.supplier && args.supplier.kind !== "none") {
+    const sup = await resolveSupplierChoice(tx, args.supplier);
+    if (!sup) {
+      throw new IntakeFieldError("supplierId", specsDict[args.locale ?? "ru"].picker.gone);
+    }
+    supplierId = sup.id;
   }
 
   // ТЗ №18 — узоры создаются ДО локаций: строке локации нужен batchPatternId
@@ -228,6 +250,7 @@ export async function createIntakeWithReceipt(
       stoneTypeId,
       arrivedAt: data.arrivedAt,
       supplierNote: data.supplierNote,
+      supplierId,
       slabsTotal: plan.slabsTotal,
       areaTotalM2: plan.areaTotalM2 === null ? null : String(plan.areaTotalM2),
       areaManual: plan.areaManual,
@@ -312,6 +335,20 @@ export async function createIntakeWithReceipt(
     separateSlabIds.push(slabId);
   }
 
+  // T-17 — «Учёт поштучно»: остальные плиты партии — по одной Slab сразу (та же
+  // транзакция, batch-lock, AuditLog SLABS_TRACK). Отдельные плиты G3 уже
+  // выделены выше — их план не трогает (§3 вычитает их из свободного).
+  const trackedSlabs = args.trackSlabs
+    ? (
+        await trackBatchSlabsInTx(tx as unknown as Prisma.TransactionClient, {
+          batchId: batch.id,
+          actorId,
+          source: "INTAKE",
+          locale: args.locale,
+        })
+      ).created
+    : null;
+
   await tx.auditLog.create({
     data: {
       userId: actorId,
@@ -331,8 +368,10 @@ export async function createIntakeWithReceipt(
         ...(separateSlabIds.length > 0
           ? { separateSlabs: separateSlabIds.length, separateSlabIds }
           : {}),
+        ...(trackedSlabs !== null ? { trackSlabs: true, trackedSlabs } : {}),
         locationBlocks: intakeLocationBlocks(data.locations),
         supplierNote: data.supplierNote,
+        ...(supplierId ? { supplierId } : {}),
         arrivedAt: data.arrivedAt.toISOString(),
         locations: plan.locations.map((loc, li) => ({
           id: locationIds[li] ?? null,
@@ -369,6 +408,7 @@ export async function createIntakeWithReceipt(
     patternIds,
     patternLocationIds,
     ...(separateSlabIds.length > 0 ? { separateSlabIds } : {}),
+    ...(trackedSlabs !== null ? { trackedSlabs } : {}),
   } as Prisma.InputJsonValue;
 
   try {
@@ -406,6 +446,7 @@ export async function createIntakeWithReceipt(
     separateSlabIds,
     stoneTypeId,
     replay: false,
+    trackedSlabs,
   };
 }
 

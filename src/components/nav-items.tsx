@@ -222,6 +222,27 @@ function SummaryIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** «Отчёты» (T-08…T-10) — линия тренда. */
+function ReportsIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Glyph {...props}>
+      <path d="M3 3v18h18" />
+      <path d="m7 14 4-4 3 3 5-6" />
+    </Glyph>
+  );
+}
+
+/** «Задачи» — календарь с галочкой. */
+function TasksIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Glyph {...props}>
+      <rect x="3" y="4" width="18" height="18" rx="2" />
+      <path d="M16 2v4M8 2v4M3 10h18" />
+      <path d="m9 16 2 2 4-4" />
+    </Glyph>
+  );
+}
+
 /** «Импорт из Excel» — файл-таблица. */
 function SheetIcon(props: SVGProps<SVGSVGElement>) {
   return (
@@ -229,6 +250,28 @@ function SheetIcon(props: SVGProps<SVGSVGElement>) {
       <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
       <path d="M14 2v4a2 2 0 0 0 2 2h4" />
       <path d="M8 13h2M14 13h2M8 17h2M14 17h2" />
+    </Glyph>
+  );
+}
+
+/** «Поставщики» — коробка с галочкой (поставка). */
+function SupplierIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Glyph {...props}>
+      <path d="M3 7h11v10H3z" />
+      <path d="M14 10h4l3 3v4h-7" />
+      <circle cx="7" cy="18" r="1.5" />
+      <circle cx="17" cy="18" r="1.5" />
+    </Glyph>
+  );
+}
+
+/** «Теги» — бирка. */
+function TagIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Glyph {...props}>
+      <path d="M12.6 2.6A2 2 0 0 0 11.2 2H4a2 2 0 0 0-2 2v7.2a2 2 0 0 0 .6 1.4l8.7 8.7a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4z" />
+      <circle cx="7.5" cy="7.5" r="1.5" />
     </Glyph>
   );
 }
@@ -277,6 +320,8 @@ const NAV_DEFS: NavDef[] = [
   { key: "dolzhniki", href: "/dolzhniki", Icon: WalletIcon },
   { key: "klienty", href: "/klienty", Icon: ContactIcon },
   { key: "obekty", href: "/obekty", Icon: SitesIcon },
+  // Тендер ТЗ T-11 — задачи менеджеров и календарь.
+  { key: "zadachi", href: "/zadachi", Icon: TasksIcon },
   { key: "obraztsy", href: "/obraztsy", Icon: SwatchIcon },
   // ТЗ №20 I — каталог-витрина.
   { key: "katalog", href: "/katalog", Icon: BookOpenIcon },
@@ -285,8 +330,13 @@ const NAV_DEFS: NavDef[] = [
   { key: "partnery", href: "/partnery", Icon: HandshakeIcon },
   { key: "podborki", href: "/podborki", Icon: GalleryIcon },
   { key: "svodka", href: "/svodka", Icon: SummaryIcon },
+  // Тендер T-08…T-10 — отчёты по складу и продажам (+ Excel/PDF).
+  { key: "otchety", href: "/otchety", Icon: ReportsIcon },
   // Импорт из Excel — владелец; группа «Контроль», на телефоне — в «Ещё».
   { key: "import", href: "/import", Icon: SheetIcon },
+  // Тендер ТЗ T-21 / T-03 — справочники поставщиков и тегов.
+  { key: "postavshchiki", href: "/postavshchiki", Icon: SupplierIcon },
+  { key: "tegi", href: "/tegi", Icon: TagIcon },
 ];
 
 /** Разделы с русскими подписями (как раньше). Для языка — visibleNavItems(caps, locale). */

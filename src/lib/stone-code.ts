@@ -177,6 +177,8 @@ const UNIT_STATUS_RU: Record<string, string> = {
   RETURNED: "возврат",
   SAMPLE: "выдана как образец",
   SHOWROOM: "в шоу-руме",
+  SPLIT: "разделена",
+  WRITTEN_OFF: "списана",
 };
 
 const m2Fmt = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });

@@ -42,6 +42,8 @@ const EXPECTED: Record<Role, Capabilities> = {
     canDownloadTexture: true, // ТЗ №20 J
     canManagePartners: true, // ТЗ №20 L
     canImportData: true, // импорт из Excel — только владелец
+    canManageTags: true, // T-03 — только владелец
+    canManageSuppliers: true, // T-21 — владелец и зав. складом
   },
   MANAGER: {
     canSeePrices: true,
@@ -79,6 +81,8 @@ const EXPECTED: Record<Role, Capabilities> = {
     canDownloadTexture: true, // ТЗ №20 J
     canManagePartners: true, // ТЗ №20 L
     canImportData: false, // импорт из Excel — только владелец
+    canManageTags: false, // T-03 — только владелец
+    canManageSuppliers: false, // T-21 — владелец и зав. складом
   },
   WAREHOUSE: {
     canSeePrices: false,
@@ -116,6 +120,8 @@ const EXPECTED: Record<Role, Capabilities> = {
     canDownloadTexture: true, // ТЗ №20 J
     canManagePartners: false, // ТЗ №20 L
     canImportData: false, // импорт из Excel — только владелец
+    canManageTags: false, // T-03 — только владелец
+    canManageSuppliers: false, // T-21 — владелец и зав. складом
   },
   // Согласовано 2026-08-12: зав. складом = складчик + количество.
   // Если хоть одно поле здесь разойдётся со складчиком — он молча
@@ -156,6 +162,8 @@ const EXPECTED: Record<Role, Capabilities> = {
     canDownloadTexture: true, // ТЗ №20 J
     canManagePartners: false, // ТЗ №20 L
     canImportData: false, // импорт из Excel — только владелец
+    canManageTags: false, // T-03 — только владелец
+    canManageSuppliers: true, // T-21 — владелец и зав. складом
   },
   PARTNER: {
     canSeePrices: false,
@@ -193,6 +201,8 @@ const EXPECTED: Record<Role, Capabilities> = {
     canDownloadTexture: true, // ТЗ №20 J
     canManagePartners: false, // ТЗ №20 L
     canImportData: false, // импорт из Excel — только владелец
+    canManageTags: false, // T-03 — только владелец
+    canManageSuppliers: false, // T-21 — владелец и зав. складом
   },
 };
 

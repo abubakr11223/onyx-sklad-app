@@ -9,7 +9,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
-import { capabilitiesFor } from "@/lib/permissions";
+import { capabilitiesForUser } from "@/lib/permissions";
 import {
   addCollectionItem,
   createCollection,
@@ -21,7 +21,7 @@ import { normalizeStoneCode } from "@/lib/stone-code";
 async function actor() {
   const me = await getCurrentUser();
   if (!me) return null;
-  const caps = capabilitiesFor(me.role, { canSeePurchasePrice: me.canSeePurchasePrice });
+  const caps = capabilitiesForUser(me);
   if (!caps.canManageCollections) return null;
   return { id: me.id, caps };
 }

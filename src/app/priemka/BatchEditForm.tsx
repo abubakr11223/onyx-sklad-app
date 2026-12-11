@@ -111,6 +111,8 @@ export type EditBatchProps = {
   areaTotalM2: number | null;
   /** ТЗ №22 — площадь партии ручная (true) или из плит × размера (false). */
   areaManual: boolean;
+  /** T-17 — поштучная партия: м² следуют за плитами, поле площади не правится. */
+  tracked?: boolean;
   /**
    * W10-A — однородная партия: сколько уже ушло со склада (итог − остаток по
    * freeRemainderFromAggregate). null — плиты / м² не ведутся. Нет — 0.
@@ -273,7 +275,7 @@ export default function BatchEditForm(props: EditBatchProps) {
   // количество только владелец. W7-A B1 — в поле площади только то, что ввёл
   // человек; авто-число — подсказкой (placeholder). Иначе очищенное поле тут
   // же заполнялось расчётом обратно.
-  const autoOn = props.canEditQuantity;
+  const autoOn = props.canEditQuantity && !props.tracked;
   const batchAutoInit =
     autoOn &&
     !props.areaManual &&
@@ -329,6 +331,8 @@ export default function BatchEditForm(props: EditBatchProps) {
    * авто-узора новый размер сразу пересчитывает м² (те же плиты).
    */
   const patAreaOf = (r: PatRow): string => {
+    // T-17 — поштучная партия: м² узора = м² его плит, размер их не меняет.
+    if (props.tracked) return r.areaM2;
     if (autoOn) {
       return r.areaManual === "1" ? r.areaM2 : rowAutoArea(r);
     }
@@ -365,7 +369,7 @@ export default function BatchEditForm(props: EditBatchProps) {
   const batchAutoText = autoAreaM2Text(vals.lengthMm, vals.widthMm, vals.slabsTotal);
   // Склад: авто-площадь однородной партии следует за новым размером (B3).
   const warehouseBatchArea = (() => {
-    if (autoOn || hasPatterns || props.areaManual) return vals.areaTotalM2;
+    if (autoOn || hasPatterns || props.areaManual || props.tracked) return vals.areaTotalM2;
     const sizeChanged =
       vals.lengthMm.trim() !== n(props.lengthMm) ||
       vals.widthMm.trim() !== n(props.widthMm);
@@ -763,7 +767,7 @@ export default function BatchEditForm(props: EditBatchProps) {
       <Alert variant="info" title={props.stoneName}>
         {props.hasMovements ? (
           <p>
-            {m.hasMovements}
+            {props.tracked ? m.hasMovementsTracked : m.hasMovements}
             {props.minSlabsHint !== null && (
               <>
                 {" "}
@@ -881,7 +885,7 @@ export default function BatchEditForm(props: EditBatchProps) {
               const v = ev.target.value;
               setVals((x) => ({ ...x, areaTotalM2: v, areaManual: v.trim() === "" ? "" : "1" }));
             }}
-            readOnly={hasPatterns || !props.canEditQuantity}
+            readOnly={hasPatterns || !props.canEditQuantity || props.tracked}
             tabIndex={hasPatterns ? -1 : undefined}
             className={hasPatterns ? "tnum bg-stone-100 text-ink-2" : undefined}
             error={e.areaTotalM2}
@@ -961,11 +965,9 @@ export default function BatchEditForm(props: EditBatchProps) {
               onChange={onPhotoChange}
               className={photoInputClass}
             />
-            <p className="text-xs text-ink-2">
-              {props.batchPhotos.length > 0
-                ? m.newPhotosAdded
-                : m.howArrived}
-            </p>
+            {props.batchPhotos.length > 0 && (
+              <p className="text-xs text-ink-2">{m.newPhotosAdded}</p>
+            )}
             {photoErr && (
               <p className="text-sm font-medium text-carnelian">{photoErr}</p>
             )}
@@ -1119,7 +1121,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                         placeholder={ownerAuto ? rowAutoArea(r) || m.auto : m.auto}
                         value={ownerAuto ? "" : shownArea}
                         onChange={setPatArea(r.id)}
-                        readOnly={!props.canEditQuantity}
+                        readOnly={!props.canEditQuantity || props.tracked}
                         error={e[`pat-${i}-area`]}
                       />
                       {autoOn && (
@@ -1141,7 +1143,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                           />
                         </>
                       )}
-                      {!autoOn && p && !p.areaManual && (
+                      {!autoOn && !props.tracked && p && !p.areaManual && (
                         <span className="text-xs text-ink-2">{m.auto}</span>
                       )}
                     </div>

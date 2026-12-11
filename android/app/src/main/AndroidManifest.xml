@@ -29,10 +29,12 @@
         </provider>
     </application>
 
-    <!-- Permissions. M1: камера и галерея для <input type="file"> работают БЕЗ
-         разрешений CAMERA/READ_MEDIA_*: снимок делает приложение камеры
-         (ACTION_IMAGE_CAPTURE + FileProvider), галерея — системный выбор файла.
-         Объявить CAMERA — значит спрашивать его у человека, без согласия снимок не сделать. -->
+    <!-- Permissions. CAMERA — для сканера QR внутри приложения (живая камера,
+         getUserMedia): без объявления WebView отказывает молча. Разрешение
+         спрашивается один раз, при первом сканировании или снимке. Галерея для
+         <input type="file"> работает без разрешений (системный выбор файла). -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- Android 11+: без этого resolveActivity() не видит приложение камеры, и

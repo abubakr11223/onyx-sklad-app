@@ -14,7 +14,12 @@ import type {
   TgReplyKeyboardMarkup,
   TgUpdate,
 } from "@/lib/telegram";
-import { capabilitiesFor, type Role } from "@/lib/permissions";
+import {
+  DENY_ALL,
+  capabilitiesForUser,
+  type Capabilities,
+  type RoleDefinitionLike,
+} from "@/lib/permissions";
 import type { SeparateSlabInput } from "@/lib/slab-separation";
 import { normalizeStoneCode, type StoneCodeCard } from "@/lib/stone-code";
 import { userLocale, type Locale } from "@/lib/i18n/locale";
@@ -194,7 +199,9 @@ export interface WebhookDeps {
       // Bog'lash (telegramId) yoki bot tilini saqlash (/til tugmalari → locale).
       update(args: {
         where: { id: string };
-        data: { telegramId: string | null } | { locale: Locale };
+        data:
+          | { telegramId: string | null; twoFactorEnabled?: boolean }
+          | { locale: Locale };
       }): Promise<unknown>;
       // Foto oqimi (TG-B2): yuboruvchini telegramId bo'yicha topish.
       // W11-B: also used to find who currently holds a chat id (isActive any).
@@ -348,6 +355,11 @@ export interface WebhookDeps {
    * без него код обрабатывается как обычный текст (подсказка).
    */
   lookupStoneCode?(code: string, locale?: Locale): Promise<StoneCodeCard | null>;
+  /**
+   * T-14 — настраиваемая роль сотрудника (null — только базовая). Не передано
+   * (тесты, старые вызывающие) — права базовой роли, как до T-14.
+   */
+  loadRoleDefinition?(userId: string): Promise<RoleDefinitionLike | null>;
   /** База ссылки на карточку (PUBLIC_BASE_URL, lib/qr.publicBaseUrl). */
   stoneCodeBaseUrl?: string;
   /**
@@ -757,6 +769,23 @@ export async function handleUpdate(
 }
 
 /** Shu chatga bog'langan FAOL xodim (rol + til) yoki null. */
+/**
+ * T-14 — права сотрудника в боте с учётом настраиваемой роли. Роль читается
+ * отдельной зависимостью (findChatUser остаётся прежним — его форму используют
+ * все ветки бота). Зависимости нет → базовая роль; сбой чтения → DENY_ALL.
+ */
+async function chatCapabilities(user: ChatUser, deps: WebhookDeps): Promise<Capabilities> {
+  let roleDefinition: RoleDefinitionLike | null = null;
+  try {
+    roleDefinition = deps.loadRoleDefinition ? await deps.loadRoleDefinition(user.id) : null;
+  } catch (e) {
+    // Fail-closed: роль могла СНИМАТЬ права — без неё не даём ничего.
+    console.warn("[telegram] роль сотрудника не прочитана — отказ:", e);
+    return DENY_ALL;
+  }
+  return capabilitiesForUser({ role: user.role, roleDefinition });
+}
+
 async function findChatUser(
   chatId: number | string,
   deps: WebhookDeps,
@@ -810,7 +839,7 @@ async function handleNaiti(
   user: ChatUser | null,
   locale: ChatLocale,
 ): Promise<void> {
-  if (!user || !capabilitiesFor(user.role as Role, { canSeePurchasePrice: false }).canPrintQr) {
+  if (!user || !(await chatCapabilities(user, deps)).canPrintQr) {
     await deps.sendMessage(chatId, tgText(locale, (m) => m.naitiNotStaff));
     return;
   }
@@ -828,10 +857,7 @@ async function handleStoneCode(
   user: ChatUser | null,
   locale: ChatLocale,
 ): Promise<void> {
-  if (
-    !user ||
-    !capabilitiesFor(user.role as Role, { canSeePurchasePrice: false }).canPrintQr
-  ) {
+  if (!user || !(await chatCapabilities(user, deps)).canPrintQr) {
     await deps.sendMessage(chatId, tgText(locale, (m) => m.codeNotStaff));
     return;
   }
@@ -1025,7 +1051,9 @@ async function handleContact(
     try {
       await deps.db.user.update({
         where: { id: holder.id },
-        data: { telegramId: null },
+        // T-16: без Telegram код входа прийти не может — снимаем и его, иначе
+        // прежний владелец чата не войдёт вовсе («Telegram не привязан»).
+        data: { telegramId: null, twoFactorEnabled: false },
       });
       await deps.db.user.update({
         where: { id: match.id },
@@ -1133,10 +1161,7 @@ async function handlePhoto(
   // (1b) D3 — foto-zaproslar FAQAT sklad xodimlariga yuboriladi (photo-requests.ts:
   // role WAREHOUSE). Sklad huquqi bo'lmagan rol (MANAGER/PARTNER/noma'lum) navbatdagi
   // zaprosni egallab qo'ymasin: hech qanday findFirst/updateMany va Photo create YO'Q.
-  if (
-    !capabilitiesFor(user.role as Role, { canSeePurchasePrice: false })
-      .canManageWarehouse
-  ) {
+  if (!(await chatCapabilities(user, deps)).canManageWarehouse) {
     await deps.sendMessage(chatId, m.photoNotWarehouse);
     return;
   }

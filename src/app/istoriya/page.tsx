@@ -22,8 +22,8 @@ import { getCapabilities } from "@/lib/session";
 import { formatTashkentDateTime } from "@/lib/datetime";
 import { roleLabel } from "@/lib/role-labels";
 import {
-  actionLabelRu,
-  actionVariant,
+  historyActionLabel,
+  historyActionVariant,
   collectHistoryRefs,
   describeHistoryEntry,
   type HistoryLookups,
@@ -41,6 +41,7 @@ import CollapsibleList from "@/components/ui/CollapsibleList";
 import { getLocale } from "@/lib/i18n/server";
 import type { Locale } from "@/lib/i18n/locale";
 import istoriya from "@/i18n/istoriya";
+import { SLAB_NAME_SELECT, slabName } from "@/lib/slab-name";
 
 export const dynamic = "force-dynamic";
 
@@ -94,7 +95,7 @@ async function loadHistoryLookups(
       r.slabIds.size
         ? db.slab.findMany({
             where: { id: { in: ids(r.slabIds) } },
-            select: { id: true, label: true, stoneType: { select: { name: true } } },
+            select: { id: true, ...SLAB_NAME_SELECT, stoneType: { select: { name: true } } },
           })
         : [],
       r.pieceIds.size
@@ -140,7 +141,7 @@ async function loadHistoryLookups(
                   locationSnapshot: true,
                   batchPattern: { select: { description: true } },
                   batch: stone,
-                  slab: { select: { label: true, stoneType: { select: { name: true } } } },
+                  slab: { select: { ...SLAB_NAME_SELECT, stoneType: { select: { name: true } } } },
                   piece: { select: { stoneType: { select: { name: true } } } },
                 },
               },
@@ -157,7 +158,7 @@ async function loadHistoryLookups(
               client: { select: { name: true } },
               batchPattern: { select: { description: true } },
               batch: stone,
-              slab: { select: { label: true, stoneType: { select: { name: true } } } },
+              slab: { select: { ...SLAB_NAME_SELECT, stoneType: { select: { name: true } } } },
               piece: { select: { stoneType: { select: { name: true } } } },
             },
           })
@@ -171,7 +172,8 @@ async function loadHistoryLookups(
     ]),
     batches: new Map(batches.map((b) => [b.id, { stoneName: b.stoneType.name }])),
     slabs: new Map(
-      slabs.map((s) => [s.id, { stoneName: s.stoneType.name, label: s.label }]),
+      // Плита — номером, размером и кодом (номера повторяются между партиями).
+      slabs.map((s) => [s.id, { stoneName: s.stoneType.name, label: slabName(s, locale) }]),
     ),
     pieces: new Map(pieces.map((p) => [p.id, { stoneName: p.stoneType.name }])),
     patterns: new Map(patterns.map((p) => [p.id, p.description])),
@@ -197,7 +199,7 @@ async function loadHistoryLookups(
               null,
             patternLabel: l.batchPattern?.description ?? null,
             location: l.locationSnapshot,
-            unitLabel: l.slab?.label ?? (l.piece ? pieceOrOffcut : null),
+            unitLabel: l.slab ? slabName(l.slab, locale) : l.piece ? pieceOrOffcut : null,
           })),
         },
       ]),
@@ -212,7 +214,7 @@ async function loadHistoryLookups(
             s.piece?.stoneType.name ??
             null,
           clientName: s.client.name,
-          unitLabel: s.slab?.label ?? (s.piece ? pieceOrOffcut : null),
+          unitLabel: s.slab ? slabName(s.slab, locale) : s.piece ? pieceOrOffcut : null,
           patternLabel: s.batchPattern?.description ?? null,
           qtySlabs: s.qtySlabs,
           qtyAreaM2: dec(s.qtyAreaM2),
@@ -277,7 +279,7 @@ export default async function IstoriyaPage() {
                 key={e.id}
                 header={
                   <span className="flex items-center justify-between gap-2 text-[13px]">
-                    <Badge variant={actionVariant(e.action)}>{actionLabelRu(e.action, locale)}</Badge>
+                    <Badge variant={historyActionVariant(e)}>{historyActionLabel(e, locale)}</Badge>
                     <span className="tnum">{formatTashkentDateTime(e.createdAt)}</span>
                   </span>
                 }
@@ -314,8 +316,8 @@ export default async function IstoriyaPage() {
                     </td>
                     <td className="hidden py-2 pr-2 text-ink-2 lg:table-cell">{actor}</td>
                     <td className="py-2 pr-2">
-                      <Badge variant={actionVariant(e.action)}>
-                        {actionLabelRu(e.action, locale)}
+                      <Badge variant={historyActionVariant(e)}>
+                        {historyActionLabel(e, locale)}
                       </Badge>
                     </td>
                     <td className="min-w-[14rem] py-2 pr-3">

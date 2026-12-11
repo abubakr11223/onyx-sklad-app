@@ -7,6 +7,8 @@
 
 import salesLabels from "@/i18n/sales-labels";
 import type { Locale } from "@/lib/i18n/locale";
+import { todayTashkentISO } from "@/lib/datetime";
+import obraztsy from "@/i18n/obraztsy";
 
 export interface SaleStepInput {
   /** Продажа образцом (галочка «Выдать как образец»). */
@@ -27,6 +29,12 @@ export interface SaleStepInput {
   /** Остаток уходит в долг (цена > оплачено). */
   isCredit: boolean;
   sampleDueDate: string;
+  /** Залог образца как введён (пусто — без залога). */
+  sampleDeposit?: string;
+  /** Срок долга «ГГГГ-ММ-ДД» (пусто — без срока). */
+  debtDueDate?: string;
+  /** «Сегодня» в Ташкенте «ГГГГ-ММ-ДД» — даты не раньше него. */
+  today?: string;
 }
 
 export interface SaleStepMissing {
@@ -38,10 +46,18 @@ export interface SaleStepMissing {
     | "siteId"
     | "price"
     | "payments"
-    | "returnDueDate";
+    | "returnDueDate"
+    | "depositAmount"
+    | "debtDueDate";
   /** id элемента для фокуса. */
   fieldId: string;
   message: string;
+}
+
+/** «500», «1 500,50», «12.5» — положительная сумма (как на сервере: Number > 0). */
+function isPositiveAmount(raw: string): boolean {
+  const n = Number(raw.replace(/\s/g, "").replace(",", "."));
+  return Number.isFinite(n) && n > 0;
 }
 
 export function firstMissingSaleStep(
@@ -49,6 +65,7 @@ export function firstMissingSaleStep(
   locale: Locale = "ru",
 ): SaleStepMissing | null {
   const L = salesLabels[locale];
+  const today = input.today ?? todayTashkentISO();
   const noQty = input.isVolume && !input.qtySlabs.trim() && !input.qtyAreaM2.trim();
   if (noQty) {
     return {
@@ -68,6 +85,15 @@ export function firstMissingSaleStep(
     if (!input.sampleDueDate.trim()) {
       return { key: "returnDueDate", fieldId: "f-sample-due", message: L.sample.dueRequired };
     }
+    // Те же отказы, что у сервера (samples.ts / issueSampleAction), — сразу на
+    // шаге, где это вводят, а не после «Подтвердить».
+    if (input.sampleDueDate.trim() < today) {
+      return { key: "returnDueDate", fieldId: "f-sample-due", message: L.sample.duePast };
+    }
+    const deposit = (input.sampleDeposit ?? "").trim();
+    if (deposit && !isPositiveAmount(deposit)) {
+      return { key: "depositAmount", fieldId: "f-deposit", message: obraztsy[locale].errDeposit };
+    }
     return null;
   }
   if (input.siteModeExisting && !input.siteId) {
@@ -84,6 +110,10 @@ export function firstMissingSaleStep(
   }
   if (input.isCredit && !input.clientPhone.trim()) {
     return { key: "clientPhone", fieldId: "f-client-box", message: L.sale.creditPhone };
+  }
+  const due = (input.debtDueDate ?? "").trim();
+  if (input.isCredit && due && due < today) {
+    return { key: "debtDueDate", fieldId: "f-debtDue", message: L.v.debtDuePast };
   }
   return null;
 }

@@ -70,6 +70,7 @@ describe("погашение долга по частям", () => {
           repaidAmount: state.repaidAmount === null ? null : { toString: () => state.repaidAmount },
           currency: "USD",
           saleRecordId: "s1",
+          saleRecord: { soldAt: new Date("2020-01-01T00:00:00Z") },
         })),
         update: vi.fn(async (a: { data: { repaidAmount: string; status?: string } }) => {
           state.repaidAmount = a.data.repaidAmount;
@@ -117,6 +118,22 @@ describe("погашение долга по частям", () => {
       }),
     ).rejects.toBeInstanceOf(PaymentError);
     expect(tx.payment.create).not.toHaveBeenCalled();
+  });
+
+  it("дата платежа раньше дня продажи — отказ BEFORE_SALE, платёж не сохранён", async () => {
+    // Продажа в makeDb — 01.01.2020.
+    const { db, tx } = makeDb({ amount: "300.00", repaidAmount: null });
+    await expect(
+      addDebtPayment(db as never, {
+        debtId: "d1",
+        amount: 50,
+        method: "CASH",
+        paidAt: new Date("2019-12-25T10:00:00Z"),
+        actorId: "u1",
+      }),
+    ).rejects.toMatchObject({ code: "BEFORE_SALE" });
+    expect(tx.payment.create).not.toHaveBeenCalled();
+    expect(tx.debt.update).not.toHaveBeenCalled();
   });
 });
 

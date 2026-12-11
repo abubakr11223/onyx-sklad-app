@@ -437,3 +437,35 @@ describe("listDebts — malformed / empty cursor behaviour", () => {
     expect(res.items[0]!.id).toBe("z");
   });
 });
+
+describe("listDebts — объём покупки после частичного возврата", () => {
+  const NOW = new Date("2026-08-09T00:00:00.000Z");
+  const AT = new Date("2026-08-07T12:00:00.000Z");
+
+  it("показывает текущий объём (продано − возвращено), а не исходный", async () => {
+    const base = row("r1", AT);
+    const withReturn = {
+      ...base,
+      saleRecord: {
+        ...base.saleRecord,
+        targetType: "BATCH_VOLUME",
+        qtySlabs: 5,
+        qtyAreaM2: new Prisma.Decimal("12.5"),
+        returnedSlabs: 2,
+        returnedAreaM2: new Prisma.Decimal("4.25"),
+      },
+    } as unknown as DebtRow;
+    const plain = {
+      ...row("r0", new Date(AT.getTime() - 1000)),
+      saleRecord: { ...base.saleRecord, targetType: "BATCH_VOLUME", qtySlabs: 5, qtyAreaM2: new Prisma.Decimal("12.5") },
+    } as unknown as DebtRow;
+    const { db } = makeFakeDb([withReturn, plain]);
+    const res = await listDebts(db, { now: NOW, pageSize: 10, cursor: null });
+    const [a, b] = res.items;
+    expect(a.sale.qtySlabs).toBe(3);
+    expect(a.sale.qtyAreaM2).toBe("8.25");
+    // Без возвратов — как раньше.
+    expect(b.sale.qtySlabs).toBe(5);
+    expect(b.sale.qtyAreaM2).toBe("12.5");
+  });
+});

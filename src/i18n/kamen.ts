@@ -145,7 +145,7 @@ const ru = {
   thresholdColon: "Порог:",
   slabsAbbr: " пл.",
   freeLower: "свободно",
-  minNotSet: "Не задан. Ниже порога владелец получит сообщение в Telegram.",
+  minHint: "Ниже порога владелец получит сообщение в Telegram.",
   minOk: "Минимальный остаток сохранён.",
   minErr: {
     denied: "Порог задают только владелец и зав. складом.",
@@ -358,6 +358,7 @@ const ru = {
     ship: "Отгрузить",
     split: "Разбить",
     move: "Переместить",
+    printQr: "Печать QR",
     requestPhoto: "Запросить фото",
     // G2 — продажа по QR: почему продать нельзя (одна строка).
     unitSold: "Уже продано.",
@@ -502,7 +503,7 @@ const uz: typeof ru = {
   thresholdColon: "Chegara:",
   slabsAbbr: " plita",
   freeLower: "bo‘sh",
-  minNotSet: "Belgilanmagan. Qoldiq chegaradan tushsa, egasi Telegram’da xabar oladi.",
+  minHint: "Qoldiq chegaradan tushsa, egasi Telegram’da xabar oladi.",
   minOk: "Minimal qoldiq saqlandi.",
   minErr: {
     denied: "Chegarani faqat egasi va ombor mudiri belgilaydi.",
@@ -700,6 +701,7 @@ const uz: typeof ru = {
     ship: "Jo‘natish",
     split: "Bo‘lish",
     move: "Ko‘chirish",
+    printQr: "QR chop etish",
     requestPhoto: "Foto so‘rash",
     unitSold: "Allaqachon sotilgan.",
     unitHeldBy: (name: string, date: string) => `${name} bronida, ${date} gacha — sotib bo‘lmaydi.`,

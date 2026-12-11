@@ -12,6 +12,8 @@ async function main() {
   const owner = await prisma.user.create({
     data: {
       name: "Рустам Каримов",
+      // БД-тесты находят сотрудников по e-mail (как демо-база seed-demo).
+      email: "owner@onyx.local",
       role: "OWNER",
       phone: "+998901112233",
       telegramId: "100001",
@@ -21,6 +23,7 @@ async function main() {
   const manager = await prisma.user.create({
     data: {
       name: "Дилшод Ахмедов",
+      email: "manager@onyx.local",
       role: "MANAGER",
       phone: "+998902223344",
       telegramId: "100002",
@@ -30,6 +33,7 @@ async function main() {
   const warehouse = await prisma.user.create({
     data: {
       name: "Бахтиёр Юлдашев",
+      email: "warehouse@onyx.local",
       role: "WAREHOUSE",
       phone: "+998903334455",
       telegramId: "100003",
@@ -657,6 +661,40 @@ async function main() {
     },
   });
 
+  // ── Tender TZ jadvallari: har biriga kamida bitta yozuv (restore-rehearsal
+  // bo'sh jadvalni «tekshirilmagan» deb qizartiradi) ──
+  const tag = await prisma.tag.create({ data: { name: "Премиум" } });
+  await prisma.stoneTypeTag.create({ data: { stoneTypeId: travertin.id, tagId: tag.id } });
+  const supplier = await prisma.supplier.create({
+    data: { name: "Anatolia Stone Ltd", country: "Турция", phone: "+90 212 555 01 02" },
+  });
+  await prisma.batch.update({ where: { id: batch1.id }, data: { supplierId: supplier.id } });
+  await prisma.batchDocument.create({
+    data: {
+      batchId: batch1.id,
+      url: "local:demo/invoice-tr-118.pdf",
+      fileName: "invoice-TR-118.pdf",
+      mimeType: "application/pdf",
+      sizeBytes: 182_400,
+      uploadedById: warehouse.id,
+    },
+  });
+  await prisma.roleDefinition.create({
+    data: { name: "Склад без печати QR", baseRole: "WAREHOUSE", overrides: { canPrintQr: false } },
+  });
+  await prisma.managerTask.create({
+    data: {
+      title: "Позвонить клиенту по образцу",
+      assigneeId: manager.id,
+      createdById: owner.id,
+      clientId: client.id,
+      dueAt: new Date(Date.now() + 2 * 24 * 60 * 60 * 1000),
+    },
+  });
+  await prisma.slabDefect.create({
+    data: { slabId: slab1.id, kind: "CHIP", note: "Скол угла 5×5 см", createdById: warehouse.id },
+  });
+
   // ── Sozlamalar (ADR-003; data-model.md §1.11) ──
   await prisma.appConfig.createMany({
     data: [
@@ -697,6 +735,12 @@ async function main() {
     photoRequests: await prisma.photoRequest.count(),
     auditLog: await prisma.auditLog.count(),
     appConfig: await prisma.appConfig.count(),
+    tags: await prisma.tag.count(),
+    suppliers: await prisma.supplier.count(),
+    batchDocuments: await prisma.batchDocument.count(),
+    roleDefinitions: await prisma.roleDefinition.count(),
+    managerTasks: await prisma.managerTask.count(),
+    slabDefects: await prisma.slabDefect.count(),
     owner: owner.name,
   });
 }

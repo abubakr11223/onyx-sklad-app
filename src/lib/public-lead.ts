@@ -26,6 +26,7 @@
 
 import { Prisma, type PrismaClient } from "@prisma/client";
 import { normalizeClientPhone } from "./clients";
+import { capabilitiesForUser } from "./permissions";
 import { todayTashkentISO } from "./datetime";
 import { decideThrottle, nextFailureState, type AttemptRow } from "./login-throttle";
 import { findByCode } from "./stone-code";
@@ -425,9 +426,10 @@ export async function claimLeadFromTelegram(
 ): Promise<LeadClaimResult> {
   const me = await db.user.findFirst({
     where: { telegramId: String(args.telegramUserId), isActive: true },
-    select: { id: true, name: true, role: true },
+    select: { id: true, name: true, role: true, roleDefinition: { select: { baseRole: true, overrides: true, isArchived: true } } },
   });
-  if (!me || (me.role !== "OWNER" && me.role !== "MANAGER")) {
+  // T-14 — заявки берёт тот, кто видит заявки (canSeeLeads), с учётом роли.
+  if (!me || !capabilitiesForUser(me).canSeeLeads) {
     await logClaimDenied(db, String(args.telegramUserId), me?.role ?? null);
     return { status: "denied" };
   }

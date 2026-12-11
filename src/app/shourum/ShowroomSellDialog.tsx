@@ -9,12 +9,14 @@
 // возвращает состояние (useActionState), а не redirect.
 
 import {
+  startTransition,
   useActionState,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
   type ChangeEvent,
+  type FormEvent,
 } from "react";
 import {
   sellFromShowroomAction,
@@ -254,6 +256,16 @@ export default function ShowroomSellDialog({
     }
   };
 
+  // Не `action={formAction}`: после любого ответа экшена (и отказа) React 19
+  // сбрасывает форму, и радио «Способ оплаты» / «Валюта» на экране гасли или
+  // возвращались к «сум», хотя в продажу уходил прежний выбор (паттерн ReserveForm).
+  const handleSubmit = (ev: FormEvent<HTMLFormElement>) => {
+    ev.preventDefault();
+    if (pending) return;
+    const fd = new FormData(ev.currentTarget);
+    startTransition(() => formAction(fd));
+  };
+
   return (
     <>
       <Button type="button" size="md" className={triggerClassName} onClick={() => setOpen(true)}>
@@ -283,7 +295,7 @@ export default function ShowroomSellDialog({
             </div>
           </div>
         )}
-        <form action={formAction} className="flex flex-col gap-3">
+        <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-3">
           <input type="hidden" name="targetType" value={targetType} />
           <input type="hidden" name="unitId" value={unitId} />
           <input type="hidden" name="clientId" value={selectedClient?.id ?? ""} />

@@ -94,7 +94,7 @@ beforeEach(() => {
   M.shipmentUpdateMany.mockResolvedValue({ count: 1 });
 });
 
-const DUE = new Date("2026-09-01T00:00:00.000Z");
+const DUE = new Date(Date.now() + 7 * 86_400_000);
 
 describe("isSampleOverdue — computed, not stored", () => {
   const now = new Date("2026-08-15T12:00:00.000Z");
@@ -536,3 +536,18 @@ describe("issueSample BATCH_VOLUME — oversell remainder", () => {
   });
 });
 
+
+describe("issueSample — срок возврата в прошлом", () => {
+  it("отклоняется до любых изменений склада", async () => {
+    const { issueSample: issue } = await import("@/lib/samples");
+    const res = await issue({
+      targetType: "SLAB",
+      unitId: "slab-1",
+      clientId: "c1",
+      managerId: "m1",
+      returnDueDate: new Date("2020-01-01"),
+    } as Parameters<typeof issue>[0]);
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error.message).toContain("уже прошёл");
+  });
+});

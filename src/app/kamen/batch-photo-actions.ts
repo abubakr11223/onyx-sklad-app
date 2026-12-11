@@ -15,7 +15,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
-import { capabilitiesFor } from "@/lib/permissions";
+import { capabilitiesForUser } from "@/lib/permissions";
 import { MAX_BATCH_PHOTOS, MAX_BATCH_PHOTOS_TOTAL } from "@/lib/photos";
 import { scheduleTraitsRefresh } from "@/lib/traits-hook";
 
@@ -34,9 +34,8 @@ function back(stoneTypeId: string, batchId: string, q: string): never {
 async function photoActor(): Promise<string | null> {
   const user = await getCurrentUser();
   if (!user) return null;
-  return capabilitiesFor(user.role, { canSeePurchasePrice: false }).canEditBatchPhotos
-    ? user.id
-    : null;
+  // T-14: с учётом настраиваемой роли (как texture-actions).
+  return capabilitiesForUser(user).canEditBatchPhotos ? user.id : null;
 }
 
 /** Партия существует и принадлежит этому виду камня. */

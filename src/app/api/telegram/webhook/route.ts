@@ -78,6 +78,14 @@ export async function POST(req: Request) {
     // ТЗ №20 G (§8.4) — код камня → сводка (наличие из общих помощников).
     // Подписи карточки — на языке сотрудника, приславшего код.
     lookupStoneCode: (code, locale) => loadStoneCodeCard(db, code, locale),
+    // T-14 — настраиваемая роль сотрудника для проверок прав в боте.
+    loadRoleDefinition: async (userId) =>
+      (
+        await db.user.findUnique({
+          where: { id: userId },
+          select: { roleDefinition: { select: { baseRole: true, overrides: true, isArchived: true } } },
+        })
+      )?.roleDefinition ?? null,
     stoneCodeBaseUrl: publicBaseUrl(),
     // ТЗ №20 K (§12.4) — /naiti: ИИ-поиск, топ-5 с наличием и ссылками.
     aiSearch: (input, locale) =>

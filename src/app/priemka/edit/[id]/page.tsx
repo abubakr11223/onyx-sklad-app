@@ -31,8 +31,26 @@ import { homogeneousUnitAreaM2 } from "@/lib/sales";
 import { sortBlockOptions, sortLandmarks } from "@/lib/warehouse-grid";
 import { getLocale } from "@/lib/i18n/server";
 import priemka from "@/i18n/priemka";
+import BatchExtras, { type BatchExtrasFlags } from "./BatchExtras";
+import slabsDict from "@/i18n/slabs";
+import Badge from "@/components/ui/Badge";
+import { ListRow, ListSection } from "@/components/ui/List";
 
 export const dynamic = "force-dynamic";
+
+/** ?docOk / ?docDel / ?docErr — флаги блока «Документы поставки». */
+function extrasFlags(sp: Record<string, string | string[] | undefined>): BatchExtrasFlags {
+  const one = (k: string) => {
+    const v = sp[k];
+    return ((Array.isArray(v) ? v[0] : v) ?? "").trim();
+  };
+  const n = Number.parseInt(one("docOk"), 10);
+  return {
+    docOk: Number.isFinite(n) && n > 0 ? n : 0,
+    docDel: one("docDel") === "1",
+    docErr: one("docErr"),
+  };
+}
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: priemka[await getLocale()].editMetaTitle };
@@ -40,8 +58,10 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function PriemkaEditBatchPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const [caps, locale] = await Promise.all([getCapabilities(), getLocale()]);
   const m = priemka[locale];
@@ -63,6 +83,7 @@ export default async function PriemkaEditBatchPage({
       slabsTotal: true,
       areaTotalM2: true,
       areaManual: true,
+      trackSlabs: true,
       slabsAdjusted: true,
       areaAdjustedM2: true,
       slabsSoldDirect: true,
@@ -197,6 +218,15 @@ export default async function PriemkaEditBatchPage({
           </Link>
         }
       />
+      {batch.trackSlabs && (
+        <ListSection>
+          <ListRow
+            href={`/priemka/plity/${batch.id}`}
+            title={slabsDict[locale].openList}
+            after={<Badge variant="info">{slabsDict[locale].trackedBadge}</Badge>}
+          />
+        </ListSection>
+      )}
 
       <BatchEditForm
         batchId={batch.id}
@@ -214,6 +244,7 @@ export default async function PriemkaEditBatchPage({
           batch.areaTotalM2 === null ? null : Number(batch.areaTotalM2)
         }
         areaManual={batch.areaManual}
+        tracked={batch.trackSlabs}
         goneSlabs={goneSlabs}
         goneArea={goneArea}
         slabsSoldDirect={batch.slabsSoldDirect}
@@ -265,6 +296,9 @@ export default async function PriemkaEditBatchPage({
         }))}
         blocks={blocks}
       />
+
+      {/* Тендер ТЗ T-21 — поставщик из справочника и документы поставки. */}
+      <BatchExtras batchId={batch.id} locale={locale} flags={extrasFlags(await (searchParams ?? Promise.resolve({})))} />
     </main>
   );
 }

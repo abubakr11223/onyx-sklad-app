@@ -21,7 +21,7 @@ import type { Prisma } from "@prisma/client";
 import { db } from "./db";
 import type { ActorRole, SaleError, SaleErrorCode, SaleFail } from "./sales";
 import { lockBatchForUpdate } from "./batch-lock";
-import { isWarehouseRole } from "./permissions";
+import { capabilitiesForUser } from "./permissions";
 import { returnToLocationsInTx } from "./pattern-stock";
 import { cancelDebtForReturnedSale } from "./debts";
 import { cancelOpenShipmentForSale, lineIsFullyShipped } from "./shipments";
@@ -59,6 +59,8 @@ export type ReturnDestination = "SAME_PATTERN" | "REMAINDER";
 /** Право на возврат: OWNER — любые продажи, MANAGER — только свои (§15). */
 export function decideReturnAccess(args: {
   actingRole: ActorRole;
+  /** T-14 — эффективное canSell; не передано — базовая роль (OWNER/MANAGER). */
+  canSell?: boolean;
   actingUserId: string;
   saleManagerId: string | null | undefined;
   locale?: Locale;
@@ -66,13 +68,15 @@ export function decideReturnAccess(args: {
   const L = salesLabels[args.locale ?? "ru"];
   const ts = L.sale;
   const tr = L.ret;
-  if (args.actingRole !== "OWNER" && args.actingRole !== "MANAGER") {
+  const canSell = args.canSell ?? (args.actingRole === "OWNER" || args.actingRole === "MANAGER");
+  if (!canSell) {
     return {
       ok: false,
       error: { code: "FORBIDDEN_ROLE", message: ts.returnForbidden },
     };
   }
-  if (args.actingRole === "MANAGER" && args.saleManagerId !== args.actingUserId) {
+  // Все, кроме владельца (менеджер и настраиваемые роли), — только свои продажи.
+  if (args.actingRole !== "OWNER" && args.saleManagerId !== args.actingUserId) {
     return {
       ok: false,
       error: {
@@ -525,7 +529,7 @@ export async function returnVolumeInTx(
   tx: Tx,
   args: {
     saleId: string;
-    actor: { id: string; role: ActorRole };
+    actor: { id: string; role: ActorRole; canSell?: boolean };
     opts: VolumeReturnOptions;
     now: Date;
     locale?: Locale;
@@ -559,6 +563,7 @@ export async function returnVolumeInTx(
   if (!sale) bad("NOT_FOUND", ts.saleNotFound);
   const access = decideReturnAccess({
     actingRole: actor.role,
+    canSell: actor.canSell,
     actingUserId: actor.id,
     saleManagerId: sale.managerId,
     locale,
@@ -879,12 +884,12 @@ export async function returnSalePartial(input: {
     return await db.$transaction(async (tx) => {
       const actor = await tx.user.findUnique({
         where: { id: input.managerId },
-        select: { id: true, role: true, isActive: true },
+        select: { id: true, role: true, isActive: true, roleDefinition: { select: { baseRole: true, overrides: true, isArchived: true } } },
       });
       if (!actor?.isActive) bad("NOT_FOUND", tr.userNotFound);
       const r = await returnVolumeInTx(tx, {
         saleId: input.saleRecordId,
-        actor: { id: actor.id, role: actor.role },
+        actor: { id: actor.id, role: actor.role, canSell: capabilitiesForUser(actor).canSell },
         opts: input.opts,
         now: new Date(),
         locale: input.locale,
@@ -913,10 +918,11 @@ export async function acceptSaleReturn(input: {
     return await db.$transaction(async (tx) => {
       const actor = await tx.user.findUnique({
         where: { id: input.actorId },
-        select: { id: true, role: true, isActive: true },
+        select: { id: true, role: true, isActive: true, roleDefinition: { select: { baseRole: true, overrides: true, isArchived: true } } },
       });
       if (!actor?.isActive) bad("NOT_FOUND", tr.userNotFound);
-      if (actor.role !== "OWNER" && !isWarehouseRole(actor.role)) {
+      // T-14 — приём возврата на склад = складское право (OWNER + склад), с учётом роли.
+      if (!capabilitiesForUser(actor).canManageWarehouse) {
         bad("FORBIDDEN_ROLE", tr.acceptForbidden);
       }
       await tx.$queryRaw`SELECT id FROM "SaleReturn" WHERE id = ${input.saleReturnId} FOR UPDATE`;

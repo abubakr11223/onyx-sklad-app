@@ -34,6 +34,7 @@ vi.mock("@/lib/telegram", () => ({ sendMessage: vi.fn() }));
 vi.mock("@/lib/min-stock-hook", () => ({ checkMinStockSafe: vi.fn() }));
 vi.mock("@/lib/traits-hook", () => ({ scheduleTraitsRefresh: vi.fn() }));
 vi.mock("next/navigation", () => ({
+  RedirectType: { push: "push", replace: "replace" },
   redirect: (url: string) => {
     throw Object.assign(new Error("NEXT_REDIRECT"), { url });
   },

@@ -8,6 +8,7 @@ import AppShell from "@/components/shell/AppShell";
 import Toaster from "@/components/ui/toast";
 import FlashToaster from "@/components/FlashToaster";
 import TelegramBackButton from "@/components/TelegramBackButton";
+import InlineScript from "@/components/InlineScript";
 import OfflineBanner from "@/components/OfflineBanner";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 import OfflineSubmitGuard from "@/components/OfflineSubmitGuard";
@@ -18,7 +19,7 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/session";
 import { GATED_REQUEST_HEADER } from "@/lib/auth";
 import { staleSessionLoginHref } from "@/lib/gated-request";
-import { capabilitiesFor } from "@/lib/permissions";
+import { capabilitiesFor, capabilitiesForUser, customRoleName } from "@/lib/permissions";
 import { getLocale } from "@/lib/i18n/server";
 import { LocaleProvider } from "@/lib/i18n/client";
 import { htmlLang } from "@/lib/i18n/locale";
@@ -116,7 +117,7 @@ export default async function RootLayout({
   // (redirect above on gated paths; public pages hide Nav via `user ?`).
   // Keep PARTNER-shaped shell only for the rare null-user shell path without stamp.
   const caps = user
-    ? capabilitiesFor(user.role, { canSeePurchasePrice: user.canSeePurchasePrice })
+    ? capabilitiesForUser(user)
     : capabilitiesFor("PARTNER", { canSeePurchasePrice: false });
 
   return (
@@ -128,10 +129,10 @@ export default async function RootLayout({
       <head>
         {/* Тема (Авто / Светлая / Тёмная) — ДО первой отрисовки: без мигания
             светлым на тёмном телефоне (src/lib/theme.ts). */}
-        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        <InlineScript code={THEME_SCRIPT} theme />
         {/* Заставка с анимацией — только в приложении при запуске
             (src/lib/native-intro.ts). */}
-        <script dangerouslySetInnerHTML={{ __html: INTRO_SCRIPT }} />
+        <InlineScript code={INTRO_SCRIPT} />
       </head>
       {/* data-onyx-uid — чей это HTML: service worker сохраняет страницу только
           с этой меткой и показывает офлайн только тому же пользователю
@@ -149,7 +150,7 @@ export default async function RootLayout({
           <div className="onyx-intro__orb" />
           <div className="onyx-intro__shade" />
         </div>
-        <script dangerouslySetInnerHTML={{ __html: INTRO_START_SCRIPT }} />
+        <InlineScript code={INTRO_START_SCRIPT} />
         <LocaleProvider locale={locale}>
           <KonstaRoot>
           {/* §7/§8 — офлайн-индикатор (над всем интерфейсом). */}
@@ -157,7 +158,14 @@ export default async function RootLayout({
           {/* R6: оболочка (центры, панели) — только для вошедших. Без сессии
               (страница /login, публичные страницы) — чистый экран. */}
           {user ? (
-            <AppShell caps={caps} user={{ name: user.name, role: user.role }}>
+            <AppShell
+              caps={caps}
+              user={{
+                name: user.name,
+                role: user.role,
+                roleName: customRoleName(user.role, user.roleDefinition),
+              }}
+            >
               {children}
             </AppShell>
           ) : (

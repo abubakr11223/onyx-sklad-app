@@ -16,7 +16,13 @@ const auditFindFirst = vi.fn();
 
 const db = {
   shipment: { findFirst: (...a: unknown[]) => shipmentFindFirst(...a) },
-  auditLog: { findFirst: (...a: unknown[]) => auditFindFirst(...a) },
+  auditLog: {
+    findFirst: (...a: unknown[]) => auditFindFirst(...a),
+    findMany: async (...a: unknown[]) => {
+      const row = await auditFindFirst(...a);
+      return row ? [row] : [];
+    },
+  },
 } as unknown as Parameters<typeof loadShipmentDocument>[0];
 
 function shipment(over: Record<string, unknown> = {}) {

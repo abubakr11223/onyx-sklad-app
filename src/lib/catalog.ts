@@ -25,6 +25,12 @@
 // Модуль: чистые правила (видимость, сортировка, поля по ролям, похожие) +
 // тонкие загрузчики с db параметром — тесты гоняют их на mock-БД.
 
+import {
+  parseApplicationParam,
+  parseTagParam,
+  specFilterWhere,
+  type StoneApplicationCode,
+} from "./stone-specs";
 import { hasWantedTraits, traitScore, type WantedTraits } from "./stone-traits";
 import { loadTraitsByType } from "./traits-store";
 import type { Prisma, PrismaClient } from "@prisma/client";
@@ -51,6 +57,9 @@ export interface CatalogFilters {
   /** «Нужный размер», см — работает, только если заданы оба. */
   lengthCm: number | null;
   widthCm: number | null;
+  /** Тендер ТЗ T-03 — тег (имя) и применение; "" — любой. */
+  tag: string;
+  app: StoneApplicationCode | "";
 }
 
 type SearchParams = Record<string, string | string[] | undefined>;
@@ -70,6 +79,8 @@ export function parseCatalogFilters(sp: SearchParams): CatalogFilters {
     thickness: Number.isFinite(tn) && tn > 0 ? Math.round(tn * 10) / 10 : null,
     lengthCm: parsePoiskDim(firstParam(sp.l)),
     widthCm: parsePoiskDim(firstParam(sp.w)),
+    tag: parseTagParam(sp.tag),
+    app: parseApplicationParam(sp.app),
   };
 }
 
@@ -88,6 +99,8 @@ export function catalogQueryString(f: Partial<CatalogFilters>): string {
   if (f.thickness != null) p.set("t", String(f.thickness));
   if (f.lengthCm != null) p.set("l", String(f.lengthCm));
   if (f.widthCm != null) p.set("w", String(f.widthCm));
+  if (f.tag) p.set("tag", f.tag);
+  if (f.app) p.set("app", f.app);
   const s = p.toString();
   return s ? `?${s}` : "";
 }
@@ -548,7 +561,7 @@ export const CATALOG_MAX_TYPES = 500;
 export interface CatalogResult {
   items: CatalogItem[];
   /** Варианты фильтров «Порода» / «Цвет» / «Толщина» среди видимых видов. */
-  options: { rocks: string[]; colors: string[]; thicknesses: number[] };
+  options: { rocks: string[]; colors: string[]; thicknesses: number[]; tags: string[] };
   /** Сколько видов прошло фильтр. */
   total: number;
   truncated: boolean;
@@ -556,7 +569,7 @@ export interface CatalogResult {
 
 /** where видов каталога: неархивные + фильтры (+ флаг для клиента/партнёра). */
 export function catalogTypesWhere(
-  filters: Pick<CatalogFilters, "q" | "rock" | "color">,
+  filters: Pick<CatalogFilters, "q" | "rock" | "color"> & Partial<Pick<CatalogFilters, "tag" | "app">>,
   viewer: CatalogViewer,
   sizeIds: ReadonlySet<string> | null,
 ): Prisma.StoneTypeWhereInput {
@@ -567,7 +580,26 @@ export function catalogTypesWhere(
   if (filters.rock) and.push({ rockType: { equals: filters.rock, mode: "insensitive" } });
   if (filters.color) and.push({ color: { equals: filters.color, mode: "insensitive" } });
   if (sizeIds) and.push({ id: { in: [...sizeIds] } });
+  const spec = specFilterWhere({ tag: filters.tag, app: filters.app });
+  if (spec) and.push(spec as Prisma.StoneTypeWhereInput);
   return { AND: and };
+}
+
+/**
+ * Тендер ТЗ T-03 — имена тегов, которые стоят хотя бы на одном видимом виде
+ * (варианты чипа «Тег»). Сбой — без чипов, каталог работает.
+ */
+async function loadCatalogTagOptions(db: PrismaClient, viewer: CatalogViewer): Promise<{ name: string }[]> {
+  try {
+    return await db.tag.findMany({
+      where: { stoneTypes: { some: { stoneType: catalogTypesWhere({ q: "", rock: "", color: "" }, viewer, null) } } },
+      orderBy: { name: "asc" },
+      select: { name: true },
+      take: 200,
+    });
+  } catch {
+    return [];
+  }
 }
 
 /** /katalog: виды под фильтры → плитки для этого зрителя, в порядке §10.1. */
@@ -584,7 +616,7 @@ export async function loadCatalog(
       })
     : null;
 
-  const [rows, optionRows] = await Promise.all([
+  const [rows, optionRows, tagRows] = await Promise.all([
     sizeIds && sizeIds.size === 0
       ? Promise.resolve([] as CatalogTypeRow[])
       : db.stoneType.findMany({
@@ -598,6 +630,8 @@ export async function loadCatalog(
       select: { rockType: true, color: true },
       take: CATALOG_MAX_TYPES,
     }),
+    // Тендер ТЗ T-03 — теги, которые стоят хотя бы на одном видимом виде.
+    loadCatalogTagOptions(db, viewer),
   ]);
   const truncated = rows.length > CATALOG_MAX_TYPES;
   const facts = await loadCatalogFacts(db, rows.slice(0, CATALOG_MAX_TYPES), now, viewer);
@@ -637,6 +671,7 @@ export async function loadCatalog(
       rocks: uniqRocks(optionRows.map((r) => r.rockType), nameCollator.compare),
       colors: uniq(optionRows.map((r) => r.color)),
       thicknesses: thicknessOptions,
+      tags: (tagRows ?? []).map((t) => t.name),
     },
     total: items.length,
     truncated,

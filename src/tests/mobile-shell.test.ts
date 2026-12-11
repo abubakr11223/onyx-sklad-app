@@ -55,12 +55,14 @@ describe("capacitor.config.ts", () => {
 });
 
 describe("нативные проекты", () => {
-  it("Android: без лишних разрешений, камера доступна через <queries>", () => {
+  it("Android: только камера (сканер QR) и сеть, камера доступна через <queries>", () => {
     const manifest = read("android/app/src/main/AndroidManifest.xml");
     const perms = [...manifest.matchAll(/<uses-permission android:name="([^"]+)"/g)].map((m) => m[1]);
-    expect(perms).toEqual(["android.permission.INTERNET"]);
+    expect(perms).toEqual(["android.permission.CAMERA", "android.permission.INTERNET"]);
     expect(manifest).toContain("android.media.action.IMAGE_CAPTURE");
     expect(manifest).toContain('android:allowBackup="false"');
+    // Файлы (отчёты, текстуры, документы) скачивает оболочка — WebView сам не умеет.
+    expect(read("android/app/src/main/java/uz/onyx/sklad/MainActivity.java")).toContain("setDownloadListener");
   });
   it("Android: id из capacitor.config, ключ подписи только из окружения", () => {
     const gradle = read("android/app/build.gradle");

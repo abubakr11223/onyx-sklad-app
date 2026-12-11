@@ -53,10 +53,13 @@ export function parseVolumeQtyFields(
       errors.qtyAreaM2 = L.v.areaNoSpaces;
     } else {
       const qa = parsePositiveDecimal(areaTrim);
-      if (qa === undefined) {
+      // Площадь хранится с точностью 0,001 м²: «0,0004» округлилось бы до 0 и
+      // записало продажу «0 м²» — такое количество отклоняем.
+      const rounded = typeof qa === "number" ? Math.round(qa * 1000) / 1000 : qa;
+      if (rounded === undefined || rounded === null || rounded <= 0) {
         errors.qtyAreaM2 = L.v.areaPositive;
       } else {
-        qtyAreaM2 = qa;
+        qtyAreaM2 = rounded;
       }
     }
   }

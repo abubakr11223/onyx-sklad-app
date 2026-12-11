@@ -22,7 +22,7 @@ import { cookies, headers } from "next/headers";
 import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
-import { DENY_ALL, capabilitiesFor } from "@/lib/permissions";
+import { DENY_ALL, capabilitiesForUser } from "@/lib/permissions";
 import { findByCode, stoneCodeKindLabel, type StoneCodeKind } from "@/lib/stone-code";
 import {
   buildCardView,
@@ -55,16 +55,24 @@ import LocaleSwitch from "@/components/public/LocaleSwitch";
 import CardLeadForm from "./CardLeadForm";
 import PartnerRequestForm, { type PartnerRequestTexts } from "./PartnerRequestForm";
 import SimilarStones from "./SimilarStones";
+import UnitPanel from "./UnitPanel";
+import { qrPrintHref } from "@/lib/qr";
+import { SLAB_ON_PLACE_STATUSES } from "@/lib/warehouse-map";
+import slabsDict from "@/i18n/slabs";
+import Badge from "@/components/ui/Badge";
 import { STAFF_ROWS_VISIBLE, allRowsLabel, rowsSummary, unitNote } from "./staff-card-text";
 import { buttonClass } from "@/components/ui/Button";
 import { CameraIcon, DisclosureChevron, summaryClass } from "@/components/ui/Icons";
 import { LIST_BLOCK } from "@/components/ui/ios";
 import BottomActionBar from "@/components/ui/BottomActionBar";
 import EmptyState from "@/components/ui/EmptyState";
+import { shapeCardLinks } from "@/app/razbit/card-links";
+import ShapeCard from "@/app/razbit/ShapeCard";
 import { ListRow, ListSection, RowChevronIcon, sectionTitleClass } from "@/components/ui/List";
 import { PhotoImg } from "@/components/ui/PhotoGrid";
 import PhotoLightbox from "@/app/kamen/[id]/PhotoLightbox";
 import { ROWS, Section } from "@/app/kamen/_ui/ios-blocks";
+import StoneSpecsSection from "@/app/kamen/_ui/StoneSpecsSection";
 
 export const dynamic = "force-dynamic";
 
@@ -83,7 +91,7 @@ export async function generateMetadata({
   const hit = await findByCode(db, code).catch(() => null);
   const st = hit
     ? await db.stoneType
-        .findUnique({ where: { id: hit.stoneTypeId }, select: { name: true } })
+        .findFirst({ where: { id: hit.stoneTypeId, isArchived: false }, select: { name: true } })
         .catch(() => null)
     : null;
   return {
@@ -202,9 +210,11 @@ function ActionLink({ a, cls }: { a: RoleAction; cls: string }) {
  * главная. F2-A: две — в липкой панели внизу (главная справа, крупная);
  * если действий три — третья строкой над панелью.
  */
-function RoleActions({ actions }: { actions: RoleAction[] }) {
-  if (actions.length === 0) return null;
-  const [main, second, ...rest] = actions;
+function RoleActions({ actions, extra = [] }: { actions: RoleAction[]; extra?: RoleAction[] }) {
+  if (actions.length === 0 && extra.length === 0) return null;
+  const [main, second, ...more] = actions;
+  // extra — служебные ссылки («Печать QR»): всегда строкой, в панель не идут.
+  const rest = [...more, ...extra];
   return (
     <>
       {rest.length > 0 && (
@@ -214,10 +224,10 @@ function RoleActions({ actions }: { actions: RoleAction[] }) {
           ))}
         </ListSection>
       )}
-      <BottomActionBar className="xl:static xl:mx-0 xl:bg-transparent xl:px-0 xl:backdrop-blur-none">
+      {main && <BottomActionBar className="xl:static xl:mx-0 xl:bg-transparent xl:px-0 xl:backdrop-blur-none">
         {second && <ActionLink a={second} cls={buttonClass("secondary", "lg", "flex-1")} />}
         <ActionLink a={main} cls={buttonClass("primary", "lg", "flex-1")} />
-      </BottomActionBar>
+      </BottomActionBar>}
     </>
   );
 }
@@ -542,7 +552,7 @@ export default async function StoneByCodePage({
   ]);
   const viewer = viewerForRole(user?.role);
   const caps = user
-    ? capabilitiesFor(user.role, { canSeePurchasePrice: user.canSeePurchasePrice })
+    ? capabilitiesForUser(user)
     : DENY_ALL;
   // Сотруднику — язык интерфейса сотрудника (cookie → User.locale), публичным
   // видам — cookie → язык браузера.
@@ -602,6 +612,10 @@ export default async function StoneByCodePage({
 
   // U2-B — кнопки роли наверху карточки.
   const roleActions: RoleAction[] = [];
+  // Списанной / разделённой / проданной плиты на складе нет — её не переносят,
+  // не режут и форму не правят (сервер эти действия тоже отклоняет).
+  const unitGone =
+    facts.unitStatus === "WRITTEN_OFF" || facts.unitStatus === "SPLIT" || facts.unitStatus === "SOLD";
   if (view.viewer === "staff") {
     const bc = kamen[locale].byCode;
     const a = view.actions;
@@ -621,26 +635,69 @@ export default async function StoneByCodePage({
       }
       if (caps.canManageWarehouse) {
         if (view.availability === "IN_STOCK") {
-          roleActions.push({ href: `/razbit?q=${byName}`, label: bc.split });
+          // «Разбить» открывает форму с ЭТИМ камнем: плита — она сама; партия,
+          // узор и кусок — партия-источник (сервер /razbit проверяет id).
+          const { slabId, batchId, batchPatternId } = facts.ids;
+          const splitHref =
+            facts.kind === "SLAB" && slabId
+              ? `/razbit?slab=${encodeURIComponent(slabId)}`
+              : facts.kind !== "STONE_TYPE" && batchId
+                ? `/razbit?batch=${encodeURIComponent(batchId)}` +
+                  (batchPatternId ? `&pattern=${encodeURIComponent(batchPatternId)}` : "")
+                : `/razbit?q=${byName}`;
+          roleActions.push({ href: splitHref, label: bc.split });
         }
         // Перенос между местами — существующие формы склада в карточке вида:
         // «Локации» партии (перенос A→B) и локация плиты. У куска такой
         // формы нет — кнопки тоже нет.
-        if (facts.kind !== "PIECE") {
+        if (
+          facts.kind !== "PIECE" &&
+          !unitGone &&
+          (facts.kind !== "SLAB" ||
+            (SLAB_ON_PLACE_STATUSES as readonly string[]).includes(facts.unitStatus ?? ""))
+        ) {
           roleActions.push({
-            href: `/kamen/${facts.stoneTypeId}#${facts.kind === "SLAB" ? "slabs" : "locations"}`,
+            // Плита переносится здесь же (#move): в карточке вида её пришлось
+            // бы искать среди сотен плит. Партия — «Локации» в карточке вида.
+            href: facts.kind === "SLAB" ? "#move" : `/kamen/${facts.stoneTypeId}#locations`,
+            hard: facts.kind === "SLAB",
             label: bc.move,
           });
         }
       }
     }
+    // Тендер T-18/T-19 — форма и разрез по чертежу (склад).
+    if (caps.canManageWarehouse && !unitGone) {
+      roleActions.push(...shapeCardLinks(facts.kind, facts.ids, locale, facts.unitStatus));
+    }
   }
+  // «Печать QR» этикетки этой плиты / куска — как на других экранах (/qr/print).
+  const extraActions: RoleAction[] =
+    view.viewer === "staff" && caps.canPrintQr && (facts.kind === "SLAB" || facts.kind === "PIECE")
+      ? [{ href: qrPrintHref([facts.code], "label"), label: kamen[locale].byCode.printQr }]
+      : [];
   const photoRequest =
     view.viewer === "staff" && caps.canRequestPhoto
       ? {
           href: `/kamen/${facts.stoneTypeId}#photo-request`,
           label: kamen[locale].byCode.requestPhoto,
         }
+      : null;
+
+  // T-17 — плита / кусок (дефекты, списание) и партия (список её плит).
+  const unitId =
+    facts.kind === "SLAB" ? facts.ids.slabId : facts.kind === "PIECE" ? facts.ids.pieceId : null;
+  const batchSlabs =
+    view.viewer === "staff" &&
+    facts.kind === "BATCH" &&
+    facts.ids.batchId &&
+    (caps.canManageWarehouse || caps.canEditBatchQuantity)
+      ? await db.batch
+          .findUnique({
+            where: { id: facts.ids.batchId },
+            select: { id: true, trackSlabs: true, _count: { select: { slabs: true } } },
+          })
+          .then((b) => (b ? { id: b.id, trackSlabs: b.trackSlabs, count: b._count.slabs } : null))
       : null;
 
   // /api/texture вернул сюда: файла текстуры нет в хранилище.
@@ -733,7 +790,7 @@ export default async function StoneByCodePage({
               из шоу-рума». U2-B — действия роли (склад / менеджер); клиент и
               партнёр их не видят. Клиенту и партнёру главное действие —
               заявка (ниже, #zayavka). */}
-          <RoleActions actions={roleActions} />
+          <RoleActions actions={roleActions} extra={extraActions} />
           {view.viewer !== "staff" && (
             // Без входа нижней панели вкладок нет — панель у самого края.
             <BottomActionBar
@@ -752,8 +809,51 @@ export default async function StoneByCodePage({
 
       <div className="mt-6 xl:columns-2 xl:gap-8 [&>*]:break-inside-avoid">
         <Facts view={view} t={t} />
+        {/* Тендер T-18 — чертёж своей формы плиты / куска (сотруднику). */}
+        {view.viewer === "staff" && unitId && (facts.kind === "SLAB" || facts.kind === "PIECE") && (
+          <ShapeCard unitKind={facts.kind} unitId={unitId} locale={locale} />
+        )}
+        {/* Тендер ТЗ T-03 — характеристики и применение (не секрет; цен нет). */}
+        <StoneSpecsSection stoneTypeId={facts.stoneTypeId} locale={locale} />
 
         {view.viewer === "staff" && <StaffBlock view={view} locale={locale} />}
+
+        {/* T-17 — дефекты и списание плиты / куска; у партии — её плиты. */}
+        {view.viewer === "staff" && unitId && (facts.kind === "SLAB" || facts.kind === "PIECE") && (
+          <UnitPanel
+            unitKind={facts.kind}
+            unitId={unitId}
+            code={facts.code}
+            status={facts.unitStatus}
+            caps={caps}
+            locale={locale}
+            notice={
+              sp.def === "removed"
+                ? { ok: true, text: slabsDict[locale].defectRemoved }
+                : typeof sp.defErr === "string"
+                  ? { ok: false, text: sp.defErr }
+                  : null
+            }
+            moveNotice={
+              sp.locOk === "1"
+                ? { ok: true, text: slabsDict[locale].moveDone }
+                : typeof sp.locErr === "string"
+                  ? { ok: false, text: sp.locErr }
+                  : null
+            }
+          />
+        )}
+        {batchSlabs && (
+          <ListSection>
+            <ListRow
+              href={`/priemka/plity/${batchSlabs.id}`}
+              title={batchSlabs.count > 0 ? slabsDict[locale].openListN(batchSlabs.count) : slabsDict[locale].openList}
+              after={
+                batchSlabs.trackSlabs ? <Badge variant="info">{slabsDict[locale].trackedBadge}</Badge> : undefined
+              }
+            />
+          </ListSection>
+        )}
 
         {/* ТЗ №20 J (§11.1) — «В интерьере» (когда основные фото — фото узора). */}
         {view.interiorPhotoIds.length > 0 && (
@@ -781,7 +881,7 @@ export default async function StoneByCodePage({
         {/* ТЗ №20 J (§11.2) — «Скачать текстуру для 3D»: партнёр и сотрудник.
             Партнёру и при отсутствии текстуры — прямо: файла пока нет. */}
         {view.viewer !== "client" && view.textureDownloads.length > 0 && (
-          <Section title={t.downloadTexture} footer={t.downloadTextureHint} id="texture" flush>
+          <Section title={t.downloadTexture} hint={t.downloadTextureHint} id="texture" flush>
             {textureMissing && (
               <p role="alert" className="px-4 pt-3 text-[15px] font-medium text-carnelian">
                 {TEXTURE_FILE_MISSING[locale]}
@@ -809,7 +909,7 @@ export default async function StoneByCodePage({
         )}
 
         {view.viewer === "client" && (
-          <Section title={t.leaveRequest} footer={t.leaveRequestHint} id="zayavka">
+          <Section title={t.leaveRequest} id="zayavka">
             <CardLeadForm
               code={view.code}
               t={{
@@ -834,7 +934,7 @@ export default async function StoneByCodePage({
         {/* ТЗ §6.8 / ТЗ №20 L (§13.2) — «Заявка на объём»: ответ о наличии,
             ошибки без потери введённого (PartnerRequestForm). */}
         {view.viewer === "partner" && (
-          <Section title={t.volumeRequest} footer={t.volumeRequestHint} id="zayavka">
+          <Section title={t.volumeRequest} id="zayavka">
             <PartnerRequestForm
               stoneTypeId={view.stoneTypeId}
               stoneCode={view.code}

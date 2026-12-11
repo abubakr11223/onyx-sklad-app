@@ -23,6 +23,15 @@ import {
   normalizeClientSearchQuery,
 } from "@/lib/client-search";
 import { formatCurrencySummaryLine, formatDebtMoney } from "@/lib/debts-ui";
+import {
+  effectiveClientKind,
+  parseMessengers,
+  parseRequisites,
+  type ClientKind,
+  type ClientMessengers,
+  type ClientRequisites,
+  type ClientSource,
+} from "@/lib/client-profile";
 import { countLoc, isLocale, type Locale } from "@/lib/i18n/locale";
 import common from "@/i18n/common";
 import klienty from "@/i18n/klienty";
@@ -242,6 +251,8 @@ export type ClientListFilters = {
   type?: ClientType | "";
   /** Filter by who created the client (owner can filter any). */
   managerId?: string;
+  /** T-02 — подробный вид (вид по умолчанию из B2C/B2B тоже считается). */
+  kind?: ClientKind | "";
   canSeeAllClients: boolean;
   actorId: string | null;
   take?: number;
@@ -251,6 +262,9 @@ export type ClientListItem = {
   id: string;
   name: string;
   type: ClientType;
+  /** T-02 — выбранный вид или вид по типу. */
+  kind: ClientKind;
+  email: string | null;
   phone: string;
   managerId: string;
   managerName: string;
@@ -265,6 +279,8 @@ const clientListSelect = {
   id: true,
   name: true,
   type: true,
+  kind: true,
+  email: true,
   phone: true,
   managerId: true,
   manager: { select: { name: true } },
@@ -307,6 +323,8 @@ function mapClientListRow(r: ClientListRow): ClientListItem {
     id: r.id,
     name: r.name,
     type: r.type as ClientType,
+    kind: effectiveClientKind({ kind: r.kind, type: r.type as ClientType }),
+    email: r.email,
     phone: r.phone,
     managerId: r.managerId,
     managerName: r.manager.name,
@@ -329,6 +347,7 @@ export async function listClientsDirectory(
     actorId: filters.actorId,
     type: filters.type,
     managerId: filters.managerId,
+    kind: filters.kind,
   });
 
   const take = Math.min(
@@ -397,6 +416,7 @@ export function clientsDirectoryWhere(
     actorId: filters.actorId,
     type: filters.type,
     managerId: filters.managerId,
+    kind: filters.kind,
   });
   if (!cursor) return base;
   return {
@@ -461,6 +481,14 @@ export type ClientCard = {
   phone: string;
   extraContacts: string | null;
   comment: string | null;
+  /** T-02 — вид: выбранный (kindChosen) или по типу. */
+  kind: ClientKind;
+  kindChosen: boolean;
+  email: string | null;
+  messengers: ClientMessengers;
+  source: ClientSource | null;
+  sourceNote: string | null;
+  requisites: ClientRequisites;
   /** Язык документов клиента (накладная). */
   locale: Locale;
   managerId: string;
@@ -525,6 +553,12 @@ export async function getClientDirectoryCard(
       phone: true,
       extraContacts: true,
       comment: true,
+      kind: true,
+      email: true,
+      messengers: true,
+      source: true,
+      sourceNote: true,
+      requisites: true,
       locale: true,
       managerId: true,
       createdAt: true,
@@ -650,6 +684,13 @@ export async function getClientDirectoryCard(
     phone: row.phone,
     extraContacts: row.extraContacts,
     comment: row.comment,
+    kind: effectiveClientKind({ kind: row.kind, type: row.type as ClientType }),
+    kindChosen: row.kind != null,
+    email: row.email,
+    messengers: parseMessengers(row.messengers),
+    source: (row.source as ClientSource | null) ?? null,
+    sourceNote: row.sourceNote,
+    requisites: parseRequisites(row.requisites),
     locale: isLocale(row.locale) ? row.locale : "ru",
     managerId: row.managerId,
     managerName: row.manager.name,

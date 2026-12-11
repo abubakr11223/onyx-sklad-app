@@ -11,7 +11,7 @@
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { getCurrentUser, requireCapabilityOrRedirect } from "@/lib/session";
-import { capabilitiesFor } from "@/lib/permissions";
+import { capabilitiesForUser } from "@/lib/permissions";
 import { loadStockLevels } from "@/lib/min-stock";
 import {
   createVolumeRequest,
@@ -148,7 +148,7 @@ export async function submitVolumeRequest(
 
   // Сервер-гейт (не только скрытие формы): только PARTNER.
   const me = await getCurrentUser();
-  if (!me || !capabilitiesFor(me.role, { canSeePurchasePrice: false }).requestsRouteToManager) {
+  if (!me || !capabilitiesForUser(me).requestsRouteToManager) {
     return fail("denied");
   }
 

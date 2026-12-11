@@ -95,17 +95,23 @@ export const SECTION_HUBS: Record<string, readonly HubKey[]> = {
   "/obraztsy": ["prodazhi"],
   // Клиенты: клиенты, объекты, партнёры, долги, заявки.
   "/klienty": ["klienty"],
+  // Тендер ТЗ T-11 — задачи менеджеров и календарь.
+  "/zadachi": ["klienty"],
   "/obekty": ["klienty"],
   "/partnery": ["klienty"],
   "/dolzhniki": ["klienty"],
   "/zayavki": ["klienty"],
   // Отчёты (владелец); у менеджера «Сводка» (своя) — внутри «Продаж».
   "/svodka": ["otchety", "prodazhi"],
+  "/otchety": ["otchety", "prodazhi"],
   "/istoriya": ["otchety", "upravlenie"],
   // Управление (владелец, из профиля).
   "/accounts": ["upravlenie"],
   "/accounts/bot": ["upravlenie"],
   "/import": ["upravlenie"],
+  // Тендер ТЗ T-21 / T-03 — справочники: у зав. складом — в «Приёмке».
+  "/postavshchiki": ["priemka", "upravlenie"],
+  "/tegi": ["upravlenie"],
   // Партнёр.
   "/moi-zayavki": ["moiZayavki"],
 };

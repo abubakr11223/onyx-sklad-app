@@ -17,14 +17,23 @@ import { getLocale } from "@/lib/i18n/server";
 import common from "@/i18n/common";
 import accountsDict from "@/i18n/accounts";
 import { roleLabel } from "@/lib/role-labels";
-import { isWarehouseRole } from "@/lib/permissions";
+import { capabilitiesForUser, isWarehouseRole } from "@/lib/permissions";
 import type { Role } from "@/lib/permissions";
 import { CREATABLE_ROLES, MIN_PASSWORD_LENGTH } from "@/lib/accounts";
 import {
-  createAccount,
   approveTelegramRequest,
   rejectTelegramRequest,
 } from "./actions";
+import {
+  TWO_FACTOR_POLICIES,
+  policyRequiresTwoFactor,
+  readTwoFactorPolicy,
+} from "@/lib/two-factor";
+import twoFactorDict from "@/i18n/two-factor";
+import AccountsTabs from "./roles/AccountsTabs";
+import NewAccountForm from "./NewAccountForm";
+import InfoHint from "@/components/InfoHint";
+import { setTwoFactorPolicyAction } from "./two-factor-actions";
 import { mapFlashCode, mapOkFlash } from "@/lib/form-errors";
 import {
   isDemoWarehouseAccount,
@@ -44,13 +53,15 @@ import {
   FormRow,
   FormSection,
   RichRow,
+  SearchBar,
   SelectChevrons,
-  rowInputClass,
-  rowInputWideClass,
   rowSelectClass,
 } from "@/app/_ui-office/ios";
 
 export const dynamic = "force-dynamic";
+
+/** С какого числа сотрудников над списком появляется поиск. */
+const SEARCH_FROM = 8;
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: accountsDict[await getLocale()].metaTitle };
@@ -62,12 +73,13 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function AccountsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ ok?: string; error?: string }>;
+  searchParams: Promise<{ ok?: string; error?: string; q?: string }>;
 }) {
   // ⚠️ XAVFSIZLIK GATE'i — ПЕРВЫМ делом. ТОЛЬКО реальная сессия (getRealSessionUser),
   // а НЕ demo-shim. Демо-роль `onyx_demo_role=OWNER` больше НЕ открывает эту страницу.
   const me = await getRealSessionUser();
-  if (!me || me.role !== "OWNER") {
+  // T-14 — canManageAccounts: право владельца, ролью не выдаётся (OWNER_ONLY).
+  if (!me || !capabilitiesForUser(me).canManageAccounts) {
     return (
       <main className={FORM_MAIN}>
         <NoAccess />
@@ -80,12 +92,14 @@ export default async function AccountsPage({
   const m = accountsDict[locale];
   const c = common[locale];
   // Unknown codes never silent (structural — form-errors mapFlash*).
-  const okMsg = mapOkFlash(sp.ok, m.ok, m.okFallback);
+  const tf = twoFactorDict[locale];
+  const okMsg = mapOkFlash(sp.ok, { ...m.ok, twofa_policy: tf.policySaved }, m.okFallback);
   const errMsg = mapFlashCode(
     sp.error,
     { ...m.errors, password: m.errorPassword(MIN_PASSWORD_LENGTH) },
     m.errorFallback,
   );
+  const twoFactorPolicy = await readTwoFactorPolicy();
 
   const users = await db.user.findMany({
     orderBy: [{ role: "asc" }, { createdAt: "asc" }],
@@ -98,8 +112,28 @@ export default async function AccountsPage({
       phone: true,
       telegramId: true,
       canSeePurchasePrice: true,
+      roleDefinition: { select: { name: true } }, // T-14 — своя роль
     },
   });
+
+  // Поиск по списку (имя, логин, телефон, роль) — когда сотрудников много.
+  const q = (sp.q ?? "").trim().slice(0, 60);
+  const needle = q.toLowerCase();
+  const digits = q.replace(/\D/g, "");
+  const shownUsers = needle
+    ? users.filter(
+        (u) =>
+          u.name.toLowerCase().includes(needle) ||
+          (u.email ?? "").toLowerCase().includes(needle) ||
+          (digits.length >= 3 && (u.phone ?? "").replace(/\D/g, "").includes(digits)) ||
+          (u.roleDefinition?.name ?? roleLabel(u.role as Role, locale)).toLowerCase().includes(needle),
+      )
+    : users;
+
+  // T-16 — кому код обязателен по политике, но Telegram не привязан (код не придёт).
+  const twoFactorUncovered = users.filter(
+    (u) => u.isActive && !u.telegramId && policyRequiresTwoFactor(twoFactorPolicy, u.role),
+  ).length;
 
   // W11-A — warehouse Telegram health (who gets photo tasks).
   const ownerTelegramIds = users
@@ -136,6 +170,8 @@ export default async function AccountsPage({
   return (
     <main className={FORM_MAIN}>
       <PageHeader title={m.title} />
+      {/* T-14 — вкладки «Сотрудники | Роли». */}
+      <AccountsTabs active="staff" locale={locale} />
 
       {okMsg && (
         <Alert variant="success" className="mb-4">
@@ -263,8 +299,16 @@ export default async function AccountsPage({
 
       {/* ── Список сотрудников: строка = ссылка на карточку ── */}
       <section className="mb-6">
-        <ul className={LIST_BLOCK}>
-          {users.map((u) => {
+        {(users.length > SEARCH_FROM || q) && (
+          <form method="get" action="/accounts" className="mb-3">
+            <SearchBar defaultValue={q} placeholder={m.searchPlaceholder} label={m.searchPlaceholder} submitLabel={c.search} />
+          </form>
+        )}
+        {shownUsers.length === 0 && (
+          <p className="rounded-card bg-marble px-4 py-6 text-center text-ink-2">{m.nothingFound}</p>
+        )}
+        <ul className={shownUsers.length === 0 ? "hidden" : LIST_BLOCK}>
+          {shownUsers.map((u) => {
             const isSelf = u.id === me.id;
             // Предупреждение — только складским ролям: им идут фотозапросы
             // (без телефона Telegram тоже не привяжется — подробно в карточке).
@@ -284,7 +328,7 @@ export default async function AccountsPage({
                 after={!u.isActive ? <Badge variant="warning">{m.deactivated}</Badge> : undefined}
                 subtitle={
                   <>
-                    {roleLabel(u.role as Role, locale)}
+                    {u.roleDefinition?.name ?? roleLabel(u.role as Role, locale)}
                     {u.isActive && <> · {m.active}</>}
                     {warn && <span className="block text-amber">{warn}</span>}
                   </>
@@ -300,6 +344,39 @@ export default async function AccountsPage({
         )}
       </section>
 
+      {/* ── T-16: обязателен ли код из Telegram при входе ── */}
+      <form action={setTwoFactorPolicyAction}>
+        <FormSection
+          title={
+            <span className="inline-flex items-center gap-1">
+              {tf.policyTitle}
+              <InfoHint text={tf.policyFooter} />
+            </span>
+          }
+        >
+          {twoFactorUncovered > 0 && (
+            <li className="flex min-h-11 items-center px-4">
+              <Badge variant="warning">{tf.uncovered(twoFactorUncovered)}</Badge>
+            </li>
+          )}
+          <FormRow label={tf.policyLabel} htmlFor="twofa-policy">
+            <select id="twofa-policy" name="policy" defaultValue={twoFactorPolicy} className={rowSelectClass}>
+              {TWO_FACTOR_POLICIES.map((p) => (
+                <option key={p} value={p}>
+                  {tf.policy[p]}
+                </option>
+              ))}
+            </select>
+            <SelectChevrons />
+          </FormRow>
+          <li>
+            <SubmitButton variant="ghost" className="w-full rounded-none">
+              {tf.policySave}
+            </SubmitButton>
+          </li>
+        </FormSection>
+      </form>
+
       {/* ── Новый аккаунт: строка-раскрывашка, форма — список iOS ── */}
       <details className="group/new mb-6">
         <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 rounded-card bg-marble px-4 py-3 text-[17px] font-medium text-honey-ink focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-honey/40 active:bg-ink/[0.06] [&::-webkit-details-marker]:hidden">
@@ -309,65 +386,7 @@ export default async function AccountsPage({
           <span className="flex-1">{m.newAccount}</span>
           <ChevronDownIcon className="shrink-0 text-ink-2 transition-transform duration-150 group-open/new:rotate-180" />
         </summary>
-        <form action={createAccount} className="mt-4">
-          <FormSection footer={m.phoneHint}>
-            <FormRow label={c.name} htmlFor="name" required>
-              <input id="name" name="name" placeholder={m.namePlaceholder} required className={rowInputClass} />
-            </FormRow>
-            <FormRow label={m.loginLabel} htmlFor="new-email" stacked required>
-              <input
-                id="new-email"
-                name="email"
-                type="email"
-                autoComplete="off"
-                autoCapitalize="none"
-                required
-                className={rowInputWideClass}
-              />
-            </FormRow>
-            <FormRow
-              label={m.passwordLabel}
-              htmlFor="new-password"
-              stacked
-              required
-              hint={m.passwordPlaceholder(MIN_PASSWORD_LENGTH)}
-            >
-              <input
-                id="new-password"
-                name="password"
-                type="password"
-                autoComplete="new-password"
-                minLength={MIN_PASSWORD_LENGTH}
-                required
-                className={rowInputWideClass}
-              />
-            </FormRow>
-            <FormRow label={m.roleLabel} htmlFor="new-role">
-              <select id="new-role" name="role" defaultValue="MANAGER" className={rowSelectClass}>
-                {CREATABLE_ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {roleLabel(r as Role, locale)}
-                  </option>
-                ))}
-              </select>
-              <SelectChevrons />
-            </FormRow>
-            <FormRow label={c.phone} htmlFor="new-phone">
-              <input
-                id="new-phone"
-                name="phone"
-                type="tel"
-                inputMode="tel"
-                autoComplete="off"
-                placeholder="+998"
-                className={rowInputClass}
-              />
-            </FormRow>
-          </FormSection>
-          <SubmitButton size="lg" className="-mt-2 w-full">
-            {m.createAccount}
-          </SubmitButton>
-        </form>
+        <NewAccountForm />
       </details>
     </main>
   );

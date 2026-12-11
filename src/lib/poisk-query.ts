@@ -31,7 +31,8 @@
 //      (DATABASE_URL = prod, ulanish taqiqlangan).
 // Shuning uchun (B): «наличие» predikati AYNAN bugungi JS kodi (page.tsx:231-235)
 // bo'lib qoladi, faqat u endi sahifa to'lguncha takrorlanadigan skan ichida turadi.
-import type { PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient } from "@prisma/client";
+import { specFilterWhere, type StoneApplicationCode } from "./stone-specs";
 import { materialWhere } from "./poisk-search";
 import type { Locale } from "@/lib/i18n/locale";
 import poisk from "@/i18n/poisk";
@@ -168,6 +169,8 @@ export interface FetchPoiskTypesPageArgs {
   now?: Date;
   /** Strategiya (B) chegarasi — test uchun pasaytiriladi. */
   maxScanRows?: number;
+  /** Тендер ТЗ T-03 — тег / применение (пусто — без фильтра). */
+  spec?: PoiskSpecFilter;
 }
 
 export interface PoiskTypesPage {
@@ -206,12 +209,21 @@ export interface PoiskTypesPage {
  * Alohida eksport: /poisk sahifasi va bu modul bir xil filtrni ishlatishini test
  * qatorma-qator tekshira oladi (drift yo'q).
  */
-export function poiskTypesWhere(q: string, after: string) {
+export function poiskTypesWhere(q: string, after: string, spec?: PoiskSpecFilter) {
+  // Тендер ТЗ T-03 — тег / применение; без фильтра where прежний (тест).
+  const sw = spec ? specFilterWhere(spec) : null;
   return {
     isArchived: false,
     ...(materialWhere(q) ?? {}),
     ...(after ? { name: { gt: after } } : {}),
+    ...(sw ? { AND: sw.AND as Prisma.StoneTypeWhereInput[] } : {}),
   };
+}
+
+/** Тендер ТЗ T-03 — фильтр видов по тегу (имя) и применению. */
+export interface PoiskSpecFilter {
+  tag?: string;
+  app?: StoneApplicationCode | "";
 }
 
 /** Xom vid qatorlarini kursor bo'yicha o'qiydi (page.tsx:95-125 so'rovi). */
@@ -220,9 +232,10 @@ async function fetchTypeRows(
   q: string,
   after: string,
   take: number,
+  spec?: PoiskSpecFilter,
 ): Promise<PoiskStoneTypeRow[]> {
   return db.stoneType.findMany({
-    where: poiskTypesWhere(q, after),
+    where: poiskTypesWhere(q, after, spec),
     orderBy: { name: "asc" },
     take,
     select: {
@@ -258,9 +271,10 @@ async function hasTypeAfter(
   db: PrismaClient,
   q: string,
   cursor: string,
+  spec?: PoiskSpecFilter,
 ): Promise<boolean> {
   const row = await db.stoneType.findFirst({
-    where: poiskTypesWhere(q, cursor),
+    where: poiskTypesWhere(q, cursor, spec),
     orderBy: { name: "asc" },
     select: { id: true },
   });
@@ -837,7 +851,7 @@ export async function fetchPoiskTypesPage(
     !exhausted
   ) {
     const take = Math.min(chunkSize, maxScanRows - scannedRows);
-    const rows = await fetchTypeRows(db, q, cursor, take);
+    const rows = await fetchTypeRows(db, q, cursor, take, args.spec);
     scannedRows += rows.length;
     // So'ralgandan kam qaytdi → kursordan keyingi qatorlar tugadi.
     if (rows.length < take) exhausted = true;
@@ -861,7 +875,7 @@ export async function fetchPoiskTypesPage(
 
   if (filledAt !== null) {
     const hasMore =
-      moreSeenInChunk || (!exhausted && (await hasTypeAfter(db, q, filledAt)));
+      moreSeenInChunk || (!exhausted && (await hasTypeAfter(db, q, filledAt, args.spec)));
     return {
       types: collected,
       hasMore,
@@ -889,7 +903,7 @@ export async function fetchPoiskTypesPage(
   // (yashirib qo'yishdan ko'ra ko'rsatib qo'yish afzal).
   const lastConsumed = consumedRows > 0 ? cursor : null;
   const hasMore =
-    lastConsumed !== null && (await hasTypeAfter(db, q, lastConsumed));
+    lastConsumed !== null && (await hasTypeAfter(db, q, lastConsumed, args.spec));
   return {
     types: collected,
     hasMore,

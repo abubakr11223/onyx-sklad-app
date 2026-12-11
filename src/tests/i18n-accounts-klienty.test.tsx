@@ -32,6 +32,7 @@ vi.mock("@/lib/session", () => ({
 
 vi.mock("@/app/accounts/actions", () => ({
   createAccount: vi.fn(),
+  createAccountState: vi.fn(),
   deleteAccount: vi.fn(),
   reactivateAccount: vi.fn(),
   changeRole: vi.fn(),
@@ -96,6 +97,8 @@ vi.mock("@/lib/clients-directory", async (importOriginal) => {
           id: "cl1",
           name: "Ahmad",
           type: "B2B",
+          kind: "COMPANY",
+          email: null,
           phone: "+998901234567",
           managerId: "owner-1",
           managerName: "Owner",
@@ -114,6 +117,13 @@ vi.mock("@/lib/clients-directory", async (importOriginal) => {
       phone: "+998901234567",
       extraContacts: null,
       comment: null,
+      kind: "INDIVIDUAL",
+      kindChosen: false,
+      email: null,
+      messengers: {},
+      source: null,
+      sourceNote: null,
+      requisites: {},
       locale: "uz",
       managerId: "owner-1",
       managerName: "Owner",
@@ -176,7 +186,9 @@ import TgMiniApp from "@/app/tg/page";
 
 // Intl ставит неразрывные пробелы между разрядами — для сравнения обычные.
 const sp = (s: string | null) => (s ?? "").replace(/[\u00a0\u202f]/g, " ");
-const html = (el: unknown) => sp(renderToStaticMarkup(el as ReactElement));
+// Клиентские формы берут язык из LocaleProvider (в приложении его даёт layout).
+const html = (el: unknown) =>
+  sp(renderToStaticMarkup(<LocaleProvider locale={locale}>{el as ReactElement}</LocaleProvider>));
 const CYR = /[Ѐ-ӿ]/;
 
 beforeEach(() => {

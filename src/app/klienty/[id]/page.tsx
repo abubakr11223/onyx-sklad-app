@@ -32,6 +32,11 @@ import EmptyState from "@/components/ui/EmptyState";
 import { buttonClass } from "@/components/ui/Button";
 import { setClientLocaleAction } from "../actions";
 import PendingSubmit from "@/app/_components/PendingSubmit";
+import { isLegalKind, REQUISITE_KEYS, MESSENGER_KEYS } from "@/lib/client-profile";
+import { listClientOpenTasks } from "@/lib/manager-tasks";
+import clientProfile from "@/i18n/client-profile";
+import zadachi from "@/i18n/zadachi";
+import { TaskRow } from "@/app/zadachi/TaskRows";
 
 
 export const dynamic = "force-dynamic";
@@ -74,10 +79,19 @@ export default async function ClientCardPage({
   const o = obekty[locale];
   const c = common[locale];
   const m2Fmt = new Intl.NumberFormat(numberLocale(locale), { maximumFractionDigits: 2 });
+  const p = clientProfile[locale];
+  const zt = zadachi[locale];
   const errText =
     errCode === "locale" || errCode === "denied" || errCode === "notfound"
       ? m.errors[errCode]
-      : null;
+      : ((zt.errors as Record<string, string>)[errCode ?? ""] ?? null);
+  // T-02 / T-11 — результат правки карточки и действий с задачами.
+  const okText =
+    okCode === "created"
+      ? p.created
+      : okCode === "saved"
+        ? p.saved
+        : ((zt.ok as Record<string, string>)[okCode ?? ""] ?? null);
   const actorId = await currentActorId();
   const card = await getClientDirectoryCard(db, {
     clientId: id,
@@ -107,7 +121,8 @@ export default async function ClientCardPage({
   // Язык документов правит автор карточки или владелец (updateClientLocale).
   const canEditLocale = caps.canSeeAllClients || card.managerId === actorId;
 
-  const [samples, collections] = await Promise.all([
+  const now = new Date();
+  const [samples, collections, openTasks] = await Promise.all([
     listSamples(db, {
       canSeeAll: true,
       actorId,
@@ -119,6 +134,15 @@ export default async function ClientCardPage({
     caps.canManageCollections
       ? listCollections(db, { caps, actorId, clientId: card.id, take: 50 })
       : Promise.resolve([]),
+    // T-11 — открытые задачи клиента (менеджер — свои, владелец — все).
+    listClientOpenTasks(db, {
+      actor: { canSeeAllClients: caps.canSeeAllClients, actorId },
+      clientId: card.id,
+      now,
+    }).catch((e) => {
+      console.warn("[klienty] listClientOpenTasks:", e);
+      return [];
+    }),
   ]);
 
   const tab: ClientTab =
@@ -146,13 +170,28 @@ export default async function ClientCardPage({
           {m.langSaved}
         </Alert>
       )}
+      {okText && (
+        <Alert variant="success" className="mb-4">
+          {okText}
+        </Alert>
+      )}
       {errText && (
         <Alert variant="danger" className="mb-4">
           {errText}
         </Alert>
       )}
 
-      <PageHeader title={card.name} subtitle={m.clientType[card.type]} />
+      <PageHeader
+        title={card.name}
+        subtitle={`${p.kinds[card.kind]} · ${m.clientType[card.type]}`}
+        actions={
+          canEditLocale ? (
+            <Link href={`/klienty/${card.id}/edit`} className={buttonClass("secondary", "md")}>
+              {p.edit}
+            </Link>
+          ) : undefined
+        }
+      />
 
       <ListSection title={f.contacts}>
         <ListRow
@@ -162,11 +201,28 @@ export default async function ClientCardPage({
           title={c.phone}
           after={<span className="text-honey-ink">{card.phone}</span>}
         />
+        {card.email && (
+          <ListRow
+            href={`mailto:${card.email}`}
+            external
+            chevron={false}
+            title={p.email}
+            after={<span className="break-all text-honey-ink">{card.email}</span>}
+          />
+        )}
+        {MESSENGER_KEYS.filter((k) => card.messengers[k]).map((k) => (
+          <ListRow key={k} title={p.messengers[k]} after={<span className="break-all">{card.messengers[k]}</span>} />
+        ))}
         {card.extraContacts && <RichRow header={m.extraContacts} title={card.extraContacts} />}
         {card.comment && (
           <RichRow header={c.comment} title={<span className="whitespace-pre-line">{card.comment}</span>} />
         )}
-        {caps.canSeeAllClients && <ListRow title={c.manager} after={card.managerName} />}
+        <ListRow title={p.responsible} after={card.managerName} />
+        <ListRow
+          title={p.source}
+          after={card.source ? p.sources[card.source] : <span className="text-ink-3">{p.sourceNone}</span>}
+        />
+        {card.source && card.sourceNote && <RichRow header={p.sourceNote} title={card.sourceNote} />}
         {/* Язык документов: накладная клиенту печатается на нём. Правит тот,
             кто видит карточку (владелец — любую, менеджер — свою). */}
         {canEditLocale && (
@@ -209,6 +265,52 @@ export default async function ClientCardPage({
               </div>
             </form>
           </li>
+        )}
+      </ListSection>
+
+      {isLegalKind(card.kind) && REQUISITE_KEYS.some((k) => card.requisites[k]) && (
+        <ListSection title={p.groupRequisites} id="client-requisites">
+          {REQUISITE_KEYS.filter((k) => card.requisites[k]).map((k) =>
+            k === "legalAddress" || k === "bank" ? (
+              <RichRow key={k} header={p.requisites[k]} title={card.requisites[k]} />
+            ) : (
+              <ListRow
+                key={k}
+                title={p.requisites[k]}
+                after={<span className={k === "director" ? "" : "font-mono tnum"}>{card.requisites[k]}</span>}
+              />
+            ),
+          )}
+        </ListSection>
+      )}
+
+      {/* T-11 — задачи по клиенту и «+ задача». */}
+      <ListSection
+        title={zt.clientBlock}
+        id="client-tasks"
+        titleAfter={
+          <Link
+            href={`/zadachi/new?clientId=${encodeURIComponent(card.id)}`}
+            className="inline-flex min-h-11 items-center text-honey-ink desk:min-h-8"
+          >
+            {zt.addTaskShort}
+          </Link>
+        }
+      >
+        {openTasks.length === 0 ? (
+          <ListRow title={<span className="text-ink-2">{zt.clientNoTasks}</span>} />
+        ) : (
+          openTasks.map((task) => (
+            <TaskRow
+              key={task.id}
+              task={task}
+              now={now}
+              locale={locale}
+              back={`/klienty/${card.id}`}
+              showAssignee={caps.canSeeAllClients}
+              showClient={false}
+            />
+          ))
         )}
       </ListSection>
 

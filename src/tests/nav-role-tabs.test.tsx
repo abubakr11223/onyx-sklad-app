@@ -61,7 +61,7 @@ describe("вкладки нижней панели по роли (центры)"
     expect(tabs("OWNER").map((h) => h.label)).toEqual(["Сегодня", "Камни", "Продажи", "Клиенты", "Отчёты"]);
     const mgmt = hubsOf("OWNER").find((h) => h.key === "upravlenie");
     expect(mgmt?.tab).toBe(false);
-    expect(mgmt?.sections.map((s) => s.href)).toEqual(["/accounts", "/accounts/bot", "/import"]);
+    expect(mgmt?.sections.map((s) => s.href)).toEqual(["/accounts", "/accounts/bot", "/import", "/postavshchiki", "/tegi"]);
   });
 
   it("партнёр: Каталог · Мои заявки (ничего складского)", () => {
@@ -197,7 +197,8 @@ describe("оболочка в DOM", () => {
     const sheet = screen.getByRole("dialog", { name: "Профиль" });
     expect(within(sheet).getByText("Управление")).toBeTruthy();
     const hrefs = within(sheet).getAllByRole("link").map((a) => a.getAttribute("href"));
-    expect(hrefs).toEqual(["/accounts", "/accounts/bot", "/import"]);
+    // T-16 — «Безопасность входа» (/profil) есть у каждого, «Управление» — у владельца.
+    expect(hrefs).toEqual(["/profil", "/accounts", "/accounts/bot", "/import", "/postavshchiki", "/tegi"]);
     expect(within(sheet).getByRole("button", { name: "Выйти" })).toBeTruthy();
     expect(within(sheet).getByRole("button", { name: "RU" })).toBeTruthy();
     expect(within(sheet).getByRole("radio", { name: "Тёмная" })).toBeTruthy();
@@ -211,7 +212,8 @@ describe("оболочка в DOM", () => {
     );
     const sheet = screen.getByRole("dialog", { name: "Профиль" });
     expect(within(sheet).queryByText("Управление")).toBeNull();
-    expect(within(sheet).queryAllByRole("link")).toHaveLength(0);
+    // T-16 — только личная «Безопасность входа», никаких ссылок управления.
+    expect(within(sheet).queryAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/profil"]);
     expect(within(sheet).getByRole("button", { name: "Выйти" })).toBeTruthy();
   });
 });
