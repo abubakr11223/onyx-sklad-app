@@ -168,3 +168,71 @@ export function previousPeriod(p: ReportPeriod): ReportPeriod {
   const len = daysBetween(p.fromISO, p.toExclISO);
   return makePeriod(p.gran, addDaysISO(p.fromISO, -len), p.fromISO);
 }
+
+// ───────────────────────── Пресеты периода ─────────────────────────
+
+export type PeriodPreset = "today" | "7d" | "month" | "quarter" | "year" | "custom";
+export const PERIOD_PRESETS: readonly PeriodPreset[] = ["today", "7d", "month", "quarter", "year", "custom"];
+
+export function parsePreset(raw: string | null | undefined, fallback: PeriodPreset): PeriodPreset {
+  const v = (raw ?? "").trim();
+  return (PERIOD_PRESETS as readonly string[]).includes(v) ? (v as PeriodPreset) : fallback;
+}
+
+/** Разбивка по умолчанию для длины периода: до 31 дня — дни, до 120 — недели, иначе месяцы. */
+export function autoGranularity(fromISO: string, toExclISO: string): Granularity {
+  const n = daysBetween(fromISO, toExclISO);
+  if (n <= 31) return "day";
+  if (n <= 120) return "week";
+  if (n <= 3 * 366) return "month";
+  return "quarter";
+}
+
+/**
+ * ?p=&from=&to=&g= → пресет и период. Пресеты — «по сегодня включительно»:
+ * месяц/квартал/год — с начала текущего календарного месяца/квартала/года.
+ * «Свой период» без корректных дат — откат к пресету по умолчанию.
+ */
+export function resolvePeriod(
+  sp: { p?: string | null; from?: string | null; to?: string | null; g?: string | null },
+  now: Date = new Date(),
+  fallback: Exclude<PeriodPreset, "custom"> = "year",
+): { preset: PeriodPreset; period: ReportPeriod } {
+  let preset = parsePreset(sp.p, fallback);
+  const today = todayTashkentISO(now);
+  const toExcl = addDaysISO(today, 1);
+  let fromISO: string;
+  let toExclISO = toExcl;
+  const from = (sp.from ?? "").trim();
+  const to = (sp.to ?? "").trim();
+  if (preset === "custom") {
+    if (isIsoDate(from) && isIsoDate(to) && from <= to && daysBetween(from, addDaysISO(to, 1)) <= MAX_DAYS) {
+      fromISO = from;
+      toExclISO = addDaysISO(to, 1);
+    } else {
+      preset = fallback;
+    }
+  }
+  switch (preset) {
+    case "today":
+      fromISO = today;
+      break;
+    case "7d":
+      fromISO = addDaysISO(today, -6);
+      break;
+    case "month":
+      fromISO = bucketStart(today, "month");
+      break;
+    case "quarter":
+      fromISO = bucketStart(today, "quarter");
+      break;
+    case "year":
+      fromISO = bucketStart(today, "year");
+      break;
+    case "custom":
+      break;
+  }
+  const f = fromISO!;
+  const gran = parseGranularity(sp.g, autoGranularity(f, toExclISO));
+  return { preset, period: makePeriod(gran, f, toExclISO) };
+}
