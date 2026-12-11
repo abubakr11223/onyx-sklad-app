@@ -2,9 +2,10 @@
 //
 //   saveTexture      — проверка фото (JPG, ≥ 4000 px), превью 2048 px,
 //                      пропорции против плиты, upsert StoneTexture + «История».
-//   loadTextureZip   — ZIP texture.jpg + texture_2048.jpg + info.txt; собирается
-//                      при первом скачивании и лежит в хранилище, пока не
-//                      поменяются данные (подпись zipSignature).
+//   loadTextureZip   — ZIP texture.jpg + texture_2048.jpg + бесшовная плитка,
+//                      roughness / bump / normal (texture-maps.ts) + info.txt;
+//                      собирается при первом скачивании и лежит в хранилище,
+//                      пока не поменяются данные (подпись zipSignature).
 //   loadTexturesFor* — что показать в 3D-просмотре (только превью и размер
 //                      плиты: ни остатков, ни цен).
 //
@@ -25,6 +26,7 @@ import {
   TEXTURE_PREVIEW_PX,
   type TextureCheckError,
 } from "./textures";
+import { buildTextureMaps, seamlessTileSize, seamlessTileCm } from "./texture-maps";
 
 export class TextureError extends Error {
   constructor(public code: TextureCheckError | "noTarget" | "hasPatterns") {
@@ -276,7 +278,13 @@ export async function loadTextureZip(db: ZipDb, code: string): Promise<TextureZi
   if (!tex) return null;
 
   const fileName = textureZipName(target.code, target.name, target.lengthCm, target.widthCm);
-  const info = textureInfoTxt({ ...target, widthPx: tex.widthPx, heightPx: tex.heightPx });
+  // Размер плитки известен до сборки: подпись и info.txt не зависят от байтов.
+  const tilePx = seamlessTileSize(tex.widthPx, tex.heightPx);
+  const tileCm = seamlessTileCm(target.lengthCm, target.widthCm);
+  const info = textureInfoTxt(
+    { ...target, widthPx: tex.widthPx, heightPx: tex.heightPx },
+    { ...tilePx, longCm: tileCm?.longCm ?? null, shortCm: tileCm?.shortCm ?? null },
+  );
   const signature = textureZipSignature({
     fileName,
     info,
@@ -306,9 +314,14 @@ export async function loadTextureZip(db: ZipDb, code: string): Promise<TextureZi
     readStorageBytes(tex.previewKey),
   ]);
   if (!original || !preview) return null;
+  const maps = await buildTextureMaps(original);
   const zip = buildStoredZip([
     { name: "texture.jpg", data: original },
     { name: "texture_2048.jpg", data: preview },
+    { name: "texture_seamless_2048.jpg", data: maps.seamless },
+    { name: "roughness.jpg", data: maps.roughness },
+    { name: "bump.jpg", data: maps.bump },
+    { name: "normal.jpg", data: maps.normal },
     { name: "info.txt", data: Buffer.from(info, "utf8") },
   ]);
   const put = await putStorageFile({
