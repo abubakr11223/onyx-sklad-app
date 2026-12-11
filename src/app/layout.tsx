@@ -8,6 +8,7 @@ import AppShell from "@/components/shell/AppShell";
 import Toaster from "@/components/ui/toast";
 import FlashToaster from "@/components/FlashToaster";
 import TelegramBackButton from "@/components/TelegramBackButton";
+import InlineScript from "@/components/InlineScript";
 import OfflineBanner from "@/components/OfflineBanner";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 import OfflineSubmitGuard from "@/components/OfflineSubmitGuard";
@@ -128,10 +129,10 @@ export default async function RootLayout({
       <head>
         {/* Тема (Авто / Светлая / Тёмная) — ДО первой отрисовки: без мигания
             светлым на тёмном телефоне (src/lib/theme.ts). */}
-        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        <InlineScript code={THEME_SCRIPT} theme />
         {/* Заставка с анимацией — только в приложении при запуске
             (src/lib/native-intro.ts). */}
-        <script dangerouslySetInnerHTML={{ __html: INTRO_SCRIPT }} />
+        <InlineScript code={INTRO_SCRIPT} />
       </head>
       {/* data-onyx-uid — чей это HTML: service worker сохраняет страницу только
           с этой меткой и показывает офлайн только тому же пользователю
@@ -149,7 +150,7 @@ export default async function RootLayout({
           <div className="onyx-intro__orb" />
           <div className="onyx-intro__shade" />
         </div>
-        <script dangerouslySetInnerHTML={{ __html: INTRO_START_SCRIPT }} />
+        <InlineScript code={INTRO_START_SCRIPT} />
         <LocaleProvider locale={locale}>
           <KonstaRoot>
           {/* §7/§8 — офлайн-индикатор (над всем интерфейсом). */}
