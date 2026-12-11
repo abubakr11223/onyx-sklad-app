@@ -101,6 +101,7 @@ export const SECTION_HUBS: Record<string, readonly HubKey[]> = {
   "/zayavki": ["klienty"],
   // Отчёты (владелец); у менеджера «Сводка» (своя) — внутри «Продаж».
   "/svodka": ["otchety", "prodazhi"],
+  "/otchety": ["otchety", "prodazhi"],
   "/istoriya": ["otchety", "upravlenie"],
   // Управление (владелец, из профиля).
   "/accounts": ["upravlenie"],

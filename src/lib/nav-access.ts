@@ -38,6 +38,9 @@ export const NAV_REQUIRED_CAPABILITY: Record<string, keyof Capabilities | null> 
   "/obraztsy": "canSell",
   // «Сводка» (TZ №10+11 §9 + ТЗ №20 E): OWNER — всё; MANAGER — только рейтинг своих клиентов.
   "/svodka": "canSeeClients",
+  // Тендер T-08…T-10 — «Отчёты»: владелец (всё), менеджер (склад). Точный
+  // гейт отчёта — canSeeReport (src/lib/report-export/registry.ts).
+  "/otchety": "canSeePrices",
   // «Отгрузки» (TZ №15): склад / владелец / менеджер (canSeeShipments).
   "/otgruzki": "canSeeShipments",
   // «Шоу-рум» (TZ №15 Slice 3): canSeeShowroom (OWNER/MANAGER/WAREHOUSE).

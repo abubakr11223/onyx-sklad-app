@@ -222,6 +222,16 @@ function SummaryIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+/** «Отчёты» (T-08…T-10) — линия тренда. */
+function ReportsIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <Glyph {...props}>
+      <path d="M3 3v18h18" />
+      <path d="m7 14 4-4 3 3 5-6" />
+    </Glyph>
+  );
+}
+
 /** «Импорт из Excel» — файл-таблица. */
 function SheetIcon(props: SVGProps<SVGSVGElement>) {
   return (
@@ -285,6 +295,8 @@ const NAV_DEFS: NavDef[] = [
   { key: "partnery", href: "/partnery", Icon: HandshakeIcon },
   { key: "podborki", href: "/podborki", Icon: GalleryIcon },
   { key: "svodka", href: "/svodka", Icon: SummaryIcon },
+  // Тендер T-08…T-10 — отчёты по складу и продажам (+ Excel/PDF).
+  { key: "otchety", href: "/otchety", Icon: ReportsIcon },
   // Импорт из Excel — владелец; группа «Контроль», на телефоне — в «Ещё».
   { key: "import", href: "/import", Icon: SheetIcon },
 ];

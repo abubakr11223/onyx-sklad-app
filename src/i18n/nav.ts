@@ -59,6 +59,11 @@ const ru = {
       short: "Сводка",
       description: "Рейтинг клиентов, продажи по менеджерам",
     },
+    otchety: {
+      label: "Отчёты",
+      short: "Отчёты",
+      description: "Склад и продажи: стоимость, прибыль, Excel и PDF",
+    },
     import: {
       label: "Импорт из Excel",
       short: "Импорт",
@@ -139,6 +144,11 @@ const uz: typeof ru = {
       label: "Hisobot",
       short: "Hisobot",
       description: "Mijozlar reytingi, menejerlar bo‘yicha sotuvlar",
+    },
+    otchety: {
+      label: "Hisobotlar",
+      short: "Hisobotlar",
+      description: "Ombor va sotuv: qiymat, foyda, Excel va PDF",
     },
     import: {
       label: "Excel’dan import",
