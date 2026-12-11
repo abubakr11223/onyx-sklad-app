@@ -159,6 +159,7 @@ const ru = {
 
   // Правка партии (BatchEditForm).
   hasMovements: "Есть продажи, брони или бой — количество не меньше занятого.",
+  hasMovementsTracked: "Плиты заведены поштучно — количество не меньше заведённого.",
   minSlabs: "Минимум плит:",
   freeLabel: "Свободно:",
   inHolds: (slabs: number, area: string) => ` (в брони и образцах: ${slabs} пл. / ${area} м²)`,
@@ -470,6 +471,7 @@ const uz: typeof ru = {
   eg: (v: string) => `masalan ${v}`,
 
   hasMovements: "Sotuv, bron yoki siniq bor — miqdor banddan kam bo‘lmaydi.",
+  hasMovementsTracked: "Plitalar donalab kiritilgan — miqdor kiritilgandan kam bo‘lmaydi.",
   minSlabs: "Eng kam plita:",
   freeLabel: "Bo‘sh:",
   inHolds: (slabs: number, area: string) => ` (bron va namunalarda: ${slabs} plita / ${area} m²)`,

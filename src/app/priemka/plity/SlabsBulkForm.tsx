@@ -38,6 +38,22 @@ const INITIAL: SlabsBulkState = { errors: {}, saved: null };
 
 const cell = inputClass + " tnum px-2";
 
+const FIELDS = ["lengthMm", "widthMm", "thicknessMm", "block", "landmark"] as const;
+
+const valuesOf = (rows: BulkSlabRow[]): Record<string, RowValues> =>
+  Object.fromEntries(
+    rows.map((r) => [
+      r.id,
+      {
+        lengthMm: r.lengthMm,
+        widthMm: r.widthMm,
+        thicknessMm: r.thicknessMm,
+        block: r.block,
+        landmark: r.landmark,
+      },
+    ]),
+  );
+
 export default function SlabsBulkForm({
   batchId,
   rows,
@@ -49,20 +65,28 @@ export default function SlabsBulkForm({
 }) {
   const t = slabsDict[useLocale()];
   const [state, action] = useActionState(saveTrackedSlabs, INITIAL);
-  const [values, setValues] = useState<Record<string, RowValues>>(() =>
-    Object.fromEntries(
-      rows.map((r) => [
-        r.id,
-        {
-          lengthMm: r.lengthMm,
-          widthMm: r.widthMm,
-          thicknessMm: r.thicknessMm,
-          block: r.block,
-          landmark: r.landmark,
-        },
-      ]),
-    ),
-  );
+  const [values, setValues] = useState<Record<string, RowValues>>(() => valuesOf(rows));
+  // Сервер прислал строку с другими значениями (сохранили: блок «b» → «B»,
+  // «280,0» → «280») — поле показывает записанное, а не набранное. Строки,
+  // которые сервер не менял, остаются как набраны (контракт форм).
+  const [seenRows, setSeenRows] = useState(rows);
+  if (rows !== seenRows) {
+    setSeenRows(rows);
+    const before = valuesOf(seenRows);
+    const fresh = valuesOf(rows);
+    const changed = rows.filter((r) => {
+      const a = before[r.id];
+      const b = fresh[r.id];
+      return !a || FIELDS.some((f) => a[f] !== b[f]);
+    });
+    if (changed.length > 0) {
+      setValues((x) => {
+        const out = { ...x };
+        for (const r of changed) out[r.id] = fresh[r.id];
+        return out;
+      });
+    }
+  }
   const editable = rows.filter((r) => r.editable);
   // Уходят только изменённые строки: у старых плит бывает пустой размер или
   // место не с карты — нетронутая строка не должна мешать сохранить соседнюю.

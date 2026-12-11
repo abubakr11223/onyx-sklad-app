@@ -771,6 +771,28 @@ export async function applyBatchEdit(
     for (const np of newPats) checkSizes(np.slabSizes, np.slabsCount, "patterns");
     const newPatsSized = newPats.map((np) => withSizes(np));
 
+    // T-17 — поштучная партия С УЗОРАМИ: м² узора = м² его плит (обмер — на
+    // экране «Плиты партии»). Размер узора площадь не меняет; меняется только
+    // число плит — каждая добавленная/убранная плита = её номинал. Иначе правка
+    // размера сдвигала м² узора и партии (Σ узоров) в сторону от суммы плит, и у
+    // партии появлялся «хвост» м² без плит (или минус). Присланные м² игнорируем.
+    if (batch.trackSlabs && batch.patterns.length > 0) {
+      input = {
+        ...input,
+        patterns: input.patterns.map((p) => {
+          const old = patById.get(p.id);
+          if (!old) return p;
+          const slabs = input.canEditQuantity ? p.slabsCount : old.slabsCount;
+          const next = trackedBatchArea(old.slabsCount, Number(old.areaM2), old.areaManual, {
+            slabsTotal: slabs,
+            lengthMm: p.lengthMm,
+            widthMm: p.widthMm,
+          });
+          return { ...p, areaM2: next.areaTotalM2 ?? p.areaM2 };
+        }),
+      };
+    }
+
     // ТЗ №19 §D — у партии с узорами «Плиты / Площадь» ВЫЧИСЛЯЕМЫЕ: = Σ узоров
     // (новые значения узоров поверх текущих). Введённое в форме игнорируется.
     // Кто не может менять количество — оставляем текущий итог партии: узоры он
@@ -801,6 +823,8 @@ export async function applyBatchEdit(
       patterns: input.patterns.map((p) => {
         const old = oldPatById.get(p.id);
         if (!old || old.areaManual !== false) return p;
+        // T-17 — у поштучной партии м² узора идут за плитами (см. выше).
+        if (batch.trackSlabs) return p;
         // Владелец сам выбрал «Вручную/Авто» (форма уже посчитала авто).
         if (input.canEditQuantity && p.areaManual !== undefined) return p;
         // W11-A — размеры плит — тоже размер: поменяли → м² = сумма плит.

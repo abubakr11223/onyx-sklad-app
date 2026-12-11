@@ -331,6 +331,8 @@ export default function BatchEditForm(props: EditBatchProps) {
    * авто-узора новый размер сразу пересчитывает м² (те же плиты).
    */
   const patAreaOf = (r: PatRow): string => {
+    // T-17 — поштучная партия: м² узора = м² его плит, размер их не меняет.
+    if (props.tracked) return r.areaM2;
     if (autoOn) {
       return r.areaManual === "1" ? r.areaM2 : rowAutoArea(r);
     }
@@ -765,7 +767,7 @@ export default function BatchEditForm(props: EditBatchProps) {
       <Alert variant="info" title={props.stoneName}>
         {props.hasMovements ? (
           <p>
-            {m.hasMovements}
+            {props.tracked ? m.hasMovementsTracked : m.hasMovements}
             {props.minSlabsHint !== null && (
               <>
                 {" "}
@@ -1119,7 +1121,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                         placeholder={ownerAuto ? rowAutoArea(r) || m.auto : m.auto}
                         value={ownerAuto ? "" : shownArea}
                         onChange={setPatArea(r.id)}
-                        readOnly={!props.canEditQuantity}
+                        readOnly={!props.canEditQuantity || props.tracked}
                         error={e[`pat-${i}-area`]}
                       />
                       {autoOn && (
@@ -1141,7 +1143,7 @@ export default function BatchEditForm(props: EditBatchProps) {
                           />
                         </>
                       )}
-                      {!autoOn && p && !p.areaManual && (
+                      {!autoOn && !props.tracked && p && !p.areaManual && (
                         <span className="text-xs text-ink-2">{m.auto}</span>
                       )}
                     </div>
