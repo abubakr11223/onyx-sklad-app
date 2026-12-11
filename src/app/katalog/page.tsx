@@ -302,7 +302,6 @@ export default async function CatalogPage({
         <Section
           id="results"
           title={aiPhoto || !aiQuery ? t.aiByPhoto : `${t.aiSearching}: «${aiQuery}»`}
-          footer={chipDefs.length > 0 ? t.aiChipHint : undefined}
         >
           {aiPhotoFailed && (
             <p className="mb-2 text-[15px] text-ink-2">{aiPhoto === "0" ? t.aiPhotoFail : t.aiPhotoBad}</p>

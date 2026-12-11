@@ -206,7 +206,7 @@ export default async function CollectionStaffPage({
         </section>
 
         <div className="min-w-0">
-          <Section title={t.linkTitle} footer={t.linkHint}>
+          <Section title={t.linkTitle} hint={t.linkHint}>
             <p className="tnum break-all text-[17px] font-medium text-ink">{path}</p>
             <div className="mt-3">
               <ShareButtons
@@ -221,7 +221,7 @@ export default async function CollectionStaffPage({
             <ListRow href="/podborki" title={t.backAll.replace(/^[←\s]+/, "")} />
           </ListSection>
 
-          <Section title={open ? t.closeTitle : t.closedTitle} footer={open ? t.closeHint : t.closedHint}>
+          <Section title={open ? undefined : t.closedTitle}>
             <form action={setCollectionClosedAction}>
               <input type="hidden" name="collectionId" value={c.id} />
               <input type="hidden" name="closed" value={open ? "1" : "0"} />

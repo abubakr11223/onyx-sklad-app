@@ -8,18 +8,18 @@ import PickStone from "./PickStone";
 import { db } from "@/lib/db";
 import { getCapabilities, currentActorId } from "@/lib/session";
 import { findByCode } from "@/lib/stone-code";
-import { clientVisibleWhere } from "@/lib/clients";
 import {
   COLLECTION_COMMENT_MAX,
   COLLECTION_TITLE_MAX,
   listCollections,
 } from "@/lib/collections";
+import CollectionClientField from "../CollectionClientField";
 import { addToCollectionAction } from "../actions";
 import { collectionErrorText } from "../messages";
 import NoAccess from "@/components/NoAccess";
 import BottomActionBar from "@/components/ui/BottomActionBar";
 import { sectionTitleClass } from "@/components/ui/List";
-import { BLOCK_INPUT, FORM_ROW, ROW_INPUT, ROW_SELECT, ROWS, Section } from "@/app/kamen/_ui/ios-blocks";
+import { BLOCK_INPUT, FORM_ROW, ROW_INPUT, ROWS, Section } from "@/app/kamen/_ui/ios-blocks";
 import Alert from "@/components/ui/Alert";
 import SubmitButton from "@/components/ui/SubmitButton";
 
@@ -62,18 +62,12 @@ export default async function AddToCollectionPage({
       </main>
     );
   }
-  const [stone, open, clients] = await Promise.all([
+  const [stone, open] = await Promise.all([
     db.stoneType.findUnique({
       where: { id: hit.stoneTypeId },
       select: { name: true, rockType: true, color: true },
     }),
     listCollections(db, { caps, actorId, onlyOpen: true, take: 50 }),
-    db.client.findMany({
-      where: clientVisibleWhere({ canSeeAllClients: caps.canSeeAllClients, actorId }),
-      orderBy: [{ name: "asc" }],
-      take: 500,
-      select: { id: true, name: true, phone: true },
-    }),
   ]);
   const kind = hit.kind !== "STONE_TYPE" ? t.kind[hit.kind] : null;
 
@@ -137,25 +131,13 @@ export default async function AddToCollectionPage({
           </div>
         </fieldset>
 
-        <Section title={t.newOption} footer={t.newOnlyHint} flush>
-          <div className={ROWS}>
-            <label className={FORM_ROW}>
-              <span className="shrink-0">{t.newName}</span>
-              <input name="title" maxLength={COLLECTION_TITLE_MAX} placeholder={t.namePh} className={ROW_INPUT} />
-            </label>
-            <label className={FORM_ROW}>
-              <span className="shrink-0">{t.clientOptional}</span>
-              <select name="clientId" defaultValue="" className={ROW_SELECT}>
-                <option value="">{t.noClient}</option>
-                {clients.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} · {c.phone}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+        <Section title={t.newOption} flush>
+          <label className={FORM_ROW}>
+            <span className="shrink-0">{t.newName}</span>
+            <input name="title" maxLength={COLLECTION_TITLE_MAX} placeholder={t.namePh} className={ROW_INPUT} />
+          </label>
         </Section>
+        <CollectionClientField inputId="collection-client" title={t.clientOptional} />
 
         <Section title={t.commentLabel} flush>
           <textarea

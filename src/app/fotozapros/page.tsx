@@ -5,6 +5,7 @@
 //    galereya, RequestPhotoForm) yoki Telegram-botda; qoidalar bir xil.
 // W9-A: dispatch is a deliberate broadcast to every linked WAREHOUSE worker;
 // page shows WHO received Telegram delivery and which workers are TG-connected.
+import InfoHint from "@/components/InfoHint";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { db } from "@/lib/db";
@@ -277,7 +278,6 @@ export default async function FotozaprosPage({
     <main className="max-w-[1200px] p-4 pb-12 md:p-6 xl:p-8">
       <PageHeader
         title={canManageRequests ? m.titleManage : m.titleTasks}
-        subtitle={canManageRequests ? m.introManage : m.introTasks}
       />
 
       {sp.closed === "ok" && (
@@ -365,12 +365,8 @@ export default async function FotozaprosPage({
             as="div"
             className="mb-0"
             title={m.workersTitle}
-            footer={
-              <>
-                {m.workersIntro}
-                {unlinkedActive.length > 0 && <span className="mt-1 block">{m.linkHint}</span>}
-              </>
-            }
+            titleAfter={<InfoHint text={m.workersIntro} className="-my-2.5 -me-2.5 desk:-my-1 desk:-me-1" />}
+            footer={unlinkedActive.length > 0 ? m.linkHint : undefined}
           >
             {warehouseUsers.map((u) => {
               const demo = isDemoWarehouseAccount(u);

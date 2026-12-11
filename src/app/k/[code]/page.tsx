@@ -847,7 +847,7 @@ export default async function StoneByCodePage({
         {/* ТЗ №20 J (§11.2) — «Скачать текстуру для 3D»: партнёр и сотрудник.
             Партнёру и при отсутствии текстуры — прямо: файла пока нет. */}
         {view.viewer !== "client" && view.textureDownloads.length > 0 && (
-          <Section title={t.downloadTexture} footer={t.downloadTextureHint} id="texture" flush>
+          <Section title={t.downloadTexture} hint={t.downloadTextureHint} id="texture" flush>
             {textureMissing && (
               <p role="alert" className="px-4 pt-3 text-[15px] font-medium text-carnelian">
                 {TEXTURE_FILE_MISSING[locale]}
@@ -900,7 +900,7 @@ export default async function StoneByCodePage({
         {/* ТЗ §6.8 / ТЗ №20 L (§13.2) — «Заявка на объём»: ответ о наличии,
             ошибки без потери введённого (PartnerRequestForm). */}
         {view.viewer === "partner" && (
-          <Section title={t.volumeRequest} footer={t.volumeRequestHint} id="zayavka">
+          <Section title={t.volumeRequest} id="zayavka">
             <PartnerRequestForm
               stoneTypeId={view.stoneTypeId}
               stoneCode={view.code}
