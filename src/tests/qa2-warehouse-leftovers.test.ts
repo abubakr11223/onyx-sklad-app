@@ -209,3 +209,28 @@ describe("areaForMovedSlabs — м² едут вместе с плитами", (
     expect(areaForMovedSlabs(2, { slabsHere: null, areaHereM2: 9 })).toBeNull();
   });
 });
+
+describe("groupCellStones — партии одного камня в ячейке", () => {
+  const row = (stoneTypeId: string, slabsHere: number | null, areaHereM2: number | null) => ({
+    stoneTypeId,
+    slabsHere,
+    areaHereM2,
+  });
+
+  it("собирает партии одного камня в одну строку с итогом, порядок сохраняет", async () => {
+    const { groupCellStones } = await import("@/lib/warehouse-map");
+    const g = groupCellStones([row("a", 3, 10.5), row("b", 1, 2), row("a", 4, 12.25)]);
+    expect(g.map((x) => x.stoneTypeId)).toEqual(["a", "b"]);
+    expect(g[0].items).toHaveLength(2);
+    expect(g[0].slabsHere).toBe(7);
+    expect(g[0].areaHereM2).toBe(22.75);
+    expect(g[1].items).toHaveLength(1);
+  });
+
+  it("итог с неизвестным слагаемым не показывает", async () => {
+    const { groupCellStones } = await import("@/lib/warehouse-map");
+    const [g] = groupCellStones([row("a", 3, null), row("a", null, 4)]);
+    expect(g.slabsHere).toBeNull();
+    expect(g.areaHereM2).toBeNull();
+  });
+});

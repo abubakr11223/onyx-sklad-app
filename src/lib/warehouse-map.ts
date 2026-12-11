@@ -134,3 +134,41 @@ export function mergeMapRows(
 export function mapCellParam(block: string, landmark: string): string {
   return `${block}~${landmark.trim()}`;
 }
+
+export interface MapStoneGroup<T> {
+  stoneTypeId: string;
+  /** Строки партий / узоров этого камня в ячейке, в исходном порядке. */
+  items: T[];
+  /** Σ плит; null — хотя бы у одной строки число плит неизвестно. */
+  slabsHere: number | null;
+  /** Σ м²; null — хотя бы у одной строки площадь неизвестна. */
+  areaHereM2: number | null;
+}
+
+/**
+ * Строки ячейки, собранные по камню: несколько партий одного камня в одной
+ * ячейке — одна строка с итогом, партии — внутри. Порядок — по первому
+ * появлению камня. Итог с неизвестным слагаемым не показываем («? + 3»).
+ */
+export function groupCellStones<
+  T extends { stoneTypeId: string; slabsHere: number | null; areaHereM2: number | null },
+>(stones: readonly T[]): MapStoneGroup<T>[] {
+  const groups = new Map<string, MapStoneGroup<T>>();
+  for (const s of stones) {
+    const g = groups.get(s.stoneTypeId);
+    if (!g) {
+      groups.set(s.stoneTypeId, {
+        stoneTypeId: s.stoneTypeId,
+        items: [s],
+        slabsHere: s.slabsHere,
+        areaHereM2: s.areaHereM2,
+      });
+      continue;
+    }
+    g.items.push(s);
+    g.slabsHere = g.slabsHere === null || s.slabsHere === null ? null : g.slabsHere + s.slabsHere;
+    g.areaHereM2 =
+      g.areaHereM2 === null || s.areaHereM2 === null ? null : round3(g.areaHereM2 + s.areaHereM2);
+  }
+  return [...groups.values()];
+}

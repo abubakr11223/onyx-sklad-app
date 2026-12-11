@@ -20,12 +20,13 @@ import { buttonClass } from "@/components/ui/Button";
 import SubmitButton from "@/components/ui/SubmitButton";
 import Alert from "@/components/ui/Alert";
 import { inputClass } from "@/components/ui/Field";
-import { FlagIcon } from "@/components/ui/Icons";
+import { DisclosureChevron, FlagIcon, summaryClass } from "@/components/ui/Icons";
 import ConfirmSubmitButton from "@/components/ConfirmSubmitButton";
 import { compareBlockCodes } from "@/lib/warehouse-grid";
 import {
   MAP_CELL_LIMIT,
   SLAB_ON_PLACE_STATUSES,
+  groupCellStones,
   mapCellParam,
   mergeMapRows,
 } from "@/lib/warehouse-map";
@@ -55,6 +56,8 @@ const collator = new Intl.Collator("ru-RU", { numeric: true, sensitivity: "base"
 type StoneHere = {
   stoneTypeId: string;
   name: string;
+  /** Код партии (ONX-…) — строка партии под итогом камня ведёт на неё. */
+  batchCode: string;
   /** W8-A — место привязано к узору: «Узор 2»; "" — нет. */
   pattern: string;
   /**
@@ -93,8 +96,11 @@ function StoneList({
   m2,
   moreHref,
   moreLabel,
+  batchesLabel,
 }: {
   stones: StoneHere[];
+  /** «3 партии» — сколько партий камня в ячейке. */
+  batchesLabel: (n: number) => string;
   m: (typeof karta)["ru"];
   m2: string;
   /** Ссылка «раскрыть ячейку»; null — ячейка уже раскрыта. */
@@ -104,32 +110,74 @@ function StoneList({
   if (stones.length === 0) {
     return <p className="text-[15px] text-ink-2">{m.empty}</p>;
   }
+  // Несколько партий одного камня в ячейке — одна строка с итогом, партии
+  // раскрываются под ней (иначе один и тот же камень идёт строкой за строкой).
+  const groups = groupCellStones(stones);
   // Ячейка с десятками видов камня не рисуется целиком: первые строки + ссылка.
-  const capped = moreHref !== null && stones.length > MAP_CELL_LIMIT;
-  const shown = capped ? stones.slice(0, MAP_CELL_LIMIT) : stones;
+  const capped = moreHref !== null && groups.length > MAP_CELL_LIMIT;
+  const shown = capped ? groups.slice(0, MAP_CELL_LIMIT) : groups;
+  const qtyOf = (s: { slabsHere: number | null; areaHereM2: number | null }): string => {
+    const qty: string[] = [];
+    if (s.slabsHere !== null) qty.push(m.slabsApprox(s.slabsHere));
+    if (s.areaHereM2 !== null) qty.push(`≈${m2Fmt.format(s.areaHereM2)} ${m2}`);
+    return qty.join(" · ");
+  };
+  const rowClass =
+    "flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 py-2 text-[17px] text-ink active:opacity-70 hover:text-honey-ink";
+  const detail = (s: StoneHere) =>
+    (s.pattern || s.size) && (
+      <span className="text-[15px] text-ink-2">
+        {s.pattern}
+        {s.pattern && s.size && " · "}
+        {s.size && <span className="tnum font-mono">{s.size}</span>}
+      </span>
+    );
   return (
     <>
     <ul className="divide-y divide-line">
-      {shown.map((s, i) => {
-        const qty: string[] = [];
-        if (s.slabsHere !== null) qty.push(m.slabsApprox(s.slabsHere));
-        if (s.areaHereM2 !== null) qty.push(`≈${m2Fmt.format(s.areaHereM2)} ${m2}`);
+      {shown.map((g) => {
+        const first = g.items[0];
+        if (g.items.length === 1) {
+          const qty = qtyOf(first);
+          return (
+            <li key={g.stoneTypeId}>
+              <Link href={"/kamen/" + g.stoneTypeId} className={rowClass}>
+                <span className="font-medium">{first.name}</span>
+                {detail(first)}
+                {qty && <Badge variant="neutral">{qty}</Badge>}
+              </Link>
+            </li>
+          );
+        }
+        const total = qtyOf(g);
         return (
-          <li key={s.stoneTypeId + "|" + i}>
-            <Link
-              href={"/kamen/" + s.stoneTypeId}
-              className="flex min-h-11 flex-wrap items-center gap-x-2 gap-y-1 py-2 text-[17px] text-ink active:opacity-70 hover:text-honey-ink"
-            >
-              <span className="font-medium">{s.name}</span>
-              {(s.pattern || s.size) && (
-                <span className="text-[15px] text-ink-2">
-                  {s.pattern}
-                  {s.pattern && s.size && " · "}
-                  {s.size && <span className="tnum font-mono">{s.size}</span>}
+          <li key={g.stoneTypeId}>
+            <details>
+              <summary
+                className={`${summaryClass} ${rowClass} flex-nowrap rounded-field focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey/40`}
+              >
+                <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="font-medium">{first.name}</span>
+                  <span className="text-[15px] text-ink-2">{batchesLabel(g.items.length)}</span>
+                  {total && <Badge variant="neutral">{total}</Badge>}
                 </span>
-              )}
-              {qty.length > 0 && <Badge variant="neutral">{qty.join(" · ")}</Badge>}
-            </Link>
+                <DisclosureChevron />
+              </summary>
+              <ul className="mb-1 border-l-2 border-line pl-3">
+                {g.items.map((s, i) => {
+                  const qty = qtyOf(s);
+                  return (
+                    <li key={s.batchCode + "|" + i}>
+                      <Link href={"/k/" + s.batchCode} className={`${rowClass} text-[15px]`}>
+                        <span className="tnum font-mono">{s.batchCode}</span>
+                        {detail(s)}
+                        {qty && <Badge variant="neutral">{qty}</Badge>}
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </details>
           </li>
         );
       })}
@@ -140,7 +188,7 @@ function StoneList({
         scroll={false}
         className="flex min-h-11 items-center text-[15px] font-medium text-honey-ink active:opacity-70"
       >
-        {moreLabel} · {stones.length - shown.length}
+        {moreLabel} · {groups.length - shown.length}
       </Link>
     )}
     </>
@@ -205,6 +253,7 @@ export default async function KartaSkladaPage({
         where: { id: { in: batchIds } },
         select: {
           id: true,
+          code: true,
           stoneTypeId: true,
           trackSlabs: true,
           stoneType: { select: { name: true } },
@@ -321,6 +370,7 @@ export default async function KartaSkladaPage({
     const stone: StoneHere = {
       stoneTypeId: batch.stoneTypeId,
       name: batch.stoneType.name,
+      batchCode: batch.code,
       pattern,
       size,
       slabsHere: loc.slabsHere,
@@ -618,6 +668,7 @@ export default async function KartaSkladaPage({
                       m2={c.m2}
                       moreHref={moreHref(blk.letter, "")}
                       moreLabel={c.showMore}
+                      batchesLabel={c.batches}
                     />
                   </div>
                 )}
@@ -661,6 +712,7 @@ export default async function KartaSkladaPage({
                       m2={c.m2}
                       moreHref={moreHref(blk.letter, lm.number)}
                       moreLabel={c.showMore}
+                      batchesLabel={c.batches}
                     />
                   </div>
                 ))}
