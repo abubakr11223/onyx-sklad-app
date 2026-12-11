@@ -79,6 +79,7 @@ export async function submitCardLead(
         },
         ip: await clientIp(),
         context,
+        intent: formData.get("intent") === "leadtime" ? "leadtime" : null,
       },
       { send: (chatId, text, opts) => sendMessage(chatId, text, opts) },
     );

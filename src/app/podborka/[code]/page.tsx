@@ -152,7 +152,7 @@ export default async function PublicCollectionPage({
         <PhotoGrid className="grid-cols-1 gap-x-4 gap-y-8 min-[480px]:grid-cols-2 md:grid-cols-3">
           {data.items.map((it) => (
             <li key={it.id} id={`s-${it.id}`} className="flex min-w-0 flex-col">
-              <StoneTile item={it.stone} t={t} href={`/k/${it.code}`}>
+              <StoneTile item={it.stone} t={t} locale={locale} href={`/k/${it.code}`}>
                 {it.comment && (
                   <p className="rounded-field bg-honey-soft px-3 py-2 text-[15px] text-ink">
                     <span className="block text-[13px] font-semibold text-honey-ink">{t.managerComment}</span>

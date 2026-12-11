@@ -116,6 +116,7 @@ describe("validateStoneSpecs", () => {
         densityGcm3: null,
         waterAbsorptionPct: null,
         frostResistanceCycles: null,
+        leadTimeDays: null,
         applications: [],
         tagIds: [],
       },
@@ -137,6 +138,7 @@ describe("validateStoneSpecs", () => {
       densityGcm3: 2.7,
       waterAbsorptionPct: 0.15,
       frostResistanceCycles: 50,
+      leadTimeDays: null,
       applications: ["FLOOR", "OUTDOOR"],
       tagIds: ["t1", "t2"],
     });
@@ -324,6 +326,7 @@ describe("saveStoneSpecs / setStoneArchived", () => {
         densityGcm3: "2.650",
         waterAbsorptionPct: null,
         frostResistanceCycles: 25,
+        leadTimeDays: null,
         applications: { set: ["FLOOR", "WALL"] },
       },
     });

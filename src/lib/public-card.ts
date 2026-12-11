@@ -32,6 +32,7 @@ import { loadQrLabels } from "./qr";
 import { reservationListScope } from "./reservations";
 import { loadTexturesForHit } from "./texture-store";
 import { showroomSellHref } from "./showroom-sell-link";
+import { knownLeadTimeDays } from "./lead-time";
 import type { Locale } from "./i18n/locale";
 import kamen from "@/i18n/kamen";
 
@@ -104,6 +105,8 @@ export interface CardFacts {
   unitStatus: string | null;
   /** G2 — плита/кусок помечены «требует проверки». */
   unitNeedsCheck?: boolean;
+  /** Срок поставки под заказ, дней (null — неизвестен). Не секрет. */
+  leadTimeDays?: number | null;
   // ── только сотрудник ──
   staff: {
     rows: StaffStockRow[];
@@ -159,6 +162,8 @@ interface CardBase {
   availability: CardAvailability;
   /** ТЗ №20 J (§11.3) — «Показать в интерьере»: есть текстура для 3D. */
   has3d: boolean;
+  /** Срок поставки под заказ, дней (null — неизвестен). */
+  leadTimeDays: number | null;
 }
 
 export interface ClientCardView extends CardBase {
@@ -307,6 +312,7 @@ export function buildCardView(
     interiorPhotoIds: [...f.interiorPhotoIds],
     availability: availabilityOf(f),
     has3d: f.textures.length > 0,
+    leadTimeDays: knownLeadTimeDays(f.leadTimeDays),
   };
   if (viewer === "client") return { viewer, ...base };
   const textureDownloads: TextureDownload[] = f.textures.map((t) => ({
@@ -487,6 +493,7 @@ export async function loadCardFacts(
         color: true,
         description: true,
         isArchived: true,
+        leadTimeDays: true,
         // Ориентир цены — только в служебную часть (ниже), не в витрину.
         priceHintUzsM2: isStaff,
         priceHintUsdM2: isStaff,
@@ -620,6 +627,7 @@ export async function loadCardFacts(
     inShowroom,
     unitStatus,
     unitNeedsCheck,
+    leadTimeDays: st.leadTimeDays,
     staff: null,
   };
   if (!isStaff) return facts;

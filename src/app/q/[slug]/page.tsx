@@ -27,6 +27,8 @@ import {
   type PublicLocale,
 } from "@/lib/public-i18n";
 import qPage from "@/i18n/q-page";
+import partnerCard from "@/i18n/partner-card";
+import { knownLeadTimeDays, leadTimeLabel } from "@/lib/lead-time";
 import { buttonClass } from "@/components/ui/Button";
 import { ListRow, ListSection, RowChevronIcon } from "@/components/ui/List";
 import { PhotoImg, PhotoPlaceholder } from "@/components/ui/PhotoGrid";
@@ -70,6 +72,7 @@ async function loadStone(slug: string) {
       description: true,
       textureFileUrl: true,
       properties: true,
+      leadTimeDays: true,
       photos: {
         // Только product imagery: INTERIOR_AI + SAMPLE + SLAB (не DRAWING/PIECE).
         where: { kind: { in: [...QR_PUBLIC_PHOTO_KINDS] } },
@@ -173,7 +176,11 @@ export default async function QrStonePage({
   });
   const staff = buildQrStaffExtras(isStaff, st.id);
   // view.stockLabel — русская подпись из qr-showroom.ts; здесь — по языку.
-  const stockLabel = hasStock ? t.inStock : t.toOrder;
+  // Нет в наличии — «под заказ · около N дней»; срок не указан — «под заказ»
+  // и «Узнать срок» (заявка менеджеру с карточки /k).
+  const orderLabel = leadTimeLabel(st.leadTimeDays, locale);
+  const stockLabel = hasStock ? t.inStock : orderLabel.charAt(0).toLowerCase() + orderLabel.slice(1);
+  const askTime = !hasStock && knownLeadTimeDays(st.leadTimeDays) === null && Boolean(st.code);
 
   // Public contact: optional Telegram bot (same env as login CTA). No secrets.
   const botUser =
@@ -243,6 +250,11 @@ export default async function QrStonePage({
             <p className={"mt-1 text-[17px] font-semibold " + (hasStock ? "text-malachite" : "text-ink-2")}>
               {stockLabel}
             </p>
+            {askTime && (
+              <a href={`/k/${st.code}#zayavka`} className={buttonClass("secondary", "md", "mt-2")}>
+                {partnerCard[locale].askLeadTime}
+              </a>
+            )}
           </header>
 
           {/* Always show identity card — not only when description/properties exist. */}

@@ -12,7 +12,8 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { CatalogItem } from "@/lib/catalog";
-import type { PublicDict } from "@/lib/public-i18n";
+import type { PublicDict, PublicLocale } from "@/lib/public-i18n";
+import { leadTimeLabel } from "@/lib/lead-time";
 import Badge from "@/components/ui/Badge";
 import { PhotoImg } from "@/components/ui/PhotoGrid";
 
@@ -22,7 +23,6 @@ export type StoneTileTexts = Pick<
   PublicDict,
   | "inStock"
   | "inShowroom"
-  | "outOfStockOrder"
   | "slabSizes"
   | "sizesMany"
   | "thicknesses"
@@ -44,6 +44,7 @@ export default function StoneTile({
   href,
   children,
   compact = false,
+  locale = "ru",
 }: {
   item: CatalogItem;
   t: StoneTileTexts;
@@ -52,6 +53,8 @@ export default function StoneTile({
   /** Действия под плиткой (заявка, «В подборку», «Нравится»). */
   children?: ReactNode;
   compact?: boolean;
+  /** Язык формулировки «Под заказ · около N дней». */
+  locale?: PublicLocale;
 }) {
   const to = href ?? `/k/${item.code}`;
   const availability =
@@ -59,7 +62,7 @@ export default function StoneTile({
       ? t.inStock
       : item.availability === "IN_SHOWROOM"
         ? t.inShowroom
-        : t.outOfStockOrder;
+        : leadTimeLabel(item.leadTimeDays, locale);
   const available = item.availability !== "OUT_OF_STOCK";
   const sub = [item.rockType, item.color].filter(Boolean).join(" · ");
   return (

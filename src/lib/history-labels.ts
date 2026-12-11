@@ -687,6 +687,19 @@ function describeStatusChange(
         str(p.clientName),
         // ТЗ №20 I — заявка со страницы подборки.
         str(p.collectionTitle) ? t.fromCollection(str(p.collectionTitle) ?? "") : null,
+        p.leadTime === true ? t.leadKind["lead.leadtime_request"] : null,
+      ]),
+      changes: [],
+    };
+  }
+  if (kind === "lead.reserve" || kind === "lead.decline") {
+    // Запрос брони партнёра: менеджер поставил бронь / отклонил с причиной.
+    const reason = str(p.reason);
+    return {
+      summary: join([
+        t.leadKind[kind],
+        kind === "lead.reserve" ? extendedToOf(p, L) : null,
+        reason === "occupied" ? t.leadOccupied : reason,
       ]),
       changes: [],
     };
@@ -892,6 +905,12 @@ export function describeHistoryEntry(
       break;
     }
     default: {
+      // Запрос брони / вопрос о сроке партнёра (LEAD_CREATE с kind в payload).
+      const leadKind = row.action === "LEAD_CREATE" ? t.leadKind[str(p.kind) ?? ""] : undefined;
+      if (leadKind) {
+        d = { summary: join([leadKind, str(p.stoneName), str(p.stoneCode)]), changes: [] };
+        break;
+      }
       const { stoneName, unitLabel } = resolveUnit(row, p, lk, L);
       d = { summary: join([stoneName, unitLabel]), changes: [] };
     }

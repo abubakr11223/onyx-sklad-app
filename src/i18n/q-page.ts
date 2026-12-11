@@ -12,7 +12,6 @@ const ru = {
   notFoundBody: "Ссылка устарела или образец снят. Спросите менеджера в шоу-руме.",
   brand: "Onyx · натуральный камень",
   inStock: "в наличии",
-  toOrder: "под заказ",
   photoKind: {
     INTERIOR_AI: "В интерьере",
     SAMPLE: "Образец",
@@ -41,7 +40,6 @@ const uz: typeof ru = {
   notFoundBody: "Havola eskirgan yoki namuna olib tashlangan. Shourumdagi menejerdan so‘rang.",
   brand: "Onyx · tabiiy tosh",
   inStock: "mavjud",
-  toOrder: "buyurtma asosida",
   photoKind: {
     INTERIOR_AI: "Interyerda",
     SAMPLE: "Namuna",
