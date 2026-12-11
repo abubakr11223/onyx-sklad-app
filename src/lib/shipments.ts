@@ -681,6 +681,17 @@ export type ShipmentFilters = {
   today?: boolean;
 };
 
+/** Поиск отгрузки по камню: название вида или код плиты/куска/партии в строках. */
+function shipmentStoneSearch(q: string): Prisma.ShipmentWhereInput[] {
+  const ci = { contains: q, mode: "insensitive" } as const;
+  const stone = { stoneType: { name: ci } };
+  return [
+    { lines: { some: { slab: { OR: [{ code: ci }, stone] } } } },
+    { lines: { some: { piece: { OR: [{ code: ci }, stone] } } } },
+    { lines: { some: { batch: { OR: [{ code: ci }, stone] } } } },
+  ];
+}
+
 /**
  * Чистый where-builder (без БД) — ТЗ №15 §3.2/§7.7.
  *
@@ -763,6 +774,9 @@ export function shipmentsListWhere(args: {
               customerName: { contains: q, mode: "insensitive" },
             },
           },
+          // Тот же поиск — по камню и коду с этикетки (ONX-…): склад ищет
+          // задачу по тому, что видит на плите, а не по имени клиента.
+          ...shipmentStoneSearch(q),
         ],
       },
     ];
