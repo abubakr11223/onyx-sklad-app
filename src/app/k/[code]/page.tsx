@@ -89,7 +89,7 @@ export async function generateMetadata({
   const hit = await findByCode(db, code).catch(() => null);
   const st = hit
     ? await db.stoneType
-        .findUnique({ where: { id: hit.stoneTypeId }, select: { name: true } })
+        .findFirst({ where: { id: hit.stoneTypeId, isArchived: false }, select: { name: true } })
         .catch(() => null)
     : null;
   return {
