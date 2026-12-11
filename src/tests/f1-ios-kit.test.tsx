@@ -107,6 +107,18 @@ describe("ConfirmSubmitButton — диалог вместо confirm()", () => {
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Подтвердить" }));
     expect(onSubmit).toHaveBeenCalledOnce();
   });
+
+  it("после подтверждённой отправки следующее нажатие снова спрашивает", () => {
+    // Форма осталась на экране (сервер вернул ошибку): второе нажатие не должно
+    // уйти без диалога — так списывали камень без подтверждения.
+    const onSubmit = setup();
+    fireEvent.click(screen.getByRole("button", { name: "Удалить" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Подтвердить" }));
+    expect(onSubmit).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Удалить" }));
+    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+  });
 });
 
 describe("toast с действием", () => {
