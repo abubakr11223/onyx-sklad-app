@@ -42,6 +42,8 @@ import {
 } from "@/lib/catalog-bounds";
 import Link from "next/link";
 import Tabs from "@/components/ui/Tabs";
+import { SearchBar } from "@/app/_ui-office/ios";
+import { isPhoneRequest } from "@/lib/device";
 import { buttonClass } from "@/components/ui/Button";
 import { endOfTomorrowTashkent } from "@/lib/reservation-reminders";
 import { getLocale } from "@/lib/i18n/server";
@@ -170,6 +172,25 @@ export default async function BronPage({
   const expiringWindow = {
     expiresAt: { gt: nowForList, lte: endOfTomorrowTashkent(nowForList) },
   };
+  // Поиск по активным: клиент, контакт или камень (вид плиты/куска/партии).
+  const q = firstParam(params.q).trim().slice(0, 80);
+  const ci = { contains: q, mode: "insensitive" as const };
+  const stoneQ = { stoneType: { name: ci } };
+  const searchWhere = q
+    ? {
+        OR: [
+          { customerName: ci },
+          { customerContact: ci },
+          { slab: stoneQ },
+          { piece: stoneQ },
+          { batch: stoneQ },
+        ],
+      }
+    : {};
+  // Телефон: первая страница короче (строка брони — 3–4 строки текста),
+  // дальше «Показать ещё»; история — последние 5 (полная — в /istoriya).
+  const phone = await isPhoneRequest();
+  const pageSize = phone ? 8 : ACTIVE_RESERVATIONS_PAGE_SIZE;
   // Malformed after → empty list (not silent page 1 restart).
   const activeWhere =
     afterCursor === "malformed"
@@ -178,6 +199,7 @@ export default async function BronPage({
           status: "ACTIVE" as const,
           ...listScope,
           ...(expiring ? expiringWindow : {}),
+          ...searchWhere,
           ...(afterCursor ? afterExpiresIdKeyset(afterCursor) : {}),
         };
 
@@ -196,14 +218,14 @@ export default async function BronPage({
         : db.reservation.findMany({
             where: activeWhere,
             orderBy: [{ expiresAt: "asc" }, { id: "asc" }],
-            take: takeForCap(ACTIVE_RESERVATIONS_PAGE_SIZE),
+            take: takeForCap(pageSize),
             include: reservationInclude,
           }),
       db.reservation.count({
-        where: { status: "ACTIVE", ...listScope },
+        where: { status: "ACTIVE", ...listScope, ...searchWhere },
       }),
       db.reservation.count({
-        where: { status: "ACTIVE", ...listScope, ...expiringWindow },
+        where: { status: "ACTIVE", ...listScope, ...expiringWindow, ...searchWhere },
       }),
       db.reservation.findMany({
         where: {
@@ -211,7 +233,7 @@ export default async function BronPage({
           ...listScope,
         },
         orderBy: { updatedAt: "desc" },
-        take: 20,
+        take: phone ? 5 : 20,
         include: reservationInclude,
       }),
       db.appConfig.findUnique({
@@ -226,7 +248,7 @@ export default async function BronPage({
         : Promise.resolve(null),
     ]);
 
-  const activeCap = takeCapPlusOne(activeRaw, ACTIVE_RESERVATIONS_PAGE_SIZE);
+  const activeCap = takeCapPlusOne(activeRaw, pageSize);
   const active = activeCap.items;
   const activeHasMore = activeCap.truncated;
   const activeNextCursor =
@@ -256,6 +278,16 @@ export default async function BronPage({
   const err = firstParam(params.err);
 
   const ui = salesUi[locale];
+  const qs = (over: { expiring: boolean; after?: string }) => {
+    const sp = new URLSearchParams();
+    if (over.expiring) sp.set("expiring", "1");
+    if (q) sp.set("q", q);
+    if (over.after) sp.set("after", over.after);
+    const str = sp.toString();
+    return str ? `/bron?${str}` : "/bron";
+  };
+  const tabActive = { href: qs({ expiring: false }), label: t.activeTitle, active: !expiring, count: activeTotal };
+  const tabExpiring = { href: qs({ expiring: true }), label: t.filterExpiring, active: expiring, count: expiringTotal };
 
   return (
     <main className="mx-auto w-full max-w-[760px] p-4 pb-12 md:p-6 xl:max-w-[1200px] xl:p-8">
@@ -292,16 +324,21 @@ export default async function BronPage({
         <Tabs
           label={t.activeTitle}
           className="mb-4"
-          items={[
-            { href: "/bron", label: t.activeTitle, active: !expiring, count: activeTotal },
-            {
-              href: "/bron?expiring=1",
-              label: t.filterExpiring,
-              active: expiring,
-              count: expiringTotal,
-            },
-          ]}
+          items={
+            // «Истекают» — первой, когда там есть брони: это то, что горит.
+            expiringTotal > 0 ? [tabExpiring, tabActive] : [tabActive, tabExpiring]
+          }
         />
+        <form role="search" className="mb-4">
+          {expiring && <input type="hidden" name="expiring" value="1" />}
+          <SearchBar
+            id="bron-q"
+            defaultValue={q}
+            placeholder={t.searchPlaceholder}
+            label={c.search}
+            submitLabel={t.find}
+          />
+        </form>
         {afterCursor === "malformed" && (
           <Alert variant="warning" className="mb-4">
             {t.staleLink}<Link href="/bron" className="text-honey-ink underline">{t.staleLinkCta}</Link>.
@@ -313,7 +350,9 @@ export default async function BronPage({
               title={
                 <span className="text-ink-2">
                   {afterCursor !== "malformed"
-                    ? expiring
+                    ? q
+                      ? c.nothingFound
+                      : expiring
                       ? t.noExpiring
                       : t.noActive
                     : t.noRowsOnPage}
@@ -427,7 +466,7 @@ export default async function BronPage({
         {activeHasMore && activeNextCursor && (
           <div className="mb-6 flex justify-center">
             <Link
-              href={`/bron?${expiring ? "expiring=1&" : ""}after=${encodeURIComponent(activeNextCursor)}`}
+              href={qs({ expiring, after: activeNextCursor })}
               className={buttonClass("secondary", "md")}
             >
               {c.showMore}

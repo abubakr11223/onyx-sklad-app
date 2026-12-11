@@ -14,6 +14,8 @@ const ru = {
   // ── Активные ──
   activeTitle: "Активные брони",
   filterExpiring: "Истекают",
+  searchPlaceholder: "Клиент, телефон или камень",
+  find: "Найти",
   noExpiring: "Сегодня и завтра брони не истекают.",
   staleLink: "Ссылка устарела — ",
   staleLinkCta: "откройте список с начала",
@@ -110,6 +112,8 @@ const uz: typeof ru = {
 
   activeTitle: "Faol bronlar",
   filterExpiring: "Tugayotganlar",
+  searchPlaceholder: "Mijoz, telefon yoki tosh",
+  find: "Topish",
   noExpiring: "Bugun va ertaga tugaydigan bron yo‘q.",
   staleLink: "Havola eskirgan — ",
   staleLinkCta: "ro‘yxatni boshidan oching",
