@@ -55,6 +55,7 @@ export type ShapeOpErrorCode =
   | "NO_SHAPE"
   | "CUT_MISSES"
   | "TOO_MANY_PARTS"
+  | "PART_TOO_SMALL"
   | "BAD_PART"
   | "AREA_OVER_FREE"
   | "NEEDS_CHECK"
@@ -446,7 +447,9 @@ export async function cutUnit(params: CutUnitParams): Promise<CutUnitResult> {
       if (!plan.ok) {
         throw plan.code === "TOO_MANY"
           ? new ShapeOpError("TOO_MANY_PARTS", d.tooManyParts)
-          : new ShapeOpError("CUT_MISSES", d.cutMisses);
+          : plan.code === "TOO_SMALL"
+            ? new ShapeOpError("PART_TOO_SMALL", d.partTooSmall)
+            : new ShapeOpError("CUT_MISSES", d.cutMisses);
       }
       const chosen = purpose === "BREAK" ? null : params.part;
       if (purpose !== "BREAK" && (chosen === null || chosen < 0 || chosen >= plan.parts.length)) {

@@ -43,6 +43,7 @@ export default function ShapeSvg({
   className?: string;
 }) {
   if (points.length < 2) return null;
+  const thumb = size < 200;
   const pad = sideLabels ? 34 : 6;
   const xs = points.map((p) => p.x);
   const ys = points.map((p) => p.y);
@@ -84,7 +85,10 @@ export default function ShapeSvg({
   return (
     <svg
       viewBox={`0 0 ${size} ${viewH.toFixed(0)}`}
-      className={"h-auto w-full select-none rounded-field bg-travertine " + className}
+      // Миниатюра (size < 200) держит свою ширину — иначе в строке списка
+      // растягивается на всю ширину и выдавливает текст.
+      width={thumb ? size : undefined}
+      className={(thumb ? "h-auto shrink-0" : "h-auto w-full") + " select-none rounded-field bg-travertine " + className}
       role="img"
       aria-label={title}
     >
@@ -164,7 +168,7 @@ export default function ShapeSvg({
           );
         })}
       {pts.map((p, i) => (
-        <circle key={i} cx={p.x} cy={p.y} r={i === 0 ? 4 : 2.5} className={i === 0 ? "fill-honey-ink" : "fill-ink"} />
+        <circle key={i} cx={p.x} cy={p.y} r={thumb ? 1.5 : i === 0 ? 4 : 2.5} className={i === 0 ? "fill-honey-ink" : "fill-ink"} />
       ))}
       {open && (
         <circle cx={pts[pts.length - 1].x} cy={pts[pts.length - 1].y} r={5} className="fill-none stroke-carnelian" strokeWidth={2} />

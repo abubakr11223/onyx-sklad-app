@@ -6,7 +6,6 @@
 
 import { useState } from "react";
 import ShapeEditor from "@/components/shape/ShapeEditor";
-import InfoTip from "@/components/shape/InfoTip";
 import { emptyDraft, evaluateDraft, parseNum, type ShapeDraft } from "@/components/shape/shape-draft";
 import Button from "@/components/ui/Button";
 import { encodeOrderShape, splitOrderShapeParam } from "@/lib/poisk-shape";
@@ -40,11 +39,8 @@ export default function OrderShapeField({ initial }: { initial: string }) {
         {value && <span className="text-[13px] text-malachite">✓</span>}
       </summary>
       <div className="flex flex-col gap-3 px-4 pb-4">
-        <div className="-mt-2 flex justify-end">
-          <InfoTip text={t.orderShapeHint} label={t.orderShape} />
-        </div>
         <input type="hidden" name="fs" value={value} />
-        <ShapeEditor value={draft} onChange={setDraft} idPrefix="fs" allowRect={false} />
+        <ShapeEditor value={draft} onChange={setDraft} idPrefix="fs" allowRect={false} hint={`${t.orderShapeHint} ${shapeDict[locale].editor.hint}`} />
         <Button type="button" variant="ghost" size="sm" onClick={() => setDraft(emptyDraft("poly"))}>
           {common[locale].reset}
         </Button>

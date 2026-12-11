@@ -10,7 +10,6 @@ import { getLocale } from "@/lib/i18n/server";
 import NoAccess from "@/components/NoAccess";
 import PageHeader from "@/components/ui/PageHeader";
 import Alert from "@/components/ui/Alert";
-import EmptyState from "@/components/ui/EmptyState";
 import { buttonClass } from "@/components/ui/Button";
 import ShapeSvg from "@/components/shape/ShapeSvg";
 import { draftFromShape } from "@/components/shape/shape-draft";
@@ -20,7 +19,9 @@ import shapeDict from "@/i18n/shape";
 import common from "@/i18n/common";
 import kamen from "@/i18n/kamen";
 import ShapeForm from "./ShapeForm";
-import { loadUnitForShape, parseUnitRef, unitQuery } from "../unit-ref";
+import { codeParam, loadUnitForShape, parseUnitRef, unitQuery, unitRefByCode } from "../unit-ref";
+import UnitEntry from "../UnitEntry";
+import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
@@ -46,12 +47,19 @@ export default async function FormaPage({
     );
   }
   const ref = parseUnitRef(sp);
+  const code = codeParam(sp);
+  // Вход по коду с этикетки (?code=) — сразу на нужную плиту / кусок.
+  if (!ref && code) {
+    const byCode = await unitRefByCode(code);
+    if (byCode) redirect(`/razbit/forma?${unitQuery(byCode)}`);
+  }
+  const hasRef = sp.slab !== undefined || sp.piece !== undefined;
   const unit = ref ? await loadUnitForShape(ref) : null;
   if (!ref || !unit) {
     return (
       <main className="max-w-[760px] p-4 pb-12 md:p-6 xl:p-8">
         <PageHeader title={t.forma.title} />
-        <EmptyState title={t.forma.unitMissing} />
+        <UnitEntry path="/razbit/forma" code={code} notFound={code !== "" || hasRef} locale={locale} />
       </main>
     );
   }

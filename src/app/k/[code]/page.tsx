@@ -65,6 +65,7 @@ import { LIST_BLOCK } from "@/components/ui/ios";
 import BottomActionBar from "@/components/ui/BottomActionBar";
 import EmptyState from "@/components/ui/EmptyState";
 import { shapeCardLinks } from "@/app/razbit/card-links";
+import ShapeCard from "@/app/razbit/ShapeCard";
 import { ListRow, ListSection, RowChevronIcon, sectionTitleClass } from "@/components/ui/List";
 import { PhotoImg } from "@/components/ui/PhotoGrid";
 import PhotoLightbox from "@/app/kamen/[id]/PhotoLightbox";
@@ -640,7 +641,7 @@ export default async function StoneByCodePage({
       }
     }
     // Тендер T-18/T-19 — форма и разрез по чертежу (склад).
-    if (caps.canManageWarehouse) roleActions.push(...shapeCardLinks(facts.kind, facts.ids, locale));
+    if (caps.canManageWarehouse) roleActions.push(...shapeCardLinks(facts.kind, facts.ids, locale, facts.unitStatus));
   }
   const photoRequest =
     view.viewer === "staff" && caps.canRequestPhoto
@@ -775,6 +776,10 @@ export default async function StoneByCodePage({
 
       <div className="mt-6 xl:columns-2 xl:gap-8 [&>*]:break-inside-avoid">
         <Facts view={view} t={t} />
+        {/* Тендер T-18 — чертёж своей формы плиты / куска (сотруднику). */}
+        {view.viewer === "staff" && unitId && (facts.kind === "SLAB" || facts.kind === "PIECE") && (
+          <ShapeCard unitKind={facts.kind} unitId={unitId} locale={locale} />
+        )}
         {/* Тендер ТЗ T-03 — характеристики и применение (не секрет; цен нет). */}
         <StoneSpecsSection stoneTypeId={facts.stoneTypeId} locale={locale} />
 

@@ -21,7 +21,9 @@ import shapeDict from "@/i18n/shape";
 import common from "@/i18n/common";
 import kamen from "@/i18n/kamen";
 import CutForm from "./CutForm";
-import { loadUnitForShape, parseUnitRef, unitQuery } from "../unit-ref";
+import { codeParam, loadUnitForShape, parseUnitRef, unitQuery, unitRefByCode } from "../unit-ref";
+import UnitEntry from "../UnitEntry";
+import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
 
@@ -101,7 +103,7 @@ export default async function RezPage({
                 subtitle={
                   <>
                     <span className="font-mono">{p.code}</span>
-                    {p.status === "SOLD" ? ` · ${t.rez.sold}` : ""} · {formatLocation(p.block, p.landmark, locale)}
+                    {p.status === "SOLD" ? ` · ${t.rez.soldTag}` : ""} · {formatLocation(p.block, p.landmark, locale)}
                   </>
                 }
               />
@@ -113,18 +115,25 @@ export default async function RezPage({
   }
 
   const ref = parseUnitRef(sp);
+  const code = codeParam(sp);
+  // Вход по коду с этикетки (?code=) — сразу на нужную плиту / кусок.
+  if (!ref && code) {
+    const byCode = await unitRefByCode(code);
+    if (byCode) redirect(`/razbit/rez?${unitQuery(byCode)}`);
+  }
+  const hasRef = sp.slab !== undefined || sp.piece !== undefined;
   const unit = ref ? await loadUnitForShape(ref) : null;
   if (!ref || !unit) {
     return (
       <main className={MAIN}>
         <PageHeader title={t.rez.title} />
-        <EmptyState title={t.forma.unitMissing} />
+        <UnitEntry path="/razbit/rez" code={code} notFound={code !== "" || hasRef} locale={locale} />
       </main>
     );
   }
   const title = unit.label
     ? t.rez.unitTitleSlab(unit.label)
-    : `${t.rez.unitTitlePiece} ${unit.pieceKind ? kamen[locale].pieceKind[unit.pieceKind] ?? "" : ""}`.trim();
+    : `${t.rez.unitTitlePiece} ${unit.pieceKind ? (kamen[locale].pieceKind[unit.pieceKind] ?? "") : ""}`.trim();
 
   return (
     <main className={MAIN}>
@@ -165,13 +174,20 @@ export default async function RezPage({
           }
         />
       ) : (
-        <CutForm
-          unitType={ref.type}
-          unitId={ref.id}
-          polygon={ensureCCW(unit.polygon)}
-          canSell={caps.canSell && !unit.needsCheck}
-          canManage={caps.canManageWarehouse}
-        />
+        <>
+          {unit.status === "RESERVED" && (
+            <Alert variant="warning" className="mb-6">
+              {t.rez.reservedWarn}
+            </Alert>
+          )}
+          <CutForm
+            unitType={ref.type}
+            unitId={ref.id}
+            polygon={ensureCCW(unit.polygon)}
+            canSell={caps.canSell && !unit.needsCheck}
+            canManage={caps.canManageWarehouse}
+          />
+        </>
       )}
     </main>
   );

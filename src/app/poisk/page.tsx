@@ -846,6 +846,8 @@ export default async function PoiskPage({
             if (q) sp.set("q", q);
             if (lenMm !== null) sp.set("l", String(lenMm));
             if (widMm !== null) sp.set("w", String(widMm));
+            if (specTag) sp.set("tag", specTag);
+            if (specApp) sp.set("app", specApp);
             sp.set("fs", fs);
             sp.set("fsn", String(n));
             return `/poisk?${sp.toString()}#forma`;
