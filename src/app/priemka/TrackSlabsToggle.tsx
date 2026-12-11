@@ -17,7 +17,6 @@ export default function TrackSlabsToggle({ error }: { error?: string }) {
       <SwitchRow
         id="trackSlabs"
         label={t.trackToggle}
-        hint={t.trackToggleHint}
         checked={on}
         onChange={(ev) => setOn(ev.target.checked)}
         aria-describedby={error ? "trackSlabs-error" : undefined}

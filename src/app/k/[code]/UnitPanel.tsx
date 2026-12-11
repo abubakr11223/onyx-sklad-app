@@ -107,7 +107,7 @@ export default async function UnitPanel({
       </Section>
 
       {canWriteOff && (
-        <Section title={t.writeOffTitle} footer={t.writeOffHint} id="write-off">
+        <Section title={t.writeOffTitle} id="write-off">
           <WriteOffForm unitKind={unitKind} unitId={unitId} code={code} />
         </Section>
       )}

@@ -9,7 +9,7 @@ import Alert from "@/components/ui/Alert";
 import SubmitButton from "@/components/ui/SubmitButton";
 import ConfirmSubmitButton from "@/components/ConfirmSubmitButton";
 import { chipClass } from "@/components/ui/Badge";
-import { inputClass, labelClass } from "@/components/ui/Field";
+import { errorClass, inputClass, labelClass } from "@/components/ui/Field";
 import { FILE_INPUT } from "@/app/_components/ios-form";
 import { useLocale } from "@/lib/i18n/client";
 import slabsDict from "@/i18n/slabs";
@@ -17,6 +17,15 @@ import { DEFECT_KINDS, MAX_DEFECT_NOTE, MAX_WRITE_OFF_REASON, type UnitKind } fr
 import { addDefect, writeOffUnit, type UnitFormState } from "../unit-actions";
 
 const INITIAL: UnitFormState = { error: null, okSeq: 0 };
+
+function FieldError({ id, state, field }: { id: string; state: UnitFormState; field: UnitFormState["field"] }) {
+  if (!state.error || state.field !== field) return null;
+  return (
+    <span id={id} role="alert" className={errorClass}>
+      {state.error}
+    </span>
+  );
+}
 
 export function DefectAddForm({ unitKind, unitId, code }: { unitKind: UnitKind; unitId: string; code: string }) {
   const t = slabsDict[useLocale()];
@@ -53,6 +62,7 @@ export function DefectAddForm({ unitKind, unitId, code }: { unitKind: UnitKind; 
             </label>
           ))}
         </div>
+        <FieldError id="defectKind-error" state={state} field="defectKind" />
       </fieldset>
       <label className="flex flex-col gap-1">
         <span className={labelClass}>{t.defectNote}</span>
@@ -63,14 +73,18 @@ export function DefectAddForm({ unitKind, unitId, code }: { unitKind: UnitKind; 
           value={note}
           onChange={(e) => setNote(e.target.value)}
           placeholder={t.defectNotePlaceholder}
+          aria-invalid={state.error && state.field === "note" ? true : undefined}
+          aria-describedby={state.error && state.field === "note" ? "note-error" : undefined}
           className={inputClass + " py-2"}
         />
+        <FieldError id="note-error" state={state} field="note" />
       </label>
       <label className="flex flex-col gap-1">
         <span className={labelClass}>{t.defectPhoto}</span>
         <input key={seenSeq} type="file" name="photo" accept="image/*" capture="environment" className={FILE_INPUT} />
+        <FieldError id="photo-error" state={state} field="photo" />
       </label>
-      {state.error && <Alert variant="danger">{state.error}</Alert>}
+      {state.error && !state.field && <Alert variant="danger">{state.error}</Alert>}
       {state.okSeq > 0 && !state.error && <Alert variant="success">{t.defectAdded}</Alert>}
       <div>
         <SubmitButton variant="secondary" size="md">
@@ -101,10 +115,13 @@ export function WriteOffForm({ unitKind, unitId, code }: { unitKind: UnitKind; u
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           placeholder={t.writeOffReasonPlaceholder}
+          aria-invalid={state.error && state.field === "reason" ? true : undefined}
+          aria-describedby={state.error && state.field === "reason" ? "reason-error" : undefined}
           className={inputClass}
         />
+        <FieldError id="reason-error" state={state} field="reason" />
       </label>
-      {state.error && <Alert variant="danger">{state.error}</Alert>}
+      {state.error && !state.field && <Alert variant="danger">{state.error}</Alert>}
       <div>
         <ConfirmSubmitButton message={t.writeOffConfirm} variant="danger" size="md">
           {t.writeOffButton}

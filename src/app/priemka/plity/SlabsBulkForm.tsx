@@ -166,9 +166,11 @@ export default function SlabsBulkForm({
               </Link>
               <span className="font-mono text-[13px] text-ink-2">{r.code}</span>
               {r.status !== "AVAILABLE" && (
-                <Badge variant={r.status === "WRITTEN_OFF" || r.status === "SOLD" ? "neutral" : "warning"}>
-                  {(t.status as Record<string, string>)[r.status] ?? r.status}
-                </Badge>
+                <span title={r.editable ? undefined : t.notEditableRow}>
+                  <Badge variant={r.status === "WRITTEN_OFF" || r.status === "SOLD" ? "neutral" : "warning"}>
+                    {(t.status as Record<string, string>)[r.status] ?? r.status}
+                  </Badge>
+                </span>
               )}
               {r.areaText && <span className="tnum text-[13px] text-ink-2">{r.areaText}</span>}
               {r.editable && canEdit && <input type="hidden" name="slabId" value={r.id} />}
@@ -189,9 +191,6 @@ export default function SlabsBulkForm({
                 </Link>
               )}
             </div>
-            {!r.editable && (
-              <p className="col-span-2 text-[13px] text-ink-2 xl:col-span-7">{t.notEditableRow}</p>
-            )}
           </li>
         ))}
       </ul>
@@ -203,7 +202,6 @@ export default function SlabsBulkForm({
           </SubmitButton>
         </BottomActionBar>
       )}
-      {!canEdit && <p className="mt-3 px-4 text-[13px] text-ink-2">{t.readOnlyHint}</p>}
     </form>
   );
 }

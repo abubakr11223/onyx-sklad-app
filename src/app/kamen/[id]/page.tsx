@@ -392,6 +392,9 @@ function propertyRows(properties: unknown): Array<[string, string]> {
   ]);
 }
 
+/** T-17 — плит в наличии на партию в карточке камня; полный список — /priemka/plity. */
+const KAMEN_SLAB_CAP = 300;
+
 export default async function KamenPage({
   params,
   searchParams,
@@ -483,6 +486,8 @@ export default async function KamenPage({
             needsCheck: true,
             // T-17 — партия ведётся поштучно (бейдж + ссылка на список плит).
             trackSlabs: true,
+            // T-17 — сколько плит в наличии всего (список ниже ограничен).
+            _count: { select: { slabs: { where: { status: "AVAILABLE" } } } },
             slabsTotal: true,
             areaTotalM2: true,
             lengthMm: true,
@@ -531,7 +536,7 @@ export default async function KamenPage({
               // T-17 — поштучная партия бывает на тысячи плит: здесь — первые,
               // весь список — «Плиты партии» (/priemka/plity/<id>, постранично).
               orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-              take: 300,
+              take: KAMEN_SLAB_CAP,
               select: {
                 id: true,
                 code: true,
@@ -1093,6 +1098,19 @@ export default async function KamenPage({
                           ))}
                         </ul>
                       </CollapsibleList>
+                      {/* T-17 — список ограничен: показываем, сколько скрыто, и ведём к полному. */}
+                      {batches
+                        .filter((x) => (x.batch._count?.slabs ?? 0) > x.availableSlabs.length)
+                        .map((x) => (
+                          <Link
+                            key={x.batch.id}
+                            href={`/priemka/plity/${x.batch.id}?st=AVAILABLE`}
+                            className="tnum mt-2 flex min-h-11 items-center text-[15px] text-honey-ink desk:min-h-8"
+                          >
+                            {x.batch.code} ·{" "}
+                            {slabsDict[locale].shownOf(x.availableSlabs.length, x.batch._count?.slabs ?? 0)}
+                          </Link>
+                        ))}
                     </div>
                   );
                 })()}
