@@ -57,6 +57,7 @@ import {
 } from "@/lib/slab-sizes";
 import { formatLocation } from "@/lib/locations";
 import AreaHint from "./AreaHint";
+import TrackSlabsToggle from "./TrackSlabsToggle";
 import { STICKY_CTA } from "./sticky-cta";
 import { MAX_BATCH_PHOTOS } from "@/lib/photos";
 import { formatMegabytes, photoSubmitBlock, usePhotoShrink } from "@/lib/client-image";
@@ -1997,6 +1998,9 @@ export default function IntakeForm({
           </p>
         )}
       </FormGroup>
+
+      {/* T-17 — «Учёт поштучно» (отдельный компонент). */}
+      <TrackSlabsToggle error={e.trackSlabs} />
 
       {/* ── 4 · Место (локации). U2 — одно место однородной партии = блок и
           ориентир: «плит / м² здесь» пустые = весь приход, поэтому скрыты,

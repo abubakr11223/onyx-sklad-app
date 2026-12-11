@@ -34,6 +34,8 @@ import { checkMinStockSafe } from "@/lib/min-stock-hook";
 import { planIntakeStorage } from "@/lib/intake-separate";
 import { getLocale } from "@/lib/i18n/server";
 import priemka from "@/i18n/priemka";
+import slabsDict from "@/i18n/slabs";
+import { SlabTrackingError } from "@/lib/slab-tracking";
 
 export interface IntakeFormState {
   errors: IntakeErrors;
@@ -153,6 +155,13 @@ export async function submitIntake(
   }
   const data = result.data;
 
+  // T-17 — «Учёт поштучно»: нужна каждая плита, значит — число плит партии.
+  const trackSlabs = formData.get("trackSlabs") === "1";
+  if (trackSlabs && planIntakeStorage(data).slabsTotal === null) {
+    const msg = slabsDict[locale].trackNeedsCount;
+    return { errors: ensureFormError({ slabsTotal: msg, trackSlabs: msg }, undefined, locale) };
+  }
+
   // ТЗ №17 §6 — локация только из карты склада. Форма даёт селекты, но прямой
   // POST их обходит: без этой проверки справочник по-прежнему засорялся бы
   // блоками-опечатками, которые приёмка создаёт сама.
@@ -184,23 +193,30 @@ export async function submitIntake(
     separateSlabIds: string[];
     stoneTypeId: string | null;
     replay: boolean;
+    trackedSlabs: number | null;
   };
   try {
-    summary = await db.$transaction(async (tx) =>
-      createIntakeWithReceipt(tx, {
-        mutationId,
-        actorId,
-        data,
-        canSeePrices: caps.canSeePrices,
-        slugify,
-        randomSuffix,
-        locale,
-      }),
+    summary = await db.$transaction(
+      async (tx) =>
+        createIntakeWithReceipt(tx, {
+          mutationId,
+          actorId,
+          data,
+          canSeePrices: caps.canSeePrices,
+          slugify,
+          randomSuffix,
+          locale,
+          trackSlabs,
+        }),
+      // T-17 — поштучная партия: тысячи плит одной транзакцией.
+      trackSlabs ? { timeout: 60_000, maxWait: 10_000 } : undefined,
     );
   } catch (e) {
     // Concurrent race: this tx rolled back; winner's batch is committed.
     if (e instanceof IntakeConcurrentClaimError) {
       summary = e.winner;
+    } else if (e instanceof SlabTrackingError) {
+      return { errors: ensureFormError({ trackSlabs: e.message }, undefined, locale) };
     } else if (e instanceof IntakeFieldError) {
       return { errors: ensureFormError({ [e.field]: e.message }, undefined, locale) };
     } else if (
@@ -359,6 +375,11 @@ export async function submitIntake(
   await checkMinStockSafe({ batchIds: [summary.batchId] });
   // ТЗ №20 K (§12.1) — признаки узоров по новым фото: после ответа, в фоне.
   scheduleTraitsRefresh([summary.batchId]);
+
+  // T-17 — поштучная партия: сразу список заведённых плит (массовая правка).
+  if (summary.trackedSlabs !== null) {
+    redirect(`/priemka/plity/${summary.batchId}?new=${summary.trackedSlabs}`);
+  }
 
   // W7-A — id партии: баннер успеха ведёт в карточку камня и к печати QR.
   const params = new URLSearchParams({
