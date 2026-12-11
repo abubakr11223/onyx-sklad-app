@@ -47,6 +47,7 @@ import common from "@/i18n/common";
 import otgruzki, { otgruzkiMessage } from "@/i18n/otgruzki";
 import PendingSubmit from "@/app/_components/PendingSubmit";
 import ShipForm from "./ShipForm";
+import { isPhoneRequest, pageSizeFor } from "@/lib/device";
 import ScrollToHash from "./ScrollToHash";
 
 export const dynamic = "force-dynamic";
@@ -101,6 +102,9 @@ const detailRow = "text-sm text-ink";
 function first(v: string | string[] | undefined): string {
   return (Array.isArray(v) ? v[0] : v)?.trim() ?? "";
 }
+
+/** Карточек отгрузки на страницу на телефоне (карточка ≈ 330px). */
+const PHONE_PAGE = 8;
 
 export default async function OtgruzkiPage({
   searchParams,
@@ -160,11 +164,22 @@ export default async function OtgruzkiPage({
     tab,
     filters,
     cursor: after,
-    pageSize: SHIPMENTS_PAGE_SIZE,
+    // Телефон: карточка отгрузки высокая — «К отгрузке» и «Архив» по 8 на
+    // страницу (дальше «Показать ещё» и поиск). «На сегодня» — целиком.
+    pageSize: todayOn ? SHIPMENTS_PAGE_SIZE : await pageSizeFor(SHIPMENTS_PAGE_SIZE, PHONE_PAGE),
     locale,
     focusId,
   });
-  const items = page.items;
+  // «К отгрузке» — очередь целиком, без курсора: на телефоне показываем первые
+  // ?n= карточек (по 8), «Показать ещё» дорисовывает следующие на месте.
+  const phone = await isPhoneRequest();
+  const shownRaw = Number.parseInt(first(sp.n), 10);
+  const openLimit =
+    phone && tab === "open" && !todayOn
+      ? Math.max(PHONE_PAGE, Number.isFinite(shownRaw) ? shownRaw : PHONE_PAGE)
+      : Infinity;
+  const items = page.items.slice(0, openLimit);
+  const openRest = page.items.length - items.length;
 
   // «На сегодня» (сегодня, просрочено и без даты): сколько ещё задач на
   // будущие дни (те же фильтры, без «сегодня»). Тем же where-хелпером.
@@ -184,7 +199,7 @@ export default async function OtgruzkiPage({
 
   // Ссылка «Показать ещё» несёт вкладку и все фильтры: следующая страница —
   // продолжение ТОГО ЖЕ отфильтрованного списка.
-  const buildHref = (over: { after?: string; today?: boolean }) => {
+  const buildHref = (over: { after?: string; today?: boolean; n?: number }) => {
     const p = new URLSearchParams();
     if (tab === "archive") p.set("tab", "archive");
     else p.set("today", (over.today ?? todayOn) ? "1" : "0");
@@ -196,6 +211,7 @@ export default async function OtgruzkiPage({
       p.set("manager", filters.managerId.trim());
     }
     if (over.after) p.set("after", over.after);
+    if (over.n) p.set("n", String(over.n));
     const s = p.toString();
     return "/otgruzki" + (s ? `?${s}` : "");
   };
@@ -763,6 +779,17 @@ export default async function OtgruzkiPage({
       )}
 
       {/* Инвариант /poisk: ссылка есть ровно тогда, когда есть следующая строка. */}
+      {openRest > 0 && (
+        <div className="mt-4">
+          <Link
+            href={buildHref({ n: items.length + PHONE_PAGE })}
+            scroll={false}
+            className={buttonClass("secondary", "md", "w-full")}
+          >
+            {c.showMore} · {openRest}
+          </Link>
+        </div>
+      )}
       {page.nextCursor && (
         <div className="mt-4">
           <Link

@@ -113,10 +113,18 @@ describe("shipmentsListWhere — фильтры ТЗ §3.2", () => {
     });
     const and = w.AND as Array<{ OR: unknown[] }>;
     expect(and).toHaveLength(1);
-    expect(and[0].OR).toEqual([
+    expect(and[0].OR.slice(0, 3)).toEqual([
       { client: { name: { contains: "Ахмад", mode: "insensitive" } } },
       { sample: { client: { name: { contains: "Ахмад", mode: "insensitive" } } } },
       { saleRecord: { customerName: { contains: "Ахмад", mode: "insensitive" } } },
+    ]);
+    // Тем же полем ищут камень и код с этикетки (плита, кусок, партия).
+    const ci = { contains: "Ахмад", mode: "insensitive" };
+    const unit = { OR: [{ code: ci }, { stoneType: { name: ci } }] };
+    expect(and[0].OR.slice(3)).toEqual([
+      { lines: { some: { slab: unit } } },
+      { lines: { some: { piece: unit } } },
+      { lines: { some: { batch: unit } } },
     ]);
   });
 
