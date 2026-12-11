@@ -1,6 +1,7 @@
 // Тендер ТЗ T-09 — экспорт отчётов: доступ по ролям, закупочные колонки не
 // уходят в файл пользователю без canSeePurchasePrice, кириллица в .xlsx,
 // запись REPORT_EXPORT в журнал, PDF — через печатную страницу.
+import { formatMoneyNumber } from "@/lib/money";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import ExcelJS from "exceljs";
@@ -308,12 +309,23 @@ describe("таблицы: сортировка, итог, разделы, фор
     expect(applySort(doc, "nope", "asc").tables[0].rows).toBe(table.rows);
   });
 
-  it("formatCell: сум без копеек, $ без центов от 100, пусто — тире", () => {
+  it("formatCell: деньги — по единому правилу (money.ts), пусто — тире", () => {
     const nb = (s: string) => s.replace(/\s/g, " ");
+    // сум — без копеек
     expect(nb(formatCell(8301619874.37, { kind: "money", currency: "UZS" }))).toBe("8 301 619 874");
-    expect(nb(formatCell(1234.56, { kind: "money", currency: "USD" }))).toBe("1 235");
+    // $ — центы показываются, когда они есть (ровно 2 знака), и не округляются прочь
+    expect(nb(formatCell(1234.56, { kind: "money", currency: "USD" }))).toBe("1 234,56");
+    expect(nb(formatCell(1234, { kind: "money", currency: "USD" }))).toBe("1 234");
     expect(formatCell(12.5, { kind: "money", currency: "USD" })).toBe("12,50");
+    // текст ячейки совпадает с числом на экране (formatMoney без знака валюты)
+    for (const [v, cur] of [[1234.5, "USD"], [205, "USD"], [1250000.4, "UZS"], [0.004, "USD"]] as const) {
+      expect(formatCell(v, { kind: "money", currency: cur })).toBe(formatMoneyNumber(v, cur));
+    }
+    // минус — U+2212, «−0» не бывает
+    expect(nb(formatCell(-1384, { kind: "money", currency: "USD" }))).toBe("−1 384");
+    expect(nb(formatCell(-0.4, { kind: "money", currency: "UZS" }))).toBe("0");
     expect(formatCell(null, { kind: "area" })).toBe("—");
+    expect(formatCell(12.34, { kind: "area" })).toBe("12,3");
   });
 
   it("parseTab / parseCurrency", () => {

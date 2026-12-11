@@ -5,6 +5,7 @@
 
 import type { Capabilities } from "@/lib/permissions";
 import type { MoneyCurrency } from "@/lib/clients";
+import { MONEY_MINUS, formatMoneyNumber } from "@/lib/money";
 
 export type ColumnKind = "text" | "int" | "number" | "area" | "money" | "date";
 
@@ -109,17 +110,24 @@ export function applySort(doc: ReportDoc, sort: string | null | undefined, dir: 
 const LOC = { ru: "ru-RU", uz: "uz-Latn-UZ" } as const;
 
 /**
- * Число ячейки → текст. Деньги: сум — без копеек; $ — без центов, если
- * сумма ≥ 100. Площадь — одна десятая. Валюта — в шапке колонки.
+ * Число ячейки → текст (таблица на экране, печать / PDF). Деньги — по единому
+ * правилу приложения (src/lib/money.ts): сум — без копеек; $ — без центов у
+ * целой суммы, иначе ровно 2 знака («1 234,56», не «1 235»); минус — «−».
+ * Валюта — в шапке колонки, поэтому здесь только число. Площадь — одна
+ * десятая. Числовые ячейки Excel этим не форматируются — они остаются числами.
  */
 export function formatCell(v: CellValue | undefined, col: Pick<ReportColumn, "kind" | "currency">, locale: "ru" | "uz" = "ru"): string {
   if (v === null || v === undefined || v === "") return "—";
   if (typeof v === "string") return v;
-  let digits = 0;
-  if (col.kind === "area" || col.kind === "number") digits = 1;
-  if (col.kind === "money") digits = col.currency === "USD" && Math.abs(v) < 100 && !Number.isInteger(v) ? 2 : 0;
+  if (col.kind === "money" && col.currency) {
+    const body = formatMoneyNumber(v, col.currency);
+    // «−0» не показываем: минус только когда после округления осталась сумма.
+    const zero = col.currency === "USD" ? Math.round(Math.abs(v) * 100) === 0 : Math.round(Math.abs(v)) === 0;
+    return v < 0 && !zero ? `${MONEY_MINUS}${body}` : body;
+  }
+  const digits = col.kind === "area" || col.kind === "number" ? 1 : 0;
   return new Intl.NumberFormat(LOC[locale], {
-    minimumFractionDigits: col.kind === "money" ? digits : 0,
+    minimumFractionDigits: 0,
     maximumFractionDigits: digits,
   }).format(v);
 }
