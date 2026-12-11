@@ -495,7 +495,7 @@ export default async function KamenPage({
             // T-17 — партия ведётся поштучно (бейдж + ссылка на список плит).
             trackSlabs: true,
             // T-17 — сколько плит в наличии всего (список ниже ограничен).
-            _count: { select: { slabs: { where: { status: "AVAILABLE" } } } },
+            _count: { select: { slabs: { where: { status: "AVAILABLE" } }, documents: true } },
             slabsTotal: true,
             areaTotalM2: true,
             lengthMm: true,
@@ -508,7 +508,6 @@ export default async function KamenPage({
             // Тендер ТЗ T-21 — поставщик и документы поставки (только склад видит блок).
             supplierNote: true,
             supplier: { select: { name: true } },
-            _count: { select: { documents: true } },
             locations: { orderBy: { createdAt: "asc" } },
             // ТЗ №16 B — общее фото партии (как пришла). Отдельно от фото узора:
             // для однородной партии без узоров это единственное фото камня.

@@ -73,10 +73,6 @@ export const SNAPSHOT_TABLES = [
   "telegramAccessRequest",
   // Тендер ТЗ — роли, поставщики, теги, документы поставки, задачи, дефекты.
   "roleDefinition",
-  "supplier",
-  "tag",
-  "stoneTypeTag",
-  "batchDocument",
   "managerTask",
   "slabDefect",
   "auditLog",
