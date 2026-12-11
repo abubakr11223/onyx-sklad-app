@@ -136,6 +136,8 @@ const ru = {
     ok: {
       fixed: "Нажатия кнопок включены.",
       already: "Нажатия кнопок уже включены.",
+      moved: "Вебхук перенесён на основной домен.",
+      alreadyMoved: "Вебхук уже на основном домене.",
     },
     stateFailed: "Не удалось получить состояние бота",
     webhookUrl: "Адрес вебхука",
@@ -156,6 +158,9 @@ const ru = {
     missingTypes: (list: string) =>
       `Не хватает типов: ${list}. Адрес и секрет вебхука не изменятся.`,
     enableButtons: "Включить нажатия кнопок",
+    moveHint: (host: string) =>
+      `Бот пока работает через старый адрес. Перенесите его на ${host} — секрет и типы обновлений сохранятся.`,
+    moveButton: (host: string) => `Перенести вебхук на ${host}`,
   },
 
   // /tg — вход из Telegram Mini App.
@@ -293,6 +298,8 @@ const uz: typeof ru = {
     ok: {
       fixed: "Tugma bosishlari yoqildi.",
       already: "Tugma bosishlari allaqachon yoqilgan.",
+      moved: "Vebhuk asosiy domenga ko‘chirildi.",
+      alreadyMoved: "Vebhuk allaqachon asosiy domenda.",
     },
     stateFailed: "Bot holatini olib bo‘lmadi",
     webhookUrl: "Vebhuk manzili",
@@ -313,6 +320,9 @@ const uz: typeof ru = {
     missingTypes: (list: string) =>
       `Yetishmayotgan turlar: ${list}. Vebhuk manzili va siri o‘zgarmaydi.`,
     enableButtons: "Tugma bosishlarini yoqish",
+    moveHint: (host: string) =>
+      `Bot hozircha eski manzil orqali ishlayapti. Uni ${host} ga ko‘chiring — sir va yangilanish turlari saqlanadi.`,
+    moveButton: (host: string) => `Vebhukni ${host} ga ko‘chirish`,
   },
 
   tg: {

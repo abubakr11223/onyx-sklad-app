@@ -21,7 +21,7 @@ describe("ссылка на карточку", () => {
   it("по умолчанию — текущий домен", () => {
     expect(publicBaseUrl({})).toBe(DEFAULT_PUBLIC_BASE_URL);
     expect(stoneCodeUrl("ONX-7K3QD", publicBaseUrl({}))).toBe(
-      "https://onyx-sklad-app.vercel.app/k/ONX-7K3QD",
+      "https://onyxstone.uz/k/ONX-7K3QD",
     );
   });
   it("PUBLIC_BASE_URL переопределяет, хвостовой / убирается", () => {

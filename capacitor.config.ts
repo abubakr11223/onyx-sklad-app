@@ -23,7 +23,7 @@ export const APP_NAME = "Onyx";
  * Без неё — этот адрес по умолчанию (тот же, что печатается в QR-этикетках,
  * src/lib/qr.ts DEFAULT_PUBLIC_BASE_URL).
  */
-export const DEFAULT_SERVER_URL = "https://onyx-sklad-app.vercel.app";
+export const DEFAULT_SERVER_URL = "https://onyxstone.uz";
 
 /** Фирменный цвет строки состояния, заставки и фона до загрузки страницы. */
 export const BRAND_DARK = "#16130F";

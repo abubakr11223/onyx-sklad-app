@@ -4,6 +4,8 @@
 //   • a4    — лист A4 на 12 этикеток (3 × 4) с линиями реза;
 //   • stand — табличка для витрины шоу-рума: одна на лист A4, QR 100 мм (W1-C);
 //   • label — одна этикетка 60×40 мм на страницу (термопринтер).
+// /qr/print?all=1&page=N — все этикетки склада (lib/qr-reprint.ts) страницами
+// по QR_PRINT_MAX: одна кнопка, чтобы перепечатать всё разом.
 // Печать — через браузер (⌘/Ctrl+P или кнопка «Печать»): при печати на бумаге
 // остаются только этикетки — меню, нижняя панель, тосты и кнопки скрыты
 // правилами ниже. Правила живут в <style> этой страницы, поэтому на другие
@@ -24,6 +26,7 @@ import {
   QR_A4_PER_SHEET,
   QR_LABEL_LOCALE,
   QR_PRINT_FORMATS,
+  QR_PRINT_MAX,
   loadQrLabels,
   parseQrPrintParams,
   publicBaseUrl,
@@ -33,6 +36,7 @@ import {
   type QrLabel,
   type QrPrintFormat,
 } from "@/lib/qr";
+import { loadAllStockCodes } from "@/lib/qr-reprint";
 import Alert from "@/components/ui/Alert";
 import NoAccess from "@/components/NoAccess";
 import PrintButton from "./PrintButton";
@@ -130,7 +134,25 @@ export default async function QrPrintPage({ searchParams }: Props) {
     );
   }
 
-  const params = parseQrPrintParams(await searchParams);
+  const sp = await searchParams;
+  const params = parseQrPrintParams(sp);
+  const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+  // «Все этикетки склада»: коды берём из БД, а не из адреса; страницами.
+  const all = one(sp.all) === "1";
+  let allTotal = 0;
+  let pages = 1;
+  let pageNo = 1;
+  if (all) {
+    const allCodes = await loadAllStockCodes(db);
+    allTotal = allCodes.length;
+    pages = Math.max(1, Math.ceil(allTotal / QR_PRINT_MAX));
+    const asked = Number.parseInt(one(sp.page) ?? "1", 10);
+    pageNo = Number.isFinite(asked) ? Math.min(Math.max(1, asked), pages) : 1;
+    params.codes = allCodes.slice((pageNo - 1) * QR_PRINT_MAX, pageNo * QR_PRINT_MAX);
+    params.invalid = 0;
+    params.truncated = 0;
+  }
+  const allHref = (f: QrPrintFormat, p: number) => `/qr/print?all=1&format=${f}&page=${p}`;
   // Данные этикетки (единицы, «Бой»/«Остаток») — для бумаги, всегда RU.
   const labels = await loadQrLabels(db, params.codes, QR_LABEL_LOCALE);
   const base = publicBaseUrl();
@@ -153,6 +175,7 @@ export default async function QrPrintPage({ searchParams }: Props) {
 
       <div className="mb-6 print:hidden">
         <h1 className="text-display font-bold text-ink">{m.title}</h1>
+        {all && <p className="mt-1 text-[15px] text-ink-2">{m.allIntro(allTotal)}</p>}
         <p className="mt-1 text-[15px] text-ink-2">
           {labels.length > 0 ? (
             <>
@@ -169,7 +192,7 @@ export default async function QrPrintPage({ searchParams }: Props) {
             {QR_PRINT_FORMATS.map((f) => (
               <Link
                 key={f}
-                href={qrPrintHref(params.codes, f)}
+                href={all ? allHref(f, pageNo) : qrPrintHref(params.codes, f)}
                 aria-current={f === format ? "page" : undefined}
                 className={
                   "flex min-h-11 flex-1 items-center justify-center rounded-full px-4 text-center text-[15px] leading-tight transition-colors md:flex-none " +
@@ -182,6 +205,22 @@ export default async function QrPrintPage({ searchParams }: Props) {
           </nav>
           <PrintButton disabled={labels.length === 0} />
         </div>
+
+        {all && pages > 1 && (
+          <nav className="mt-4 flex items-center gap-3 text-[15px]">
+            {pageNo > 1 ? (
+              <Link href={allHref(format, pageNo - 1)} className="min-h-11 content-center font-semibold text-honey-ink">
+                {m.prevPage}
+              </Link>
+            ) : null}
+            <span className="tnum text-ink-2">{m.allPage(pageNo, pages)}</span>
+            {pageNo < pages ? (
+              <Link href={allHref(format, pageNo + 1)} className="min-h-11 content-center font-semibold text-honey-ink">
+                {m.nextPage}
+              </Link>
+            ) : null}
+          </nav>
+        )}
 
         {(missing > 0 || params.invalid > 0 || params.truncated > 0) && (
           <div className="mt-4">
@@ -196,10 +235,16 @@ export default async function QrPrintPage({ searchParams }: Props) {
             </Alert>
           </div>
         )}
-        {params.codes.length === 0 && (
-          <p className="mt-4 text-[15px] text-ink-2">
-            {m.howToOpen}
-          </p>
+        {params.codes.length === 0 && !all && (
+          <div className="mt-4 flex flex-col items-start gap-3">
+            <p className="text-[15px] text-ink-2">{m.howToOpen}</p>
+            <Link
+              href={allHref("a4", 1)}
+              className="inline-flex min-h-11 items-center rounded-full bg-honey px-5 text-[15px] font-semibold text-ink"
+            >
+              {m.allButton}
+            </Link>
+          </div>
         )}
       </div>
 

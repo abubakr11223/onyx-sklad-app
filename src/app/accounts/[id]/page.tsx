@@ -276,6 +276,25 @@ export default async function AccountCardPage({
               <SaveRow>{m.changePassword}</SaveRow>
             </FormSection>
           </form>
+          {/* Мой телефон — по нему бот узнаёт владельца («Поделиться номером»). */}
+          <form action={changePhone}>
+            {hidden}
+            <FormSection title={m.sectionContacts}>
+              <FormRow label={c.phone} htmlFor="my-phone">
+                <input
+                  id="my-phone"
+                  name="phone"
+                  type="tel"
+                  inputMode="tel"
+                  defaultValue={u.phone ?? ""}
+                  autoComplete="off"
+                  placeholder="+998"
+                  className={rowInputClass}
+                />
+              </FormRow>
+              <SaveRow>{m.savePhone}</SaveRow>
+            </FormSection>
+          </form>
           {/* Мой Telegram ID — если TG был привязан для тестов и фотозапросы
               приходят владельцу: очистить — и они пойдут только складчикам. */}
           <form action={changeTelegramId}>

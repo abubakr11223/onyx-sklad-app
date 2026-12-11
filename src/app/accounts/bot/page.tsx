@@ -10,13 +10,14 @@ import { getRealSessionUser } from "@/lib/session";
 import { db } from "@/lib/db";
 import { maskTelegramId } from "@/lib/public-lead";
 import { getWebhookInfo } from "@/lib/telegram";
-import { isOurWebhookUrl, missingUpdates } from "@/lib/telegram-bot-setup";
+import { isOurWebhookUrl, missingUpdates, webhookNeedsMove } from "@/lib/telegram-bot-setup";
+import { publicBaseUrl } from "@/lib/domains";
 import { formatTashkentDateTime } from "@/lib/datetime";
 import { roleLabel } from "@/lib/role-labels";
 import { getLocale } from "@/lib/i18n/server";
 import accountsDict from "@/i18n/accounts";
 import { appHosts } from "./hosts";
-import { fixBotUpdates } from "./actions";
+import { fixBotUpdates, moveBotWebhook } from "./actions";
 import NoAccess from "@/components/NoAccess";
 import Alert from "@/components/ui/Alert";
 import Badge from "@/components/ui/Badge";
@@ -57,6 +58,8 @@ export default async function BotPage({
   const w = info.ok ? info.result : null;
   const missing = w ? missingUpdates(w.allowed_updates) : [];
   const ours = w ? isOurWebhookUrl(w.url, appHosts()) : false;
+  const primaryHost = new URL(publicBaseUrl()).host;
+  const canMove = w ? webhookNeedsMove(w.url, publicBaseUrl(), appHosts()) : false;
   let host = "";
   try {
     host = w?.url ? new URL(w.url).host + new URL(w.url).pathname : "";
@@ -125,6 +128,17 @@ export default async function BotPage({
             }
           />
         </ListSection>
+      )}
+
+      {canMove && (
+        <section className="mb-6">
+          <p className="mb-3 px-4 text-[15px] text-ink-2">{b.moveHint(primaryHost)}</p>
+          <form action={moveBotWebhook}>
+            <SubmitButton size="lg" className="w-full">
+              {b.moveButton(primaryHost)}
+            </SubmitButton>
+          </form>
+        </section>
       )}
 
       {w && missing.length > 0 && ours && (

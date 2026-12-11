@@ -20,11 +20,21 @@ describe("вебхук бота — callback_query", () => {
   });
   it("адрес: только наш маршрут на нашем домене", () => {
     const hosts = appHosts({ PUBLIC_BASE_URL: "https://onyx-sklad-app.vercel.app", VERCEL_URL: "x-abc.vercel.app" });
-    expect(hosts).toEqual(["onyx-sklad-app.vercel.app", "x-abc.vercel.app"]);
+    expect(hosts).toEqual(["onyx-sklad-app.vercel.app", "x-abc.vercel.app", "onyxstone.uz"]);
     expect(isOurWebhookUrl("https://onyx-sklad-app.vercel.app/api/telegram/webhook", hosts)).toBe(true);
     expect(isOurWebhookUrl("https://evil.example/api/telegram/webhook", hosts)).toBe(false);
     expect(isOurWebhookUrl("http://onyx-sklad-app.vercel.app/api/telegram/webhook", hosts)).toBe(false);
     expect(isOurWebhookUrl("https://onyx-sklad-app.vercel.app/other", hosts)).toBe(false);
     expect(isOurWebhookUrl("", hosts)).toBe(false);
+  });
+  it("свой домен основным — старый vercel.app остаётся нашим", () => {
+    const hosts = appHosts({
+      PUBLIC_BASE_URL: "https://onyxstone.uz",
+      APP_BASE_URL: "https://onyxstone.uz",
+      VERCEL_PROJECT_PRODUCTION_URL: "onyxstone.uz",
+    });
+    expect(hosts).toEqual(["onyxstone.uz", "onyx-sklad-app.vercel.app"]);
+    expect(isOurWebhookUrl("https://onyx-sklad-app.vercel.app/api/telegram/webhook", hosts)).toBe(true);
+    expect(isOurWebhookUrl("https://onyxstone.uz/api/telegram/webhook", hosts)).toBe(true);
   });
 });
