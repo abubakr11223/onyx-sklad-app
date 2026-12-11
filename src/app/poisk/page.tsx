@@ -85,6 +85,10 @@ import common from "@/i18n/common";
 import { isDescribeMode } from "@/lib/poisk-describe";
 import { poiskPhotoSearch, poiskSearch, poiskTextSearch } from "./actions";
 import DescribeResults from "./DescribeResults";
+import ShapeFitResults from "./ShapeFitResults";
+import OrderShapeField from "./OrderShapeField";
+import { parseOrderShapeParam, parseShownShapeFits } from "@/lib/poisk-shape";
+import shapeDict from "@/i18n/shape";
 import NeedsCheckList from "./NeedsCheckList";
 import PhotoThumb from "./PhotoThumb";
 
@@ -152,6 +156,8 @@ function buildHref(base: {
   w: number | null;
   after?: string | null;
   pn?: number | null;
+  /** Тендер T-20 — форма заказа (?fs=). */
+  fs?: string;
   hash?: string;
 }): string {
   const sp = new URLSearchParams();
@@ -160,6 +166,7 @@ function buildHref(base: {
   if (base.w !== null) sp.set("w", String(base.w));
   if (base.after) sp.set("after", base.after);
   if (base.pn) sp.set("pn", String(base.pn));
+  if (base.fs) sp.set("fs", base.fs);
   return "/poisk?" + sp.toString() + (base.hash ?? "");
 }
 
@@ -213,11 +220,13 @@ function SearchForm({
   q,
   lenDim,
   widDim,
+  fs,
 }: {
   m: (typeof poisk)[Locale];
   q: string;
   lenDim: DimInput;
   widDim: DimInput;
+  fs: string;
 }) {
   // F2-A (iOS): поиск — белая «пилюля», размер — строка из двух полей в
   // белом блоке, «Найти» — крупная кнопка. Имена полей прежние (q, l, w).
@@ -271,6 +280,8 @@ function SearchForm({
         <p className="px-4 pt-2 text-[13px] text-ink-2">{m.marginHint(CUTTING_MARGIN_MM)}</p>
       </fieldset>
 
+      <OrderShapeField initial={fs} />
+
       <SubmitButton size="lg" className="w-full md:w-auto md:self-start md:px-10">
         <SearchIcon className="h-5 w-5" />
         {m.find}
@@ -322,6 +333,10 @@ export default async function PoiskPage({
   const hasDims = lenMm !== null && widMm !== null;
   const after = firstParam(params.after);
   const shownPieces = parseShownPieces(params.pn);
+  // Тендер T-20 — форма заказа (?fs=): отдельный блок «Под форму заказа».
+  const fs = firstParam(params.fs);
+  const orderShape = fs ? parseOrderShapeParam(fs) : null;
+  const shownFits = parseShownShapeFits(firstParam(params.fsn));
 
   // U1-B — два особых ответа на этой же странице (обычный поиск не считаем):
   //  • ?ai=… / ?aiPhoto=… — «Поиск по описанию» / «Найти по фото»;
@@ -769,12 +784,37 @@ export default async function PoiskPage({
     <main className="mx-auto w-full max-w-[1200px] p-4 pb-12 md:p-6 xl:p-8">
       <PageHeader title={m.title} />
 
-      <SearchForm m={m} q={q} lenDim={lenDim} widDim={widDim} />
+      <SearchForm m={m} q={q} lenDim={lenDim} widDim={widDim} fs={fs} />
 
       {/* «Поиск по описанию» / «Найти по фото» — ответ здесь же (?ai= / ?aiPhoto=). */}
       <AiDisclosure m={m} open={false}>
         <AiSearchBox labels={m.ai} textAction={poiskTextSearch} photoAction={poiskPhotoSearch} />
       </AiDisclosure>
+
+      {/* Тендер T-20 — под форму заказа (с поворотом), меньше отхода — выше. */}
+      {canSeeExact && fs && !orderShape && (
+        <Alert variant="warning" className="mb-6">
+          {shapeDict[locale].poisk.shapeBad}
+        </Alert>
+      )}
+      {canSeeExact && orderShape && (
+        <ShapeFitResults
+          q={q}
+          order={orderShape.points}
+          locale={locale}
+          shown={shownFits}
+          canReserve={caps.canReserve}
+          moreHref={(n) => {
+            const sp = new URLSearchParams();
+            if (q) sp.set("q", q);
+            if (lenMm !== null) sp.set("l", String(lenMm));
+            if (widMm !== null) sp.set("w", String(widMm));
+            sp.set("fs", fs);
+            sp.set("fsn", String(n));
+            return `/poisk?${sp.toString()}#forma`;
+          }}
+        />
+      )}
 
       {/* ТЗ №20 G — находка по коду ONX-…. */}
       {codeHit && (
@@ -939,6 +979,7 @@ export default async function PoiskPage({
                   w: widMm,
                   after,
                   pn: visiblePieces.length + PIECES_PAGE_SIZE,
+                  fs,
                   hash: "#ostatki",
                 })}
                 className={buttonClass("secondary", "md")}
@@ -1396,6 +1437,7 @@ export default async function PoiskPage({
                 after: nextCursor,
                 // Vidlar sahifasi almashsa ham qoldiqlar bloki yopilib qolmasin.
                 pn: shownPieces,
+                fs,
               })}
               className={buttonClass("secondary", "md", "w-full md:w-auto")}
             >
