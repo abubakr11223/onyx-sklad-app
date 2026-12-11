@@ -133,3 +133,13 @@ export async function pickStoneUnit(fieldId: string, value: string) {
   if (chip && chip.getAttribute("aria-pressed") !== "true") fireEvent.click(chip);
   fireEvent.click(await inDialog.findByRole("option", { name: new RegExp(unit.title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) }));
 }
+
+/** Выбор вида камня в поле формы (level="type"): тап по полю → строка вида. */
+export async function pickStoneType(fieldId: string, name: string) {
+  const { fireEvent, screen, within } = await import("@testing-library/react");
+  const field = document.getElementById(fieldId);
+  if (!field) throw new Error(`pickStoneType: нет поля #${fieldId}`);
+  fireEvent.click(field);
+  const rows = await within(await screen.findByRole("dialog")).findAllByRole("option", { name: new RegExp(name) });
+  fireEvent.click(rows[rows.length - 1]);
+}

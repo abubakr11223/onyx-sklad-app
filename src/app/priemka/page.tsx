@@ -59,12 +59,7 @@ export default async function PriemkaPage({
   const LIST_STEP = 80;
   const listTake = Math.min(2000, Math.max(LIST_STEP, Number(first(sp.show)) || LIST_STEP));
 
-  const [stoneTypes, gridBlocks, batchRows, suppliers, placeHints] = await Promise.all([
-    db.stoneType.findMany({
-      where: { isArchived: false },
-      orderBy: { name: "asc" },
-      select: { id: true, name: true, rockType: true },
-    }),
+  const [gridBlocks, batchRows, suppliers, placeHints] = await Promise.all([
     // ТЗ №6 §5.4 — единый справочник: блоки/ориентиры из сетки склада
     db.warehouseBlock.findMany({
       orderBy: { sortOrder: "asc" },
@@ -294,7 +289,6 @@ export default async function PriemkaPage({
       )}
 
       <IntakeForm
-        stoneTypes={stoneTypes}
         defaultDate={today}
         blocks={blocks}
         canSeePrices={caps.canSeePrices}

@@ -10,6 +10,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import IntakeForm from "@/app/priemka/IntakeForm";
+import { mockType, pickStoneType, setPickerData } from "./helpers/stone-picker-mock";
+
+vi.mock("@/components/stone-picker/api", async () =>
+  (await import("./helpers/stone-picker-mock")).pickerApiMock(),
+);
 
 vi.mock("@/app/priemka/actions", () => ({
   submitIntake: vi.fn(async () => ({ errors: {} })),
@@ -38,7 +43,8 @@ async function renderMulti() {
   );
   await flush();
   const { container } = utils;
-  type(container.querySelector("#stoneTypeId")!, "st1");
+  setPickerData({ types: [mockType("st1", "Травертин", "травертин")] });
+  await pickStoneType("stoneTypeId", "Травертин");
   fireEvent.click(container.querySelector('input[type="checkbox"]')!);
   type(container.querySelector("#patLength-0")!, "280");
   type(container.querySelector("#patWidth-0")!, "160");
