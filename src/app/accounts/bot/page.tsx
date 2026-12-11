@@ -160,9 +160,10 @@ export default async function BotPage({
             key={u.id}
             href={`/accounts/${u.id}`}
             title={<span className={u.isActive ? "" : "text-ink-2"}>{u.name}</span>}
-            subtitle={roleLabel(u.role === "OWNER" ? "OWNER" : "MANAGER", locale)}
-            after={
-              <span className="flex flex-col items-end gap-1">
+            subtitle={
+              // Значки — под именем: рядом с ним они ломали имя по словам.
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span>{roleLabel(u.role === "OWNER" ? "OWNER" : "MANAGER", locale)}</span>
                 {!u.isActive && <Badge variant="neutral">{b.disabled}</Badge>}
                 {u.telegramId ? (
                   <Badge variant="success">Telegram {maskTelegramId(u.telegramId)}</Badge>

@@ -27,7 +27,7 @@ import { fmtArea, fmtInt, fmtMoney, fmtMoneyCompact } from "@/app/otchety/_compo
 const CURRENCIES: readonly MoneyCurrency[] = ["UZS", "USD"];
 
 const Clip = ({ children }: { children: string }) => (
-  <span className="block truncate" title={children}>
+  <span className="block break-words leading-snug">
     {children}
   </span>
 );

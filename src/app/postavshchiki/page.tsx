@@ -135,9 +135,9 @@ export default async function SuppliersPage({
               <details className="group/s">
                 <summary className="flex min-h-11 cursor-pointer list-none items-center gap-3 px-4 py-3 focus-visible:bg-ink/[0.06] focus-visible:outline-none active:bg-ink/[0.06] [&::-webkit-details-marker]:hidden">
                   <div className={`min-w-0 flex-1 ${s.isArchived ? "opacity-60" : ""}`}>
-                    <p className="truncate text-[17px] font-semibold text-ink">{s.name}</p>
+                    <p className="break-words text-[17px] font-semibold leading-snug text-ink">{s.name}</p>
                     {(s.country || s.phone || s.contact) && (
-                      <p className="truncate text-[15px] text-ink-2">
+                      <p className="break-words text-[15px] leading-snug text-ink-2">
                         {[s.country, s.contact, s.phone].filter(Boolean).join(" · ")}
                       </p>
                     )}

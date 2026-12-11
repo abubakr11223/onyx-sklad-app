@@ -10,6 +10,7 @@
 
 import type { Locale } from "@/lib/i18n/locale";
 import istoriya from "@/i18n/istoriya";
+import leadsDict from "@/i18n/leads";
 import { formatTashkentDate } from "@/lib/datetime";
 import { formatMoney } from "@/lib/money";
 
@@ -722,9 +723,19 @@ function describeStatusChange(
       changes: [],
     };
   }
+  // Статус заявки — словом («Закрыта»), а не кодом из базы (CLOSED).
+  const leadStatuses = leadsDict[L].status as Record<string, string>;
+  const leadStatus = (v: unknown): unknown =>
+    row.entityType === "Lead" && typeof v === "string" ? (leadStatuses[v] ?? v) : v;
   const changes =
     str(p.from) !== null || str(p.to) !== null
-      ? [formatFieldChange({ field: t.statusField, old: p.from, new: p.to }, {}, L)]
+      ? [
+          formatFieldChange(
+            { field: t.statusField, old: leadStatus(p.from), new: leadStatus(p.to) },
+            {},
+            L,
+          ),
+        ]
       : [];
   return {
     summary: join([stoneName, unitLabel]) || fallbackTarget(row, p, {}, L),

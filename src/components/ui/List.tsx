@@ -47,11 +47,14 @@ export function ListSection({
   return (
     <Tag id={id} aria-labelledby={title && titleId ? titleId : undefined} className={merge("mb-6", className)}>
       {title && (
-        <div className={sectionTitleClass}>
-          <h2 id={titleId} className="min-w-0">
+        // Длинный заголовок + широкое «справа» (итог в двух валютах): на узком
+        // экране правая часть уходит на свою строку, а не сжимает заголовок
+        // до слова в строке.
+        <div className={merge(sectionTitleClass, "flex-wrap gap-y-1")}>
+          <h2 id={titleId} className={titleAfter ? "min-w-[min(100%,11rem)] flex-1" : "min-w-0"}>
             {title}
           </h2>
-          {titleAfter && <div className="shrink-0 text-[15px] font-normal">{titleAfter}</div>}
+          {titleAfter && <div className="ms-auto shrink-0 text-[15px] font-normal">{titleAfter}</div>}
         </div>
       )}
       <ul className={merge(LIST_BLOCK, listClassName)}>{children}</ul>

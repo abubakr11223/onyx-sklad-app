@@ -1,6 +1,8 @@
 // Короткая подсказка за значком «i» (вместо абзаца пояснений под полем).
 // <details> — работает касанием и без JS; текст — всплывающая плашка.
 
+import { TIP_PHONE } from "@/components/InfoHint";
+
 export default function InfoTip({ text, label }: { text: string; label: string }) {
   return (
     <details className="relative inline-block align-middle">
@@ -18,7 +20,7 @@ export default function InfoTip({ text, label }: { text: string; label: string }
       </summary>
       <div
         role="note"
-        className="absolute left-0 top-full z-20 mt-1 w-[min(18rem,80vw)] rounded-field bg-marble p-3 text-[13px] text-ink shadow-lg ring-1 ring-line"
+        className={`absolute left-0 top-full z-20 mt-1 w-[min(18rem,80vw)] rounded-field bg-marble p-3 text-[13px] text-ink shadow-lg ring-1 ring-line ${TIP_PHONE}`}
       >
         {text}
       </div>
