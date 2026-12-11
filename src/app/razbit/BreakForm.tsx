@@ -113,6 +113,28 @@ export interface BlockOption {
 
 const initialState: BreakFormState = { errors: {} };
 
+/**
+ * Предвыбор из ссылки (/razbit?slab=<id> с карточки плиты, ?batch=<id> с
+ * карточки партии / узора / куска). Собирает сервер по правилам выбора камня
+ * (resolveBreakPreselect) — чужой или недоступный id сюда не попадает.
+ */
+export type BreakInitial =
+  | { mode: "slab"; pick: StonePick; info: SlabOption | null }
+  | { mode: "direct"; pick: StonePick; info: BatchOption | null; patternId: string };
+
+/** Толщина (см) → текст поля куска: «1,8». */
+function thicknessText(t: number | null | undefined): string {
+  return t == null ? "" : String(t).replace(".", ",");
+}
+
+/** Толщина, которую предвыбранный источник подставляет в первый кусок. */
+function initialThickness(initial: BreakInitial | undefined): string {
+  if (!initial || initial.mode !== "direct" || !initial.info) return "";
+  const pats = initial.info.patterns ?? [];
+  if (pats.length === 0) return thicknessText(initial.info.thicknessMm);
+  return thicknessText(pats.find((p) => p.id === initial.patternId)?.thicknessMm);
+}
+
 /** U2 — площадь на экране: «0,76» (2 знака, запятая — как везде). */
 function areaShown(raw: string): string {
   const n = Number(raw.replace(",", "."));
@@ -176,8 +198,11 @@ export default function BreakForm({
   blocks = [],
   before,
   initialQuery,
+  initial,
 }: {
   blocks?: BlockOption[];
+  /** Источник, выбранный ссылкой с карточки камня (?slab= / ?batch=). */
+  initial?: BreakInitial;
   /** Запрос, с которым открывается выбор камня (?q= с карточки камня). */
   initialQuery?: string;
   /** Содержимое над формой (баннер успеха, фильтр) — вне <form>. */
@@ -188,27 +213,29 @@ export default function BreakForm({
   const m = razbit[locale];
   const c = common[locale];
   // Обычный случай на складе — бой из партии; выделенная плита — реже.
-  const [mode, setModeRaw] = useState<BreakMode>("direct");
+  const [mode, setModeRaw] = useState<BreakMode>(initial?.mode ?? "direct");
   const [soldPart, setSoldPart] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [mutationId] = useState(newMutationId);
 
-  const [batchId, setBatchId] = useState("");
-  const [batchPatternId, setBatchPatternId] = useState("");
-  const [slabId, setSlabId] = useState("");
+  const initSlab = initial?.mode === "slab" ? initial : null;
+  const initBatch = initial?.mode === "direct" ? initial : null;
+  const [batchId, setBatchId] = useState(initBatch?.pick.unit?.id ?? "");
+  const [batchPatternId, setBatchPatternId] = useState(initBatch?.patternId ?? "");
+  const [slabId, setSlabId] = useState(initSlab?.pick.unit?.id ?? "");
   // Выбор — единый выбор камня; данные выбранного (карточка плиты, толщина,
   // узоры партии) дозагружаются по id. Ответ не про текущий выбор — игнор.
-  const [slabPick, setSlabPick] = useState<StonePick | null>(null);
-  const [batchPick, setBatchPick] = useState<StonePick | null>(null);
-  const [slabInfo, setSlabInfo] = useState<SlabOption | null>(null);
-  const [batchInfo, setBatchInfo] = useState<BatchOption | null>(null);
+  const [slabPick, setSlabPick] = useState<StonePick | null>(initSlab?.pick ?? null);
+  const [batchPick, setBatchPick] = useState<StonePick | null>(initBatch?.pick ?? null);
+  const [slabInfo, setSlabInfo] = useState<SlabOption | null>(initSlab?.info ?? null);
+  const [batchInfo, setBatchInfo] = useState<BatchOption | null>(initBatch?.info ?? null);
   const [breakCause, setBreakCause] = useState("");
   // Строки кусков — одним состоянием: ИИ-обрез меняет порядок и значения
   // разом, а ответ фото приходит асинхронно (функциональное обновление не
   // затрёт то, что складчик успел ввести за это время).
   const [pieceRows, setPieceRows] = useState<RowsState>(() => ({
     rowIds: [0],
-    rows: { 0: emptyPiece() },
+    rows: { 0: { ...emptyPiece(), thickness: initialThickness(initial) } },
     nextId: 1,
   }));
   const { rowIds, rows } = pieceRows;

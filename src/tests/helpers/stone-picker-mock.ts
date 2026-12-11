@@ -43,6 +43,7 @@ export function mockUnit(
     title,
     subtitle: "",
     place: null,
+    code: null,
     photoId: null,
     badges: [],
     disabledReason: null,

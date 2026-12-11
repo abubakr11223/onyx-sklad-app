@@ -7,7 +7,8 @@
 // влит сюда; /singan перенаправляет на эту страницу.
 //
 // Плиту / партию выбирают единым выбором камня (StonePickerField): списки
-// целиком страница не грузит. ?q= (с карточки камня) открывает поиск с названием.
+// целиком страница не грузит. ?q= (с карточки вида) открывает поиск с названием;
+// ?slab= / ?batch= (с карточки плиты / партии) — форму с уже выбранным источником.
 
 import type { Metadata } from "next";
 import { db } from "@/lib/db";
@@ -16,6 +17,7 @@ import NoAccess from "@/components/NoAccess";
 import Alert from "@/components/ui/Alert";
 import PageHeader from "@/components/ui/PageHeader";
 import BreakForm from "./BreakForm";
+import { resolveBreakPreselect } from "./source-actions";
 import { sortBlockOptions, sortLandmarks } from "@/lib/warehouse-grid";
 import { BREAK_CAUSES, breakCauseLabel } from "@/lib/breaking";
 import { getLocale } from "@/lib/i18n/server";
@@ -64,6 +66,15 @@ export default async function RazbitPage({
 
   const sp = await searchParams;
   const q = (first(sp.q) ?? "").trim();
+  // С карточки плиты / партии: источник уже выбран (проверяется на сервере).
+  const initial =
+    first(sp.slab) || first(sp.batch)
+      ? await resolveBreakPreselect({
+          slab: first(sp.slab),
+          batch: first(sp.batch),
+          pattern: first(sp.pattern),
+        })
+      : null;
 
   // ТЗ №7 §2 (BUG-01) — подсказка буквы блока из сетки склада (datalist).
   const gridBlocks = await db.warehouseBlock.findMany({
@@ -97,6 +108,7 @@ export default async function RazbitPage({
         key={formKey}
         blocks={blocks}
         initialQuery={q}
+        initial={initial ?? undefined}
         before={
           <>
       {ok && okText && (

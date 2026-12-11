@@ -196,6 +196,7 @@ export default function StonePicker({
   const [home, setHome] = useState<PickerHome | null>(null);
   const [typesRes, setTypesRes] = useState<Loaded<PickerTypesPage> | null>(null);
   const [unitsRes, setUnitsRes] = useState<Loaded<PickerUnitsPage> | null>(null);
+  const [codeRes, setCodeRes] = useState<{ key: string; hit: PickerCodeHit | null } | null>(null);
   const [moreBusy, setMoreBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -250,6 +251,35 @@ export default function StonePicker({
       });
     return () => ac.abort();
   }, [context, typeId, kind, dUnitsQ, unitsKey]);
+
+  // Набрали (или вставили из сканера) код ONX целиком → та же развязка, что у
+  // камеры: /api/stone-picker?op=code. Единица показывается первой строкой.
+  const typedCode = normalizeStoneCode(onUnits ? dUnitsQ : dTypesQ);
+  const codeKey = `${context}|${typedCode ?? ""}|${attempt}`;
+  useEffect(() => {
+    if (!typedCode) return;
+    const ac = new AbortController();
+    fetchPickerCode(context, typedCode, ac.signal)
+      .then((hit) => setCodeRes({ key: codeKey, hit }))
+      .catch((e: unknown) => {
+        if ((e as { name?: string })?.name === "AbortError") return;
+        setCodeRes({ key: codeKey, hit: null });
+      });
+    return () => ac.abort();
+  }, [context, typedCode, codeKey]);
+  const codeFound = typedCode && codeRes?.key === codeKey ? codeRes.hit : null;
+  // Строка «по коду»: в форме с единицами — сама единица (если её можно выбрать
+  // здесь; внутри того же вида она и так в списке), в форме с видом — вид с целью.
+  const codeHit =
+    codeFound &&
+    (level === "unit"
+      ? codeFound.unit !== null && codeFound.type.id !== typeId
+      : !onUnits && codeFound.target.kind !== "STONE_TYPE")
+      ? codeFound
+      : null;
+  // Код есть, но этот камень здесь не выбирают (продан, чужой контекст).
+  const codeNotHere =
+    level === "unit" && !onUnits && codeFound !== null && codeFound.unit === null && codeFound.target.kind !== "STONE_TYPE";
 
   const typesPage = typesRes?.data ?? null;
   const typesLoading = !onUnits && typesRes?.key !== typesKey;
@@ -361,11 +391,13 @@ export default function StonePicker({
   // ── Строки для клавиатуры: «Недавние» (до ввода) + виды, либо единицы ──
   const showRecents = !onUnits && typesQ.trim() === "" && rock === null && recents.length > 0;
   type NavRow =
+    | { id: string; disabled: false; code: PickerCodeHit }
     | { id: string; disabled: boolean; unit: PickerUnit }
     | { id: string; disabled: false; recentId: string }
     | { id: string; disabled: false; type: PickerType };
   const nav = useMemo(() => {
     const rows: NavRow[] = [];
+    if (codeHit) rows.push({ id: "c-code", disabled: false, code: codeHit });
     if (onUnits) {
       for (const u of unitsPage?.items ?? []) rows.push({ id: `u-${u.value}`, disabled: u.disabledReason !== null, unit: u });
       return rows;
@@ -373,16 +405,21 @@ export default function StonePicker({
     if (showRecents) for (const r of recents) rows.push({ id: `r-${r.id}`, disabled: false, recentId: r.id });
     for (const ty of typesPage?.items ?? []) rows.push({ id: `t-${ty.id}`, disabled: false, type: ty });
     return rows;
-  }, [onUnits, unitsPage, showRecents, recents, typesPage]);
+  }, [onUnits, unitsPage, showRecents, recents, typesPage, codeHit]);
+  const pickCode = (hit: PickerCodeHit) => {
+    if (level === "unit" && hit.unit) pickUnit(hit.unit, hit.type);
+    else pickType(hit.type, hit.target);
+  };
   const runRow = (row: NavRow) => {
     if (row.disabled) return;
-    if ("unit" in row) {
+    if ("code" in row) pickCode(row.code);
+    else if ("unit" in row) {
       if (unitsPage) pickUnit(row.unit, unitsPage.type);
     } else if ("recentId" in row) void pickRecent(row.recentId);
     else pickType(row.type);
   };
 
-  const listKey = onUnits ? unitsKey : typesKey;
+  const listKey = `${onUnits ? unitsKey : typesKey}|${codeHit ? codeKey : ""}`;
   // Активная строка сбрасывается при новом списке: с текстом запроса — первая
   // (Enter берёт лучший результат), без него — никакая.
   const active = activeRaw.key === listKey ? activeRaw.index : q.trim() !== "" ? 0 : -1;
@@ -551,9 +588,9 @@ export default function StonePicker({
         </button>
       </div>
       {scanning && <QrCamera onText={onScanText} noCameraLabel={t.scanNoCamera} />}
-      {notice && (
+      {(notice ?? (codeNotHere ? t.scanNotHere : null)) && (
         <p role="alert" className="px-1 text-[15px] font-medium text-carnelian">
-          {notice}
+          {notice ?? t.scanNotHere}
         </p>
       )}
       {!onUnits && home && home.categories.length > 1 && (
@@ -595,6 +632,30 @@ export default function StonePicker({
     </div>
   );
 
+  const codeRow = codeHit && (
+    <ul role="listbox" aria-label={typedCode ?? undefined} className={merge(LIST_BLOCK, "mb-4")}>
+      <Row
+        id={rowDomId("c-code")}
+        active={isActive("c-code")}
+        onPick={() => pickCode(codeHit)}
+        onHover={() => hover("c-code")}
+        media={<StoneThumb photoId={codeHit.unit?.photoId ?? codeHit.type.photoId} />}
+        title={codeHit.type.name}
+        subtitle={
+          codeHit.targetLabel ??
+          [codeHit.unit?.title, codeHit.unit?.subtitle, codeHit.unit?.code].filter(Boolean).join(" · ")
+        }
+        place={codeHit.unit?.place}
+        after={codeHit.unit?.badges.map((b) => (
+          <Badge key={b.label} variant={badgeVariant[b.tone]}>
+            {b.label}
+          </Badge>
+        ))}
+        chevron={level === "type"}
+      />
+    </ul>
+  );
+
   let body: ReactNode;
   if (onUnits) {
     body = unitsError ? (
@@ -622,7 +683,7 @@ export default function StonePicker({
                 media={<StoneThumb photoId={u.photoId ?? unitsPage.type.photoId} />}
                 title={u.title}
                 subtitle={u.subtitle}
-                place={u.place}
+                place={[u.code, u.place].filter(Boolean).join(" · ") || undefined}
                 after={
                   u.badges.length > 0
                     ? u.badges.map((b) => (
@@ -709,7 +770,10 @@ export default function StonePicker({
     return (
       <div>
         {header}
-        <div aria-busy={typesLoading || unitsLoading || undefined}>{body}</div>
+        <div aria-busy={typesLoading || unitsLoading || undefined}>
+          {codeRow}
+          {body}
+        </div>
       </div>
     );
   }
@@ -720,6 +784,7 @@ export default function StonePicker({
         aria-busy={typesLoading || unitsLoading || undefined}
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-1 pb-[calc(var(--onyx-kb,0px)+env(safe-area-inset-bottom)+1.5rem)] md:px-5 md:pb-5"
       >
+        {codeRow}
         {body}
       </div>
     </>

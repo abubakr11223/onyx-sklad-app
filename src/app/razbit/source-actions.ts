@@ -22,7 +22,8 @@ import {
 } from "@/lib/pattern-stock";
 import razbit from "@/i18n/razbit";
 import common from "@/i18n/common";
-import type { BatchOption, SlabOption } from "./BreakForm";
+import type { BatchOption, BreakInitial, SlabOption } from "./BreakForm";
+import { loadPickerType, resolvePickerUnit } from "@/lib/stone-picker";
 
 export async function loadBreakSlab(id: string): Promise<SlabOption | null> {
   if (!(await getCapabilities()).canManageWarehouse) return null;
@@ -126,4 +127,35 @@ export async function loadBreakBatch(id: string): Promise<BatchOption | null> {
       hasFree: ps.slabsFree > 0,
     })),
   };
+}
+
+/**
+ * Предвыбор источника из ссылки с карточки камня: /razbit?slab=<id> или
+ * /razbit?batch=<id>[&pattern=<id>]. Единица проверяется ТЕМИ ЖЕ правилами,
+ * что и в выборе камня (контексты breakSlab / breakBatch: статус, архив вида),
+ * и только для роли со складом. Не выбираемо → null (форма открывается пустой).
+ */
+export async function resolveBreakPreselect(args: {
+  slab?: string;
+  batch?: string;
+  pattern?: string;
+}): Promise<BreakInitial | null> {
+  if (!(await getCapabilities()).canManageWarehouse) return null;
+  const locale = await getLocale();
+  const slab = (args.slab ?? "").trim().slice(0, 64);
+  const batch = (args.batch ?? "").trim().slice(0, 64);
+  const context = slab ? ("breakSlab" as const) : ("breakBatch" as const);
+  const id = slab || batch;
+  if (!id) return null;
+  const unit = await resolvePickerUnit(db, { context, value: id, locale });
+  if (!unit) return null;
+  const type = await loadPickerType(db, { context, stoneTypeId: unit.stoneTypeId, locale });
+  if (!type) return null;
+  if (slab) {
+    return { mode: "slab", pick: { type, unit }, info: await loadBreakSlab(unit.id) };
+  }
+  const info = await loadBreakBatch(unit.id);
+  const wanted = (args.pattern ?? "").trim();
+  const pat = info?.patterns?.find((p) => p.id === wanted && p.hasFree);
+  return { mode: "direct", pick: { type, unit }, info, patternId: pat?.id ?? "" };
 }

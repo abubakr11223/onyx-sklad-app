@@ -24,6 +24,7 @@ import { formatLocation } from "./locations";
 import { formatLocationsShort, loadPatternStock, patternsOfBatch } from "./pattern-stock";
 import type { Capabilities } from "./permissions";
 import { materialWhere } from "./poisk-search";
+import { SLAB_NAME_SELECT, slabName } from "./slab-name";
 import { findByCode, normalizeStoneCode } from "./stone-code";
 import { computeBatchVolumeHolds } from "./volume-holds";
 import dict from "@/i18n/stone-picker";
@@ -139,6 +140,8 @@ export interface PickerUnit {
   subtitle: string;
   /** Блок · ориентир. */
   place: string | null;
+  /** Постоянный код ONX единицы (этикетка / QR); у старых записей может не быть. */
+  code: string | null;
   photoId: string | null;
   badges: { label: string; tone: PickerBadgeTone }[];
   /** Нельзя выбрать здесь — короткая причина (строка серая, без тапа). */
@@ -317,6 +320,7 @@ const toNum = (d: { toString(): string } | null | undefined): number | null =>
 interface SlabRow {
   id: string;
   label: string;
+  code?: string | null;
   status: string;
   needsCheck: boolean;
   lengthMm: number | null;
@@ -386,6 +390,7 @@ export function slabUnit(context: PickerContext, s: SlabRow, locale: Locale): Pi
       locale,
     ),
     place: formatLocation(s.block, s.landmark, locale),
+    code: s.code?.trim() || null,
     photoId: s.photos[0]?.id ?? null,
     badges,
     disabledReason: s.needsCheck && rule.needsCheck === "disable" ? t.stNeedsCheck : null,
@@ -395,6 +400,7 @@ export function slabUnit(context: PickerContext, s: SlabRow, locale: Locale): Pi
 interface PieceRow {
   id: string;
   kind: string;
+  code?: string | null;
   status: string;
   needsCheck: boolean;
   boundingLengthMm: number;
@@ -434,6 +440,7 @@ export function pieceUnit(context: PickerContext, p: PieceRow, locale: Locale): 
       locale,
     ),
     place: formatLocation(p.block, p.landmark, locale),
+    code: p.code?.trim() || null,
     photoId: p.photos[0]?.id ?? null,
     badges,
     disabledReason: p.needsCheck && rule.needsCheck === "disable" ? t.stNeedsCheck : null,
@@ -586,6 +593,7 @@ export async function searchPickerTypes(
 const SLAB_SELECT = {
   id: true,
   label: true,
+  code: true,
   status: true,
   needsCheck: true,
   lengthMm: true,
@@ -614,6 +622,7 @@ const SLAB_SELECT = {
 const PIECE_SELECT = {
   id: true,
   kind: true,
+  code: true,
   status: true,
   needsCheck: true,
   boundingLengthMm: true,
@@ -769,6 +778,7 @@ async function loadBatchUnits(
             .filter(Boolean)
             .join(" · "),
           place: formatLocationsShort(ps.locations, locale),
+          code: null,
           photoId,
           badges: [...checkBadge, ...(hasFree ? [] : [{ label: t.stNoFree, tone: "neutral" as const }])],
           disabledReason: checkOff ?? (hasFree ? null : t.stNoFree),
@@ -825,6 +835,7 @@ async function loadBatchUnits(
       title: dateTitle,
       subtitle: [gabarit, free ? t.free(free) : t.freeUnknown].filter(Boolean).join(" · "),
       place: b.locations.length > 0 ? formatLocationsShort(b.locations, locale) : null,
+      code: b.code?.trim() || null,
       photoId,
       badges: checkBadge,
       disabledReason: checkOff,
@@ -838,7 +849,10 @@ async function loadBatchUnits(
 function matchesText(u: PickerUnit, q: string): boolean {
   const text = lower(normalizePickerQuery(q));
   if (!text) return true;
-  return [u.title, u.subtitle, u.place ?? ""].some((s) => lower(s).includes(text));
+  if ([u.title, u.subtitle, u.place ?? ""].some((s) => lower(s).includes(text))) return true;
+  // Код ONX партии — точное совпадение (как у плит и кусков).
+  const code = normalizeStoneCode(q);
+  return code !== null && u.code === code;
 }
 
 /**
@@ -1024,6 +1038,46 @@ export interface PickerCodeHit {
   unit: PickerUnit | null;
   /** Что за код (для форм, которые сами выбирают цель: продажа). */
   target: { kind: "STONE_TYPE" | "BATCH" | "PATTERN" | "SLAB" | "PIECE"; id: string };
+  /**
+   * Подпись найденной единицы для строки «по коду» («Плита №3 · 276×148 см ·
+   * ONX-…»); null — код самого вида. Есть и там, где единицу выбирает форма.
+   */
+  targetLabel: string | null;
+}
+
+/** Подпись единицы, найденной по коду (плита — тем же slabName, что в списках). */
+async function codeTargetLabel(
+  db: Db,
+  target: PickerCodeHit["target"],
+  code: string,
+  locale: Locale,
+): Promise<string | null> {
+  const t = dict[locale];
+  if (target.kind === "SLAB") {
+    const s = await db.slab.findUnique({ where: { id: target.id }, select: SLAB_NAME_SELECT });
+    return s ? slabName(s, locale) : null;
+  }
+  if (target.kind === "PIECE") {
+    const p = await db.piece.findUnique({
+      where: { id: target.id },
+      select: { kind: true, boundingLengthMm: true, boundingWidthMm: true },
+    });
+    if (!p) return null;
+    return [
+      t.pieceKind[p.kind] ?? p.kind,
+      formatGabarit(p.boundingLengthMm, p.boundingWidthMm, null, locale),
+      code,
+    ].join(" · ");
+  }
+  if (target.kind === "PATTERN") {
+    const pat = await db.batchPattern.findUnique({ where: { id: target.id }, select: { description: true } });
+    return pat ? [pat.description, code].filter(Boolean).join(" · ") : null;
+  }
+  if (target.kind === "BATCH") {
+    const b = await db.batch.findUnique({ where: { id: target.id }, select: { arrivedAt: true } });
+    return b ? `${t.batchFrom(formatTashkentDate(b.arrivedAt))} · ${code}` : null;
+  }
+  return null;
 }
 
 /** Скан QR / код ONX → вид и (если можно) сама единица. */
@@ -1068,5 +1122,5 @@ export async function resolvePickerCode(
       unit = await resolvePickerUnit(db, { context: args.context, value, locale: args.locale, now: args.now });
     }
   }
-  return { type, unit, target };
+  return { type, unit, target, targetLabel: await codeTargetLabel(db, target, hit.code, args.locale) };
 }

@@ -93,7 +93,7 @@ export default function StonePickerField({
           {unit ? `${pick.type.name} — ${unit.title}` : pick.type.name}
         </span>
         <span className="tnum line-clamp-2 break-words text-[15px] leading-snug text-ink-2 desk:text-[13px]">
-          {unit ? [unit.subtitle, unit.place].filter(Boolean).join(" · ") : pick.type.rockType}
+          {unit ? [unit.subtitle, unit.code, unit.place].filter(Boolean).join(" · ") : pick.type.rockType}
         </span>
       </span>
       {unit?.badges.map((b) => (
