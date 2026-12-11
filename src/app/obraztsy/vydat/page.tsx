@@ -5,14 +5,10 @@
 import type { Metadata } from "next";
 import PageHeader from "@/components/ui/PageHeader";
 import NoAccess from "@/components/NoAccess";
-import Alert from "@/components/ui/Alert";
-import { getCapabilities, currentActorId } from "@/lib/session";
+import { getCapabilities } from "@/lib/session";
 import SaleForm from "@/app/prodazha/SaleForm";
-import { loadSaleCatalog } from "@/app/prodazha/sale-catalog";
 import { getLocale } from "@/lib/i18n/server";
 import obraztsyDict from "@/i18n/obraztsy";
-import prodazhaDict from "@/i18n/prodazha";
-import salesLabels from "@/i18n/sales-labels";
 
 export const dynamic = "force-dynamic";
 export async function generateMetadata(): Promise<Metadata> {
@@ -35,39 +31,15 @@ export default async function IssueSamplePage({
   const sp = await searchParams;
   const locale = await getLocale();
   const t = obraztsyDict[locale];
-  const tp = prodazhaDict[locale];
-  const sl = salesLabels[locale];
   const rawQ = Array.isArray(sp.catalogQ) ? sp.catalogQ[0] : sp.catalogQ;
   const catalogQ = (rawQ ?? "").trim();
-  const actorId = await currentActorId();
-  const catalog = await loadSaleCatalog({
-    caps,
-    actorId,
-    locale,
-    catalogQ,
-    now: new Date(),
-  });
-
   return (
     <main className="mx-auto w-full max-w-[760px] p-4 pb-12 md:p-6 xl:max-w-[1200px] xl:p-8 xl:[&>*]:max-w-[760px]">
       {/* F2-B — большой заголовок iOS; «Назад» даёт верхняя панель. */}
       <PageHeader title={t.issueCta} />
 
-      {catalog.catalogTruncated && (
-        <Alert variant="warning" title={tp.catalogLimited} className="mb-4">
-          <p>{sl.capNotice(catalog.typesShown, catalog.stoneTypesTotal, tp.capWhatTypes)}</p>
-          {catalog.nestedTruncated && <p className="mt-1 text-sm">{tp.nestedTruncated}</p>}
-        </Alert>
-      )}
-
-      <SaleForm
-        kind="sample"
-        searchAction="/obraztsy/vydat"
-        stoneTypes={catalog.stoneTypes}
-        initialPick={null}
-        leadPrefill={null}
-        catalogTruncated={catalog.catalogTruncated}
-      />
+      {/* Вид выбирают в едином StonePicker; цели вида подгружает форма. */}
+      <SaleForm kind="sample" stoneTypes={[]} initialPick={null} leadPrefill={null} initialQuery={catalogQ} />
     </main>
   );
 }
