@@ -22,18 +22,25 @@ import { SNAPSHOT_TABLES, type Snapshot } from "./db-snapshot";
 /** Otadan bolaga — tashqi kalitlar buzilmaydigan qo'yish tartibi. */
 export const RESTORE_ORDER = [
   "appConfig",
+  "roleDefinition", // до User (User.roleDefinitionId)
   "user",
   "warehouseBlock",
   "warehouseLandmark",
   "kartaCell",
   "client",
   "site",
+  "managerTask", // после User и Client
   "stoneType",
+  "tag",
+  "stoneTypeTag", // после StoneType и Tag
+  "supplier", // до Batch (Batch.supplierId)
   "batch",
   "batchPattern",
   "batchLocation",
   "slab",
   "piece",
+  "slabDefect", // после Slab, Piece, User
+  "batchDocument", // после Batch и User
   "photoRequest",
   "photoDispatch",
   "photo",

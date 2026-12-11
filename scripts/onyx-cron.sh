@@ -51,6 +51,7 @@ log "cron ishga tushdi. zaxira ${BACKUP_AT} UTC, bron tozalash ${EXPIRE_AT} UTC,
 
 last_backup=""
 last_expire=""
+last_tasks=""
 
 while :; do
   now=$(date -u +%H%M)
@@ -67,6 +68,17 @@ while :; do
     last_expire="$today"
     call "bron tozalash" "/api/cron/expire-reservations"
   fi
+
+  # Har 15 daqiqada: menejer vazifalari bo'yicha Telegram eslatmasi (T-11).
+  # Marshrut takroriy chaqiruvga chidamli — bitta vazifa bir marta yuboriladi.
+  case "$now" in
+    *00|*15|*30|*45)
+      if [ "$last_tasks" != "$today$now" ]; then
+        last_tasks="$today$now"
+        call "vazifa eslatmasi" "/api/cron/task-reminders"
+      fi
+      ;;
+  esac
 
   sleep 30
 done

@@ -67,6 +67,14 @@ export const SNAPSHOT_TABLES = [
   "photoDispatch",
   "photo",
   "telegramAccessRequest",
+  // Тендер ТЗ — роли, поставщики, теги, документы поставки, задачи, дефекты.
+  "roleDefinition",
+  "supplier",
+  "tag",
+  "stoneTypeTag",
+  "batchDocument",
+  "managerTask",
+  "slabDefect",
   "auditLog",
 ] as const;
 
@@ -78,6 +86,8 @@ export const SNAPSHOT_EXCLUDED = [
   "ConsumedMagicLinkToken",
   "TelegramWebhookReceipt",
   "MutationReceipt",
+  // Одноразовые коды входа живут 5 минут — в копии они бессмысленны.
+  "LoginCode",
 ] as const;
 
 export interface Snapshot {

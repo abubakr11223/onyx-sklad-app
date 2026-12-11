@@ -55,6 +55,16 @@ const ru = {
     CLIENT_EDIT: "Правка клиента",
     TASK_CREATE: "Новая задача",
     TASK_DONE: "Задача выполнена",
+    STONE_EDIT: "Правка вида камня",
+    SUPPLIER_EDIT: "Правка поставщика",
+    BATCH_DOCUMENT: "Документ поставки",
+    SLABS_TRACK: "Перевод в поштучный учёт",
+    DEFECT_ADD: "Дефект плиты",
+    SHAPE_EDIT: "Правка формы",
+    CUT: "Резка по чертежу",
+    WRITE_OFF: "Списание",
+    ROLE_EDIT: "Правка роли",
+    LOGIN_2FA: "Вход с кодом",
   },
 
   // AuditLog.entityType → подпись сущности.
@@ -212,6 +222,16 @@ const uz: typeof ru = {
     CLIENT_EDIT: "Mijozni tahrirlash",
     TASK_CREATE: "Yangi vazifa",
     TASK_DONE: "Vazifa bajarildi",
+    STONE_EDIT: "Tosh turini tahrirlash",
+    SUPPLIER_EDIT: "Yetkazib beruvchini tahrirlash",
+    BATCH_DOCUMENT: "Yetkazib berish hujjati",
+    SLABS_TRACK: "Donalab hisobga o‘tkazish",
+    DEFECT_ADD: "Plita nuqsoni",
+    SHAPE_EDIT: "Shaklni tahrirlash",
+    CUT: "Chizma bo‘yicha kesish",
+    WRITE_OFF: "Hisobdan chiqarish",
+    ROLE_EDIT: "Rolni tahrirlash",
+    LOGIN_2FA: "Kod bilan kirish",
   },
 
   entity: {
