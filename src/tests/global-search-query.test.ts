@@ -99,3 +99,16 @@ describe("tartib yordamchilari", () => {
     expect(sizeDistance({ a: 280, b: 160, thickness: null }, null, 160)).toBe(Number.POSITIVE_INFINITY);
   });
 });
+
+describe("emailQueryOf — поиск клиента по e-mail", () => {
+  it("одно слово латиницей от 3 знаков → запрос; имя кириллицей, телефон, фраза → нет", async () => {
+    const { emailQueryOf } = await import("@/lib/global-search");
+    expect(emailQueryOf(" Ivan@Mail.ru ")).toBe("ivan@mail.ru");
+    expect(emailQueryOf("client4")).toBe("client4");
+    expect(emailQueryOf("mail.ru")).toBe("mail.ru");
+    expect(emailQueryOf("Тимур")).toBe("");
+    expect(emailQueryOf("6669")).toBe("");
+    expect(emailQueryOf("ab")).toBe("");
+    expect(emailQueryOf("marble works")).toBe("");
+  });
+});
