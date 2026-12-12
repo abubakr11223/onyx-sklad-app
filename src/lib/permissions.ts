@@ -189,6 +189,13 @@ export interface Capabilities {
    */
   canEditBatchPhotos: boolean;
   /**
+   * «Списать со склада» — уменьшить остаток партии с причиной (продано мимо
+   * системы, раскололась, брак, другое). Владелец — всегда; менеджер и склад —
+   * только если владелец включил это сотруднику (User.canWriteOff,
+   * opts.canWriteOff). Партнёр — нет. Запись — AuditLog WRITE_OFF.
+   */
+  canWriteOffStock: boolean;
+  /**
    * ТЗ №20 J (§11.2, §15) — скачать ZIP текстуры. Весь персонал И партнёр;
    * клиент без входа — нет. Скачивание партнёром пишется в «Заявки».
    */
@@ -253,6 +260,7 @@ export interface Capabilities {
  * | canUploadInterior        | true  | true             | false     | false   |
  * | canUploadTexture         | true  | true             | true      | false   |
  * | canEditBatchPhotos       | true  | true             | true      | false   |
+ * | canWriteOffStock         | true  | = opts.canWriteOff | = opts  | false   |
  * | canDownloadTexture       | true  | true             | true      | true    |
  * | canManagePartners        | true  | true             | false     | false   |
  * | canImportData            | true  | false            | false     | false   |
@@ -302,6 +310,7 @@ export const DENY_ALL: Capabilities = {
   canUploadInterior: false,
   canUploadTexture: false,
   canEditBatchPhotos: false,
+  canWriteOffStock: false,
   canDownloadTexture: false,
   canManagePartners: false,
   canImportData: false,
@@ -311,8 +320,10 @@ export const DENY_ALL: Capabilities = {
 
 export function capabilitiesFor(
   role: Role,
-  opts: { canSeePurchasePrice: boolean },
+  opts: { canSeePurchasePrice: boolean; canWriteOff?: boolean },
 ): Capabilities {
+  // Флаг сотрудника «Может списывать со склада» (User.canWriteOff).
+  const canWriteOff = opts.canWriteOff === true;
   switch (role) {
     case "OWNER":
       return {
@@ -348,6 +359,7 @@ export function capabilitiesFor(
         canUploadInterior: true, // ТЗ №20 J
         canUploadTexture: true,
         canEditBatchPhotos: true,
+        canWriteOffStock: true, // владелец — всегда
         canDownloadTexture: true,
         canManagePartners: true, // ТЗ №20 L
         canImportData: true, // импорт из Excel — только владелец
@@ -390,6 +402,7 @@ export function capabilitiesFor(
         canUploadInterior: true, // ТЗ №20 J — фото готовых работ
         canUploadTexture: true,
         canEditBatchPhotos: true,
+        canWriteOffStock: canWriteOff,
         canDownloadTexture: true,
         canManagePartners: true, // ТЗ №20 L — заводит партнёров, закрепляется
         canImportData: false,
@@ -438,6 +451,7 @@ export function capabilitiesFor(
         canUploadInterior: false, // ТЗ №20 §15 — интерьеры грузит продажа
         canUploadTexture: true, // ТЗ №20 J — складчик снимает плиту анфас
         canEditBatchPhotos: true, // партию снимает склад
+        canWriteOffStock: canWriteOff,
         canDownloadTexture: true,
         canManagePartners: false,
         canImportData: false,
@@ -479,6 +493,7 @@ export function capabilitiesFor(
         canUploadInterior: false,
         canUploadTexture: false,
         canEditBatchPhotos: false,
+        canWriteOffStock: false,
         canDownloadTexture: true, // ТЗ №20 J — дизайнер закладывает камень в 3D-проект
         canManagePartners: false,
         canImportData: false,
@@ -616,7 +631,7 @@ export function customRoleName(
  */
 export function effectiveCapabilities(
   role: Role,
-  opts: { canSeePurchasePrice: boolean },
+  opts: { canSeePurchasePrice: boolean; canWriteOff?: boolean },
   definition?: RoleDefinitionLike | null,
 ): Capabilities {
   if (!definition || definition.isArchived || role === "OWNER") {
@@ -635,11 +650,12 @@ export function effectiveCapabilities(
 export function capabilitiesForUser(user: {
   role: Role | string;
   canSeePurchasePrice?: boolean | null;
+  canWriteOff?: boolean | null;
   roleDefinition?: RoleDefinitionLike | null;
 }): Capabilities {
   return effectiveCapabilities(
     user.role as Role,
-    { canSeePurchasePrice: user.canSeePurchasePrice === true },
+    { canSeePurchasePrice: user.canSeePurchasePrice === true, canWriteOff: user.canWriteOff === true },
     user.roleDefinition ?? null,
   );
 }

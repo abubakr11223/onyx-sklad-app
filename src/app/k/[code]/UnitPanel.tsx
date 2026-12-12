@@ -34,7 +34,7 @@ export default async function UnitPanel({
   unitId: string;
   code: string;
   status: string | null;
-  caps: Pick<Capabilities, "canManageWarehouse" | "canEditBatchQuantity">;
+  caps: Pick<Capabilities, "canManageWarehouse" | "canEditBatchQuantity" | "canWriteOffStock">;
   locale: Locale;
   /** ?def= / ?defErr= после удаления дефекта. */
   notice: { ok: boolean; text: string } | null;
@@ -67,11 +67,12 @@ export default async function UnitPanel({
         loadWarehouseGrid(),
       ])
     : [null, []];
+  const mayWriteOff = caps.canEditBatchQuantity || caps.canWriteOffStock;
   const canWriteOff =
-    caps.canEditBatchQuantity && status !== null && (WRITE_OFF_FROM as readonly string[]).includes(status);
+    mayWriteOff && status !== null && (WRITE_OFF_FROM as readonly string[]).includes(status);
   // Только что списанный камень: блок остаётся на месте с итогом «Списано»
   // (сам блок решает, показываться ли: без свежего ответа формы его нет).
-  const writtenOff = caps.canEditBatchQuantity && status === "WRITTEN_OFF";
+  const writtenOff = mayWriteOff && status === "WRITTEN_OFF";
 
   return (
     <>

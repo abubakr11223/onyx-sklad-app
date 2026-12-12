@@ -39,6 +39,7 @@ const EXPECTED: Record<Role, Capabilities> = {
     canUploadInterior: true, // ТЗ №20 J
     canUploadTexture: true, // ТЗ №20 J
     canEditBatchPhotos: true,
+    canWriteOffStock: true, // «Списать» — владелец всегда
     canDownloadTexture: true, // ТЗ №20 J
     canManagePartners: true, // ТЗ №20 L
     canImportData: true, // импорт из Excel — только владелец
@@ -78,6 +79,7 @@ const EXPECTED: Record<Role, Capabilities> = {
     canUploadInterior: true, // ТЗ №20 J
     canUploadTexture: true, // ТЗ №20 J
     canEditBatchPhotos: true,
+    canWriteOffStock: false, // «Списать» — только с флагом
     canDownloadTexture: true, // ТЗ №20 J
     canManagePartners: true, // ТЗ №20 L
     canImportData: false, // импорт из Excel — только владелец
@@ -117,6 +119,7 @@ const EXPECTED: Record<Role, Capabilities> = {
     canUploadInterior: false, // ТЗ №20 J
     canUploadTexture: true, // ТЗ №20 J
     canEditBatchPhotos: true,
+    canWriteOffStock: false, // «Списать» — только с флагом
     canDownloadTexture: true, // ТЗ №20 J
     canManagePartners: false, // ТЗ №20 L
     canImportData: false, // импорт из Excel — только владелец
@@ -159,6 +162,7 @@ const EXPECTED: Record<Role, Capabilities> = {
     canUploadInterior: false, // ТЗ №20 J
     canUploadTexture: true, // ТЗ №20 J
     canEditBatchPhotos: true,
+    canWriteOffStock: false, // «Списать» — только с флагом
     canDownloadTexture: true, // ТЗ №20 J
     canManagePartners: false, // ТЗ №20 L
     canImportData: false, // импорт из Excel — только владелец
@@ -198,6 +202,7 @@ const EXPECTED: Record<Role, Capabilities> = {
     canUploadInterior: false, // ТЗ №20 J
     canUploadTexture: false, // ТЗ №20 J
     canEditBatchPhotos: false,
+    canWriteOffStock: false, // «Списать» — только с флагом
     canDownloadTexture: true, // ТЗ №20 J
     canManagePartners: false, // ТЗ №20 L
     canImportData: false, // импорт из Excel — только владелец
@@ -251,6 +256,28 @@ describe("canSeePurchasePrice — закупка/маржа qoidalari (TZ §3)",
     ).toBe(false);
     expect(
       capabilitiesFor("PARTNER", { canSeePurchasePrice: false }).canSeePurchasePrice,
+    ).toBe(false);
+  });
+});
+
+describe("canWriteOffStock — «Списать» per-user bayroq", () => {
+  it("OWNER — doim true, bayroqsiz ham", () => {
+    expect(capabilitiesFor("OWNER", { canSeePurchasePrice: false }).canWriteOffStock).toBe(true);
+  });
+  it("MANAGER / WAREHOUSE / WAREHOUSE_LEAD — faqat canWriteOff=true bo'lsa", () => {
+    for (const role of ["MANAGER", "WAREHOUSE", "WAREHOUSE_LEAD"] as Role[]) {
+      expect(capabilitiesFor(role, { canSeePurchasePrice: false }).canWriteOffStock).toBe(false);
+      expect(
+        capabilitiesFor(role, { canSeePurchasePrice: false, canWriteOff: false }).canWriteOffStock,
+      ).toBe(false);
+      expect(
+        capabilitiesFor(role, { canSeePurchasePrice: false, canWriteOff: true }).canWriteOffStock,
+      ).toBe(true);
+    }
+  });
+  it("PARTNER — bayroq bo'lsa ham false", () => {
+    expect(
+      capabilitiesFor("PARTNER", { canSeePurchasePrice: true, canWriteOff: true }).canWriteOffStock,
     ).toBe(false);
   });
 });

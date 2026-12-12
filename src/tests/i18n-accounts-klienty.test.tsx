@@ -42,6 +42,7 @@ vi.mock("@/app/accounts/actions", () => ({
   changeTelegramId: vi.fn(),
   unlinkTelegram: vi.fn(),
   setCanSeePurchasePrice: vi.fn(),
+  setCanWriteOff: vi.fn(),
   approveTelegramRequest: vi.fn(),
   rejectTelegramRequest: vi.fn(),
 }));

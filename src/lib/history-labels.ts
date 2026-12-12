@@ -884,6 +884,21 @@ export function describeHistoryEntry(
       };
       break;
     }
+    case "WRITE_OFF": {
+      // Списание: плита/кусок (T-17) или объём партии/узора — сколько и почему.
+      const { stoneName, unitLabel } = resolveUnit(row, p, lk, L);
+      d = {
+        summary: join([
+          stoneName,
+          unitLabel,
+          row.entityType === "Batch" ? patternLabelOf(p, lk) : null,
+          formatHistoryQty(num(p.qtySlabs), num(p.qtyAreaM2), L),
+          str(p.reason),
+        ]),
+        changes: [],
+      };
+      break;
+    }
     case "TASK_CREATE":
     case "TASK_DONE": {
       // Задача менеджера: её текст и клиент (раньше — только слово «Задача»).

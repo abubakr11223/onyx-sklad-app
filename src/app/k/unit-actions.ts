@@ -119,7 +119,7 @@ export async function removeDefect(formData: FormData): Promise<void> {
 export async function writeOffUnit(prev: UnitFormState, formData: FormData): Promise<UnitFormState> {
   const [caps, locale] = await Promise.all([getCapabilities(), getLocale()]);
   const t = slabsDict[locale].err;
-  if (!caps.canEditBatchQuantity) return { okSeq: prev.okSeq, error: t.deniedLead };
+  if (!caps.canEditBatchQuantity && !caps.canWriteOffStock) return { okSeq: prev.okSeq, error: t.deniedLead };
   const kind = parseUnitKind(formData.get("unitKind"));
   const unitId = String(formData.get("unitId") ?? "").trim();
   const reason = String(formData.get("reason") ?? "");

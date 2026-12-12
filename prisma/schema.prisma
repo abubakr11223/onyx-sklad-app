@@ -711,6 +711,8 @@ model User {
   // Апается на смене пароля (accounts/actions.ts) и в будущем — вручную владельцем.
   tokenVersion        Int          @default(0)
   canSeePurchasePrice Boolean      @default(false) // Owner uchun e'tiborga olinmaydi (doim ko'radi)
+  /// «Может списывать со склада» — владелец включает сотруднику (Owner — всегда).
+  canWriteOff         Boolean      @default(false)
   isActive            Boolean      @default(true)
   /// ТЗ №20 L (§13.1) — только для роли PARTNER: тип и закреплённый менеджер
   /// (его уведомляют заявки и интересы партнёра; null — все менеджеры).
