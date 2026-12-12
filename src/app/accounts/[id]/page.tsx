@@ -27,6 +27,7 @@ import {
   changeTelegramId,
   unlinkTelegram,
   setCanSeePurchasePrice,
+  setCanWriteOff,
 } from "../actions";
 import { policyRequiresTwoFactor, readTwoFactorPolicy } from "@/lib/two-factor";
 import twoFactorDict from "@/i18n/two-factor";
@@ -112,6 +113,7 @@ export default async function AccountCardPage({
       phone: true,
       telegramId: true,
       canSeePurchasePrice: true,
+      canWriteOff: true,
       twoFactorEnabled: true,
       roleDefinitionId: true,
       roleDefinition: { select: { name: true } },
@@ -402,6 +404,25 @@ export default async function AccountCardPage({
               <SaveRow>{c.save}</SaveRow>
             </FormSection>
           </form>
+          {/* «Списать»: уменьшать остаток партии с причиной — только тем, кому
+              владелец включил (владелец может всегда, партнёр — никогда). */}
+          {isRoleToggleable && (
+            <form action={setCanWriteOff}>
+              {hidden}
+              <FormSection footer={m.writeOffFooter}>
+                <li className="group/row">
+                  <label className="flex min-h-11 cursor-pointer items-center gap-3 ps-4">
+                    <span className="relative flex min-w-0 flex-1 items-center gap-3 py-2 pe-4 hairline-b">
+                      <span className="min-w-0 flex-1 text-[17px] text-ink desk:text-[15px]">{m.writeOffLabel}</span>
+                      <Toggle name="value" value="true" defaultChecked={u.canWriteOff} />
+                    </span>
+                  </label>
+                  <input type="hidden" name="value" value="false" />
+                </li>
+                <SaveRow>{c.save}</SaveRow>
+              </FormSection>
+            </form>
+          )}
 
           <form action={changeEmail}>
             {hidden}

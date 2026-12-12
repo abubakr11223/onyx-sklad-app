@@ -64,6 +64,7 @@ import {
   changeRole,
   resetPassword,
   setCanSeePurchasePrice,
+  setCanWriteOff,
 } from "@/app/accounts/actions";
 import AccountsPage from "@/app/accounts/page";
 
@@ -185,6 +186,16 @@ describe("actions DENY — haqiqiy sessiya bor, lekin rol ≠ OWNER", () => {
     expect(userUpdate).not.toHaveBeenCalled();
     expect(auditCreate).not.toHaveBeenCalled();
   });
+
+  it("MANAGER sessiya → setCanWriteOff denied (o'ziga ruxsat bera olmaydi)", async () => {
+    const token = await signSessionToken("manager-id", 0);
+    cookieStore({ [SESSION_COOKIE]: token });
+    findFirst.mockResolvedValueOnce({ id: "manager-id", name: "Manager", role: "MANAGER", tokenVersion: 0 });
+    await expect(
+      setCanWriteOff(fd({ userId: "manager-id", value: "true" })),
+    ).rejects.toThrow(/error=denied/);
+    expect(userUpdate).not.toHaveBeenCalled();
+  });
 });
 
 // ────────────────────────── (b) ALLOW: haqiqiy OWNER sessiyasi ──────────────────────────
@@ -278,6 +289,33 @@ describe("actions ALLOW — haqiqiy OWNER sessiyasi", () => {
     await expect(
       setCanSeePurchasePrice(fd({ userId: "other-owner", value: "false" })),
     ).rejects.toThrow(/error=owner_protected/);
+    expect(userUpdate).not.toHaveBeenCalled();
+  });
+
+  it("setCanWriteOff → WAREHOUSE bayroq true saqlanadi + audit", async () => {
+    findUnique.mockResolvedValueOnce({ id: "target-id", role: "WAREHOUSE", canWriteOff: false });
+    await expect(
+      setCanWriteOff(fd({ userId: "target-id", value: "true" })),
+    ).rejects.toThrow(/ok=write_off/);
+    expect(userUpdate.mock.calls[0][0].data).toEqual({ canWriteOff: true });
+    expect(auditCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          userId: "owner-id",
+          entityId: "target-id",
+          payload: expect.objectContaining({ kind: "account.can_write_off", from: false, to: true }),
+        }),
+      }),
+    );
+  });
+
+  it("setCanWriteOff → OWNER va PARTNER nishonga rad", async () => {
+    findUnique.mockResolvedValueOnce({ id: "o2", role: "OWNER", canWriteOff: false });
+    await expect(setCanWriteOff(fd({ userId: "o2", value: "true" }))).rejects.toThrow(
+      /error=owner_protected/,
+    );
+    findUnique.mockResolvedValueOnce({ id: "p1", role: "PARTNER", canWriteOff: false });
+    await expect(setCanWriteOff(fd({ userId: "p1", value: "true" }))).rejects.toThrow(/error=flag/);
     expect(userUpdate).not.toHaveBeenCalled();
   });
 });

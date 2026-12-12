@@ -34,6 +34,8 @@ export interface CurrentUser {
   name: string;
   role: Role;
   canSeePurchasePrice: boolean;
+  /** «Может списывать со склада» (User.canWriteOff). */
+  canWriteOff?: boolean;
   /** T-14 — настраиваемая роль (null — только базовая). */
   roleDefinition?: RoleDefinitionLike | null;
 }
@@ -45,6 +47,7 @@ export interface RealSessionUser {
   role: Role;
   /** T-14 — для capabilitiesForUser(me) по реальной сессии. */
   canSeePurchasePrice?: boolean;
+  canWriteOff?: boolean;
   roleDefinition?: RoleDefinitionLike | null;
 }
 
@@ -78,6 +81,7 @@ export async function getRealSessionUser(): Promise<RealSessionUser | null> {
       role: true,
       tokenVersion: true,
       canSeePurchasePrice: true,
+      canWriteOff: true,
       roleDefinition: ROLE_DEFINITION_SELECT,
     },
   });
@@ -91,6 +95,7 @@ export async function getRealSessionUser(): Promise<RealSessionUser | null> {
     name: real.name,
     role: real.role as Role,
     canSeePurchasePrice: real.canSeePurchasePrice === true,
+    canWriteOff: real.canWriteOff === true,
     roleDefinition: real.roleDefinition ?? null,
   };
 }
@@ -123,6 +128,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
           name: true,
           role: true,
           canSeePurchasePrice: true,
+          canWriteOff: true,
           tokenVersion: true,
           roleDefinition: ROLE_DEFINITION_SELECT,
         },
@@ -133,6 +139,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
           name: real.name,
           role: real.role as Role,
           canSeePurchasePrice: real.canSeePurchasePrice,
+          canWriteOff: real.canWriteOff,
           roleDefinition: real.roleDefinition ?? null,
         };
       }

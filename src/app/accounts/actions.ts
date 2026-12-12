@@ -596,6 +596,53 @@ export async function setCanSeePurchasePrice(formData: FormData): Promise<void> 
 }
 
 /**
+ * «Списать» — User.canWriteOff bayrog'i: xodim partiya qoldig'ini sababi bilan
+ * hisobdan chiqara oladi (capability `canWriteOffStock`). FAQAT OWNER yoqadi;
+ * OWNER o'zi doim mumkin, PARTNER — hech qachon (bayroq ma'nosiz → rad).
+ *
+ * Form: `userId`, `value` — checkbox true + yashirin false juftligi.
+ */
+export async function setCanWriteOff(formData: FormData): Promise<void> {
+  const back = backTo(formData);
+  const actorId = await requireOwner();
+  const userId = String(formData.get("userId") ?? "");
+  if (!userId) redirect(`${back}?error=notfound`);
+
+  const raws = formData.getAll("value").map((v) => String(v).toLowerCase());
+  if (raws.length === 0) redirect(`${back}?error=flag`);
+  if (raws.some((r) => r !== "true" && r !== "false")) {
+    redirect(`${back}?error=flag`);
+  }
+  const value = raws.includes("true");
+
+  const target = await db.user.findUnique({
+    where: { id: userId },
+    select: { id: true, role: true, canWriteOff: true },
+  });
+  if (!target) redirect(`${back}?error=notfound`);
+  if (target.role === "OWNER") redirect(`${back}?error=owner_protected`);
+  if (target.role === "PARTNER") redirect(`${back}?error=flag`);
+  if (target.canWriteOff === value) {
+    redirect(`${back}?ok=write_off`); // no-op
+  }
+
+  await db.$transaction(async (tx) => {
+    await tx.user.update({
+      where: { id: userId },
+      data: { canWriteOff: value },
+    });
+    await logAccountAction(tx, actorId, userId, {
+      kind: "account.can_write_off",
+      from: target.canWriteOff,
+      to: value,
+    });
+  });
+
+  revalidatePath("/accounts");
+  redirect(`${back}?ok=write_off`);
+}
+
+/**
  * Onboarding — ОДОБРИТЬ заявку на доступ через Telegram. FAQAT OWNER. Владелец
  * выбирает роль (createable; по умолчанию WAREHOUSE) → создаётся User с
  * telegramId+phone из заявки, isActive. Заявка → APPROVED. Пользователю уходит

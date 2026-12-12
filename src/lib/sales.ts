@@ -1037,7 +1037,7 @@ export interface SellVolumeOk {
   shipmentId: string;
 }
 
-interface BatchForVolume {
+export interface BatchForVolume {
   id: string;
   needsCheck: boolean;
   slabsTotal: number | null;
@@ -1070,7 +1070,7 @@ interface BatchForVolume {
   }[];
 }
 
-async function loadBatchForVolume(
+export async function loadBatchForVolume(
   tx: Prisma.TransactionClient,
   batchId: string,
   locale: Locale = "ru",
@@ -1130,7 +1130,7 @@ async function loadBatchForVolume(
 }
 
 /** W1-T1: брони партии → строки для resolveVolumeSaleHolds (Decimal → number). */
-function mapReservationRows(
+export function mapReservationRows(
   batch: BatchForVolume,
   locale: Locale = "ru",
 ): ResolvedVolumeHoldRow[] {
@@ -1147,7 +1147,7 @@ function mapReservationRows(
   }));
 }
 
-function batchFreeRemainder(batch: BatchForVolume): FreeRemainder {
+export function batchFreeRemainder(batch: BatchForVolume): FreeRemainder {
   return computeFreeRemainder(
     {
       slabsTotal: batch.slabsTotal,
@@ -1567,7 +1567,7 @@ export function homogeneousUnitAreaM2(
   return Math.abs(avg - nominal) > 1e-9 ? avg : nominal;
 }
 
-async function loadBatchStockLocations(
+export async function loadBatchStockLocations(
   tx: Prisma.TransactionClient,
   batchId: string,
 ): Promise<(StockLocation & { batchPatternId: string | null })[]> {

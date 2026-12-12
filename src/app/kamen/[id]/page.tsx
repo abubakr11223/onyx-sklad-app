@@ -102,6 +102,7 @@ import StoneSpecsSection from "../_ui/StoneSpecsSection";
 import { OwnerStoneSpecsPanel } from "./StoneSpecsEditor";
 import specsDict from "@/i18n/specs";
 import BatchPhotoForm from "../BatchPhotoForm";
+import BatchWriteOffForm from "../BatchWriteOffForm";
 import { deleteBatchPhoto, uploadBatchPhotos } from "../batch-photo-actions";
 import ConfirmSubmitButton from "@/components/ConfirmSubmitButton";
 import { deleteInteriorPhoto } from "../texture-actions";
@@ -1641,6 +1642,20 @@ export default async function KamenPage({
                           </div>
                         );
                       })()}
+
+                    {/* «Списать» — уменьшить остаток партии/узора с причиной. Поштучная
+                        партия списывается плитой на её карточке; «проверить» — после выяснения. */}
+                    {caps.canWriteOffStock && !b.trackSlabs && !b.needsCheck && (
+                      <BatchWriteOffForm
+                        stoneTypeId={st.id}
+                        batchId={b.id}
+                        patterns={b.patterns.map((pat) => ({
+                          id: pat.id,
+                          label: pat.description || pat.code,
+                          freeSlabs: patternStock.get(pat.id)?.availableSlabs ?? 0,
+                        }))}
+                      />
+                    )}
                   </li>
                 ))}
               </ul>
