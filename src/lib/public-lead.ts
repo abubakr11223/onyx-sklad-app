@@ -165,9 +165,12 @@ export function formatLeadNotification(args: {
   knownClientName?: string | null;
   /** ТЗ №20 I — заявка со страницы подборки. */
   collectionTitle?: string | null;
+  /** «Узнать срок» — клиент спрашивает срок поставки. */
+  asksLeadTime?: boolean;
 }, locale: Locale = "ru"): string {
   const m = tgMessages(locale);
   const lines = [m.leadNew(args.stoneName, args.code, args.clientName, args.phone)];
+  if (args.asksLeadTime) lines.push(m.leadAsksTime);
   if (args.collectionTitle) lines.push(m.leadFromCollection(args.collectionTitle));
   if (args.knownClientName) lines.push(m.leadKnownClient(args.knownClientName));
   if (args.comment) lines.push(m.comment(args.comment));
@@ -252,6 +255,8 @@ export async function submitPublicLead(
      * комментарии заявки, в «Истории» и в Telegram.
      */
     context?: { collectionCode: string; collectionTitle: string } | null;
+    /** «Узнать срок»: та же форма, заявка помечается «Срок поставки». */
+    intent?: "leadtime" | null;
   },
   deps: PublicLeadDeps,
 ): Promise<PublicLeadResult> {
@@ -313,7 +318,7 @@ export async function submitPublicLead(
         data: {
           createdById: null,
           source: "QR_CATALOG",
-          kind: "REQUEST",
+          kind: input.intent === "leadtime" ? "LEAD_TIME" : "REQUEST",
           status: "NEW",
           stoneTypeId: hit.stoneTypeId,
           stoneCode: hit.code,
@@ -343,6 +348,7 @@ export async function submitPublicLead(
             clientId: client?.id ?? null,
             collectionCode: ctx?.collectionCode ?? null,
             collectionTitle: ctx?.collectionTitle ?? null,
+            ...(input.intent === "leadtime" ? { leadTime: true } : {}),
           } as Prisma.InputJsonValue,
         },
       });
@@ -367,6 +373,7 @@ export async function submitPublicLead(
           comment: v.comment,
           knownClientName: client?.name ?? null,
           collectionTitle: ctx?.collectionTitle ?? null,
+          asksLeadTime: input.intent === "leadtime",
         },
         locale,
       ),

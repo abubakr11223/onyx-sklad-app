@@ -1,13 +1,16 @@
-// ТЗ №20 L (§13.2) — «Мои заявки» партнёра: свои заявки на объём и статус
-// (Новая / Менеджер связался / Закрыта). Интересы (просмотры, скачивания)
-// партнёру не показываются — это сигнал для менеджера.
+// ТЗ №20 L (§13.2) — «Мои заявки» партнёра: свои заявки на объём, запросы
+// брони и вопросы о сроке со статусом. Запрос брони: «Отправлена» → «Бронь до
+// …» / «Отклонена» (с причиной менеджера) / «Уже занят». Интересы (просмотры,
+// скачивания) партнёру не показываются — это сигнал для менеджера.
 // Только PARTNER (requestsRouteToManager); остальным — «Нет доступа».
 import type { Metadata } from "next";
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { getCapabilities, getCurrentUser } from "@/lib/session";
-import { loadMyLeads, loadMyManager } from "@/lib/partners";
-import { leadStatusLabel } from "@/lib/leads";
+import { loadMyLeads, loadMyManager, type MyLeadRow } from "@/lib/partners";
+import { leadKindLabel } from "@/lib/leads";
+import { leadTimeAbout } from "@/lib/lead-time";
+import type { LeadsMessages } from "@/i18n/leads";
 import { getLocale } from "@/lib/i18n/server";
 import leadsDict from "@/i18n/leads";
 import { formatTashkentDate } from "@/lib/datetime";
@@ -26,11 +29,29 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: leadsDict[await getLocale()].myMetaTitle };
 }
 
-const STATUS_VARIANT = {
-  NEW: "warning",
-  CONTACTED: "neutral",
-  CLOSED: "success",
-} as const;
+/** Статус глазами партнёра → подпись и тон метки. */
+function stateBadge(
+  l: MyLeadRow,
+  m: LeadsMessages,
+): { text: string; variant: "warning" | "neutral" | "success" | "danger" } {
+  const s = l.state;
+  switch (s.kind) {
+    case "sent":
+      return { text: m.myState.sent, variant: "warning" };
+    case "contacted":
+      return { text: m.myState.contacted, variant: "neutral" };
+    case "occupied":
+      return { text: m.myState.occupied, variant: "danger" };
+    case "reserved":
+      return { text: m.myReservedUntil(formatTashkentDate(s.until)), variant: "success" };
+    case "reserveEnded":
+      return { text: m.myState[s.how], variant: "neutral" };
+    case "declined":
+      return { text: m.myState.declined, variant: "danger" };
+    default:
+      return { text: m.myState.closed, variant: "neutral" };
+  }
+}
 
 export default async function MyLeadsPage() {
   const [caps, me, locale] = await Promise.all([getCapabilities(), getCurrentUser(), getLocale()]);
@@ -79,17 +100,53 @@ export default async function MyLeadsPage() {
         </EmptyState>
       ) : (
         <ListSection>
-          {leads.map((l) => (
+          {leads.map((l) => {
+            const badge = stateBadge(l, m);
+            const about = leadTimeAbout(l.leadTimeDays, locale);
+            return (
             <RichRow
               key={l.id}
               href={l.stoneCode ? `/k/${l.stoneCode}` : undefined}
               title={<span className="font-semibold">{l.stoneName ?? l.stoneCode ?? m.stoneUnknown}</span>}
-              after={<Badge variant={STATUS_VARIANT[l.status]}>{leadStatusLabel(l.status, locale)}</Badge>}
-              subtitle={<span className="tnum">{m.fromDate(formatTashkentDate(l.createdAt))}</span>}
+              after={<Badge variant={badge.variant}>{badge.text}</Badge>}
+              subtitle={
+                <span className="tnum">
+                  {l.kind !== "REQUEST" && <>{leadKindLabel(l.kind, locale)} · </>}
+                  {m.fromDate(formatTashkentDate(l.createdAt))}
+                </span>
+              }
             >
-              <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[15px]">
-                <dt className="text-ink-2">{m.dVolume}</dt>
-                <dd className="tnum text-ink">{l.volume}</dd>
+              <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[15px] empty:hidden">
+                {l.volume && (
+                  <>
+                    <dt className="text-ink-2">{m.dVolume}</dt>
+                    <dd className="tnum text-ink">{l.volume}</dd>
+                  </>
+                )}
+                {l.reservedUnit && (
+                  <>
+                    <dt className="text-ink-2">{m.dReserved}</dt>
+                    <dd className="text-ink">{l.reservedUnit}</dd>
+                  </>
+                )}
+                {about && (
+                  <>
+                    <dt className="text-ink-2">{m.dLeadTime}</dt>
+                    <dd className="tnum font-semibold text-ink">{about}</dd>
+                  </>
+                )}
+                {l.clientText && (
+                  <>
+                    <dt className="text-ink-2">{m.dClient}</dt>
+                    <dd className="text-ink">{l.clientText}</dd>
+                  </>
+                )}
+                {l.state.kind === "declined" && (
+                  <>
+                    <dt className="text-ink-2">{m.dReason}</dt>
+                    <dd className="text-ink">{l.state.reason}</dd>
+                  </>
+                )}
                 {l.siteText && (
                   <>
                     <dt className="text-ink-2">{m.dSite}</dt>
@@ -116,7 +173,8 @@ export default async function MyLeadsPage() {
                 )}
               </dl>
             </RichRow>
-          ))}
+            );
+          })}
         </ListSection>
       )}
     </main>

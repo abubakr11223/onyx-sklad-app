@@ -16,8 +16,8 @@
 import { useRef, useState, type ChangeEvent } from "react";
 import { shrinkImageFile } from "@/lib/client-image";
 import type { Vertex } from "@/lib/chertyoj";
-import Button, { ButtonSpinner } from "@/components/ui/Button";
-import { CameraIcon } from "@/components/ui/Icons";
+import Button from "@/components/ui/Button";
+import PhotoSourceButtons from "@/components/ui/PhotoSourceButtons";
 import { outlinePiecePhoto } from "./photo-actions";
 import { useLocale } from "@/lib/i18n/client";
 import razbit from "@/i18n/razbit";
@@ -155,31 +155,14 @@ export default function PiecePhoto({
     return (
       <div className="flex flex-col gap-1.5">
         {fileInputs}
-        {busy ? (
-          <Button variant="secondary" disabled className="w-full">
-            <ButtonSpinner />
-            {m.outlining}
-          </Button>
-        ) : (
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              variant="secondary"
-              onClick={() => cameraRef.current?.click()}
-              className="w-full"
-            >
-              {/* На узком телефоне полкнопки — только текст (иначе не влезает). */}
-              <CameraIcon className="hidden shrink-0 sm:block" />
-              {m.takePhoto}
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => galleryRef.current?.click()}
-              className="w-full"
-            >
-              {m.fromGallery}
-            </Button>
-          </div>
-        )}
+        <PhotoSourceButtons
+          takeLabel={m.takePhoto}
+          galleryLabel={m.fromGallery}
+          busyLabel={m.outlining}
+          busy={busy}
+          onTake={() => cameraRef.current?.click()}
+          onGallery={() => galleryRef.current?.click()}
+        />
         {message && <p className="text-xs font-medium text-carnelian">{message}</p>}
       </div>
     );

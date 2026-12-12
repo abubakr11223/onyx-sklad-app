@@ -44,6 +44,7 @@ export default function CardLeadForm({
   t,
   collection,
   idPrefix = "k",
+  intent,
 }: {
   code: string;
   t: Texts;
@@ -51,6 +52,8 @@ export default function CardLeadForm({
   collection?: string;
   /** Префикс id полей — на подборке форм несколько, id не должны совпадать. */
   idPrefix?: string;
+  /** «Узнать срок»: заявка уйдёт менеджеру с пометкой «Срок поставки». */
+  intent?: "leadtime";
 }) {
   const [state, action, pending] = useActionState(submitCardLead, initial);
 
@@ -72,6 +75,7 @@ export default function CardLeadForm({
     <form onSubmit={submitKeeping(action)} className="flex flex-col gap-3" noValidate>
       <input type="hidden" name="code" value={code} />
       {collection && <input type="hidden" name="collection" value={collection} />}
+      {intent && <input type="hidden" name="intent" value={intent} />}
       {/* Ловушка для ботов: человек её не видит и не заполняет. */}
       <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
         <label htmlFor={`${idPrefix}-website`}>Website</label>

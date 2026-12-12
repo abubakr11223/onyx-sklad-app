@@ -27,7 +27,7 @@ import { fmtArea, fmtInt, fmtMoney, fmtMoneyCompact } from "@/app/otchety/_compo
 const CURRENCIES: readonly MoneyCurrency[] = ["UZS", "USD"];
 
 const Clip = ({ children }: { children: string }) => (
-  <span className="block truncate" title={children}>
+  <span className="block break-words leading-snug">
     {children}
   </span>
 );
@@ -106,7 +106,7 @@ function CriticalBlock({ ev, t, locale }: { ev: CriticalEvents; t: OtchetyT; loc
 function SectionHead({ title, href, link }: { title: string; href: string; link: string }) {
   return (
     <div className="flex items-center justify-between gap-3 px-4 pb-2">
-      <h2 className="truncate text-[17px] font-semibold text-ink-2">{title}</h2>
+      <h2 className="min-w-0 text-[17px] font-semibold leading-snug text-ink-2">{title}</h2>
       <Link href={href} className="shrink-0 text-[15px] text-honey-ink">
         {link}
       </Link>

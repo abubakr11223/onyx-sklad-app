@@ -3,6 +3,7 @@
 // короткая мета-строка. Без абзацев.
 
 import type { ReactNode } from "react";
+import { fitFontStyle } from "@/components/ui/fit";
 import InfoTip from "./InfoTip";
 
 export function DeltaChip({ pct, invert = false }: { pct: number | null; invert?: boolean }) {
@@ -44,28 +45,33 @@ export default function StatCard({
   muted?: boolean;
 }) {
   const tone = muted ? "text-ink-3" : "text-ink";
+  // Телефон — сокращённая цифра; очень длинная полная — сокращённо и на широком.
+  const phone = compact ?? value;
+  const wide = compact && value.length > 13 ? compact : value;
   return (
     <div className="min-w-0 rounded-card bg-marble px-4 py-3.5">
-      <p className="flex items-center gap-1 text-[13px] font-medium text-ink-2">
-        <span className="truncate">{label}</span>
+      <p className="flex items-start gap-1 text-[13px] font-medium leading-snug text-ink-2">
+        <span className="min-w-0 break-words">{label}</span>
         {info && <InfoTip text={info} label={infoLabel} />}
       </p>
-      <p className={`tnum mt-1 truncate text-[24px] font-semibold leading-8 tracking-tight md:text-[26px] ${tone}`} title={value}>
-        {compact && compact !== value && value.length > 13 ? (
-          compact
-        ) : compact && compact !== value ? (
-          <>
-            <span className="md:hidden">{compact}</span>
-            <span className="hidden md:inline">{value}</span>
-          </>
-        ) : (
-          value
+      {/* Цифра читается целиком: кегль — от ширины карточки и длины строки (fit.ts). */}
+      <div className="@container mt-1" title={value}>
+        {phone !== value && (
+          <p className={`tnum break-words font-semibold tracking-tight md:hidden ${tone}`} style={fitFontStyle(phone, 24)}>
+            {phone}
+          </p>
         )}
-      </p>
+        <p
+          className={`tnum break-words font-semibold tracking-tight ${phone !== value ? "hidden md:block" : ""} ${tone}`}
+          style={fitFontStyle(wide, 26)}
+        >
+          {wide}
+        </p>
+      </div>
       {(delta != null || meta) && (
-        <p className="mt-1 flex min-w-0 items-center gap-2 text-[13px] text-ink-2">
+        <p className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[13px] leading-snug text-ink-2">
           {delta != null && <DeltaChip pct={delta} />}
-          {meta && <span className="truncate">{meta}</span>}
+          {meta && <span className="min-w-0 break-words">{meta}</span>}
         </p>
       )}
     </div>

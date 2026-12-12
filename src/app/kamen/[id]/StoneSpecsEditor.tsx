@@ -89,6 +89,7 @@ export async function OwnerStoneSpecsPanel({
         densityGcm3: true,
         waterAbsorptionPct: true,
         frostResistanceCycles: true,
+        leadTimeDays: true,
         applications: true,
         tags: { select: { tagId: true } },
       },
@@ -106,6 +107,7 @@ export async function OwnerStoneSpecsPanel({
           densityGcm3: formatSpecNumber(st.densityGcm3) ?? "",
           waterAbsorptionPct: formatSpecNumber(st.waterAbsorptionPct) ?? "",
           frostResistanceCycles: st.frostResistanceCycles === null ? "" : String(st.frostResistanceCycles),
+          leadTimeDays: st.leadTimeDays === null ? "" : String(st.leadTimeDays),
           applications: [...st.applications],
           tagIds: st.tags.map((x) => x.tagId),
         }}

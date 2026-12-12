@@ -51,6 +51,7 @@ import { getLocale } from "@/lib/i18n/server";
 import type { Locale } from "@/lib/i18n/locale";
 import dolzhniki from "@/i18n/dolzhniki";
 import common from "@/i18n/common";
+import { pageSizeFor } from "@/lib/device";
 
 export const dynamic = "force-dynamic";
 
@@ -343,7 +344,7 @@ export default async function DolzhnikiPage({
       overdueOnly: tab === "active" ? overdueOnly : false,
       currency,
       cursor: after,
-      pageSize: DEBT_PAGE_SIZE,
+      pageSize: await pageSizeFor(DEBT_PAGE_SIZE, 12),
       now,
     }),
     db.user.findMany({

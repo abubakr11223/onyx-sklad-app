@@ -127,6 +127,7 @@ import type { Locale } from "@/lib/i18n/locale";
 import common from "@/i18n/common";
 import kamen, { type KamenMessages } from "@/i18n/kamen";
 import poisk from "@/i18n/poisk";
+import { leadTimeAbout, toOrderLabel } from "@/lib/lead-time";
 
 type CommonMessages = (typeof common)["ru"];
 
@@ -497,6 +498,7 @@ export default async function KamenPage({
         priceHintUsdM2: true,
         // ТЗ №20 I — флаг «Показывать в каталоге».
         showInCatalog: true,
+        leadTimeDays: true,
         basePrice: true,
         // §5.8: закупочная цена — видна только canSeePurchasePrice (OWNER;
         // менеджер — по явному разрешению). Тянем всегда, показываем по caps ниже.
@@ -998,6 +1000,9 @@ export default async function KamenPage({
               />
             ) : (
               <ListRow title={m.avTitle} subtitle={m.outOfStockByVolume} />
+            )}
+            {!hasStock && leadTimeAbout(st.leadTimeDays, locale) && (
+              <ListRow title={toOrderLabel(locale)} after={leadTimeAbout(st.leadTimeDays, locale)} />
             )}
           </ListSection>
           {caps.canSeeExactRemainder && (remainderNegative || (slabsUnknown && !slabsKnown)) && (
