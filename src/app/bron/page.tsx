@@ -429,7 +429,7 @@ export default async function BronPage({
                   {/* Продление — как «Продлить срок» у образцов: день по
                       умолчанию = текущий срок + срок брони из настроек. */}
                   {picker && (
-                    <form action={extendReservationAction}>
+                    <form data-offline-kind="reserveExtend" data-offline-label={label} action={extendReservationAction}>
                       <input type="hidden" name="reservationId" value={r.id} />
                       <ListSection as="div" title={ui.extendTitle}>
                         <FormRow label={t.extendTo} htmlFor={`ext-${r.id}`}>

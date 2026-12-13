@@ -28,7 +28,7 @@ describe("prefetchUrls", () => {
         <a href="/podborka?token=1">tok</a><a href="tel:+998">tel</a><a href="/prodazha">self</a>
       </main>
       <nav><a href="/hub/kamni">hub</a><a href="/">home</a><a href="/klienty">k</a></nav>`;
-    expect(prefetchUrls(document, location.origin)).toEqual(["/hub/kamni", "/", "/klienty"]);
+    expect(prefetchUrls(document, location.origin, 24, 0)).toEqual(["/hub/kamni", "/", "/klienty"]);
   });
 
   it("не больше лимита", () => {
@@ -42,5 +42,17 @@ describe("takeNew", () => {
     expect(takeNew(["/a", "/b"], sessionStorage)).toEqual(["/a", "/b"]);
     expect(takeNew(["/b", "/c"], sessionStorage)).toEqual(["/c"]);
     expect(JSON.parse(sessionStorage.getItem(PREFETCHED_KEY)!)).toEqual(["/a", "/b", "/c"]);
+  });
+});
+
+describe("prefetchUrls — карточки со страницы", () => {
+  it("после разделов, с отдельным лимитом", () => {
+    document.body.innerHTML =
+      '<nav><a href="/kamen">K</a></nav>' +
+      Array.from({ length: 20 }, (_, i) => `<a href="/kamen/${i + 1}">s</a>`).join("") +
+      '<a href="/accounts/1">x</a><a href="/kamen/1/edit">e</a>';
+    const urls = prefetchUrls(document, window.location.origin, 24, 5);
+    expect(urls[0]).toBe("/kamen");
+    expect(urls.slice(1)).toEqual(["/kamen/1", "/kamen/2", "/kamen/3", "/kamen/4", "/kamen/5"]);
   });
 });

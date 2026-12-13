@@ -1,10 +1,13 @@
 // Офлайн-очередь — повтор записи, сделанной без интернета.
 //
-// POST multipart: служебные поля __offlineKind (sale | ship | break | cut) и
+// POST multipart: служебные поля __offlineKind (вид из OUTBOX_KINDS) и
 // __offlineUid + поля формы как есть (с mutationId). Зовёт ТОТ ЖЕ server
 // action, что и форма: права, остаток, брони, цены — всё проверяется заново,
 // ничего «доверенного» с телефона не принимается. Двойной записи нет:
-// каждая форма шлёт mutationId, action держит квитанцию MutationReceipt.
+//  • продажа, отгрузка, бой, разрез, приёмка — квитанцию MutationReceipt
+//    держит сам action (форма шлёт mutationId всегда);
+//  • остальные формы (GUARD_KINDS) — квитанцию держит этот route: заявка до
+//    вызова action, отметка после успеха, снятие при отказе.
 //
 // Ответ JSON:
 //   200 { result: "ok", url }          — записано (или было записано раньше)
@@ -16,15 +19,31 @@
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { parseMutationId } from "@/lib/intake-receipt";
-import { PENDING_ENTITY_ID, receiptSuccessUrl } from "@/lib/mutation-claim";
-import { isOutboxKind, REPLAY_KIND_FIELD, REPLAY_UID_FIELD, type OutboxKind } from "@/lib/offline/outbox";
+import {
+  claimMutation,
+  completeMutation,
+  PENDING_ENTITY_ID,
+  receiptSuccessUrl,
+  releaseMutation,
+} from "@/lib/mutation-claim";
+import {
+  isGuardKind,
+  isOutboxKind,
+  REPLAY_KIND_FIELD,
+  REPLAY_UID_FIELD,
+  type GuardKind,
+  type SelfReceiptKind,
+} from "@/lib/offline/outbox";
 import {
   isNextHttpFallback,
+  outcomeFromAnyState,
   outcomeFromRedirect,
   outcomeFromState,
   redirectUrlOf,
   type ReplayOutcome,
 } from "@/lib/offline/replay-outcome";
+import { submitIntake } from "@/app/priemka/actions";
+import { GUARD_ACTIONS } from "./guard-actions";
 import { submitSale } from "@/app/prodazha/actions";
 import { confirmShipmentAction } from "@/app/otgruzki/actions";
 import { submitBreak } from "@/app/razbit/actions";
@@ -36,14 +55,15 @@ const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } });
 
 /** Свой экран успеха у каждого вида (для квитанции, записанной раньше). */
-const OWN_PREFIXES: Record<OutboxKind, readonly string[]> = {
+const OWN_PREFIXES: Record<SelfReceiptKind, readonly string[]> = {
   sale: ["/prodazha?"],
   ship: ["/otgruzki?"],
   break: ["/razbit?"],
   cut: ["/razbit/rez?", "/razbit?"],
+  intake: ["/priemka?", "/priemka/plity/"],
 };
 
-async function runAction(kind: OutboxKind, fd: FormData): Promise<unknown> {
+async function runAction(kind: SelfReceiptKind, fd: FormData): Promise<unknown> {
   switch (kind) {
     case "sale":
       return submitSale({ errors: {}, conflict: null }, fd);
@@ -53,7 +73,60 @@ async function runAction(kind: OutboxKind, fd: FormData): Promise<unknown> {
       return submitBreak({ errors: {} }, fd);
     case "cut":
       return cutAction({ errors: {} }, fd);
+    case "intake":
+      return submitIntake({ errors: {} } as Parameters<typeof submitIntake>[0], fd);
   }
+}
+
+/** Свой адрес успеха (относительный, без «//»), иначе null. */
+function ownUrl(url: string | null | undefined): string | null {
+  return typeof url === "string" && url.startsWith("/") && !url.startsWith("//") ? url : null;
+}
+
+/** Итог вызова action: redirect / состояние / падение. null — упал (повторить). */
+async function callAction(
+  run: () => Promise<unknown>,
+  fromState: (s: unknown) => ReplayOutcome,
+): Promise<ReplayOutcome | null> {
+  try {
+    return fromState(await run());
+  } catch (e) {
+    const url = redirectUrlOf(e);
+    if (url) return outcomeFromRedirect(url);
+    if (isNextHttpFallback(e)) return { result: "rejected", message: "—" };
+    console.error("[offline/replay] action упал:", e);
+    return null;
+  }
+}
+
+/** Формы общего перехвата: квитанция здесь, вокруг вызова action. */
+async function replayGuarded(kind: GuardKind, fd: FormData, mutationId: string, userId: string) {
+  const claim = await claimMutation(db, {
+    mutationId,
+    userId,
+    kind: `OFFLINE_${kind}`,
+    entityType: "offline",
+    ownPrefixes: ["/"],
+    fallbackUrl: "",
+  });
+  if (claim.status === "in_flight") return json({ result: "retry" }, 202);
+  if (claim.status === "done") return json({ result: "ok", url: ownUrl(claim.successUrl) });
+
+  fd.delete("mutationId");
+  const outcome = await callAction(() => GUARD_ACTIONS[kind](fd), outcomeFromAnyState);
+  if (!outcome) {
+    // Упал не отказом (сбой БД, сети до хранилища фото) — заявку снимаем,
+    // очередь повторит позже. Если запись всё же прошла, повтор её не
+    // задвоит только у идемпотентных форм — поэтому лимит попыток в очереди.
+    await releaseMutation(db, mutationId);
+    return json({ result: "retry" }, 503);
+  }
+  if (outcome.result === "rejected") {
+    await releaseMutation(db, mutationId);
+    return json(outcome);
+  }
+  await completeMutation(db, { mutationId, entityId: mutationId, successUrl: ownUrl(outcome.url) ?? "" });
+  return json({ result: "ok", url: ownUrl(outcome.url) });
 }
 
 /**
@@ -91,18 +164,11 @@ export async function POST(req: Request) {
   fd.delete(REPLAY_KIND_FIELD);
   fd.delete(REPLAY_UID_FIELD);
 
-  let outcome: ReplayOutcome;
-  try {
-    outcome = outcomeFromState(await runAction(kind, fd));
-  } catch (e) {
-    const url = redirectUrlOf(e);
-    if (url) outcome = outcomeFromRedirect(url);
-    else if (isNextHttpFallback(e)) outcome = { result: "rejected", message: "—" };
-    else {
-      console.error("[offline/replay] action упал:", e);
-      return json({ result: "retry" }, 503);
-    }
-  }
+  if (isGuardKind(kind)) return replayGuarded(kind, fd, mutationId, user.id);
+  const selfKind = kind as SelfReceiptKind;
+
+  const outcome = await callAction(() => runAction(selfKind, fd), outcomeFromState);
+  if (!outcome) return json({ result: "retry" }, 503);
 
   if (outcome.result === "rejected") {
     // Отказ мог быть «эта запись уже пишется» (параллельный повтор) — тогда
@@ -113,7 +179,8 @@ export async function POST(req: Request) {
     });
     if (receipt && (receipt.userId === null || receipt.userId === user.id)) {
       if (receipt.entityId === PENDING_ENTITY_ID) return json({ result: "retry" }, 202);
-      const url = receiptSuccessUrl(receipt.resultJson, OWN_PREFIXES[kind], OWN_PREFIXES[kind][0] + "ok=1");
+      const own = OWN_PREFIXES[selfKind];
+      const url = receiptSuccessUrl(receipt.resultJson, own, own[0] + "ok=1");
       return json({ result: "ok", url });
     }
   }

@@ -28,12 +28,56 @@ export function isNextHttpFallback(e: unknown): boolean {
   return typeof digest === "string" && digest.startsWith("NEXT_HTTP_ERROR_FALLBACK;");
 }
 
+/** Параметр адреса — отказ: err, error, retErr, locErr, shotErr, defErr… */
+export function isErrorParam(name: string): boolean {
+  return name === "err" || name === "error" || /^[a-z][A-Za-z0-9]*Err$/.test(name);
+}
+
 export function outcomeFromRedirect(url: string): ReplayOutcome {
-  const q = url.includes("?") ? url.slice(url.indexOf("?") + 1) : "";
+  const noHash = url.split("#")[0];
+  const q = noHash.includes("?") ? noHash.slice(noHash.indexOf("?") + 1) : "";
   const sp = new URLSearchParams(q);
-  const err = sp.get("err") ?? sp.get("retErr");
-  if (err) return { result: "rejected", message: err };
+  for (const [name, value] of sp) {
+    if (isErrorParam(name) && value) return { result: "rejected", message: value };
+  }
   return { result: "ok", url };
+}
+
+function firstMessage(v: unknown): string | null {
+  if (typeof v === "string") return v || null;
+  if (Array.isArray(v)) {
+    for (const x of v) {
+      const m = firstMessage(x);
+      if (m) return m;
+    }
+    return null;
+  }
+  if (v && typeof v === "object") {
+    for (const x of Object.values(v)) {
+      const m = firstMessage(x);
+      if (m) return m;
+    }
+  }
+  return null;
+}
+
+/**
+ * Итог action любой формы приложения (общий перехват submit). Формы
+ * возвращают очень разное: ничего (redirect уже обработан), { error },
+ * { errors: {поле: текст} }, { fieldErrors }, { conflict }, { ok, okSeq }.
+ * Нашли текст ошибки — отказ; не нашли — записано.
+ */
+export function outcomeFromAnyState(state: unknown): ReplayOutcome {
+  if (state === null || state === undefined || typeof state !== "object") return { result: "ok", url: null };
+  const s = state as Record<string, unknown>;
+  for (const key of ["conflict", "error", "formError", "errors", "fieldErrors"]) {
+    const m = firstMessage(s[key]);
+    if (m) return { result: "rejected", message: m };
+  }
+  if (s.status === "error" || s.ok === false) {
+    return { result: "rejected", message: firstMessage(s.message) ?? "—" };
+  }
+  return { result: "ok", url: null };
 }
 
 /** Состояние формы (ошибки) → текст отказа: конфликт, общая ошибка, первая полевая. */

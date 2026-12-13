@@ -707,7 +707,7 @@ export default function BatchEditForm(props: EditBatchProps) {
   const photoInputClass = FILE_INPUT;
 
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-6">
+    <form data-offline-kind="batchEdit" onSubmit={onSubmit} className="flex flex-col gap-6">
       <input type="hidden" name="batchId" value={props.batchId} />
       <input
         type="hidden"

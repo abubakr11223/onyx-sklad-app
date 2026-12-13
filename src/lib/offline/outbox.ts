@@ -1,11 +1,9 @@
 // Офлайн-запись: очередь действий, сделанных без интернета (outbox).
 //
-// Что ставится в очередь — только три вида записи, о которых договорились:
-// продажа (/prodazha), отгрузка (/otgruzki) и бой/разрез (/razbit, /razbit/rez).
-// Каждая форма уже шлёт mutationId (UUID на одну открытую форму), а сервер
-// держит квитанцию MutationReceipt — поэтому повтор одной и той же записи
-// (двойное касание, обрыв связи после записи, повторная отправка очереди)
-// НЕ создаёт вторую продажу / отгрузку / бой.
+// Что ставится в очередь — любая запись приложения (виды — OUTBOX_KINDS).
+// У каждой записи свой mutationId, сервер держит квитанцию MutationReceipt —
+// поэтому повтор одной и той же записи (двойное касание, обрыв связи после
+// записи, повторная отправка очереди) НЕ пишет второй раз.
 //
 // Поток:
 //   1. Нет сети (navigator.onLine === false) или запрос упал на сети →
@@ -20,12 +18,91 @@
 // Модуль без React. Хранилище и сеть передаются аргументами (KvStore,
 // Transport), поэтому логика проверяется тестами без браузера.
 
-export type OutboxKind = "sale" | "ship" | "break" | "cut";
+/**
+ * Виды, у которых server action САМ держит квитанцию по mutationId (продажа,
+ * отгрузка, бой, разрез, приёмка) — форма шлёт mutationId всегда, в том числе
+ * онлайн, и повтор узнаёт запись по нему.
+ */
+export const SELF_RECEIPT_KINDS = ["sale", "ship", "break", "cut", "intake"] as const;
 
-export const OUTBOX_KINDS: readonly OutboxKind[] = ["sale", "ship", "break", "cut"];
+/**
+ * Остальные формы приложения (12-13 декабря: «всё приложение без интернета»).
+ * Их action про mutationId не знает: квитанцию держит сам /api/offline/replay
+ * (заявка → вызов action → отметка), а mutationId форме даёт перехват submit
+ * (OfflineSubmitGuard) — новый на каждую офлайн-отправку. Онлайн эти формы
+ * уходят как раньше, без квитанции.
+ */
+export const GUARD_KINDS = [
+  // приёмка и партии
+  "slabs",
+  "slabsConvert",
+  "batchEdit",
+  "batchSupplier",
+  "batchDocs",
+  // камень, места, количество
+  "loc",
+  "locAdd",
+  "move",
+  "slabLoc",
+  "check",
+  "minStock",
+  "priceHint",
+  "traits",
+  "batchPhoto",
+  "batchPhotoDel",
+  "writeOff",
+  "defectAdd",
+  "defectDel",
+  "unitWriteOff",
+  // шоу-рум
+  "showroomSend",
+  "showroomReturn",
+  "showroomSample",
+  "showroomSell",
+  // фото-задания, запросы
+  "photoShot",
+  "photoClose",
+  "photoRequest",
+  "leadRequest",
+  // отгрузки, брони, возвраты, образцы
+  "shipReturn",
+  "shipUrgent",
+  "shipPlan",
+  "reserve",
+  "reserveExtend",
+  "reserveCancel",
+  "saleReturn",
+  "saleReturnConfirm",
+  "saleReturnPartial",
+  "sampleReturn",
+  "sampleExtend",
+  "sampleSell",
+  // деньги, задачи, объекты, заявки, подборки
+  "debtPay",
+  "clientPay",
+  "taskToggle",
+  "taskDelete",
+  "siteDone",
+  "leadAdvance",
+  "leadDecline",
+  "collAdd",
+  "collRemove",
+  "collCreate",
+  "collClose",
+] as const;
+
+export type SelfReceiptKind = (typeof SELF_RECEIPT_KINDS)[number];
+export type GuardKind = (typeof GUARD_KINDS)[number];
+export type OutboxKind = SelfReceiptKind | GuardKind;
+
+export const OUTBOX_KINDS: readonly OutboxKind[] = [...SELF_RECEIPT_KINDS, ...GUARD_KINDS];
 
 export function isOutboxKind(v: unknown): v is OutboxKind {
   return typeof v === "string" && (OUTBOX_KINDS as readonly string[]).includes(v);
+}
+
+export function isGuardKind(v: unknown): v is GuardKind {
+  return typeof v === "string" && (GUARD_KINDS as readonly string[]).includes(v);
 }
 
 export type OutboxField =

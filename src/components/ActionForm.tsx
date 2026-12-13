@@ -10,6 +10,7 @@
 // <ActionFormSubmit>: pending берёт из этой формы (useFormStatus при ручной
 // отправке не срабатывает).
 
+import type { GuardKind } from "@/lib/offline/outbox";
 import { createContext, useActionState, useContext, type ReactNode } from "react";
 import Alert from "@/components/ui/Alert";
 import Button, { type ButtonSize, type ButtonVariant } from "@/components/ui/Button";
@@ -32,8 +33,13 @@ export default function ActionForm({
   errorTitle,
   className,
   children,
+  offlineKind,
+  offlineLabel,
 }: {
   action: (prev: ActionFormResult, formData: FormData) => Promise<ActionFormResult>;
+  /** Без интернета форма уходит в очередь на телефоне (OfflineSubmitGuard). */
+  offlineKind?: GuardKind;
+  offlineLabel?: string;
   /** Жирная первая строка баннера ошибки (необязательно). */
   errorTitle?: string;
   className?: string;
@@ -41,7 +47,12 @@ export default function ActionForm({
 }) {
   const [state, formAction, pending] = useActionState(action, ACTION_FORM_INITIAL);
   return (
-    <form onSubmit={submitKeeping(formAction)} className={className}>
+    <form
+      onSubmit={submitKeeping(formAction)}
+      className={className}
+      data-offline-kind={offlineKind}
+      data-offline-label={offlineLabel}
+    >
       {state.error && (
         <RevealOnMount key={state.at} className="mb-4">
           <Alert variant="danger" title={errorTitle}>

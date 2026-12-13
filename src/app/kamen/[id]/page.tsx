@@ -214,7 +214,7 @@ function NeedsCheckToggle({
   m: KamenMessages;
 }) {
   return (
-    <form action={setNeedsCheck} className="inline">
+    <form data-offline-kind="check" action={setNeedsCheck} className="inline">
       <input type="hidden" name="entityType" value={entityType} />
       <input type="hidden" name="entityId" value={entityId} />
       {/* value = ПРОТИВОПОЛОЖНОЕ текущему → toggle */}
@@ -248,7 +248,7 @@ function SlabLocationForm({
   c: CommonMessages;
 }) {
   return (
-    <form
+    <form data-offline-kind="slabLoc"
       action={updateSlabLocation}
       className="mt-2 flex flex-wrap items-center gap-2 text-[15px]"
     >
@@ -292,7 +292,7 @@ function MoveQtyForm({
   locale: Locale;
 }) {
   return (
-    <form action={moveQty} className="mt-2 flex flex-wrap items-center gap-2">
+    <form data-offline-kind="move" action={moveQty} className="mt-2 flex flex-wrap items-center gap-2">
       <input type="hidden" name="sourceLocationId" value={sourceId} />
       <input type="hidden" name="next" value={backTo} />
       <span className="text-ink-2">{m.moveTo}</span>
@@ -348,7 +348,7 @@ function AddLocationForm({
   c: CommonMessages;
 }) {
   return (
-    <form action={addLocation} className="mt-3 flex flex-wrap items-center gap-2">
+    <form data-offline-kind="locAdd" action={addLocation} className="mt-3 flex flex-wrap items-center gap-2">
       <input type="hidden" name="batchId" value={batchId} />
       <input type="hidden" name="next" value={backTo} />
       <label className="flex items-center gap-1.5 text-ink-2">
@@ -1355,7 +1355,7 @@ export default async function KamenPage({
                               {/* R2/SK-1: склад правит локацию инлайн-формой;
                                   менеджер/партнёр видят read-only. */}
                               {caps.canManageWarehouse ? (
-                                <form action={updateLocation} className="flex flex-wrap items-center gap-2">
+                                <form data-offline-kind="loc" data-offline-label={st.name} action={updateLocation} className="flex flex-wrap items-center gap-2">
                                   <input type="hidden" name="locationId" value={loc.id} />
                                   <input type="hidden" name="next" value={back} />
                                   <label className="flex items-center gap-1.5 text-ink-2">
@@ -1454,7 +1454,7 @@ export default async function KamenPage({
                                 </a>
                                 <p className="tnum mt-1 text-[11px] text-ink-2">{formatTashkentDate(ph.takenAt)}</p>
                                 {caps.canEditBatchPhotos && (
-                                  <form action={deleteBatchPhoto} className="absolute right-1 top-1">
+                                  <form data-offline-kind="batchPhotoDel" data-offline-label={st.name} action={deleteBatchPhoto} className="absolute right-1 top-1">
                                     <input type="hidden" name="stoneTypeId" value={st.id} />
                                     <input type="hidden" name="batchId" value={b.id} />
                                     <input type="hidden" name="photoId" value={ph.id} />
@@ -1711,7 +1711,7 @@ export default async function KamenPage({
                 <li key={b.id} className="px-4 py-3">
                   <div className="text-[15px] text-ink-2">{m.batchFromCap(formatTashkentDate(b.arrivedAt))}</div>
                   {b.locations.length === 0 ? (
-                    <form action={requestPhoto} className="mt-2">
+                    <form data-offline-kind="photoRequest" data-offline-label={st.name} action={requestPhoto} className="mt-2">
                       <input type="hidden" name="batchId" value={b.id} />
                       <input type="hidden" name="next" value={back} />
                       <SubmitButton variant="secondary" size="md">
@@ -1723,7 +1723,7 @@ export default async function KamenPage({
                     <ul className="mt-1 space-y-1">
                       {b.locations.map((loc) => (
                         <li key={loc.id}>
-                          <form action={requestPhoto} className="flex flex-wrap items-center justify-between gap-2">
+                          <form data-offline-kind="photoRequest" data-offline-label={st.name} action={requestPhoto} className="flex flex-wrap items-center justify-between gap-2">
                             <input type="hidden" name="batchId" value={b.id} />
                             <input type="hidden" name="batchLocationId" value={loc.id} />
                             <input type="hidden" name="next" value={back} />
@@ -1749,7 +1749,7 @@ export default async function KamenPage({
             requestsRouteToManager). Каждый запрос → Lead(NEW) для менеджера. */}
         {caps.requestsRouteToManager && (
           <Section title={m.reqVolTitle} flush>
-            <form action={requestLead}>
+            <form data-offline-kind="leadRequest" data-offline-label={st.name} action={requestLead}>
               <input type="hidden" name="stoneTypeId" value={st.id} />
               <input type="hidden" name="next" value={back} />
               <div className={ROWS}>
@@ -1818,7 +1818,7 @@ export default async function KamenPage({
               </div>
             )}
             {canSetMin && (
-              <form action={setMinStock} className={minThreshold ? "border-t border-line" : ""}>
+              <form data-offline-kind="minStock" data-offline-label={st.name} action={setMinStock} className={minThreshold ? "border-t border-line" : ""}>
                 <input type="hidden" name="stoneTypeId" value={st.id} />
                 <input type="hidden" name="next" value={back} />
                 <div className={ROWS}>
@@ -1870,7 +1870,7 @@ export default async function KamenPage({
             )}
             {!hintText && !canSetHint && <p className="px-4 py-3 text-[15px] text-ink-2">{m.notSet}</p>}
             {canSetHint && (
-              <form action={setPriceHint}>
+              <form data-offline-kind="priceHint" data-offline-label={st.name} action={setPriceHint}>
                 <input type="hidden" name="stoneTypeId" value={st.id} />
                 <input type="hidden" name="next" value={back} />
                 <div className={ROWS}>
@@ -2169,7 +2169,7 @@ export default async function KamenPage({
                       )}
                     </p>
                     {caps.canUploadTexture ? (
-                      <form action={saveTraitsAction} className="pb-3">
+                      <form data-offline-kind="traits" data-offline-label={st.name} action={saveTraitsAction} className="pb-3">
                         <input type="hidden" name="stoneTypeId" value={st.id} />
                         <input type="hidden" name="batchId" value={r.batchId} />
                         <input type="hidden" name="batchPatternId" value={r.batchPatternId} />

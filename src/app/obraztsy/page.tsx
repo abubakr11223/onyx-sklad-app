@@ -270,13 +270,13 @@ export default async function ObraztsyPage({
                     </ListSection>
                     {s.status === "ACTIVE" && (
                       <>
-                        <form action={returnSampleAction} className="mb-6">
+                        <form data-offline-kind="sampleReturn" action={returnSampleAction} className="mb-6">
                           <input type="hidden" name="sampleId" value={s.id} />
                           <SubmitButton size="lg" variant="primary" className="w-full">
                             {t.returnedBtn}
                           </SubmitButton>
                         </form>
-                        <form action={extendSampleAction}>
+                        <form data-offline-kind="sampleExtend" action={extendSampleAction}>
                           <input type="hidden" name="sampleId" value={s.id} />
                           <ListSection as="div" title={t.extendBtn}>
                             <FormRow label={t.extendTo} htmlFor={`ext-${s.id}`} required>

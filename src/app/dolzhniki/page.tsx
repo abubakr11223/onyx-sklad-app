@@ -118,7 +118,7 @@ function DebtPaymentForm({
   const ui = salesUi[locale];
   const idp = `pay-${d.id}`;
   return (
-    <ActionForm action={addDebtPaymentAction}>
+    <ActionForm action={addDebtPaymentAction} offlineKind="debtPay">
       <input type="hidden" name="debtId" value={d.id} />
       <input type="hidden" name="returnTo" value={returnTo} />
       <ListSection as="div" title={ui.acceptPayment}>

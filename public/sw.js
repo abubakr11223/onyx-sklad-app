@@ -45,7 +45,7 @@ const NAV_TIMEOUT_MS = 4000;
 const LAUNCH_NAV_TIMEOUT_MS = 3000;
 /** Дольше не ждём вовсе: копия или страница «нет связи» — навигация не виснет. */
 const NAV_GIVE_UP_MS = 15000;
-const PAGES_MAX = 60;
+const PAGES_MAX = 250;
 const STATIC_MAX = 400;
 const IMAGE_MAX = 200;
 const IMAGE_MAX_BYTES = 8 * 1024 * 1024;
@@ -56,7 +56,7 @@ const PREFETCH_MIN_AGE_MS = 30 * 60 * 1000;
 /** Пауза между разделами при сохранении заранее. */
 const PREFETCH_GAP_MS = 400;
 /** Не больше стольких разделов за одно сообщение клиента. */
-const PREFETCH_MAX = 24;
+const PREFETCH_MAX = 36;
 /** Не больше стольких файлов сборки на одну страницу. */
 const ASSETS_MAX = 120;
 

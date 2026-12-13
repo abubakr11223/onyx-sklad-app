@@ -89,7 +89,7 @@ export default function SellSampleForm({ sampleId }: { sampleId: string }) {
 
   // F2-B — строки-поля iOS (подпись слева, значение справа); id/name прежние.
   return (
-    <form onSubmit={handleSubmit} noValidate>
+    <form data-offline-kind="sampleSell" onSubmit={handleSubmit} noValidate>
       <input type="hidden" name="sampleId" value={sampleId} />
       <input
         type="hidden"

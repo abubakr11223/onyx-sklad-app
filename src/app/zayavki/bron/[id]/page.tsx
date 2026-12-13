@@ -254,7 +254,7 @@ export default async function ReserveLeadPage({
           <Alert variant="warning" className="mb-4">
             {busyNote?.text ?? t.notFree}
           </Alert>
-          <form action={declineLeadAction} className="mb-6">
+          <form data-offline-kind="leadDecline" action={declineLeadAction} className="mb-6">
             <input type="hidden" name="leadId" value={lead.id} />
             <input type="hidden" name="reason" value={DECLINE_OCCUPIED} />
             <SubmitButton size="lg" className="w-full">
@@ -265,7 +265,7 @@ export default async function ReserveLeadPage({
       )}
 
       <Section title={t.declineTitle} id="otkaz">
-        <form action={declineLeadAction} className="flex flex-col gap-3">
+        <form data-offline-kind="leadDecline" action={declineLeadAction} className="flex flex-col gap-3">
           <input type="hidden" name="leadId" value={lead.id} />
           <input
             name="reason"

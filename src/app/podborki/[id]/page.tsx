@@ -132,7 +132,7 @@ export default async function CollectionStaffPage({
                       )}
                     </Link>
                     {open && (
-                      <form action={removeCollectionItemAction} className="shrink-0">
+                      <form data-offline-kind="collRemove" action={removeCollectionItemAction} className="shrink-0">
                         <input type="hidden" name="collectionId" value={c.id} />
                         <input type="hidden" name="itemId" value={i.id} />
                         <ConfirmSubmitButton message={t.removeConfirm(i.stoneName)} variant="ghost" size="md">
@@ -182,7 +182,7 @@ export default async function CollectionStaffPage({
                         </td>
                         {open && (
                           <td className="py-2 px-3">
-                            <form action={removeCollectionItemAction}>
+                            <form data-offline-kind="collRemove" action={removeCollectionItemAction}>
                               <input type="hidden" name="collectionId" value={c.id} />
                               <input type="hidden" name="itemId" value={i.id} />
                               <ConfirmSubmitButton message={t.removeConfirm(i.stoneName)} variant="ghost">
@@ -222,7 +222,7 @@ export default async function CollectionStaffPage({
           </ListSection>
 
           <Section title={open ? undefined : t.closedTitle}>
-            <form action={setCollectionClosedAction}>
+            <form data-offline-kind="collClose" action={setCollectionClosedAction}>
               <input type="hidden" name="collectionId" value={c.id} />
               <input type="hidden" name="closed" value={open ? "1" : "0"} />
               {open ? (

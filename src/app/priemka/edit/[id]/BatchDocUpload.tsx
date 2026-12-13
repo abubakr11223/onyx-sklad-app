@@ -27,7 +27,7 @@ export default function BatchDocUpload({ batchId }: { batchId: string }) {
   }
 
   return (
-    <form
+    <form data-offline-kind="batchDocs"
       action={uploadBatchDocuments}
       onSubmit={onSubmit}
       className="flex flex-col gap-3 border-t border-line p-4 sm:flex-row sm:items-start"

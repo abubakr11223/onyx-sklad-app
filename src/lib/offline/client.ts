@@ -1,6 +1,7 @@
 // Офлайн-запись — браузерная часть: IndexedDB + fetch + событие для UI.
 // Логика очереди — в outbox.ts (чистая, с тестами); здесь только связка.
 
+import { isEffectivelyOffline } from "./reachability";
 import { idbAll, idbAvailable, idbClear, idbDelete, idbGet, idbPut } from "./idb";
 import {
   flushQueue,
@@ -26,8 +27,9 @@ export function currentUid(): string {
   return document.body?.dataset.onyxUid ?? "";
 }
 
+/** Нет интернета: браузер так говорит или сервер не отвечает (reachability.ts). */
 export function isOffline(): boolean {
-  return typeof navigator !== "undefined" && navigator.onLine === false;
+  return isEffectivelyOffline();
 }
 
 function emit(detail?: { sent?: OutboxItem[]; rejected?: OutboxItem[] }) {

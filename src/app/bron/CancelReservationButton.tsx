@@ -70,7 +70,7 @@ export default function CancelReservationButton({
         {t.cancelBodyBefore} <span className="font-medium text-ink">«{label}»</span>{" "}
         {t.cancelBodyAfter}
       </p>
-      <form action={action} className="mt-4 flex flex-wrap justify-end gap-2">
+      <form data-offline-kind="reserveCancel" data-offline-label={label} action={action} className="mt-4 flex flex-wrap justify-end gap-2">
         <input type="hidden" name="reservationId" value={reservationId} />
         <CancelActions onClose={() => setOpen(false)} />
       </form>

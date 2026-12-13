@@ -93,7 +93,7 @@ export default async function AddToCollectionPage({
         </Alert>
       )}
 
-      <form action={addToCollectionAction}>
+      <form data-offline-kind="collAdd" data-offline-label={hit.code} action={addToCollectionAction}>
         <input type="hidden" name="code" value={hit.code} />
         <fieldset className="mb-6 min-w-0">
           <legend className={sectionTitleClass + " w-full"}>{t.eyebrow}</legend>

@@ -468,7 +468,7 @@ export default async function OtgruzkiPage({
                       <Badge variant="warning">{t.awaitsAccept}</Badge>
                     </div>
                     {caps.canConfirmShipment && (
-                      <form action={acceptSaleReturnAction} className="mt-3 border-t border-line pt-3">
+                      <form data-offline-kind="shipReturn" action={acceptSaleReturnAction} className="mt-3 border-t border-line pt-3">
                         <input type="hidden" name="saleReturnId" value={r.id} />
                         <SubmitButton size="lg" className="w-full desk:w-auto">
                           {t.acceptReturn}
@@ -727,7 +727,7 @@ export default async function OtgruzkiPage({
                         </Link>
                         {/* ТЗ №15 §8.5 — срочность ставит тот, кто говорит с клиентом. */}
                         {canUrgent && (
-                          <form action={toggleShipmentUrgentAction}>
+                          <form data-offline-kind="shipUrgent" action={toggleShipmentUrgentAction}>
                             <input type="hidden" name="shipmentId" value={s.id} />
                             <input type="hidden" name="urgent" value={s.isUrgent ? "0" : "1"} />
                             <PendingSubmit className={buttonClass("secondary", "md")}>
@@ -739,7 +739,7 @@ export default async function OtgruzkiPage({
 
                       {/* ТЗ №20 B — менеджер может перенести дату отгрузки. */}
                       {canPlan && (
-                        <form action={updateShipmentPlanAction} className="mt-1 flex flex-col gap-2">
+                        <form data-offline-kind="shipPlan" action={updateShipmentPlanAction} className="mt-1 flex flex-col gap-2">
                           <p className="text-sm font-medium text-ink">
                             {s.plannedAt ? t.changeDate : t.setDate}
                           </p>
