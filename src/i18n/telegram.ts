@@ -256,7 +256,10 @@ const ru = {
 
   // ── Резервная копия (владельцу: cron/backup, cron/expire-reservations) ──
   backup: {
-    captionTitle: (day: string) => `Onyx — резервная копия ${day}`,
+    // Понятно для обычных сотрудников: без технических слов (Backup, JSON,
+    // шифрование). day — «13.12.2026».
+    captionTitle: (day: string) => `Данные Onyx за ${day}`,
+    fileName: (day: string) => `Данные Onyx за ${day}`,
     captionTotal: (n: number) => `Всего записей: ${n}`,
     tables: {
       stoneType: "Виды камня",
@@ -269,7 +272,6 @@ const ru = {
       client: "Клиенты",
       user: "Аккаунты",
     },
-    unencrypted: (fields: string) => `⚠️ Без шифрования: ${fields} не сохранены.`,
     notCreated: (day: string) => `⚠️ Onyx: резервная копия ${day} НЕ создана.`,
     error: (error: string) => `Ошибка: ${error}`,
     checkLogs: "Проверьте логи Vercel (cron/backup).",
@@ -513,7 +515,8 @@ const uz: typeof ru = {
     `${name}: ${left} qoldi (chegara ${threshold})`,
 
   backup: {
-    captionTitle: (day: string) => `Onyx — zaxira nusxa ${day}`,
+    captionTitle: (day: string) => `Onyx ma’lumotlari ${day}`,
+    fileName: (day: string) => `Onyx ma’lumotlari ${day}`,
     captionTotal: (n: number) => `Jami yozuvlar: ${n}`,
     tables: {
       stoneType: "Tosh turlari",
@@ -526,7 +529,6 @@ const uz: typeof ru = {
       client: "Mijozlar",
       user: "Akkauntlar",
     },
-    unencrypted: (fields: string) => `⚠️ Shifrsiz: ${fields} saqlanmadi.`,
     notCreated: (day: string) => `⚠️ Onyx: ${day} zaxira nusxasi YARATILMADI.`,
     error: (error: string) => `Xato: ${error}`,
     checkLogs: "Vercel loglarini tekshiring (cron/backup).",

@@ -162,6 +162,18 @@ export function snapshotFilename(takenAtIso: string): string {
   return `onyx-backup-${day}.json`;
 }
 
+/**
+ * Zaxira kuni oddiy ko'rinishda: «13.12.2026».
+ *
+ * UTC sanasi olinadi: cron 21:00 UTC da (Toshkentda 02:00) ishlaydi, ya'ni
+ * UTC sanasi — hozirgina tugagan ish kuni. Kunduzi qo'lda chaqirilsa ham
+ * UTC va Toshkent sanasi bir xil.
+ */
+export function snapshotDayLabel(takenAtIso: string): string {
+  const [y, m, d] = takenAtIso.slice(0, 10).split("-");
+  return `${d}.${m}.${y}`;
+}
+
 /** Jami yozuvlar soni — bo'sh zaxira ketib qolmaganini tekshirish uchun. */
 export function snapshotTotalRows(snapshot: Snapshot): number {
   return Object.values(snapshot.counts).reduce((a, b) => a + b, 0);
@@ -178,7 +190,7 @@ export function snapshotCaption(snapshot: Snapshot, locale: Locale = "ru"): stri
     .filter((k) => (snapshot.counts[k] ?? 0) > 0)
     .map((k) => `${t.tables[k]}: ${snapshot.counts[k]}`);
   return [
-    t.captionTitle(snapshot.takenAt.slice(0, 10)),
+    t.captionTitle(snapshotDayLabel(snapshot.takenAt)),
     ...lines,
     t.captionTotal(snapshotTotalRows(snapshot)),
   ].join("\n");

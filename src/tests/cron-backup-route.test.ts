@@ -258,7 +258,11 @@ describe("zaxira izlari (audit 2026-09-02)", () => {
     expect(body.redacted).toContain("user.passwordHash");
 
     const sent = M.sendDocument.mock.calls[0];
-    expect(String(sent[1])).toMatch(/\.json\.gz$/);
+    // Egaga oddiy nom; ichi baribir gzip (pastda baytlar tekshiriladi).
+    expect(String(sent[1])).toMatch(/\.onyx$/);
+    expect(String(sent[1])).not.toMatch(/backup|json|gz/i);
+    // Izohda texnik ogohlantirish (shifr, parol xeshi) yo'q.
+    expect(String(sent[3])).not.toMatch(/passwordHash|шифр|shifr|⚠️/i);
     const bytes = sent[2] as Buffer;
     expect(bytes[0]).toBe(0x1f); // gzip
     expect(bytes[1]).toBe(0x8b);
@@ -313,9 +317,13 @@ describe("har bir egaga o'z tilida (User.locale)", () => {
       String(mock.mock.calls.find((c) => c[0] === chat)![i]);
     const captionUz = call(M.sendDocument, "100", 3);
     const captionRu = call(M.sendDocument, "200", 3);
-    expect(captionUz).toContain("Onyx — zaxira nusxa");
+    expect(captionUz).toContain("Onyx ma’lumotlari");
     expect(/[А-Яа-яЁё]/.test(captionUz)).toBe(false);
-    expect(captionRu).toContain("Onyx — резервная копия");
+    expect(captionRu).toContain("Данные Onyx за");
+    const nameUz = call(M.sendDocument, "100", 1);
+    const nameRu = call(M.sendDocument, "200", 1);
+    expect(nameUz).toMatch(/^Onyx ma’lumotlari \d{2}\.\d{2}\.\d{4}\.onyx$/);
+    expect(nameRu).toMatch(/^Данные Onyx за \d{2}\.\d{2}\.\d{4}\.onyx$/);
     const msgUz = call(M.sendMessage, "100", 1);
     const msgRu = call(M.sendMessage, "200", 1);
     expect(msgUz).toContain("yetkazilmadi");
