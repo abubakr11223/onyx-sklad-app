@@ -21,11 +21,12 @@ import { Prisma } from "@prisma/client";
 
 import { db } from "@/lib/db";
 import { isCronAuthorized } from "@/lib/cron-auth";
-import { packBackup, resolveBackupKey } from "@/lib/backup-file";
+import { friendlyBackupFilename, packBackup, resolveBackupKey } from "@/lib/backup-file";
 import { recordBackupOk } from "@/lib/backup-status";
 import {
   buildSnapshot,
   snapshotCaption,
+  snapshotDayLabel,
   snapshotToJson,
   snapshotTotalRows,
 } from "@/lib/db-snapshot";
@@ -159,12 +160,12 @@ export async function GET(req: Request): Promise<Response> {
 
   void json;
   const bytes = packed.bytes;
+  // Jurnal uchun texnik nom. Egaga esa o'z tilida oddiy nom ketadi
+  // (pastda, sendDocument'da). Shifrsiz rejimda qaysi maydonlar olib
+  // tashlangani xabarga YOZILMAYDI — faylni oddiy ishchilar ham ko'radi;
+  // bu ma'lumot jurnalda (payload.redacted) va fayl ichida bor.
   const filename = packed.filename;
-  if (packed.redacted.length > 0) {
-    const base = caption;
-    const fields = packed.redacted.join(", ");
-    caption = (o) => `${base(o)}\n${backupTexts(o).unencrypted(fields)}`;
-  }
+  const dayLabel = snapshotDayLabel(takenAt);
 
   if (ownersError !== null || owners.length === 0) {
     // Yuboradigan hech kim yo'q — zaxira hech kimga ketmadi, bu ham jim
@@ -218,7 +219,8 @@ export async function GET(req: Request): Promise<Response> {
   const failed: { chatId: string; error: string }[] = [];
   for (const o of owners) {
     const chatId = o.telegramId as string;
-    const r = await sendDocument(chatId, filename, bytes, caption(o));
+    const name = friendlyBackupFilename(backupTexts(o).fileName(dayLabel));
+    const r = await sendDocument(chatId, name, bytes, caption(o));
     if (r.ok) delivered.push(chatId);
     else failed.push({ chatId, error: r.error });
   }

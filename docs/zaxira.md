@@ -91,6 +91,12 @@ Fayl uch shaklda bo'lishi mumkin, tiklash skripti uchalasini ham taniydi:
 | `.json.gz` | `BACKUP_ENCRYPTION_KEY` **yo'q** | hamma narsa, **parol xeshlarisiz** |
 | `.json.gz.enc` | kalit **bor** | hamma narsa, shifrlangan (AES-256) |
 
+Telegram'ga fayl oddiy nom bilan keladi: `Onyx ma’lumotlari 13.12.2026.onyx`
+(ruscha egaga — `Данные Onyx за 13.12.2026.onyx`). Ichi yuqoridagi `.json.gz`
+yoki `.json.gz.enc` bilan bir xil; tiklash skripti shaklni nomdan emas, faylning
+bosh baytlaridan taniydi, shuning uchun uni qayta nomlash shart emas
+(`--file="Onyx ma’lumotlari 13.12.2026.onyx"`).
+
 Kalitsiz rejimda parol xeshlari ataylab olib tashlanadi: shifrlanmagan fayl
 Telegram serverida abadiy yotadi, unda parol bo'lmasligi kerak. Bunday zaxiradan
 tiklaganda hisoblar tiklanadi, lekin parolsiz — `npm run seed:owner` bilan

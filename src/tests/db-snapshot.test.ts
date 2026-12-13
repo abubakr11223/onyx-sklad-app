@@ -126,7 +126,7 @@ describe("nom va izoh", () => {
       counts: { stoneType: 3, batch: 5, slab: 0 },
       rows: {},
     });
-    expect(caption).toContain("2026-08-24");
+    expect(caption).toContain("24.08.2026");
     expect(caption).toContain("Виды камня: 3");
     expect(caption).toContain("Партии: 5");
     expect(caption).not.toContain("Плиты");

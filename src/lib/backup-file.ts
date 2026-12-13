@@ -134,6 +134,20 @@ export function backupFilename(takenAtIso: string, encrypted: boolean): string {
   return `onyx-backup-${day}.json.gz${encrypted ? ".enc" : ""}`;
 }
 
+/**
+ * Telegram'da egaga ko'rinadigan nom: «Onyx ma’lumotlari 13.12.2026.onyx» /
+ * «Данные Onyx за 13.12.2026.onyx». Texnik so'zlar (backup, json, gz, enc)
+ * yo'q — faylni oddiy ishchilar ham ko'radi.
+ *
+ * Kengaytma bitta (`.onyx`), shifrlangan yoki yo'qligidan qat'i nazar:
+ * tiklash shaklni nomdan emas, bosh baytlardan aniqlaydi (detectFormat).
+ * Jurnal va eksport uchun texnik nom — backupFilename.
+ */
+export function friendlyBackupFilename(title: string): string {
+  // Fayl nomida bo'lmasligi kerak bo'lgan belgilar — ehtiyot uchun.
+  return `${title.replace(/[\\/:*?"<>|]/g, " ").trim()}.onyx`;
+}
+
 function deriveKey(passphrase: string, salt: Buffer): Buffer {
   // scrypt — parol-iborani kalitga aylantirish uchun. N=2^15: bir marta
   // hisoblash ~100 ms, ya'ni tanlab topish qimmat, zaxira esa shoshilmaydi.
