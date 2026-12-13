@@ -70,6 +70,11 @@ import { gabaritIntCm } from "@/lib/geometry";
 import shapeDict from "@/i18n/shape";
 import StonePickerField, { type StonePick } from "@/components/stone-picker/StonePickerField";
 import { loadBreakBatch, loadBreakSlab } from "./source-actions";
+import { cachedRead, withOfflineQueue } from "@/lib/offline/client";
+import OfflineQueuedNotice from "@/components/OfflineQueuedNotice";
+import { OFFLINE_LABEL_FIELD } from "@/lib/offline/outbox";
+import { toast } from "@/components/ui/toast";
+import offlineDict from "@/i18n/offline";
 
 export interface SlabOption {
   id: string;
@@ -208,8 +213,20 @@ export default function BreakForm({
   /** Содержимое над формой (баннер успеха, фильтр) — вне <form>. */
   before?: ReactNode;
 }) {
-  const [state, formAction, pending] = useActionState(submitBreak, initialState);
   const locale = useLocale();
+  // Офлайн: бой без сети записывается на телефоне и уходит сама
+  // (src/lib/offline/*); квитанция mutationId не даст записать его дважды.
+  const [savedOffline, setSavedOffline] = useState(false);
+  const breakAction = useMemo(
+    () =>
+      withOfflineQueue(submitBreak, {
+        kind: "break",
+        onQueued: () => setSavedOffline(true),
+        onUnsaved: () => toast(offlineDict[locale].submitOffline, "danger"),
+      }),
+    [locale],
+  );
+  const [state, formAction, pending] = useActionState(breakAction, initialState);
   const m = razbit[locale];
   const c = common[locale];
   // Обычный случай на складе — бой из партии; выделенная плита — реже.
@@ -460,6 +477,16 @@ export default function BreakForm({
   const summaryCause = BREAK_CAUSES.some((x) => x.code === breakCause)
     ? breakCauseLabel(breakCause, locale)
     : null;
+  const queueLabel = [summaryWhat, summaryCause].filter(Boolean).join(" · ");
+
+  if (savedOffline) {
+    return (
+      <div className="flex flex-col gap-4">
+        {before}
+        <OfflineQueuedNotice kind="break" label={queueLabel} />
+      </div>
+    );
+  }
 
   return (
     <div className="xl:grid xl:grid-cols-[minmax(0,760px)_320px] xl:items-start xl:gap-6">
@@ -475,6 +502,7 @@ export default function BreakForm({
         const fd = new FormData(ev.currentTarget);
         startTransition(() => formAction(fd));
       }}
+      data-offline-ok=""
       className="flex flex-col gap-6"
     >
       {topMessages.length > 0 && (
@@ -492,6 +520,7 @@ export default function BreakForm({
       )}
       <input type="hidden" name="mode" value={mode} />
       <input type="hidden" name="mutationId" value={mutationId} />
+      <input type="hidden" name={OFFLINE_LABEL_FIELD} value={queueLabel} />
 
       {/* ТЗ №7 §2 / #14 — общий компонент datalist сетки склада. */}
       <WarehouseGridDatalists blocks={blocks} />
@@ -524,7 +553,7 @@ export default function BreakForm({
                 const id = p?.unit?.id ?? "";
                 setSlabPick(p);
                 setSlabId(id);
-                if (id) void loadBreakSlab(id).then(setSlabInfo);
+                if (id) void cachedRead(`break:slab:${id}`, () => loadBreakSlab(id)).then(setSlabInfo, () => undefined);
               }}
               invalid={Boolean(e.slabId)}
               describedBy={e.slabId ? "slabId-error" : undefined}
@@ -553,11 +582,14 @@ export default function BreakForm({
                   setBatchId(id);
                   setBatchPatternId("");
                   if (!id) return;
-                  void loadBreakBatch(id).then((b) => {
-                    setBatchInfo(b);
-                    // ТЗ №19 B3 — толщина куска из партии (редактируемая).
-                    if (b && !b.patterns?.length) fillThickness(b.thicknessMm ?? null);
-                  });
+                  void cachedRead(`break:batch:${id}`, () => loadBreakBatch(id)).then(
+                    (b) => {
+                      setBatchInfo(b);
+                      // ТЗ №19 B3 — толщина куска из партии (редактируемая).
+                      if (b && !b.patterns?.length) fillThickness(b.thicknessMm ?? null);
+                    },
+                    () => undefined,
+                  );
                 }}
                 invalid={Boolean(e.batchId)}
                 describedBy={e.batchId ? "batchId-error" : undefined}

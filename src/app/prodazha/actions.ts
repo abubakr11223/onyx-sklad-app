@@ -30,11 +30,16 @@ import { validateSalePayment } from "@/lib/validators/sale-payment";
 import { validateSaleClientLink } from "@/lib/validators/sale-client";
 import { parseVolumeQtyFields } from "@/lib/validators/volume-qty";
 import { strOf } from "@/lib/form";
+import { parseMutationId } from "@/lib/intake-receipt";
+import { claimMutation, completeMutation, releaseMutation } from "@/lib/mutation-claim";
 import { ensureFormError } from "@/lib/form-errors";
 import { getLocale } from "@/lib/i18n/server";
 import type { Locale } from "@/lib/i18n/locale";
 import prodazhaDict from "@/i18n/prodazha";
 import salesLabels from "@/i18n/sales-labels";
+
+/** Вид квитанции MutationReceipt у продажи (src/lib/mutation-claim.ts). */
+const SALE_MUTATION_KIND = "SALE";
 
 export type SaleMode =
   | "SLAB"
@@ -281,7 +286,27 @@ export async function submitSale(
     shipmentPlan,
     locale,
   };
-  const result =
+  // Офлайн-очередь / двойное касание: одна открытая форма = один mutationId =
+  // одна продажа. Повтор после записи показывает тот же экран успеха и НЕ
+  // продаёт объём второй раз (у плиты сервер и так сказал бы «уже продан»).
+  // Без mutationId (старая вкладка) — как раньше.
+  const mutationId = parseMutationId(formData.get("mutationId"));
+  if (mutationId) {
+    const claim = await claimMutation(db, {
+      mutationId,
+      userId: managerId,
+      kind: SALE_MUTATION_KIND,
+      entityType: "SaleRecord",
+      ownPrefixes: ["/prodazha?"],
+      fallbackUrl: "/prodazha?ok=1",
+    });
+    if (claim.status === "done") redirect(claim.successUrl);
+    if (claim.status === "in_flight") return { errors: {}, conflict: t.inFlight };
+  }
+
+  let result: Awaited<ReturnType<typeof sellUnit>> | Awaited<ReturnType<typeof sellBatchVolume>>;
+  try {
+    result =
     mode === "SLAB" || mode === "PIECE"
       ? await sellUnit({ targetType: mode, unitId, ...common })
       : mode === "BATCH_VOLUME"
@@ -303,8 +328,17 @@ export async function submitSale(
               ...common,
             })
           : await sellWholeBatch({ batchId, consumeReservationId, ...common });
+  } catch (e) {
+    if (mutationId) await releaseMutation(db, mutationId);
+    throw e;
+  }
 
-  if (!result.ok) return failState(result.error);
+  if (!result.ok) {
+    // Не продано (уже продан, нет остатка) — заявку снимаем: исправленный
+    // повтор с тем же mutationId должен пройти.
+    if (mutationId) await releaseMutation(db, mutationId);
+    return failState(result.error);
+  }
 
   // ТЗ №15 §8.2 — задача на отгрузку создана в той же транзакции; теперь, ПОСЛЕ
   // коммита, зовём складчика в Telegram. Продажа уже состоялась: сбой отправки
@@ -370,7 +404,9 @@ export async function submitSale(
   const split = encodeSalePaidSplit(paidRows);
   if (split) params.set("paid", split);
   if (debtCents > 0 && pay.debtDueDate) params.set("due", str("debtDueDate"));
-  redirect(`/prodazha?${params.toString()}`);
+  const successUrl = `/prodazha?${params.toString()}`;
+  if (mutationId) await completeMutation(db, { mutationId, entityId: result.saleId, successUrl });
+  redirect(successUrl);
 }
 
 // ─────────────────────── ВОЗВРАТ от клиента (TZ §4.3) ───────────────────────

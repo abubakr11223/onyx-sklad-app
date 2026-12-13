@@ -21,6 +21,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ChangeEvent,
@@ -28,6 +29,12 @@ import {
   type ReactNode,
 } from "react";
 import { submitSale, type SaleFormState, type SaleMode } from "./actions";
+import { cachedRead, withOfflineQueue } from "@/lib/offline/client";
+import { newMutationId } from "@/lib/offline/mutation-id";
+import { OFFLINE_LABEL_FIELD } from "@/lib/offline/outbox";
+import OfflineQueuedNotice from "@/components/OfflineQueuedNotice";
+import { toast } from "@/components/ui/toast";
+import offlineDict from "@/i18n/offline";
 import {
   fieldErrorItems as buildFieldErrorItems,
   sampleFieldErrorItems,
@@ -441,7 +448,20 @@ export default function SaleForm({
   const sl = salesLabels[locale];
   const ui = salesUi[locale];
   const formId = useId();
-  const [state, formAction, pending] = useActionState(submitSale, initialState);
+  // Офлайн: продажа без сети записывается на телефоне и уходит сама
+  // (src/lib/offline/*); сервер по mutationId не продаст её дважды.
+  const [mutationId] = useState(newMutationId);
+  const [queued, setQueued] = useState(false);
+  const saleAction = useMemo(
+    () =>
+      withOfflineQueue(submitSale, {
+        kind: "sale",
+        onQueued: () => setQueued(true),
+        onUnsaved: () => toast(offlineDict[locale].submitOffline, "danger"),
+      }),
+    [locale],
+  );
+  const [state, formAction, pending] = useActionState(saleAction, initialState);
   const [stone, setStone] = useState<StoneTypeGroup | null>(boot.stone);
   const [target, setTarget] = useState<Target | null>(boot.target);
   const [confirming, setConfirming] = useState(false);
@@ -591,6 +611,10 @@ export default function SaleForm({
   const priceText = priceDisplay.trim() ? money(priceNum) : "";
   // Кнопка на телефоне — одна строка: длинная сумма сокращается, полная — выше.
   const priceShort = priceDisplay.trim() ? formatMoneyShort(priceNum, currency, locale) : "";
+  // Подпись записи в офлайн-очереди: что, кому, сколько.
+  const queueLabel = [stone?.name, target?.title, selectedClient?.name, priceShort]
+    .filter(Boolean)
+    .join(" · ");
 
   // After a rejected submit, stay on confirmation (step 4) so the error is
   // where the user just pressed «Подтвердить». Controlled fields keep values.
@@ -715,8 +739,10 @@ export default function SaleForm({
     setSiteMode("none");
     setShowNewSite(false);
     if (!c) return;
-    const res = await listSitesForClient(c.id);
-    if (res.ok) setSites(res.sites);
+    const res = await cachedRead(`sale:sites:${c.id}`, () => listSitesForClient(c.id), {
+      keep: (r) => r.ok,
+    }).catch(() => null);
+    if (res?.ok) setSites(res.sites);
   };
 
   const submitNewSite = async () => {
@@ -861,6 +887,10 @@ export default function SaleForm({
     );
   };
 
+  if (queued) {
+    return <OfflineQueuedNotice kind="sale" label={queueLabel} />;
+  }
+
   // ── Шаг 1: вид камня ──
   if (!stone) {
     // Единый выбор камня (как на всех экранах): поиск на сервере, породы,
@@ -872,7 +902,7 @@ export default function SaleForm({
       if (!group) {
         setStoneLoading(type.id);
         try {
-          group = await loadSaleStone(type.id);
+          group = await cachedRead(`sale:stone:${type.id}`, () => loadSaleStone(type.id));
         } catch {
           group = null;
         }
@@ -1978,8 +2008,15 @@ export default function SaleForm({
 
       {receipt}
 
-      <form id={formId} action={issueAsSample ? sampleAction : formAction} onSubmit={onSubmitSale}>
+      <form
+        id={formId}
+        action={issueAsSample ? sampleAction : formAction}
+        onSubmit={onSubmitSale}
+        data-offline-ok={issueAsSample ? undefined : ""}
+      >
         <input type="hidden" name="mode" value={target.mode} />
+        {!issueAsSample && <input type="hidden" name="mutationId" value={mutationId} />}
+        {!issueAsSample && <input type="hidden" name={OFFLINE_LABEL_FIELD} value={queueLabel} />}
         {leadPrefill && <input type="hidden" name="leadId" value={leadPrefill.leadId} />}
         {target.mode === "SLAB" || target.mode === "PIECE" ? (
           <input type="hidden" name="unitId" value={target.id} />

@@ -13,6 +13,7 @@ import {
 import {
   CLIENT_SEARCH_SALE_TAKE,
   SITE_PICKER_TAKE,
+  clientSearchWhere,
   searchClients,
   type ClientSearchHit,
 } from "@/lib/client-search";
@@ -299,5 +300,34 @@ export async function createSiteForSale(input: {
       status: created.status as "ACTIVE" | "COMPLETED",
       address: created.address,
     },
+  };
+}
+
+/** Сколько клиентов держать на телефоне для поиска без интернета. */
+const OFFLINE_CLIENT_DIRECTORY_TAKE = 3000;
+
+/**
+ * Офлайн-продажа: клиенты в области видимости продавца — копия на телефоне,
+ * чтобы без интернета выбрать клиента (поиск по копии — offline-client-search).
+ * Только id, имя, телефон, тип — как в обычном поиске.
+ */
+export async function listClientDirectoryForSale(): Promise<
+  { ok: true; clients: ClientHit[] } | { ok: false; error: string }
+> {
+  const auth = await requireSeller();
+  if (!auth.ok) return auth;
+  const rows = await db.client.findMany({
+    where: clientSearchWhere({
+      q: "",
+      canSeeAllClients: auth.canSeeAllClients,
+      actorId: auth.managerId,
+    }),
+    orderBy: { updatedAt: "desc" },
+    take: OFFLINE_CLIENT_DIRECTORY_TAKE,
+    select: { id: true, name: true, phone: true, type: true },
+  });
+  return {
+    ok: true,
+    clients: rows.map((r) => ({ id: r.id, name: r.name, phone: r.phone, type: r.type as ClientType })),
   };
 }

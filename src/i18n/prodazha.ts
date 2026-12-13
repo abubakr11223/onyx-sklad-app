@@ -81,6 +81,7 @@ const ru = {
   // ── Server actions ──
   act: {
     noAccess: "Нет доступа: продажа доступна менеджеру",
+    inFlight: "Эта продажа уже записывается — подождите несколько секунд и обновите страницу",
     unknownMode: "Неизвестный тип продажи — обновите страницу",
     noUnit: "Не выбран камень — вернитесь на шаг выбора",
     noBatch: "Не выбрана партия — вернитесь на шаг выбора",
@@ -326,6 +327,7 @@ const uz: typeof ru = {
 
   act: {
     noAccess: "Ruxsat yo‘q: sotuv menejer uchun",
+    inFlight: "Bu sotuv hozir yozilmoqda — bir necha soniya kuting va sahifani yangilang",
     unknownMode: "Noma’lum sotuv turi — sahifani yangilang",
     noUnit: "Tosh tanlanmagan — tanlash bosqichiga qayting",
     noBatch: "Partiya tanlanmagan — tanlash bosqichiga qayting",

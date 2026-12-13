@@ -47,6 +47,7 @@ import common from "@/i18n/common";
 import otgruzki, { otgruzkiMessage } from "@/i18n/otgruzki";
 import PendingSubmit from "@/app/_components/PendingSubmit";
 import ShipForm from "./ShipForm";
+import ShipLineForm from "./ShipLineForm";
 import { isPhoneRequest, pageSizeFor } from "@/lib/device";
 import ScrollToHash from "./ScrollToHash";
 
@@ -612,13 +613,13 @@ export default async function OtgruzkiPage({
                             <Badge variant="success">{t.lineShipped}</Badge>
                           ) : (
                             canShip && (
-                              <form action={confirmShipmentAction}>
-                                <input type="hidden" name="shipmentId" value={s.id} />
-                                <input type="hidden" name="lineId" value={l.id} />
-                                <SubmitButton size="lg" className="w-full desk:w-auto">
-                                  {t.shipLine}
-                                </SubmitButton>
-                              </form>
+                              <ShipLineForm
+                                shipmentId={s.id}
+                                lineId={l.id}
+                                action={confirmShipmentAction}
+                                buttonLabel={t.shipLine}
+                                label={s.clientName ?? undefined}
+                              />
                             )
                           )}
                         </li>
@@ -640,7 +641,12 @@ export default async function OtgruzkiPage({
                   })()}
 
                   {canShip && single && (
-                    <ShipForm id={formId} shipmentId={s.id} action={confirmShipmentAction} />
+                    <ShipForm
+                      id={formId}
+                      shipmentId={s.id}
+                      action={confirmShipmentAction}
+                      label={s.clientName ?? undefined}
+                    />
                   )}
 
                   <details className="group mt-3 border-t border-line">

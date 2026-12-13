@@ -17,6 +17,7 @@ import {
   createClientForSale,
   searchClientsForSale,
   type ClientHit,
+  listClientDirectoryForSale,
 } from "./client-actions";
 import { clientTypeLabel, type ClientType } from "@/lib/clients";
 import { useLocale } from "@/lib/i18n/client";
@@ -38,6 +39,54 @@ import {
   rowInputLeftClass,
   searchInputClass,
 } from "./_ui/rows";
+import { cacheGet, cachePut, isOffline } from "@/lib/offline/client";
+import { isNetworkError } from "@/lib/offline/outbox";
+import {
+  CLIENT_DIR_KEY,
+  CLIENT_DIR_REFRESH_MS,
+  filterClientsOffline,
+  mergeClients,
+  type ClientDirCopy,
+} from "@/lib/offline/client-directory";
+
+type SearchResult = { ok: true; clients: ClientHit[] } | { ok: false; error: string };
+
+async function searchLocalCopy(q: string): Promise<SearchResult> {
+  const copy = await cacheGet<ClientDirCopy>(CLIENT_DIR_KEY);
+  return { ok: true, clients: filterClientsOffline(copy?.clients ?? [], q) };
+}
+
+/**
+ * Поиск формы продажи, работающий без интернета: сеть есть — сервер (и
+ * найденные дописываются в копию на телефоне), сети нет — поиск по копии.
+ */
+async function saleSearchWithOfflineCopy(q: string): Promise<SearchResult> {
+  if (isOffline()) return searchLocalCopy(q);
+  try {
+    const res = await searchClientsForSale(q);
+    if (res.ok && res.clients.length > 0) {
+      const copy = await cacheGet<ClientDirCopy>(CLIENT_DIR_KEY);
+      void cachePut<ClientDirCopy>(CLIENT_DIR_KEY, {
+        at: copy?.at ?? 0,
+        clients: mergeClients(copy?.clients ?? [], res.clients),
+      });
+    }
+    return res;
+  } catch (e) {
+    if (isNetworkError(e)) return searchLocalCopy(q);
+    throw e;
+  }
+}
+
+/** Копия справочника клиентов на телефоне — обновляется раз в 30 минут при сети. */
+async function warmClientDirectory(): Promise<void> {
+  if (isOffline()) return;
+  const copy = await cacheGet<ClientDirCopy>(CLIENT_DIR_KEY);
+  if (copy && Date.now() - copy.at < CLIENT_DIR_REFRESH_MS) return;
+  const res = await listClientDirectoryForSale().catch(() => null);
+  if (!res?.ok) return;
+  await cachePut<ClientDirCopy>(CLIENT_DIR_KEY, { at: Date.now(), clients: res.clients });
+}
 
 const TYPES: ClientType[] = ["B2C", "B2B"];
 
@@ -121,7 +170,7 @@ export default function ClientPicker({
    * T-11 — другой поиск (задачи: только видимые клиенты, без «чужих»
    * карточек продажи). По умолчанию — поиск формы продажи.
    */
-  search?: (q: string) => Promise<{ ok: true; clients: ClientHit[] } | { ok: false; error: string }>;
+  search?: (q: string) => Promise<SearchResult>;
   /** Строка «+ Новый клиент» (в задачах — нет). */
   allowCreate?: boolean;
   /** «Недавние» с этого устройства (в задачах — нет: там могут быть чужие). */
@@ -132,6 +181,11 @@ export default function ClientPicker({
   const cm = common[locale];
   const ui = salesUi[locale];
   const recent = useRecentClients();
+  // Офлайн-продажа: держим копию справочника (только для поиска продажи).
+  const usesSaleSearch = search === searchClientsForSale;
+  useEffect(() => {
+    if (usesSaleSearch) void warmClientDirectory().catch(() => undefined);
+  }, [usesSaleSearch]);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<ClientHit[]>([]);
   const [busy, setBusy] = useState(false);
@@ -158,7 +212,7 @@ export default function ClientPicker({
     }
     setBusy(true);
     try {
-      const res = await search(q);
+      const res = await (search === searchClientsForSale ? saleSearchWithOfflineCopy(q) : search(q));
       if (my !== seq.current) return;
       if (!res.ok) {
         setMsg(res.error);

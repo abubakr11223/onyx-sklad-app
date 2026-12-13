@@ -9,13 +9,18 @@
 // и привязаны к форме атрибутом form=id). Тап по «Отгрузить», пока фото ещё
 // ужимается, не теряется: форма уйдёт сама, как только фото готово.
 
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { useFormStatus } from "react-dom";
 import Button from "@/components/ui/Button";
 import { CameraIcon } from "@/components/ui/Icons";
 import { useLocale } from "@/lib/i18n/client";
 import { formatMegabytes, photoSubmitBlock, usePhotoShrink } from "@/lib/client-image";
 import otgruzki from "@/i18n/otgruzki";
+import offlineDict from "@/i18n/offline";
+import { toast } from "@/components/ui/toast";
+import { withOfflineQueueVoid } from "@/lib/offline/client";
+import { newMutationId } from "@/lib/offline/mutation-id";
+import OfflineQueuedNotice from "@/components/OfflineQueuedNotice";
 
 type Source = "cam" | "gal";
 
@@ -32,13 +37,31 @@ export default function ShipForm({
   id,
   shipmentId,
   action,
+  label,
 }: {
   /** id формы — к нему привязаны поля «Отгрузить часть» в «Подробнее». */
   id: string;
   shipmentId: string;
   action: (formData: FormData) => Promise<void>;
+  /** Подпись в офлайн-очереди (клиент / что отгружаем). */
+  label?: string;
 }) {
-  const m = otgruzki[useLocale()];
+  const locale = useLocale();
+  const m = otgruzki[locale];
+  // Офлайн: отгрузка без сети записывается на телефоне и уходит сама
+  // (src/lib/offline/*); сервер по mutationId не отгрузит её дважды.
+  const [mutationId] = useState(newMutationId);
+  const [savedOffline, setSavedOffline] = useState(false);
+  const shipAction = useMemo(
+    () =>
+      withOfflineQueueVoid(action, {
+        kind: "ship",
+        label: () => label ?? "",
+        onQueued: () => setSavedOffline(true),
+        onUnsaved: () => toast(offlineDict[locale].submitOffline, "danger"),
+      }),
+    [action, label, locale],
+  );
   const { shrinking, onPhotoChange } = usePhotoShrink();
   const formRef = useRef<HTMLFormElement>(null);
   const camRef = useRef<HTMLInputElement>(null);
@@ -97,15 +120,25 @@ export default function ShipForm({
     setError(m.photoTooBig(formatMegabytes(block.bytes)));
   };
 
+  if (savedOffline) {
+    return (
+      <div className="mt-3 border-t border-line pt-3">
+        <OfflineQueuedNotice kind="ship" label={label} />
+      </div>
+    );
+  }
+
   return (
     <form
       id={id}
       ref={formRef}
-      action={action}
+      action={shipAction}
       onSubmit={onSubmit}
+      data-offline-ok=""
       className="mt-3 flex flex-col gap-3 border-t border-line pt-3"
     >
       <input type="hidden" name="shipmentId" value={shipmentId} />
+      <input type="hidden" name="mutationId" value={mutationId} />
       {/* Отправляется только выбранный input (у другого нет name): иначе
           formData.get("factPhoto") взял бы пустой файл из соседнего. */}
       <input
