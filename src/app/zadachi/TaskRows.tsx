@@ -59,7 +59,7 @@ export function TaskRow({
   return (
     <li id={`task-${task.id}`} className="group/row">
       <div className="flex items-start ps-2">
-        <form action={toggleTaskDoneAction} className="shrink-0">
+        <form data-offline-kind="taskToggle" data-offline-label={task.title} action={toggleTaskDoneAction} className="shrink-0">
           <input type="hidden" name="taskId" value={task.id} />
           <input type="hidden" name="done" value={done ? "0" : "1"} />
           <input type="hidden" name="back" value={back} />

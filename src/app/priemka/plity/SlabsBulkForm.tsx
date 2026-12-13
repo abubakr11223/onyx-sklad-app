@@ -158,7 +158,7 @@ export default function SlabsBulkForm({
   };
 
   return (
-    <form onSubmit={submitKeeping(action)} noValidate>
+    <form data-offline-kind="slabs" onSubmit={submitKeeping(action)} noValidate>
       <input type="hidden" name="batchId" value={batchId} />
       {state.saved !== null && Object.keys(e).length === 0 && (
         <Alert variant="success" className="mb-3">

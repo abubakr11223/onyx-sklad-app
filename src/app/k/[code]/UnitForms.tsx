@@ -49,7 +49,7 @@ export function DefectAddForm({ unitKind, unitId, code }: { unitKind: UnitKind; 
     setNote("");
   }
   return (
-    <form onSubmit={submitKeeping(action)} className="flex flex-col gap-3">
+    <form data-offline-kind="defectAdd" data-offline-label={code} onSubmit={submitKeeping(action)} className="flex flex-col gap-3">
       <input type="hidden" name="unitKind" value={unitKind} />
       <input type="hidden" name="unitId" value={unitId} />
       <input type="hidden" name="code" value={code} />
@@ -131,7 +131,7 @@ export function SlabMoveForm({
   const [landmark, setLandmark] = useState(landmark0);
   const changed = block !== block0 || landmark !== landmark0;
   return (
-    <form action={updateSlabLocation} className="flex flex-col gap-3">
+    <form data-offline-kind="slabLoc" data-offline-label={code} action={updateSlabLocation} className="flex flex-col gap-3">
       <input type="hidden" name="slabId" value={slabId} />
       <input type="hidden" name="next" value={`/k/${code}`} />
       <div className="grid grid-cols-2 gap-3">
@@ -192,7 +192,7 @@ export function WriteOffForm({
   }
   return (
     <Section title={t.writeOffTitle} id="write-off">
-      <form onSubmit={submitKeeping(action)} className="flex flex-col gap-3">
+      <form data-offline-kind="unitWriteOff" data-offline-label={code} onSubmit={submitKeeping(action)} className="flex flex-col gap-3">
         <input type="hidden" name="unitKind" value={unitKind} />
         <input type="hidden" name="unitId" value={unitId} />
         <input type="hidden" name="code" value={code} />

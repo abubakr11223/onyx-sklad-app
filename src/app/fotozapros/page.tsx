@@ -315,7 +315,7 @@ export default async function FotozaprosPage({
 
       {canManageRequests && (
         <Section className="max-w-[760px]" title={m.newTitle}>
-          <form action={requestPhoto} className="flex flex-col gap-3">
+          <form data-offline-kind="photoRequest" action={requestPhoto} className="flex flex-col gap-3">
             <input type="hidden" name="next" value="/fotozapros" />
             <Field id="photo-stone" label={m.newStone}>
               <StonePickerField context="photo" level="unit" name="batchId" id="photo-stone" required />
@@ -543,7 +543,7 @@ export default async function FotozaprosPage({
                       <RequestPhotoForm requestId={r.id} action={uploadRequestPhoto} />
                     )}
                   {canManageRequests && r.status === "PENDING" && (
-                    <form action={closePhotoRequest} className="mt-3">
+                    <form data-offline-kind="photoClose" action={closePhotoRequest} className="mt-3">
                       <input type="hidden" name="id" value={r.id} />
                       <PendingSubmit className={buttonClass("secondary", "md", "w-full sm:w-auto")}>
                         {m.closeRequest}

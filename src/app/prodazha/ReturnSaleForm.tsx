@@ -91,7 +91,7 @@ export default function ReturnSaleForm(p: ReturnSaleFormProps) {
         {t.returnBtn}
       </Button>
       <Sheet open={sheet.open} onClose={sheet.close} title={t.returnBtn} titleId={`ret-${p.saleId}-title`}>
-        <form
+        <form data-offline-kind="saleReturnPartial"
           action={formAction}
           noValidate
           onSubmit={(ev) => {

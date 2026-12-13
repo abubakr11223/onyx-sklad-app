@@ -428,7 +428,7 @@ export default async function ProdazhaPage({
                     )}
 
                     {returnable && !isVolume && (
-                      <form action={returnSaleAction} className="mt-1">
+                      <form data-offline-kind="saleReturn" action={returnSaleAction} className="mt-1">
                         <input type="hidden" name="saleRecordId" value={s.id} />
                         <ConfirmSubmitButton
                           variant="ghost"
@@ -442,7 +442,7 @@ export default async function ProdazhaPage({
                     )}
 
                     {awaitingCheck && confirmTarget && (
-                      <form action={confirmReturnAction} className="mt-2">
+                      <form data-offline-kind="saleReturnConfirm" action={confirmReturnAction} className="mt-2">
                         <input
                           type="hidden"
                           name="targetType"

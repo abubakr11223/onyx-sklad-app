@@ -224,7 +224,7 @@ export default async function BatchSlabsPage({
           {preview.blocked ? (
             <p className="text-[15px] text-carnelian">{preview.blocked}</p>
           ) : preview.count > 0 ? (
-            <form action={convertBatchToSlabs} className="flex flex-col gap-3">
+            <form data-offline-kind="slabsConvert" action={convertBatchToSlabs} className="flex flex-col gap-3">
               <input type="hidden" name="batchId" value={batch.id} />
               <div>
                 <ConfirmSubmitButton

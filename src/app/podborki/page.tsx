@@ -77,7 +77,7 @@ export default async function CollectionsPage({
         </Alert>
       )}
 
-      <form action={createCollectionAction} className="md:max-w-[760px]">
+      <form data-offline-kind="collCreate" action={createCollectionAction} className="md:max-w-[760px]">
         <Section title={t.newTitle} flush>
           <label className={FORM_ROW}>
             <span className="shrink-0">

@@ -175,7 +175,7 @@ export default function ReserveForm({
   ];
 
   return (
-    <form onSubmit={handleSubmit} noValidate>
+    <form data-offline-kind="reserve" onSubmit={handleSubmit} noValidate>
       {errorBanner.length > 0 && (
         <Alert variant="danger" title={t.errTitle} className="mb-4">
           {errorBanner.length === 1 ? (

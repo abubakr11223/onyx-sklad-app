@@ -131,7 +131,7 @@ export default async function UnitPanel({
                   </p>
                 </div>
                 {caps.canManageWarehouse && (
-                  <form action={removeDefect} className="shrink-0">
+                  <form data-offline-kind="defectDel" data-offline-label={code} action={removeDefect} className="shrink-0">
                     <input type="hidden" name="defectId" value={d.id} />
                     <input type="hidden" name="code" value={code} />
                     <ConfirmSubmitButton message={t.defectRemoveConfirm} variant="ghost" size="sm">

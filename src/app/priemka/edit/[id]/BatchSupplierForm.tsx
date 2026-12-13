@@ -41,7 +41,7 @@ export default function BatchSupplierForm({
       : undefined;
 
   return (
-    <form onSubmit={submitKeeping(action)} className="flex flex-col gap-3">
+    <form data-offline-kind="batchSupplier" onSubmit={submitKeeping(action)} className="flex flex-col gap-3">
       <input type="hidden" name="batchId" value={batchId} />
       {formErr && <Alert variant="danger">{formErr}</Alert>}
       {state.ok && <Alert variant="success">{t.picker.ok}</Alert>}

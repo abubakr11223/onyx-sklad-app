@@ -70,6 +70,8 @@ import priemka from "@/i18n/priemka";
 import common from "@/i18n/common";
 import StonePickerField, { type StonePick } from "@/components/stone-picker/StonePickerField";
 import { fetchPickerType } from "@/components/stone-picker/api";
+import OfflineQueuedNotice from "@/components/OfflineQueuedNotice";
+import { enqueueForm, isOffline } from "@/lib/offline/client";
 
 /** W7-A2 — mint client mutationId (crypto.randomUUID when available). */
 function newMutationId(): string {
@@ -388,6 +390,8 @@ export default function IntakeForm({
   // two real intakes share one id after success.
   const DRAFT_KEY = "onyx-intake-draft-v1";
   const [offlineMsg, setOfflineMsg] = useState<string | null>(null);
+  // Приёмка записана в офлайн-очередь — вместо формы «Сохранено на телефоне».
+  const [queuedLabel, setQueuedLabel] = useState<string | null>(null);
   const [draftRestored, setDraftRestored] = useState(false);
   // U2 — «Дата, поставщик, фото» свёрнуты в одну строку (дата = сегодня).
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -1110,15 +1114,6 @@ export default function IntakeForm({
       return;
     }
     setClientErrors(null);
-    // §7/§8 — офлайн: НЕ отправляем (server action всё равно не дойдёт). Данные
-    // уже в черновике (localStorage) — не теряются. Отправьте при связи.
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
-      setOfflineMsg(
-        tr.offline,
-      );
-      return;
-    }
-    setOfflineMsg(null);
     // W10-A — фото уже ужаты при выборе; вместе — не больше лимита запроса.
     const photoBlock = photoSubmitBlock(form, shrinking);
     if (photoBlock) {
@@ -1135,6 +1130,29 @@ export default function IntakeForm({
       return;
     }
     const fd = new FormData(form);
+    // Офлайн (или сервер не отвечает): приёмка записывается в очередь на
+    // телефоне и уйдёт сама (/api/offline/replay → submitIntake, тот же
+    // mutationId — квитанция INTAKE не даст второй партии). Не получилось
+    // записать (старый браузер / не вошёл) — прежнее: черновик, «нажмите при связи».
+    if (isOffline()) {
+      const label = isNewType ? values.newName.trim() : (stonePick?.type.name ?? "");
+      void enqueueForm("intake", fd, label).then((ok) => {
+        if (!ok) {
+          setOfflineMsg(tr.offline);
+          return;
+        }
+        try {
+          localStorage.removeItem(DRAFT_KEY);
+        } catch {
+          /* noop */
+        }
+        setOfflineMsg(null);
+        setDraftRestored(false);
+        setQueuedLabel(label || "—");
+      });
+      return;
+    }
+    setOfflineMsg(null);
     startTransition(() => formAction(fd));
   };
 
@@ -1242,6 +1260,10 @@ export default function IntakeForm({
       hasDup,
     };
   })();
+
+  if (queuedLabel !== null) {
+    return <OfflineQueuedNotice kind="intake" label={queuedLabel} againHref="/priemka" />;
+  }
 
   return (
     <form

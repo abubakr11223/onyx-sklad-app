@@ -95,7 +95,7 @@ export default async function TaskPage({
         </Alert>
       )}
 
-      <form action={toggleTaskDoneAction} className="mb-6">
+      <form data-offline-kind="taskToggle" data-offline-label={task.title} action={toggleTaskDoneAction} className="mb-6">
         <input type="hidden" name="taskId" value={task.id} />
         <input type="hidden" name="done" value={done ? "0" : "1"} />
         <input type="hidden" name="back" value={self} />
@@ -120,7 +120,7 @@ export default async function TaskPage({
         back={self}
       />
 
-      <form action={deleteTaskAction} className="mt-8">
+      <form data-offline-kind="taskDelete" data-offline-label={task.title} action={deleteTaskAction} className="mt-8">
         <input type="hidden" name="taskId" value={task.id} />
         <input type="hidden" name="confirm" value="1" />
         <input type="hidden" name="back" value={task.clientId ? `/klienty/${task.clientId}` : "/zadachi"} />

@@ -12,6 +12,7 @@ import InlineScript from "@/components/InlineScript";
 import OfflineBanner from "@/components/OfflineBanner";
 import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
 import OfflineSubmitGuard from "@/components/OfflineSubmitGuard";
+import OutboxIndicator from "@/components/OutboxIndicator";
 import NativeAppBridge from "@/components/NativeAppBridge";
 import VersionWatcher from "@/components/VersionWatcher";
 import { headers } from "next/headers";
@@ -191,6 +192,8 @@ export default async function RootLayout({
               отправки форм без сети, поведение внутри приложения Android/iOS. */}
           <ServiceWorkerRegister userId={user?.id ?? ""} />
           <OfflineSubmitGuard />
+          {/* Записи, сделанные без интернета (продажа, отгрузка, бой, разрез), — отправка и список. */}
+          {user ? <OutboxIndicator /> : null}
           <NativeAppBridge />
           {/* Новый деплой — тихая перезагрузка при возвращении, без «Onyx не открылся». */}
           <VersionWatcher />

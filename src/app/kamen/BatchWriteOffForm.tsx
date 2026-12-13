@@ -89,7 +89,7 @@ export default function BatchWriteOffForm({
         : t.area(qty.trim());
 
   return (
-    <form
+    <form data-offline-kind="writeOff"
       onSubmit={submitKeeping(action)}
       className="mt-3 flex flex-col gap-3 rounded-card bg-ink/[0.03] p-3"
       aria-label={t.title}

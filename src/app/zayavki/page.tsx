@@ -431,7 +431,7 @@ export default async function ZayavkiPage({
                     )}
                     {/* Запрос брони закрывают отказом с причиной — партнёр её увидит. */}
                     {(openReserve ? nextStatuses.filter((to) => to !== "CLOSED") : nextStatuses).map((to) => (
-                      <form key={to} action={advanceLead}>
+                      <form data-offline-kind="leadAdvance" key={to} action={advanceLead}>
                         <input type="hidden" name="id" value={l.id} />
                         <input type="hidden" name="status" value={to} />
                         <SubmitButton variant="secondary" size="md">

@@ -8,6 +8,11 @@
 
 import { submitKeeping } from "@/lib/submit-keeping";
 import { useActionState, useMemo, useState } from "react";
+import { withOfflineQueue } from "@/lib/offline/client";
+import OfflineQueuedNotice from "@/components/OfflineQueuedNotice";
+import { OFFLINE_LABEL_FIELD } from "@/lib/offline/outbox";
+import { toast } from "@/components/ui/toast";
+import offlineDict from "@/i18n/offline";
 import ShapeSvg from "@/components/shape/ShapeSvg";
 import InfoTip from "@/components/shape/InfoTip";
 import { parseNum } from "@/components/shape/shape-draft";
@@ -90,7 +95,19 @@ export default function CutForm({
   const locale = useLocale();
   const t = shapeDict[locale].rez;
   const c = common[locale];
-  const [state, action, pending] = useActionState(cutAction, initial);
+  // Офлайн: разрез без сети записывается на телефоне и уходит сам
+  // (src/lib/offline/*); квитанция mutationId не даст записать его дважды.
+  const [savedOffline, setSavedOffline] = useState(false);
+  const cutQueued = useMemo(
+    () =>
+      withOfflineQueue(cutAction, {
+        kind: "cut",
+        onQueued: () => setSavedOffline(true),
+        onUnsaved: () => toast(offlineDict[locale].submitOffline, "danger"),
+      }),
+    [locale],
+  );
+  const [state, action, pending] = useActionState(cutQueued, initial);
   const [mutationId] = useState(newMutationId);
   const [lines, setLines] = useState<LineDraft[]>([{ type: "offset", side: "1", distance: "" }]);
   const purposes: CutPurpose[] = [
@@ -149,11 +166,17 @@ export default function CutForm({
     </label>
   );
 
+  const queueLabel =
+    purpose === "SELL" ? [client?.name, price.trim() ? `${price.trim()} ${currency}` : ""].filter(Boolean).join(" · ") : "";
+
+  if (savedOffline) return <OfflineQueuedNotice kind="cut" label={queueLabel} />;
+
   return (
-    <form onSubmit={submitKeeping(action)} className="flex flex-col gap-6">
+    <form onSubmit={submitKeeping(action)} data-offline-ok="" className="flex flex-col gap-6">
       <input type="hidden" name="unitType" value={unitType} />
       <input type="hidden" name="unitId" value={unitId} />
       <input type="hidden" name="mutationId" value={mutationId} />
+      <input type="hidden" name={OFFLINE_LABEL_FIELD} value={queueLabel} />
       <input type="hidden" name="cut" value={payload} />
       {e.form && <Alert variant="danger">{e.form}</Alert>}
 

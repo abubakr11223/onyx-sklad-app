@@ -13,6 +13,8 @@ import {
 import { attachShipmentFactPhoto } from "@/lib/shipment-photo";
 import { putPhotoBlob } from "@/lib/photo-blob";
 import { strOf } from "@/lib/form";
+import { parseMutationId } from "@/lib/intake-receipt";
+import { claimMutation, completeMutation, releaseMutation } from "@/lib/mutation-claim";
 import { acceptSaleReturn } from "@/lib/sale-returns";
 import { checkMinStockSafe } from "@/lib/min-stock-hook";
 import { getLocale } from "@/lib/i18n/server";
@@ -45,6 +47,25 @@ export async function confirmShipmentAction(formData: FormData): Promise<void> {
   const qtyErr = shipQtyInputError(qtySlabs, qtyAreaM2);
   if (qtyErr) {
     redirect("/otgruzki?err=" + encodeURIComponent(otgruzkiMessage(qtyErr, locale)));
+  }
+
+  // Офлайн-очередь / двойное касание: одна форма = один mutationId = одна
+  // отгрузка. Повтор после записи не отгружает часть второй раз (и не грузит
+  // фото дважды) — показывает тот же итог. Без mutationId — как раньше.
+  const mutationId = parseMutationId(formData.get("mutationId"));
+  if (mutationId) {
+    const claim = await claimMutation(db, {
+      mutationId,
+      userId: actorId,
+      kind: "SHIP",
+      entityType: "Shipment",
+      ownPrefixes: ["/otgruzki?"],
+      fallbackUrl: "/otgruzki?ok=shipped",
+    });
+    if (claim.status === "done") redirect(claim.successUrl);
+    if (claim.status === "in_flight") {
+      redirect("/otgruzki?err=" + encodeURIComponent(t.errors.inFlight));
+    }
   }
 
   // ТЗ №15 §3.3/§8.1 — «фото факта отгрузки: что именно выдали». Грузим в Blob
@@ -83,6 +104,7 @@ export async function confirmShipmentAction(formData: FormData): Promise<void> {
       lineId: str("lineId") || null,
     });
   } catch (e) {
+    if (mutationId) await releaseMutation(db, mutationId);
     const msg =
       e instanceof ShipmentError
         ? otgruzkiMessage(e.message, locale)
@@ -109,7 +131,9 @@ export async function confirmShipmentAction(formData: FormData): Promise<void> {
   revalidatePath("/prodazha");
   const q = new URLSearchParams({ ok: "shipped" });
   if (photoWarn) q.set("warn", photoWarn);
-  redirect(`/otgruzki?${q.toString()}`);
+  const successUrl = `/otgruzki?${q.toString()}`;
+  if (mutationId) await completeMutation(db, { mutationId, entityId: shipmentId, successUrl });
+  redirect(successUrl);
 }
 
 /**

@@ -151,7 +151,7 @@ export default async function ClientPaymentPage({
 
               {/* Шаг 2 — раскладка (можно поправить) и сохранение. */}
               {plan && plan.ok && (
-                <ActionForm action={applyClientPaymentAction} errorTitle={t.errTitle}>
+                <ActionForm action={applyClientPaymentAction} errorTitle={t.errTitle} offlineKind="clientPay">
                   <input type="hidden" name="clientId" value={clientId} />
                   <input type="hidden" name="currency" value={currency} />
                   <ListSection

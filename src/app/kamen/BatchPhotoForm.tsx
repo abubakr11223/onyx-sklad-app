@@ -73,7 +73,7 @@ export default function BatchPhotoForm({
   if (remaining <= 0) return null;
 
   return (
-    <form ref={formRef} action={action} className="mt-3 flex flex-col gap-2">
+    <form data-offline-kind="batchPhoto" ref={formRef} action={action} className="mt-3 flex flex-col gap-2">
       <input type="hidden" name="stoneTypeId" value={stoneTypeId} />
       <input type="hidden" name="batchId" value={batchId} />
       <input

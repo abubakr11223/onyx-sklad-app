@@ -246,7 +246,7 @@ export default async function ShourumPage({
                     </div>
                   )}
                   <div className={"border-t border-line " + ROWS}>
-                    <form action={returnFromShowroomAction}>
+                    <form data-offline-kind="showroomReturn" action={returnFromShowroomAction}>
                       <input type="hidden" name="targetType" value={it.targetType} />
                       <input type="hidden" name="unitId" value={it.unitId} />
                       <PendingSubmit className="flex min-h-11 w-full items-center px-4 py-3 text-start text-[17px] text-honey-ink active:bg-ink/[0.06] disabled:opacity-50">
@@ -271,7 +271,7 @@ export default async function ShourumPage({
                           {t.sampleTitle}
                           <DisclosureChevron />
                         </summary>
-                        <form action={sampleFromShowroomAction} className="border-t border-line">
+                        <form data-offline-kind="showroomSample" action={sampleFromShowroomAction} className="border-t border-line">
                           <input type="hidden" name="targetType" value={it.targetType} />
                           <input type="hidden" name="unitId" value={it.unitId} />
                           <div className={ROWS}>
@@ -321,7 +321,7 @@ export default async function ShourumPage({
               <SendSourceSwitch
                 initial={preUnit.startsWith("PIECE:") ? "piece" : preUnit ? "slab" : "batch"}
                 batchForm={
-                  <form action={sendToShowroomAction} className="flex flex-col gap-3">
+                  <form data-offline-kind="showroomSend" action={sendToShowroomAction} className="flex flex-col gap-3">
                     <input type="hidden" name="source" value="BATCH" />
                     <Field id="batchId" label={t.srcBatch}>
                       <StonePickerField
@@ -356,7 +356,7 @@ export default async function ShourumPage({
                   </form>
                 }
                 slabForm={
-                  <form action={sendToShowroomAction} className="flex flex-col gap-3">
+                  <form data-offline-kind="showroomSend" action={sendToShowroomAction} className="flex flex-col gap-3">
                     <input type="hidden" name="source" value="UNIT" />
                     <Field id="unitPickSlab" label={t.srcSlab}>
                       <StonePickerField
@@ -382,7 +382,7 @@ export default async function ShourumPage({
                   </form>
                 }
                 pieceForm={
-                  <form action={sendToShowroomAction} className="flex flex-col gap-3">
+                  <form data-offline-kind="showroomSend" action={sendToShowroomAction} className="flex flex-col gap-3">
                     <input type="hidden" name="source" value="UNIT" />
                     <Field id="unitPickPiece" label={t.pieceLabel}>
                       <StonePickerField

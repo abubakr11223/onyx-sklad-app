@@ -184,7 +184,7 @@ export default async function SiteCardPage({
       {/* Главное действие карточки — липкая кнопка внизу. */}
       {card.status === "ACTIVE" && (
         <BottomActionBar>
-          <form action={completeSiteAction} className="flex flex-1">
+          <form data-offline-kind="siteDone" action={completeSiteAction} className="flex flex-1">
             <input type="hidden" name="siteId" value={card.id} />
             <SubmitButton size="lg" className="flex-1">
               {o.markCompleted}

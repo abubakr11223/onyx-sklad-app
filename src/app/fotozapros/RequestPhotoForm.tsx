@@ -61,7 +61,7 @@ export default function RequestPhotoForm({
   };
 
   return (
-    <form ref={formRef} action={action} className="mt-3 flex flex-col gap-2">
+    <form data-offline-kind="photoShot" ref={formRef} action={action} className="mt-3 flex flex-col gap-2">
       <input type="hidden" name="id" value={requestId} />
       <input
         ref={camRef}

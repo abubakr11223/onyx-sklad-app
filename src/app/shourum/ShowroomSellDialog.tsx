@@ -295,7 +295,7 @@ export default function ShowroomSellDialog({
             </div>
           </div>
         )}
-        <form onSubmit={handleSubmit} noValidate className="flex flex-col gap-3">
+        <form data-offline-kind="showroomSell" onSubmit={handleSubmit} noValidate className="flex flex-col gap-3">
           <input type="hidden" name="targetType" value={targetType} />
           <input type="hidden" name="unitId" value={unitId} />
           <input type="hidden" name="clientId" value={selectedClient?.id ?? ""} />
