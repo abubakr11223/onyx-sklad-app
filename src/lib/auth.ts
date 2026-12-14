@@ -356,3 +356,45 @@ export async function loginCodeMatches(
   if (!h) return false;
   return timingSafeEqual(h, storedHash);
 }
+
+/**
+ * «Тестовые роли» — ссылка входа под тестовой учёткой, которую владелец
+ * выдаёт себе со страницы /accounts/test, чтобы пройти сценарии каждой роли.
+ * Формат: `testlogin.<userId>.<expiresAtMs>.<tokenVersion>.<sigHex>`.
+ * Многоразовая до expiresAtMs; отзывается инкрементом User.tokenVersion
+ * («Новые ссылки» / «Отключить»). Что учётка именно тестовая, проверяет
+ * маршрут /login/test по базе — подпись этого не гарантирует.
+ */
+export async function signTestLoginToken(
+  userId: string,
+  tokenVersion: number,
+  expiresAtMs: number,
+): Promise<string> {
+  const secret = getEnv("AUTH_COOKIE_SECRET");
+  if (!secret) return "";
+  const payload = `testlogin.${userId}.${expiresAtMs}.${tokenVersion}`;
+  return `${payload}.${await hmacHex(payload, secret)}`;
+}
+
+export type TestLoginVerifyResult =
+  | { ok: true; userId: string; tokenVersion: number; expiresAtMs: number }
+  | { ok: false; reason: "malformed" | "badsig" | "expired" };
+
+export async function verifyTestLoginToken(
+  token: string,
+  nowMs: number = Date.now(),
+): Promise<TestLoginVerifyResult> {
+  const secret = getEnv("AUTH_COOKIE_SECRET");
+  if (!secret) return { ok: false, reason: "badsig" };
+  const parts = (token ?? "").split(".");
+  if (parts.length !== 5 || parts[0] !== "testlogin") return { ok: false, reason: "malformed" };
+  const [, userId, expStr, versionStr, sig] = parts;
+  if (!userId || !/^\d+$/.test(expStr) || !/^\d+$/.test(versionStr)) {
+    return { ok: false, reason: "malformed" };
+  }
+  const expected = await hmacHex(`testlogin.${userId}.${expStr}.${versionStr}`, secret);
+  if (!timingSafeEqual(sig, expected)) return { ok: false, reason: "badsig" };
+  const expiresAtMs = Number(expStr);
+  if (nowMs > expiresAtMs) return { ok: false, reason: "expired" };
+  return { ok: true, userId, tokenVersion: Number(versionStr), expiresAtMs };
+}
