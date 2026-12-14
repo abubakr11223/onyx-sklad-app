@@ -8,6 +8,7 @@
 // (§6.8.5). Живём в отдельном файле рядом с page.tsx: страница — Server Component
 // (не "use server"-модуль), а server action должен быть в "use server"-файле.
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { getCurrentUser, requireCapabilityOrRedirect } from "@/lib/session";
@@ -35,6 +36,7 @@ function safeNext(raw: unknown): string {
 }
 
 export async function requestLead(formData: FormData): Promise<void> {
+  revalidatePath("/", "layout"); // tez o'tish keshi: o'zgarishdan keyin hamma sahifa yangilansin
   const next = safeNext(formData.get("next"));
 
   // Авторизация: «Запросить объём» — партнёрский флоу (requestsRouteToManager =
@@ -132,6 +134,7 @@ export async function submitVolumeRequest(
   _prev: VolumeRequestState,
   formData: FormData,
 ): Promise<VolumeRequestState> {
+  revalidatePath("/", "layout"); // tez o'tish keshi: o'zgarishdan keyin hamma sahifa yangilansin
   const values: VolumeRequestValues = {
     requestedSlabs: String(formData.get("requestedSlabs") ?? "").slice(0, 20),
     requestedAreaM2: String(formData.get("requestedAreaM2") ?? "").slice(0, 20),

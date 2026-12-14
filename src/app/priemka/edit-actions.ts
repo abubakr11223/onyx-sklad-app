@@ -2,6 +2,7 @@
 
 // ТЗ №14 §3 — server actions: сохранить правку партии.
 
+import { revalidatePath } from "next/cache";
 import { scheduleTraitsRefresh } from "@/lib/traits-hook";
 import { redirect } from "next/navigation";
 import {
@@ -49,6 +50,7 @@ export async function submitBatchEdit(
   _prev: BatchEditFormState,
   formData: FormData,
 ): Promise<BatchEditFormState> {
+  revalidatePath("/", "layout"); // tez o'tish keshi: o'zgarishdan keyin hamma sahifa yangilansin
   const [caps, locale] = await Promise.all([getCapabilities(), getLocale()]);
   const ea = priemka[locale].ea;
   const v = priemka[locale].val;

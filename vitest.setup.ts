@@ -13,3 +13,12 @@ vi.mock("next/font/google", () => ({
   Montserrat: () => ({ variable: "--font-montserrat", className: "" }),
   Lora: () => ({ variable: "--font-lora", className: "" }),
 }));
+
+// revalidatePath/revalidateTag faqat Next so'rovi ichida ishlaydi; testlar server
+// action'larni to'g'ridan-to'g'ri chaqiradi ("static generation store missing").
+// Global no-op; o'z vi.mock("next/cache")iga ega test fayllari buni almashtiradi.
+vi.mock("next/cache", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/cache")>()),
+  revalidatePath: vi.fn(),
+  revalidateTag: vi.fn(),
+}));

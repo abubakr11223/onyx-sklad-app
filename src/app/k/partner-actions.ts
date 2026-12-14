@@ -5,6 +5,7 @@
 // Логика — src/lib/partner-reserve.ts; здесь — сессия (только PARTNER),
 // проверка камня тем же расчётом, что рисует карточка, и ответ для формы.
 
+import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
 import { DENY_ALL, capabilitiesForUser } from "@/lib/permissions";
@@ -53,6 +54,7 @@ export async function submitReserveRequest(
   _prev: ReserveRequestState,
   formData: FormData,
 ): Promise<ReserveRequestState> {
+  revalidatePath("/", "layout"); // tez o'tish keshi: o'zgarishdan keyin hamma sahifa yangilansin
   const values: ReserveRequestValues = {
     requestedSlabs: String(formData.get("requestedSlabs") ?? "").slice(0, 20),
     requestedAreaM2: String(formData.get("requestedAreaM2") ?? "").slice(0, 20),
@@ -98,6 +100,7 @@ export interface AskLeadTimeState {
 
 /** «Узнать срок» — один тап: вопрос уходит менеджеру партнёра. */
 export async function askLeadTime(_prev: AskLeadTimeState, formData: FormData): Promise<AskLeadTimeState> {
+  revalidatePath("/", "layout"); // tez o'tish keshi: o'zgarishdan keyin hamma sahifa yangilansin
   try {
     const ctx = await partnerAndStone(formData.get("stoneCode"));
     if ("error" in ctx) return { status: "error" };

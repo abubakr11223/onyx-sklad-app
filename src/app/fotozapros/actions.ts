@@ -14,6 +14,7 @@
 // Pure helpers: ./bulk-close.ts (NOT re-exported from this file — "use server"
 // modules may only export async actions).
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { getCapabilities, getCurrentUser } from "@/lib/session";
@@ -31,6 +32,7 @@ import { getLocale } from "@/lib/i18n/server";
 import fotozapros from "@/i18n/fotozapros";
 
 export async function closePhotoRequest(formData: FormData): Promise<void> {
+  revalidatePath("/", "layout"); // tez o'tish keshi: o'zgarishdan keyin hamma sahifa yangilansin
   const id = String(formData.get("id") ?? "").trim();
   const m = fotozapros[await getLocale()];
 
@@ -63,6 +65,7 @@ export async function closePhotoRequest(formData: FormData): Promise<void> {
 export async function bulkClosePhotoRequests(
   formData: FormData,
 ): Promise<void> {
+  revalidatePath("/", "layout"); // tez o'tish keshi: o'zgarishdan keyin hamma sahifa yangilansin
   const locale = await getLocale();
   const m = fotozapros[locale];
   if (!(await getCapabilities()).canRequestPhoto) {
@@ -95,6 +98,7 @@ const MAX_REQUEST_PHOTO_UPLOAD_BYTES = 15 * 1024 * 1024;
  * так же, как в Telegram-бот: src/lib/photo-request-attach.ts.
  */
 export async function uploadRequestPhoto(formData: FormData): Promise<void> {
+  revalidatePath("/", "layout"); // tez o'tish keshi: o'zgarishdan keyin hamma sahifa yangilansin
   const m = fotozapros[await getLocale()];
   const fail = (msg: string): never => redirect(`/fotozapros?shotErr=${encodeURIComponent(msg)}`);
 

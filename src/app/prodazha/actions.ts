@@ -5,6 +5,7 @@
 // UPDATE + SaleRecord + AuditLog, ADR-006); здесь только разбор формы,
 // русские сообщения и редирект с итогом.
 
+import { revalidatePath } from "next/cache";
 import { SLAB_NAME_SELECT, stoneSlabName } from "@/lib/slab-name";
 import { closeLeadWithSale, saleStoneTypeId } from "@/lib/partners";
 import { redirect } from "next/navigation";
@@ -120,6 +121,7 @@ export async function submitSale(
   _prev: SaleFormState,
   formData: FormData,
 ): Promise<SaleFormState> {
+  revalidatePath("/", "layout"); // tez o'tish keshi: o'zgarishdan keyin hamma sahifa yangilansin
   // R2 — DEFENSE-IN-DEPTH: сайт открыт («kodsiz»), поэтому прямой POST должен
   // блокироваться на сервере, а не только скрытием UI. Продажа — canSell.
   const locale = await getLocale();
@@ -421,6 +423,7 @@ export async function submitSale(
  * прямой POST блокируется на сервере, а не только скрытием кнопки.
  */
 export async function returnSaleAction(formData: FormData): Promise<void> {
+  revalidatePath("/", "layout"); // tez o'tish keshi: o'zgarishdan keyin hamma sahifa yangilansin
   const locale = await getLocale();
   const t = prodazhaDict[locale].act;
   if (!(await getCapabilities()).canSell) {
@@ -553,6 +556,7 @@ const retOkUrl = (note: string) => `/prodazha?retOk=${encodeURIComponent(note)}&
  * Право: canSell; менеджер — только свои продажи (проверка в транзакции).
  */
 export async function returnSalePartialAction(formData: FormData): Promise<void> {
+  revalidatePath("/", "layout"); // tez o'tish keshi: o'zgarishdan keyin hamma sahifa yangilansin
   const r = await returnSalePartialCore(formData);
   if (!r.ok) redirect(`/prodazha?retErr=${encodeURIComponent(r.message)}&view=history`);
   else redirect(retOkUrl(r.note));
@@ -566,6 +570,7 @@ export async function returnSalePartialState(
   _prev: { error: string | null },
   formData: FormData,
 ): Promise<{ error: string | null }> {
+  revalidatePath("/", "layout"); // tez o'tish keshi: o'zgarishdan keyin hamma sahifa yangilansin
   const r = await returnSalePartialCore(formData);
   if (!r.ok) return { error: r.message };
   redirect(retOkUrl(r.note));
@@ -576,6 +581,7 @@ export async function returnSalePartialState(
  * (RETURNED → AVAILABLE). Только canSell (см. returnSaleAction).
  */
 export async function confirmReturnAction(formData: FormData): Promise<void> {
+  revalidatePath("/", "layout"); // tez o'tish keshi: o'zgarishdan keyin hamma sahifa yangilansin
   const locale = await getLocale();
   const t = prodazhaDict[locale].act;
   if (!(await getCapabilities()).canSell) {

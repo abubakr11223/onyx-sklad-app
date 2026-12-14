@@ -4,6 +4,7 @@
 // (kelajakdagi bot ham qayta ishlatadi); bu yerda faqat forma razbor,
 // stub-avtorizatsiya va xatoni UI ga yo'naltirish.
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { getCapabilities, currentActorId } from "@/lib/session";
@@ -25,6 +26,7 @@ function safeNext(raw: unknown): string {
 }
 
 export async function requestPhoto(formData: FormData): Promise<void> {
+  revalidatePath("/", "layout"); // tez o'tish keshi: o'zgarishdan keyin hamma sahifa yangilansin
   const batchId = String(formData.get("batchId") ?? "").trim();
   const batchLocationId = String(formData.get("batchLocationId") ?? "").trim() || null;
   const comment = String(formData.get("comment") ?? "").trim() || null;

@@ -6,6 +6,7 @@
 // Файл приходит дважды: на проверку и на запись. Запись проверяет его
 // заново внутри транзакции (превью не доверяем) — см. src/lib/import/run.ts.
 
+import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { getCapabilities, currentActorId } from "@/lib/session";
 import { getLocale } from "@/lib/i18n/server";
@@ -61,6 +62,7 @@ export async function checkImportAction(formData: FormData): Promise<ImportRepor
 
 /** Запись годных строк одной транзакцией + запись в Истории. */
 export async function commitImportAction(formData: FormData): Promise<ImportReport> {
+  revalidatePath("/", "layout"); // tez o'tish keshi: o'zgarishdan keyin hamma sahifa yangilansin
   const input = await readInput(formData);
   if (!input.ok) return input.report;
   const actorId = await currentActorId();

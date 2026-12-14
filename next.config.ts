@@ -44,6 +44,16 @@ const nextConfig: NextConfig = {
     "/api/telegram/webhook": SHARP_LINUX_FILES,
   },
   experimental: {
+    // Tez o'tish: telefonda har bir bo'limga o'tish serverga borib-kelishni
+    // kutardi (Toshkent → Vercel → baza). Endi ochilgan bo'lim 30 soniya
+    // davomida telefonda saqlanadi: shu bo'limga qaytilsa darhol, skeletsiz
+    // chiqadi. Pastki panel bo'limlari oldindan to'liq yuklanadi (prefetch) va
+    // 60 soniya saqlanadi. Biror narsa saqlansa (sotuv, qabul…) server action
+    // revalidatePath qiladi va bu kesh darhol tozalanadi — eski ma'lumot qolmaydi.
+    staleTimes: {
+      dynamic: 30,
+      static: 60,
+    },
     serverActions: {
       // Priyomka formasi rasmlarni server action orqali yuboradi
       // (patPhoto ≤15MB, batchPhoto ≤4×15MB). Default limit 1MB —
