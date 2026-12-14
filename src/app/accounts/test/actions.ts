@@ -12,7 +12,9 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { requireOwner } from "@/lib/session";
 import { hashUserPassword } from "@/lib/password";
+import { headers } from "next/headers";
 import { TEST_EMAILS, TEST_ROLES } from "@/lib/test-roles";
+import { seedTestStones } from "@/lib/test-stones";
 import type { Role } from "@/lib/permissions";
 
 const BACK = "/accounts/test";
@@ -111,4 +113,21 @@ export async function disableTestRoles(): Promise<void> {
   revalidatePath(BACK);
   revalidatePath("/accounts");
   redirect(`${BACK}?ok=disabled`);
+}
+
+/** Тестовые камни (партии, плиты, фото) и клиенты — одной кнопкой. */
+export async function addTestStones(): Promise<void> {
+  const actorId = await requireOwner(`${BACK}?error=denied`);
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
+  const proto = h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https");
+  let result;
+  try {
+    result = await seedTestStones(actorId, `${proto}://${host}`);
+  } catch (e) {
+    console.error("[accounts/test] test stones failed:", e);
+    redirect(`${BACK}?error=stones`);
+  }
+  revalidatePath("/", "layout");
+  redirect(`${BACK}?ok=stones&n=${result.stones}&c=${result.clients}`);
 }

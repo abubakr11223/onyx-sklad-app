@@ -18,6 +18,11 @@ const ru = {
   off: "Отключена",
   validUntil: (d: string) => `Действует до ${d}`,
   tasks: "Что проверить",
+  stonesTitle: "Тестовые камни и клиенты",
+  stonesCount: (s: number, c: number) => `В системе: ${s} камней, ${c} клиентов с пометкой «TEST ·»`,
+  stonesAdd: "Добавить тестовые камни",
+  stonesMore: "Добавить недостающие",
+  stonesAdded: (s: number, c: number) => `Добавлено камней: ${s}, клиентов: ${c}. Ищите по слову «TEST».`,
   noSecret: "Ссылки не выдаются: на сервере не задан AUTH_COOKIE_SECRET.",
   ok: {
     created: "Тестовые роли готовы — ссылки ниже.",
@@ -25,7 +30,7 @@ const ru = {
     disabled: "Тестовые роли отключены.",
   } as Record<string, string>,
   okFallback: "Готово.",
-  errors: { denied: "Только владелец.", failed: "Не удалось создать роли — попробуйте ещё раз." } as Record<string, string>,
+  errors: { denied: "Только владелец.", failed: "Не удалось создать роли — попробуйте ещё раз.", stones: "Не удалось добавить камни — нажмите ещё раз, уже созданные не задвоятся." } as Record<string, string>,
   errorFallback: "Ошибка.",
   scenarios: {
     manager: [
@@ -73,6 +78,11 @@ const uz: typeof ru = {
   off: "O‘chirilgan",
   validUntil: (d: string) => `${d} gacha amal qiladi`,
   tasks: "Nimani tekshirish",
+  stonesTitle: "Test toshlar va mijozlar",
+  stonesCount: (s: number, c: number) => `Tizimda: ${s} ta tosh, ${c} ta mijoz «TEST ·» belgisi bilan`,
+  stonesAdd: "Test toshlarni qo‘shish",
+  stonesMore: "Yetishmaganlarini qo‘shish",
+  stonesAdded: (s: number, c: number) => `Qo‘shildi: ${s} ta tosh, ${c} ta mijoz. «TEST» so‘zi bilan qidiring.`,
   noSecret: "Havolalar berilmaydi: serverda AUTH_COOKIE_SECRET o‘rnatilmagan.",
   ok: {
     created: "Test rollar tayyor — havolalar pastda.",
@@ -80,7 +90,7 @@ const uz: typeof ru = {
     disabled: "Test rollar o‘chirildi.",
   },
   okFallback: "Tayyor.",
-  errors: { denied: "Faqat egasi.", failed: "Rollarni yaratib bo‘lmadi — qayta urinib ko‘ring." },
+  errors: { denied: "Faqat egasi.", failed: "Rollarni yaratib bo‘lmadi — qayta urinib ko‘ring.", stones: "Toshlarni qo‘shib bo‘lmadi — yana bosing, yaratilganlari takrorlanmaydi." },
   errorFallback: "Xato.",
   scenarios: {
     manager: [

@@ -22,9 +22,12 @@ import { ListSection } from "@/components/ui/List";
 import { FORM_MAIN } from "@/app/_ui-office/ios";
 import AccountsTabs from "../roles/AccountsTabs";
 import CopyLink from "./CopyLink";
-import { disableTestRoles, ensureTestRoles, renewTestLinks } from "./actions";
+import { addTestStones, disableTestRoles, ensureTestRoles, renewTestLinks } from "./actions";
+import { TEST_PREFIX } from "@/lib/test-stones";
 
 export const dynamic = "force-dynamic";
+// Кнопка «Добавить тестовые камни» — 24 приёмки и загрузка фото за раз.
+export const maxDuration = 300;
 
 export async function generateMetadata(): Promise<Metadata> {
   return { title: testRolesDict[await getLocale()].metaTitle };
@@ -45,7 +48,7 @@ async function requestOrigin(): Promise<string> {
 export default async function TestRolesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ ok?: string; error?: string }>;
+  searchParams: Promise<{ ok?: string; error?: string; n?: string; c?: string }>;
 }) {
   const me = await getRealSessionUser();
   if (!me || !capabilitiesForUser(me).canManageAccounts) {
@@ -58,7 +61,8 @@ export default async function TestRolesPage({
   const sp = await searchParams;
   const locale = await getLocale();
   const t = testRolesDict[locale];
-  const okMsg = mapOkFlash(sp.ok, t.ok, t.okFallback);
+  const okMsg =
+    sp.ok === "stones" ? t.stonesAdded(Number(sp.n) || 0, Number(sp.c) || 0) : mapOkFlash(sp.ok, t.ok, t.okFallback);
   const errMsg = mapFlashCode(sp.error, t.errors, t.errorFallback);
 
   const users = await db.user.findMany({
@@ -68,6 +72,10 @@ export default async function TestRolesPage({
   const byEmail = new Map(users.map((u) => [u.email, u]));
   const allActive = TEST_ROLES.every((r) => byEmail.get(r.email)?.isActive);
   const anyActive = users.some((u) => u.isActive);
+  const [testStones, testClients] = await Promise.all([
+    db.stoneType.count({ where: { name: { startsWith: TEST_PREFIX } } }),
+    db.client.count({ where: { name: { startsWith: TEST_PREFIX } } }),
+  ]);
 
   const origin = await requestOrigin();
   const expiresAtMs = linkExpiry();
@@ -107,6 +115,19 @@ export default async function TestRolesPage({
       )}
 
       <p className="mb-4 px-1 text-sm text-ink-muted">{t.intro}</p>
+
+      <ListSection>
+        <div className="px-4 py-3" data-test-stones>
+          <div className="font-semibold">{t.stonesTitle}</div>
+          <div className="text-sm text-ink-muted">{t.stonesCount(testStones, testClients)}</div>
+          <form action={addTestStones} className="mt-3">
+            <SubmitButton variant="secondary" className="w-full">
+              {testStones ? t.stonesMore : t.stonesAdd}
+            </SubmitButton>
+          </form>
+        </div>
+      </ListSection>
+      <div className="mb-6" />
 
       {!allActive && (
         <form action={ensureTestRoles} className="mb-6">
