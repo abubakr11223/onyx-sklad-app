@@ -177,6 +177,8 @@ keytool -genkeypair -v -keystore onyx-release.jks -alias onyx \
 
 ## iPhone (TestFlight)
 
+> App Store (Unlisted) — отдельная инструкция: [app-store.md](app-store.md).
+
 На этом компьютере iOS-сборки нет (нужен macOS) — iPhone-версия собирается
 в Codemagic на Mac в облаке и сама загружается в TestFlight.
 
