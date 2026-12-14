@@ -81,8 +81,6 @@ const ru = {
 
   // «В интерьере» — фото готовых работ.
   inInterior: "В интерьере",
-  inInteriorBody: (max: number) =>
-    `Фото готовых работ, до ${max}. Видны клиенту в каталоге и по QR.`,
   photoDeleted: "Фото удалено.",
   intErrDenied: "Фото готовых работ загружают только владелец и менеджер.",
   intErrFailed: "Не удалось выполнить — попробуйте ещё раз.",
@@ -95,7 +93,6 @@ const ru = {
   batchFromCap: (date: string) => `Партия от ${date}`,
   texTitle: "Текстуры для 3D",
   showInInterior: "Показать в интерьере",
-  texHint: "Фото плиты анфас, без бликов: JPG от 4000 px по длинной стороне.",
   texNoBatches: "Партий нет — текстуру не к чему привязать.",
   texSlabSize: (l: number, w: number) => `плита ${l} × ${w} см`,
   texSlabSizeUnknown: "размер плиты не указан",
@@ -105,7 +102,6 @@ const ru = {
 
   // Признаки для ИИ-поиска.
   trTitle: "Признаки для ИИ-поиска",
-  trBody: "ИИ ставит их по фото узора. Ручную правку ИИ не меняет.",
   trOk: "Признаки сохранены.",
   trDenied: "Недостаточно прав для правки признаков.",
   trFailed: "Не удалось сохранить признаки — попробуйте ещё раз.",
@@ -145,7 +141,6 @@ const ru = {
   thresholdColon: "Порог:",
   slabsAbbr: " пл.",
   freeLower: "свободно",
-  minHint: "Ниже порога владелец получит сообщение в Telegram.",
   minOk: "Минимальный остаток сохранён.",
   minErr: {
     denied: "Порог задают только владелец и зав. складом.",
@@ -164,9 +159,6 @@ const ru = {
   catTitle: "Онлайн-каталог",
   catShown: "показывается",
   catHidden: "скрыт",
-  catBodyPre: "В",
-  catBodyLink: "каталоге",
-  catBodyPost: "камень виден, только если у него есть фото.",
   catOk: "Настройка каталога сохранена.",
   catDenied: "Показ в каталоге меняет только владелец.",
   catFailed: "Не удалось сохранить настройку — попробуйте ещё раз.",
@@ -176,7 +168,6 @@ const ru = {
   // Ориентир цены.
   hintTitle: "Ориентир цены",
   notSet: "Не задан",
-  hintBody: "Подсказка в продаже, цену менеджер вводит сам.",
   hintOk: "Ориентир цены сохранён.",
   hintErr: {
     denied: "Ориентир цены задаёт только владелец.",
@@ -444,8 +435,6 @@ const uz: typeof ru = {
   generate: "Interyerlar yaratish",
 
   inInterior: "Interyerda",
-  inInteriorBody: (max: number) =>
-    `Tayyor ishlar fotosi, ${max} tagacha. Mijoz ularni katalogda va QR orqali ko‘radi.`,
   photoDeleted: "Foto o‘chirildi.",
   intErrDenied: "Tayyor ishlar fotosini faqat egasi va menejer yuklaydi.",
   intErrFailed: "Bajarib bo‘lmadi — qaytadan urinib ko‘ring.",
@@ -457,7 +446,6 @@ const uz: typeof ru = {
   batchFromCap: (date: string) => `${date} partiyasi`,
   texTitle: "3D uchun teksturalar",
   showInInterior: "Interyerda ko‘rsatish",
-  texHint: "Plita fotosi ro‘paradan, yaltirashsiz: uzun tomoni 4000 px dan JPG.",
   texNoBatches: "Partiyalar yo‘q — teksturani bog‘laydigan joy yo‘q.",
   texSlabSize: (l: number, w: number) => `plita ${l} × ${w} sm`,
   texSlabSizeUnknown: "plita o‘lchami ko‘rsatilmagan",
@@ -466,7 +454,6 @@ const uz: typeof ru = {
   downloadZip: "ZIP yuklab olish",
 
   trTitle: "Sun’iy intellekt qidiruvi uchun belgilar",
-  trBody: "Sun’iy intellekt ularni naqsh fotosi bo‘yicha qo‘yadi. Qo‘lda tuzatilganini o‘zgartirmaydi.",
   trOk: "Belgilar saqlandi.",
   trDenied: "Belgilarni tahrirlashga ruxsat yetarli emas.",
   trFailed: "Belgilarni saqlab bo‘lmadi — qaytadan urinib ko‘ring.",
@@ -503,7 +490,6 @@ const uz: typeof ru = {
   thresholdColon: "Chegara:",
   slabsAbbr: " plita",
   freeLower: "bo‘sh",
-  minHint: "Qoldiq chegaradan tushsa, egasi Telegram’da xabar oladi.",
   minOk: "Minimal qoldiq saqlandi.",
   minErr: {
     denied: "Chegarani faqat egasi va ombor mudiri belgilaydi.",
@@ -521,9 +507,6 @@ const uz: typeof ru = {
   catTitle: "Onlayn katalog",
   catShown: "ko‘rsatiladi",
   catHidden: "yashirin",
-  catBodyPre: "Tosh",
-  catBodyLink: "katalogda",
-  catBodyPost: "faqat fotosi bo‘lsa ko‘rinadi.",
   catOk: "Katalog sozlamasi saqlandi.",
   catDenied: "Katalogda ko‘rsatishni faqat egasi o‘zgartiradi.",
   catFailed: "Sozlamani saqlab bo‘lmadi — qaytadan urinib ko‘ring.",
@@ -532,7 +515,6 @@ const uz: typeof ru = {
 
   hintTitle: "Taxminiy narx",
   notSet: "Belgilanmagan",
-  hintBody: "Sotuvda maslahat sifatida chiqadi, narxni menejer o‘zi kiritadi.",
   hintOk: "Taxminiy narx saqlandi.",
   hintErr: {
     denied: "Taxminiy narxni faqat egasi belgilaydi.",

@@ -41,7 +41,6 @@ export default async function NeedsCheckList({ locale }: { locale: Locale }) {
           <p className="text-[17px] font-semibold text-ink">
             {k.title} <span className="tnum" data-testid="check-total">{counts.total}</span>
           </p>
-          <p className="mt-1 text-[15px] text-ink-2">{k.intro}</p>
         </div>
         <Link href="/poisk" className={buttonClass("ghost", "md")}>
           {k.allSearch}

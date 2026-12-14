@@ -21,7 +21,6 @@ const LABELS: AiSearchLabels = {
   submit: "Найти",
   thinking: "Ищем…",
   photo: "Найти по фото",
-  photoHint: "Сфотографируйте камень",
   photoBad: "Не удалось прочитать фото",
 };
 

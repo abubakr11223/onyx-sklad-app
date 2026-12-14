@@ -108,8 +108,7 @@ export default async function CollectionStaffPage({
                 {t.noStonesBefore}{" "}
                 <Link href="/katalog" className="font-medium text-honey-ink">
                   {t.openCatalog}
-                </Link>{" "}
-                {t.noStonesAfter}
+                </Link>
               </p>
             </div>
           ) : (
@@ -206,7 +205,7 @@ export default async function CollectionStaffPage({
         </section>
 
         <div className="min-w-0">
-          <Section title={t.linkTitle} hint={t.linkHint}>
+          <Section title={t.linkTitle}>
             <p className="tnum break-all text-[17px] font-medium text-ink">{path}</p>
             <div className="mt-3">
               <ShareButtons

@@ -6,7 +6,6 @@ import poisk from "@/i18n/poisk";
 import priemka from "@/i18n/priemka";
 import razbit from "@/i18n/razbit";
 import importDict from "@/i18n/import";
-import istoriya from "@/i18n/istoriya";
 import otgruzki from "@/i18n/otgruzki";
 
 describe("L1 — русские подписи с числом", () => {
@@ -43,11 +42,9 @@ describe("L1 — русские подписи с числом", () => {
     expect(m.dom.patternNoFree("x", 0)).toBe("В узоре «x» свободно 0 плит — бой списать не из чего");
   });
 
-  it("Импорт и История", () => {
+  it("Импорт", () => {
     expect(importDict.ru.fileErr.tooManyRows(5001, 5000)).toMatch(/^В файле 5001 строка — больше/);
     expect(importDict.ru.fileErr.tooManyRows(5002, 5000)).toMatch(/^В файле 5002 строки — больше/);
-    expect(istoriya.ru.intro(200)).toBe("Последние 200 действий, новые сверху.");
-    expect(istoriya.ru.intro(1)).toBe("Последние 1 действие, новые сверху.");
   });
 
   it("Отгрузки: «3 плиты · 12,6 м²», «1 строка»", () => {

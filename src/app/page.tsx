@@ -179,7 +179,6 @@ export default async function Home() {
               id="home-low-stock"
               title={m.lowStockTitle}
               titleAfter={<Badge variant="warning">{m.lowStockBadge}</Badge>}
-              footer={m.lowStockHint}
             >
               {lowStock.map((item) => (
                 <ListRow

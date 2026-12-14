@@ -27,7 +27,6 @@ const ru = {
     submit: "Найти",
     thinking: "Ищем…",
     photo: "Найти по фото",
-    photoHint: "Фото интерьера или образца, до 10 МБ",
     photoBad: "Выберите фото JPG или PNG до 10 МБ.",
   },
   describe: {
@@ -45,7 +44,6 @@ const ru = {
   },
   check: {
     title: "Требует проверки",
-    intro: "Проверьте на месте и снимите пометку в карточке камня.",
     batches: "Партии",
     slabs: "Плиты",
     pieces: "Бой и остатки",
@@ -60,7 +58,6 @@ const ru = {
   qPlaceholder: "травертин или ONX-7K3QD",
   aiOpen: "Найти по описанию или фото",
   sizeLegend: "Размер, см",
-  marginHint: (cm: number) => `С запасом на рез ${cm} см, с учётом поворота.`,
   find: "Найти",
 
   // Находка по коду ONX.
@@ -74,7 +71,6 @@ const ru = {
 
   // Шоу-рум.
   inShowroomTitle: "В шоу-руме",
-  showroomBody: "Подходит по размеру — продаётся через «Шоу-рум».",
   inShowroomBadge: "в шоу-руме",
   openShowroom: "Открыть шоу-рум →",
   gabarit: "Габарит",
@@ -98,7 +94,6 @@ const ru = {
 
   // Партии под размер.
   batchesTitle: "Партии под размер",
-  batchesSub: "Партии и узоры с подходящим форматом плиты",
   firstNBatches: (n: number) => `Показаны первые ${n} ${pluralRu(n, "партия", "партии", "партий")}.`,
 
   // Список видов.
@@ -186,7 +181,6 @@ const uz: typeof ru = {
     submit: "Topish",
     thinking: "Qidirilmoqda…",
     photo: "Foto bo‘yicha topish",
-    photoHint: "Interyer yoki namuna fotosi, 10 MB gacha",
     photoBad: "10 MB gacha JPG yoki PNG foto tanlang.",
   },
   describe: {
@@ -204,7 +198,6 @@ const uz: typeof ru = {
   },
   check: {
     title: "Tekshirish kerak",
-    intro: "Joyida tekshiring va tosh kartochkasida belgini olib tashlang.",
     batches: "Partiyalar",
     slabs: "Plitalar",
     pieces: "Siniq va qoldiqlar",
@@ -218,7 +211,6 @@ const uz: typeof ru = {
   qPlaceholder: "travertin yoki ONX-7K3QD",
   aiOpen: "Tavsif yoki surat bo‘yicha topish",
   sizeLegend: "O‘lcham, sm",
-  marginHint: (cm: number) => `Kesish uchun ${cm} sm zaxira bilan, burishni hisobga olib.`,
   find: "Topish",
 
   foundByCode: "Kod bo‘yicha topildi",
@@ -230,7 +222,6 @@ const uz: typeof ru = {
   dimsNotApplied: "O‘lcham bo‘yicha tanlanmadi",
 
   inShowroomTitle: "Shourumda",
-  showroomBody: "O‘lchamga mos — «Shourum» orqali sotiladi.",
   inShowroomBadge: "shourumda",
   openShowroom: "Shourumni ochish →",
   gabarit: "Gabarit",
@@ -251,7 +242,6 @@ const uz: typeof ru = {
   firstNSlabs: (n: number) => `Dastlabki ${n} plita ko‘rsatildi — o‘lcham yoki materialni aniqlashtiring.`,
 
   batchesTitle: "O‘lchamga mos partiyalar",
-  batchesSub: "Plita formati mos partiya va naqshlar",
   firstNBatches: (n: number) => `Dastlabki ${n} partiya ko‘rsatildi.`,
 
   plateAndBatches: "Butun plitalar va partiyalar",

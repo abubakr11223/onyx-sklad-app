@@ -19,7 +19,6 @@ const ru = {
   sectionRights: "Права",
   newPasswordLabel: "Новый пароль",
   tgIdLabel: "Telegram ID",
-  tgIdHint: "Пусто — отвязать.",
 
   // Коды ?error= (server actions редиректят сюда).
   errors: {
@@ -86,7 +85,6 @@ const ru = {
   passwordLabel: "Пароль",
   passwordPlaceholder: (min: number) => `Не короче ${min} символов`,
   roleLabel: "Роль",
-  phoneHint: "Складчику обязателен: по нему привязывается Telegram.",
   createAccount: "Создать аккаунт",
 
   // Заявки на доступ через Telegram.
@@ -117,7 +115,6 @@ const ru = {
   purchaseNowYes: "(сейчас: да)",
   purchaseNowNo: "(сейчас: нет)",
   writeOffLabel: "Может списывать со склада",
-  writeOffFooter: "Уменьшает остаток партии с причиной: продано, раскололась, брак. Каждое списание видно в «Истории».",
   deactivate: "Деактивировать…",
   deactivateBefore: "Вход для ",
   deactivateAfter: " закроется, история сохранится. Вернуть доступ можно кнопкой «Активировать».",
@@ -129,7 +126,6 @@ const ru = {
     metaTitle: "Бот — Onyx",
     back: "← Сотрудники",
     title: "Бот",
-    intro: "Вебхук Telegram: без него не работает кнопка «Менеджер связался».",
     errors: {
       denied: "Доступно только владельцу.",
       info: "Telegram не ответил — попробуйте позже.",
@@ -158,7 +154,6 @@ const ru = {
     lastError: "Последняя ошибка",
     none: "нет",
     recipients: "Получатели заявок",
-    recipientsHint: "Активные менеджеры и владелец с привязанным Telegram.",
     disabled: "отключён",
     missingTypes: (list: string) =>
       `Не хватает типов: ${list}. Адрес и секрет вебхука не изменятся.`,
@@ -193,7 +188,6 @@ const uz: typeof ru = {
   sectionRights: "Huquqlar",
   newPasswordLabel: "Yangi parol",
   tgIdLabel: "Telegram ID",
-  tgIdHint: "Bo‘sh — uzish.",
 
   errors: {
     denied: "Ruxsat yetarli emas.",
@@ -255,7 +249,6 @@ const uz: typeof ru = {
   passwordLabel: "Parol",
   passwordPlaceholder: (min: number) => `Kamida ${min} belgi`,
   roleLabel: "Rol",
-  phoneHint: "Omborchi uchun majburiy: Telegram shu raqam orqali bog‘lanadi.",
   createAccount: "Akkaunt yaratish",
 
   tgRequestsTitle: "Kirish uchun arizalar (Telegram)",
@@ -284,7 +277,6 @@ const uz: typeof ru = {
   purchaseNowYes: "(hozir: ha)",
   purchaseNowNo: "(hozir: yo‘q)",
   writeOffLabel: "Ombordan hisobdan chiqara oladi",
-  writeOffFooter: "Partiya qoldig‘ini sababi bilan kamaytiradi: sotildi, singan, brak. Har bir chiqarish «Tarix»da ko‘rinadi.",
   deactivate: "Faolsizlantirish…",
   deactivateBefore: "Xodim ",
   deactivateAfter:
@@ -296,7 +288,6 @@ const uz: typeof ru = {
     metaTitle: "Bot — Onyx",
     back: "← Xodimlar",
     title: "Bot",
-    intro: "Telegram vebhuki: usiz «Menejer bog‘landi» tugmasi ishlamaydi.",
     errors: {
       denied: "Faqat egasi uchun.",
       info: "Telegram javob bermadi — keyinroq urinib ko‘ring.",
@@ -325,7 +316,6 @@ const uz: typeof ru = {
     lastError: "Oxirgi xato",
     none: "yo‘q",
     recipients: "Ariza oluvchilar",
-    recipientsHint: "Telegram bog‘langan faol menejerlar va egasi.",
     disabled: "o‘chirilgan",
     missingTypes: (list: string) =>
       `Yetishmayotgan turlar: ${list}. Vebhuk manzili va siri o‘zgarmaydi.`,

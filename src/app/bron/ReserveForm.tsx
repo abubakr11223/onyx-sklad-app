@@ -193,9 +193,6 @@ export default function ReserveForm({
       {/* TZ §7: отказ брони не «глухой» — похожие AVAILABLE (не авто-бронь). */}
       {alternatives.length > 0 && (
         <Alert variant="info" title={t.altTitle} className="mb-4">
-          <p className="mb-2 text-sm text-ink-2">
-            {t.altBody}
-          </p>
           <ul className="flex flex-col gap-1.5">
             {alternatives.map((a) => (
               <li key={a.target}>

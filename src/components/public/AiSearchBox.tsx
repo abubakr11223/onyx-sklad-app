@@ -22,7 +22,6 @@ export interface AiSearchLabels {
   submit: string;
   thinking: string;
   photo: string;
-  photoHint: string;
   photoBad: string;
 }
 
@@ -186,7 +185,6 @@ export default function AiSearchBox({
         >
           {busy ? labels.thinking : labels.photo}
         </Button>
-        <span className="text-[13px] text-ink-2">{labels.photoHint}</span>
       </div>
       {busy && <BusyOverlay label={labels.thinking} />}
       {err && (

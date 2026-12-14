@@ -158,7 +158,6 @@ function QrBody({ onClose }: { onClose: () => void }) {
       <div className="flex flex-col gap-2">
         {stream ? (
           <>
-            <p className={hintClass}>{t.qrCameraHint}</p>
             <video
               ref={videoRef}
               muted

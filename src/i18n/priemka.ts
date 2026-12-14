@@ -43,7 +43,6 @@ const ru = {
   edit: "Редактировать",
 
   // Подсказка площади (AreaHint).
-  hintNeedQty: "Площадь посчитается из размера",
   counted: (formula: string) => `Посчитано: ${formula}`,
   auto: "авто",
   manualTitle: (auto: string) => `Изменено вручную. По размерам выходит ${auto} м²`,
@@ -51,7 +50,6 @@ const ru = {
   recalcLower: "пересчитать",
   manualLine: (auto: string) => `Изменено вручную. По размерам выходит ${auto} м² ·`,
   recalc: "Пересчитать",
-  canFixByHand: "можно поправить вручную",
 
   // Форма приёмки (IntakeForm).
   checkData: "Проверьте данные",
@@ -68,10 +66,8 @@ const ru = {
   color: "Цвет",
   colorPlaceholder: "напр. бежевый",
   description: "Описание",
-  descHint: "Необязательно",
   descPlaceholder: "напр. светлый травертин",
   basePrice: "Базовая цена, $/м²",
-  optional: "Необязательно",
   kind: "Вид",
   pickType: "— выберите вид —",
   slabSize: "Размер плиты",
@@ -96,7 +92,6 @@ const ru = {
   patternDesc: "Описание узора",
   patternDescPlaceholder: "напр. светлый с прожилками",
   patternPhoto: "Фото узора",
-  patternPhotoHint: "Без фото придёт фотозапрос",
   addPhoto: "+ Фото",
   hidePhoto: "Скрыть фото",
   addPattern: "+ Ещё узор",
@@ -124,7 +119,6 @@ const ru = {
   wholeArrival: "весь приход",
   patternOption: (n: number, size: string, desc: string) =>
     `Узор ${n}${size ? ` · ${size}` : ""}${desc ? ` — ${desc}` : ""}`,
-  wholeHere: "Пусто — весь приход",
   fromPattern: (n: number) => `Из узора: ${n} пл.`,
   slabsHere: "Плит здесь",
   m2HereAuto: "м² здесь (авто)",
@@ -143,7 +137,6 @@ const ru = {
   supplier: "Документ / примечание",
   supplierPlaceholder: "напр. инвойс TR-118",
   batchPhoto: "Фото партии",
-  batchPhotoHint: (n: number) => `До ${n} фото`,
   // W10-A — фото ужимаются в браузере; вместе не больше лимита запроса.
   photosBusy: "Фото ещё сжимаются — подождите секунду и нажмите снова",
   photosTooBig: (mb: string) => `Фото вместе ${mb} МБ — это слишком много. Выберите меньше снимков`,
@@ -168,8 +161,6 @@ const ru = {
   slabsPlural: "Плиты",
   slabsPluralFromPatterns: "Плиты (из узоров)",
   notLess: (n: number) => `Не меньше ${n}`,
-  sumEditHint: "Сумма узоров — правьте узоры ниже.",
-  newPhotosAdded: "Новые фото добавятся к старым",
   patternsSub: "Узоры / подгруппы",
   thickShort: "Толщ., см",
   slabsSold: (n: number) => `Плиты (продано ${n})`,
@@ -178,7 +169,6 @@ const ru = {
   open: "открыть",
   noPhotoYet: "Фото ещё нет",
   removePatternPhoto: "Снять фото с узора",
-  oldPhotoArchive: "Старое фото остаётся в архиве.",
   // W8-A — добавить / убрать узор в правке.
   newBadge: "новый",
   removeBlocked: (kinds: string) => `Есть ${kinds} — убрать нельзя`,
@@ -363,7 +353,6 @@ const uz: typeof ru = {
   colPatterns: "Naqshlar",
   edit: "Tahrirlash",
 
-  hintNeedQty: "Maydon o‘lchamdan hisoblanadi",
   counted: (formula: string) => `Hisoblandi: ${formula}`,
   auto: "avto",
   manualTitle: (auto: string) => `Qo‘lda o‘zgartirildi. O‘lchamlar bo‘yicha ${auto} m² chiqadi`,
@@ -371,7 +360,6 @@ const uz: typeof ru = {
   recalcLower: "qayta hisoblash",
   manualLine: (auto: string) => `Qo‘lda o‘zgartirildi. O‘lchamlar bo‘yicha ${auto} m² chiqadi ·`,
   recalc: "Qayta hisoblash",
-  canFixByHand: "qo‘lda tuzatsa bo‘ladi",
 
   checkData: "Ma’lumotlarni tekshiring",
   offline: "Aloqa yo‘q. Ma’lumotlar saqlandi — aloqa paydo bo‘lganda «Partiyani qabul qilish»ni bosing.",
@@ -387,10 +375,8 @@ const uz: typeof ru = {
   color: "Rangi",
   colorPlaceholder: "masalan bej",
   description: "Tavsif",
-  descHint: "Ixtiyoriy",
   descPlaceholder: "masalan och travertin",
   basePrice: "Asosiy narx, $/m²",
-  optional: "Ixtiyoriy",
   kind: "Tur",
   pickType: "— turni tanlang —",
   slabSize: "Plita o‘lchami",
@@ -414,7 +400,6 @@ const uz: typeof ru = {
   patternDesc: "Naqsh tavsifi",
   patternDescPlaceholder: "masalan och, tomirli",
   patternPhoto: "Naqsh fotosi",
-  patternPhotoHint: "Fotosiz — foto so‘rov keladi",
   addPhoto: "+ Foto",
   hidePhoto: "Fotoni yashirish",
   addPattern: "+ Yana naqsh",
@@ -440,7 +425,6 @@ const uz: typeof ru = {
   wholeArrival: "butun kirim",
   patternOption: (n: number, size: string, desc: string) =>
     `${n}-naqsh${size ? ` · ${size}` : ""}${desc ? ` — ${desc}` : ""}`,
-  wholeHere: "Bo‘sh — butun kirim",
   fromPattern: (n: number) => `Naqshdan: ${n} plita`,
   slabsHere: "Bu yerda plitalar",
   m2HereAuto: "Bu yerda m² (avto)",
@@ -459,7 +443,6 @@ const uz: typeof ru = {
   supplier: "Hujjat / izoh",
   supplierPlaceholder: "masalan invoys TR-118",
   batchPhoto: "Partiya fotosi",
-  batchPhotoHint: (n: number) => `${n} tagacha foto`,
   photosBusy: "Fotolar hali siqilmoqda — bir soniya kuting va yana bosing",
   photosTooBig: (mb: string) => `Fotolar birga ${mb} MB — bu juda ko‘p. Kamroq surat tanlang`,
   saving: "Saqlanmoqda…",
@@ -480,8 +463,6 @@ const uz: typeof ru = {
   slabsPlural: "Plitalar",
   slabsPluralFromPatterns: "Plitalar (naqshlardan)",
   notLess: (n: number) => `Kamida ${n}`,
-  sumEditHint: "Naqshlar yig‘indisi — naqshlarni quyida tahrirlang.",
-  newPhotosAdded: "Yangi fotolar eskilariga qo‘shiladi",
   patternsSub: "Naqshlar / kichik guruhlar",
   thickShort: "Qalinlik, sm",
   slabsSold: (n: number) => `Plitalar (sotilgan ${n})`,
@@ -490,7 +471,6 @@ const uz: typeof ru = {
   open: "ochish",
   noPhotoYet: "Hozircha foto yo‘q",
   removePatternPhoto: "Fotoni naqshdan olib tashlash",
-  oldPhotoArchive: "Eski foto arxivda qoladi.",
   newBadge: "yangi",
   removeBlocked: (kinds: string) =>
     `${String(kinds).charAt(0).toUpperCase()}${String(kinds).slice(1)} bor — olib tashlab bo‘lmaydi`,

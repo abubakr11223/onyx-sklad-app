@@ -26,7 +26,6 @@ const ru = {
   colVolume: "Объём",
   volumeDash: "объём: —",
   emptyTitle: "Объектов пока нет",
-  emptyBody: "Объект добавляется при оформлении продажи.",
 
   // Карточка объекта.
   ok: {
@@ -71,7 +70,6 @@ const uz: typeof ru = {
   colVolume: "Hajm",
   volumeDash: "hajm: —",
   emptyTitle: "Hozircha obyektlar yo‘q",
-  emptyBody: "Obyekt sotuv rasmiylashtirilganda qo‘shiladi.",
 
   ok: {
     completed: "Obyekt yakunlangan deb belgilandi.",

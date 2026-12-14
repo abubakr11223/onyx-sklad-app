@@ -1784,7 +1784,6 @@ export default async function KamenPage({
           <Section
             title={m.minTitle}
             titleAfter={minLow ? <Badge variant="warning">{m.runningLow}</Badge> : undefined}
-            hint={m.minHint}
             flush
           >
             <div className={"px-4 py-3 text-[17px] text-ink" + (!minThreshold && canSetMin ? " hidden" : "")}>
@@ -1859,7 +1858,7 @@ export default async function KamenPage({
         {/* ТЗ №20 H — «Ориентир цены»: подсказка для продажи, не цена. Значение —
             в блоке сверху; здесь — правка (только владелец). */}
         {caps.canSeePriceHint && (canSetHint || hintOk || hintErr) && (
-          <Section title={m.hintTitle} hint={m.hintBody} flush>
+          <Section title={m.hintTitle} flush>
             {(hintOk || hintErr) && (
               <div className="p-4 pb-0">
                 {hintOk && <Alert variant="success">{m.hintOk}</Alert>}
@@ -1917,7 +1916,6 @@ export default async function KamenPage({
                 {st.showInCatalog ? m.catShown : m.catHidden}
               </Badge>
             }
-            hint={`${m.catBodyPre} ${m.catBodyLink} ${m.catBodyPost}`}
             className={canToggleCat || catOk || catErr ? "" : "[&>div:nth-child(2)]:hidden"}
           >
             {catOk && <Alert variant="success" className="mb-3">{m.catOk}</Alert>}
@@ -1996,7 +1994,7 @@ export default async function KamenPage({
         </Section>
 
         {/* ТЗ №20 J (§11.1) — «В интерьере»: фото/рендеры готовых работ. */}
-        <Section title={m.inInterior} hint={m.inInteriorBody(INTERIOR_MAX)} id="interior">
+        <Section title={m.inInterior} id="interior">
           {intDel && <Alert variant="success" className="mb-3">{m.photoDeleted}</Alert>}
           {intErr && (
             <Alert variant="danger" className="mb-3">
@@ -2068,7 +2066,6 @@ export default async function KamenPage({
             <Section
               title={m.texTitle}
               id="texture"
-              hint={m.texHint}
               titleAfter={
                 any ? (
                   <Link href={`/k/${st.code}/3d`} target="_blank" className={buttonClass("ghost", "md", "-me-2")}>
@@ -2148,7 +2145,7 @@ export default async function KamenPage({
           const trOk = firstParam(sp.trOk) === "1";
           const trErr = firstParam(sp.trErr);
           return (
-            <Section title={m.trTitle} hint={m.trBody} id="traits" flush>
+            <Section title={m.trTitle} id="traits" flush>
               {(trOk || trErr) && (
                 <div className="p-4 pb-1">
                   {trOk && <Alert variant="success">{m.trOk}</Alert>}

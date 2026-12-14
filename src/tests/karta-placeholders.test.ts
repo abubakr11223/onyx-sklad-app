@@ -37,8 +37,8 @@ describe("karta-sklada placeholders (ТЗ №17 — латиница)", () => {
     expect(src).toContain("Введите код блока латиницей и цифрами, например A1.");
   });
 
-  it("blok qo'shish formasi tagida lotin misolli izoh bor", () => {
-    expect(src).toContain(
+  it("blok qo'shish formasi tagida izoh matni yo'q (placeholder yetarli)", () => {
+    expect(src).not.toContain(
       "Код блока — только латиницей и цифрами, например A1, D3.",
     );
   });

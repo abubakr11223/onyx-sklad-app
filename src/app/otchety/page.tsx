@@ -32,7 +32,7 @@ export default async function OtchetyPage() {
   }
   return (
     <main className={`${LIST_MAIN} max-w-[760px]`}>
-      <PageHeader title={t.title} subtitle={t.subtitle} />
+      <PageHeader title={t.title} />
       <ListSection>
         {sklad && (
           <ListRow
@@ -43,7 +43,6 @@ export default async function OtchetyPage() {
               </RowIcon>
             }
             title={t.warehouseRow}
-            subtitle={t.warehouseRowHint}
           />
         )}
         {prodazhi && (
@@ -55,7 +54,6 @@ export default async function OtchetyPage() {
               </RowIcon>
             }
             title={t.salesRow}
-            subtitle={t.salesRowHint}
           />
         )}
       </ListSection>

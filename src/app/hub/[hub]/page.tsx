@@ -126,7 +126,6 @@ export default async function HubPage({ params }: Props) {
                 </RowIcon>
               }
               title={s.label}
-              subtitle={s.description}
             />
           ))}
         </ListSection>

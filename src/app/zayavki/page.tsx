@@ -156,7 +156,7 @@ export default async function ZayavkiPage({
 
   return (
     <main className={FORM_MAIN}>
-      <PageHeader title={m.title} subtitle={m.subtitle} />
+      <PageHeader title={m.title} />
 
       {okMsg && (
         <Alert variant="success" className="mb-4">

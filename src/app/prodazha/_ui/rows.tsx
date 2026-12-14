@@ -52,7 +52,6 @@ export function FormRow({
   children,
   error,
   errorId,
-  hint,
   stacked = false,
   media,
   id,
@@ -65,7 +64,6 @@ export function FormRow({
   error?: string;
   /** id сообщения об ошибке (aria-describedby у контрола). */
   errorId?: string;
-  hint?: ReactNode;
   stacked?: boolean;
   media?: ReactNode;
   id?: string;
@@ -103,8 +101,6 @@ export function FormRow({
             <p id={errorId} className="pb-1.5 text-[13px] font-medium text-carnelian">
               {error}
             </p>
-          ) : hint ? (
-            <p className="pb-1.5 text-[13px] text-ink-2">{hint}</p>
           ) : null}
         </div>
       </div>

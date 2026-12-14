@@ -441,7 +441,7 @@ export default async function DolzhnikiPage({
 
           {/* §9.2 revenue by payment method */}
           {revenueLines.length > 0 && (
-            <ListSection title={t.revenueTitle} footer={t.revenueHint}>
+            <ListSection title={t.revenueTitle}>
               {revenueLines.map((r) => (
                 <ListRow
                   key={r.methodRu}

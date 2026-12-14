@@ -27,7 +27,6 @@ import { gateReport } from "@/lib/report-export/types";
 import otchety from "@/i18n/otchety";
 import DataTable from "../_components/DataTable";
 import ExportButtons from "../_components/ExportButtons";
-import InfoTip from "../_components/InfoTip";
 import ReportToolbar from "../_components/ReportToolbar";
 import ShareList from "../_components/ShareList";
 import StatCard from "../_components/StatCard";
@@ -83,7 +82,7 @@ export default async function SkladReportPage({ searchParams }: { searchParams: 
   const sameCur = cur === catalog;
   const deadArea = report.dead.reduce((n, d) => n + d.slice.areaM2, 0);
   const hint = hintOf(cur);
-  const noPrice = (a: number) => (a > 0.0005 ? `${t.infoPrices} ${t.areaNoPrice(fmtArea(a, locale))}.` : t.infoPrices);
+  const noPrice = (a: number) => (a > 0.0005 ? t.areaNoPrice(fmtArea(a, locale)) : undefined);
   const labels = tableLabels(t);
 
   const current = table(tab === "obzor" ? "vidy" : tab);
@@ -130,8 +129,6 @@ export default async function SkladReportPage({ searchParams }: { searchParams: 
           label={t.deadKpi}
           value={fmtArea(deadArea, locale)}
           meta={report.dead.length > 0 ? t.deadCount(report.dead.length) : t.deadEmpty}
-          info={t.infoDead(report.deadDays)}
-          infoLabel={t.info}
           muted={report.dead.length === 0}
         />
       </section>
@@ -179,7 +176,6 @@ export default async function SkladReportPage({ searchParams }: { searchParams: 
             {(tab === "nelikvid" || tab === "oborot") && (
               <h2 className="mb-3 flex items-center gap-1 px-1 text-[15px] font-semibold text-ink-2">
                 {current.title}
-                <InfoTip text={tab === "oborot" ? t.infoTurnover : t.infoDead(report.deadDays)} label={t.info} />
               </h2>
             )}
             <DataTable

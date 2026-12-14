@@ -282,10 +282,8 @@ export default async function KlientyPage({
 function AlertEmpty({ filtered, locale }: { filtered: boolean; locale: Locale }) {
   const m = klienty[locale];
   return filtered ? (
-    <EmptyState title={m.nothingFoundTitle}>{m.changeFilters}</EmptyState>
+    <EmptyState title={m.nothingFoundTitle} />
   ) : (
-    <EmptyState title={m.emptyTitle}>
-      {m.emptyBody}
-    </EmptyState>
+    <EmptyState title={m.emptyTitle} />
   );
 }

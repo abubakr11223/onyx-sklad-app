@@ -17,8 +17,6 @@ const ru = {
     closingAuto: "считается сам",
     addSide: "Добавить сторону",
     removeSide: "Убрать последнюю сторону",
-    hint:
-      "Обойдите камень по краю: длина стороны, затем угол в её конце (внутренний, как на транспортире: прямой угол — 90°, «внутрь» выреза — 270°).",
     previewTitle: "Чертёж формы",
     area: "Площадь",
     gabarit: "Габарит",
@@ -70,8 +68,6 @@ const ru = {
   rez: {
     metaTitle: "Разрез по чертежу — Onyx",
     title: "Разрез по чертежу",
-    intro:
-      "Задайте линию пропила: отступ от стороны или две точки на сторонах. Камень делится по чертежу; исходная единица уходит в «разделена», части — новыми кусками на том же месте.",
     lineKind: "Как задать линию",
     byOffset: "Отступ от стороны",
     byPoints: "Две точки",
@@ -89,9 +85,6 @@ const ru = {
     sell: "Продать часть",
     keep: "Отрезать кусок",
     breakAll: "Бой на осколки",
-    purposeHintSell: "Выбранная часть продаётся клиенту, остальные — остатки на том же месте.",
-    purposeHintKeep: "Выбранная часть — новый кусок «остаток», остальные — тоже остатки.",
-    purposeHintBreak: "Каждая часть — кусок «бой» на том же месте.",
     pickPart: "Какая часть уходит",
     sold: "уходит",
     soldTag: "продано",
@@ -118,8 +111,6 @@ const ru = {
   },
   poisk: {
     orderShape: "Форма заказа",
-    orderShapeHint:
-      "Непрямоугольная деталь? Задайте её стороны и углы — найдём куски и плиты, в которые она влезет (с поворотом 0/90/180/270°).",
     useShape: "Искать под форму",
     shapeTitle: "Под форму заказа",
     shapeSub: (area: string) => `Деталь ≈${area} м² · с запасом на рез · меньше отхода — выше`,
@@ -163,8 +154,6 @@ const uz: typeof ru = {
     closingAuto: "o‘zi hisoblanadi",
     addSide: "Tomon qo‘shish",
     removeSide: "Oxirgi tomonni olib tashlash",
-    hint:
-      "Toshni chetidan aylanib chiqing: tomon uzunligi, keyin uning oxiridagi burchak (ichki burchak: to‘g‘ri burchak — 90°, kesik ichiga — 270°).",
     previewTitle: "Shakl chizmasi",
     area: "Maydon",
     gabarit: "Gabarit",
@@ -216,8 +205,6 @@ const uz: typeof ru = {
   rez: {
     metaTitle: "Chizma bo‘yicha kesish — Onyx",
     title: "Chizma bo‘yicha kesish",
-    intro:
-      "Arra chizig‘ini kiriting: tomondan masofa yoki tomonlardagi ikki nuqta. Tosh chizma bo‘yicha bo‘linadi; asl birlik «bo‘lingan» holatiga o‘tadi, qismlar — o‘sha joyda yangi bo‘laklar.",
     lineKind: "Chiziq qanday beriladi",
     byOffset: "Tomondan masofa",
     byPoints: "Ikki nuqta",
@@ -235,9 +222,6 @@ const uz: typeof ru = {
     sell: "Qismni sotish",
     keep: "Bo‘lak kesish",
     breakAll: "Siniqlarga bo‘lish",
-    purposeHintSell: "Tanlangan qism mijozga sotiladi, qolganlari — o‘sha joyda qoldiq.",
-    purposeHintKeep: "Tanlangan qism — yangi «qoldiq» bo‘lak, qolganlari ham qoldiq.",
-    purposeHintBreak: "Har bir qism — o‘sha joyda «siniq» bo‘lak.",
     pickPart: "Qaysi qism ketadi",
     sold: "ketadi",
     soldTag: "sotildi",
@@ -264,8 +248,6 @@ const uz: typeof ru = {
   },
   poisk: {
     orderShape: "Buyurtma shakli",
-    orderShapeHint:
-      "Detal to‘rtburchak emasmi? Tomon va burchaklarini kiriting — u sig‘adigan bo‘lak va plitalarni topamiz (0/90/180/270° burish bilan).",
     useShape: "Shakl bo‘yicha qidirish",
     shapeTitle: "Buyurtma shakliga",
     shapeSub: (area: string) => `Detal ≈${area} m² · kesish zaxirasi bilan · chiqindi kami — yuqorida`,

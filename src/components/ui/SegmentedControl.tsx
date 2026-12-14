@@ -3,7 +3,7 @@
 // Onyx UI — сегмент-контрол в виде Konsta Segmented (iOS, strong): серый
 // трек ink 6%, выбранный сегмент — белая «таблетка» с мягкой тенью
 // (UISegmentedControl). Переключатель режимов («Плита / Бой в партии»,
-// периоды отчёта). Пояснение режима — строкой под ним (`hint`).
+// периоды отчёта).
 // Сегмент 44px на касании, 32px с мышью (`desk:`).
 // `dense` — много коротких сегментов в ряд (5 периодов на 390px): меньше
 // боковых полей (6px вместо 12px), ширина сегмента по подписи, высота
@@ -22,7 +22,6 @@ export default function SegmentedControl<T extends string>({
   value,
   onChange,
   label,
-  hint,
   dense = false,
   grid3 = false,
   className = "",
@@ -32,7 +31,6 @@ export default function SegmentedControl<T extends string>({
   onChange: (v: T) => void;
   /** Подпись для скринридера (визуально не показывается). */
   label: string;
-  hint?: ReactNode;
   /** Узкие боковые поля сегмента (px-1.5) — для 4–5 сегментов на телефоне. */
   dense?: boolean;
   /** Сетка 3×N на касании, один ряд с мышью — для 6+ сегментов на телефоне. */
@@ -74,7 +72,6 @@ export default function SegmentedControl<T extends string>({
           );
         })}
       </div>
-      {hint && <p className="mt-1.5 text-[13px] text-ink-2">{hint}</p>}
     </div>
   );
 }

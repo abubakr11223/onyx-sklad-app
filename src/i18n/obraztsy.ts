@@ -26,7 +26,6 @@ const ru = {
   emptyClosed: "Закрытых образцов нет.",
   emptyActive: "Активных образцов нет.",
   issueCta: "Выдать образец",
-  emptyHint: "Нажмите «Выдать образец», выберите камень и клиента.",
   issueMetaTitle: "Выдать образец — Onyx",
   issueBack: "Образцы",
 
@@ -88,7 +87,6 @@ const uz: typeof ru = {
   emptyClosed: "Yopilgan namunalar yo‘q.",
   emptyActive: "Faol namunalar yo‘q.",
   issueCta: "Namuna berish",
-  emptyHint: "«Namuna berish» ni bosing, toshni va mijozni tanlang.",
   issueMetaTitle: "Namuna berish — Onyx",
   issueBack: "Namunalar",
 

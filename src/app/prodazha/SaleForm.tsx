@@ -51,7 +51,6 @@ import ClientPicker from "./ClientPicker";
 import { matchingReservationId } from "./auto-consume";
 import Button from "@/components/ui/Button";
 import Alert from "@/components/ui/Alert";
-import InfoHint from "@/components/InfoHint";
 import Badge, { chipClass } from "@/components/ui/Badge";
 import BottomActionBar from "@/components/ui/BottomActionBar";
 import SegmentedControl from "@/components/ui/SegmentedControl";
@@ -1268,12 +1267,7 @@ export default function SaleForm({
           {/* ТЗ №19 B1 — «если локаций несколько — спросить, из какой». */}
           {isVolume && (target.locations?.length ?? 0) > 1 && (
             <FormRow
-              label={
-                <span className="inline-flex items-center">
-                  {t.whereFrom}
-                  <InfoHint text={t.whereFromHint} align="start" />
-                </span>
-              }
+              label={t.whereFrom}
               htmlFor="f-batchLocation"
             >
               <RowSelect>
@@ -1352,12 +1346,7 @@ export default function SaleForm({
             выбранного клиента отмечена сама. */}
         {!issueAsSample && myReservations.length > 0 && (
           <ListSection
-            title={
-              <span className="inline-flex items-center">
-                {t.myResTitle}
-                <InfoHint text={t.noTickKeeps} align="start" />
-              </span>
-            }
+            title={t.myResTitle}
           >
             {myReservations.map((r) => (
               <li key={r.id} className="group/row">
@@ -1525,7 +1514,7 @@ export default function SaleForm({
         {/* ТЗ №20 B — плановая отгрузка: складчик готовит камень заранее.
             Пусто = «как можно скорее», как раньше. */}
         {!issueAsSample && (
-          <ListSection title={t.shipment} footer={t.optionalHint}>
+          <ListSection title={t.shipment}>
             <FormRow label={t.whenPickup} htmlFor="f-plannedDate" error={e.plannedDate}>
               <input
                 id="f-plannedDate"
@@ -1979,7 +1968,6 @@ export default function SaleForm({
                 label={t.debtDue}
                 htmlFor="f-debtDue"
                 error={(payMissing?.key === "debtDueDate" ? payMissing.message : undefined) ?? e.debtDueDate}
-                hint={t.optionalHint}
               >
                 <input
                   id="f-debtDue"

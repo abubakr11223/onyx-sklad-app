@@ -90,9 +90,7 @@ describe("приёмка (priemka)", () => {
         <AreaHint slabs="" lengthCm="" widthCm="" manual={false} value="" onRecalc={() => {}} />
       </LocaleProvider>,
     );
-    expect(
-      screen.getByText("Maydon o‘lchamdan hisoblanadi"),
-    ).toBeTruthy();
+    expect(screen.queryByText("Maydon o‘lchamdan hisoblanadi")).toBeNull();
     cleanup();
     render(
       <LocaleProvider locale="uz">
@@ -106,8 +104,9 @@ describe("приёмка (priemka)", () => {
   });
 
   it("AreaHint без провайдера — русский, как раньше", () => {
-    render(<AreaHint slabs="" lengthCm="" widthCm="" manual={false} value="" onRecalc={() => {}} />);
-    expect(screen.getByText("Площадь посчитается из размера")).toBeTruthy();
+    render(<AreaHint slabs="40" lengthCm="280" widthCm="160" manual={false} value="" onRecalc={() => {}} />);
+    expect(screen.getByText("Посчитано: 40 × 280 × 160 см = 179,20 м²")).toBeTruthy();
+    expect(screen.queryByText("Площадь посчитается из размера")).toBeNull();
   });
 });
 

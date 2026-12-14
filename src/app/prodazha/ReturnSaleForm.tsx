@@ -7,7 +7,6 @@
 // F2-B: кнопка открывает лист (iOS sheet) со строками-полями; имена полей и
 // action прежние.
 
-import InfoHint from "@/components/InfoHint";
 import { formatMoneyCents, moneyInputValue } from "@/lib/money";
 import { useActionState, useState, useTransition } from "react";
 import Alert from "@/components/ui/Alert";
@@ -174,12 +173,7 @@ export default function ReturnSaleForm(p: ReturnSaleFormProps) {
             </ListSection>
           )}
           <ListSection
-            title={
-              <span className="inline-flex items-center">
-                {t.r.whereStone}
-                <InfoHint text={t.r.hint} align="start" />
-              </span>
-            }
+            title={t.r.whereStone}
           >
             <RadioRow name="destination" value="SAME_PATTERN" defaultChecked label={t.r.samePattern} />
             {bySlabs && <RadioRow name="destination" value="REMAINDER" label={t.r.toRemainder} />}

@@ -175,7 +175,6 @@ export default async function QrPrintPage({ searchParams }: Props) {
 
       <div className="mb-6 print:hidden">
         <h1 className="text-display font-bold text-ink">{m.title}</h1>
-        {all && <p className="mt-1 text-[15px] text-ink-2">{m.allIntro(allTotal)}</p>}
         <p className="mt-1 text-[15px] text-ink-2">
           {labels.length > 0 ? (
             <>
@@ -237,7 +236,6 @@ export default async function QrPrintPage({ searchParams }: Props) {
         )}
         {params.codes.length === 0 && !all && (
           <div className="mt-4 flex flex-col items-start gap-3">
-            <p className="text-[15px] text-ink-2">{m.howToOpen}</p>
             <Link
               href={allHref("a4", 1)}
               className="inline-flex min-h-11 items-center rounded-full bg-honey px-5 text-[15px] font-semibold text-ink"

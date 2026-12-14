@@ -59,14 +59,14 @@ describe("IntakeForm — ТЗ №22 авто-площадь", () => {
     expect(ids.indexOf("lengthMm")).toBeLessThan(ids.indexOf("slabsTotal"));
   });
 
-  it("чек-лист A: 40 → 179,20; 50 → 224,00; без размера — подсказка", async () => {
-    const { container, getByText } = renderForm();
+  it("чек-лист A: 40 → 179,20; 50 → 224,00; без размера — без подсказки", async () => {
+    const { container, getByText, queryByText } = renderForm();
     await flush();
     const area = container.querySelector<HTMLInputElement>("#areaTotalM2")!;
     expect(area.placeholder).toBe("авто");
     type(container.querySelector("#slabsTotal")!, "40");
     expect(area.value).toBe("");
-    getByText("Площадь посчитается из размера");
+    expect(queryByText("Площадь посчитается из размера")).toBeNull();
     type(container.querySelector("#lengthMm")!, "280");
     expect(area.value).toBe("");
     type(container.querySelector("#widthMm")!, "160");
@@ -74,7 +74,7 @@ describe("IntakeForm — ТЗ №22 авто-площадь", () => {
     expect(area.value).toBe("");
     expect(area.placeholder).toBe("179,20");
     getByText("Посчитано: 40 × 280 × 160 см = 179,20 м²");
-    getByText(/можно поправить вручную/);
+    expect(queryByText(/можно поправить вручную/)).toBeNull();
     type(container.querySelector("#slabsTotal")!, "50");
     expect(area.value).toBe("");
     expect(area.placeholder).toBe("224,00");

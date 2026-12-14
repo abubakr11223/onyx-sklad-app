@@ -6,13 +6,10 @@ import type { Locale } from "@/lib/i18n/locale";
 const ru = {
   metaTitle: "Отчёты — Onyx",
   title: "Отчёты",
-  subtitle: "Склад и продажи: цифры, выгрузка в Excel и PDF",
   warehouseTitle: "Отчёт по складу",
   warehouseRow: "Склад",
-  warehouseRowHint: "Стоимость остатков, структура, оборачиваемость, неликвид, бой",
   salesTitle: "Отчёт по продажам",
   salesRow: "Продажи",
-  salesRowHint: "Выручка и прибыль по периодам, виды камня, клиенты, менеджеры",
   printTitle: "Печать отчёта",
 
   dateFrom: "С",
@@ -28,7 +25,6 @@ const ru = {
   back: "Назад",
   generatedAt: (d: string) => `Сформирован: ${d}`,
   empty: "Нет данных за этот период.",
-  noAccessHint: "Отчёты доступны владельцу; отчёт по складу — также менеджеру.",
   errorTitle: "Отчёт не открылся",
   errorText: "Попробуйте обновить страницу. Если ошибка повторится — сообщите владельцу.",
   retry: "Обновить",
@@ -53,8 +49,6 @@ const ru = {
     RETURNED: "Возврат, ждёт проверки",
   } as Record<string, string>,
   turnoverTitle: "Оборачиваемость",
-  turnoverHint:
-    "Продано за период и средний срок «приёмка → продажа». Средний остаток — оценка: (начало + конец) / 2.",
   colStone: "Вид камня",
   colArea: "м²",
   colSlabs: "Плиты",
@@ -80,7 +74,6 @@ const ru = {
   colStatus: "Статус",
   colBlock: "Блок",
   deadTitle: (n: number) => `Неликвид — лежит больше ${n} дн.`,
-  deadHint: "Срок меняется в настройке deadStockDays. Считается от даты прихода партии.",
   deadEmpty: "Залежавшихся партий нет.",
   brokenTitle: "Бой и остатки за период",
   kind: { BROKEN: "Бой", OFFCUT: "Остаток" } as Record<string, string>,
@@ -92,8 +85,6 @@ const ru = {
   // Продажи
   revenue: "Выручка",
   profit: "Валовая прибыль",
-  profitHint: (cur: string) =>
-    `Прибыль = выручка − закупка партии (цены закупки в ${cur}). Считается только по продажам в ${cur} с известной закупкой.`,
   costCoverage: (n: number, all: number) => `себестоимость известна: ${n} из ${all}`,
   vsPrev: (p: string) => `к прошлому периоду: ${p}`,
   noPrev: "прошлого периода нет",
@@ -190,12 +181,7 @@ const ru = {
   stockValueShort: "Стоимость склада",
   topByValue: "Больше всего на складе",
   allTypes: "Все виды",
-  infoPrices: "Цены за м² из карточки вида камня. Площадь без цены в сумму не входит.",
-  infoProfit: (cur: string) =>
-    `Прибыль = выручка − закупка партии. Закупочные цены в ${cur}, поэтому прибыль считается только по продажам в ${cur} с известной закупкой.`,
   infoProfitOther: (cur: string) => `Закупочные цены хранятся в ${cur} — прибыль в другой валюте не считается.`,
-  infoTurnover: "Средний остаток — оценка: (остаток в начале + в конце) / 2. «Хватит» — дней при темпе продаж периода.",
-  infoDead: (n: number) => `Партии, пришедшие больше ${n} дней назад и ещё лежащие на складе. Срок — настройка deadStockDays.`,
   infoCoverage: (n: number, all: number) => `Себестоимость известна для ${n} из ${all} продаж.`,
   chartNoData: "Нет продаж за период",
 };
@@ -203,13 +189,10 @@ const ru = {
 const uz: typeof ru = {
   metaTitle: "Hisobotlar — Onyx",
   title: "Hisobotlar",
-  subtitle: "Ombor va sotuv: raqamlar, Excel va PDF’ga yuklash",
   warehouseTitle: "Ombor hisoboti",
   warehouseRow: "Ombor",
-  warehouseRowHint: "Qoldiq qiymati, tuzilma, aylanish, likvidsiz tovar, singan",
   salesTitle: "Sotuv hisoboti",
   salesRow: "Sotuvlar",
-  salesRowHint: "Davrlar bo‘yicha tushum va foyda, tosh turlari, mijozlar, menejerlar",
   printTitle: "Hisobotni chop etish",
 
   dateFrom: "Dan",
@@ -225,7 +208,6 @@ const uz: typeof ru = {
   back: "Orqaga",
   generatedAt: (d: string) => `Tuzilgan: ${d}`,
   empty: "Bu davr uchun ma’lumot yo‘q.",
-  noAccessHint: "Hisobotlar egaga ochiq; ombor hisoboti — menejerga ham.",
   errorTitle: "Hisobot ochilmadi",
   errorText: "Sahifani yangilang. Xato takrorlansa — egaga xabar bering.",
   retry: "Yangilash",
@@ -249,8 +231,6 @@ const uz: typeof ru = {
     RETURNED: "Qaytarilgan, tekshiruvda",
   },
   turnoverTitle: "Aylanish",
-  turnoverHint:
-    "Davrda sotilgan va «qabul → sotuv» o‘rtacha muddati. O‘rtacha qoldiq — taxmin: (boshi + oxiri) / 2.",
   colStone: "Tosh turi",
   colArea: "m²",
   colSlabs: "Plitalar",
@@ -276,7 +256,6 @@ const uz: typeof ru = {
   colStatus: "Holat",
   colBlock: "Blok",
   deadTitle: (n: number) => `Likvidsiz — ${n} kundan ortiq yotibdi`,
-  deadHint: "Muddat deadStockDays sozlamasida. Partiya kelgan sanadan hisoblanadi.",
   deadEmpty: "Uzoq yotgan partiyalar yo‘q.",
   brokenTitle: "Davrdagi singan va qoldiqlar",
   kind: { BROKEN: "Singan", OFFCUT: "Qoldiq" },
@@ -287,8 +266,6 @@ const uz: typeof ru = {
 
   revenue: "Tushum",
   profit: "Yalpi foyda",
-  profitHint: (cur: string) =>
-    `Foyda = tushum − partiya zakupi (zakup narxlari ${cur}da). Faqat ${cur}dagi, zakupi ma’lum sotuvlar bo‘yicha.`,
   costCoverage: (n: number, all: number) => `tannarx ma’lum: ${all} tadan ${n}`,
   vsPrev: (p: string) => `oldingi davrga: ${p}`,
   noPrev: "oldingi davr yo‘q",
@@ -382,12 +359,7 @@ const uz: typeof ru = {
   stockValueShort: "Ombor qiymati",
   topByValue: "Omborda eng ko‘pi",
   allTypes: "Barcha turlar",
-  infoPrices: "Narxlar m² uchun, tosh turi kartochkasidan. Narxsiz maydon summaga kirmaydi.",
-  infoProfit: (cur: string) =>
-    `Foyda = tushum − partiya zakupi. Zakup narxlari ${cur}da, shuning uchun foyda faqat ${cur}dagi, zakupi ma’lum sotuvlar bo‘yicha.`,
   infoProfitOther: (cur: string) => `Zakup narxlari ${cur}da saqlanadi — boshqa valyutada foyda hisoblanmaydi.`,
-  infoTurnover: "O‘rtacha qoldiq — taxmin: (boshidagi + oxiridagi qoldiq) / 2. «Yetadi» — davrdagi sotuv sur’atida kunlar.",
-  infoDead: (n: number) => `${n} kundan oldin kelgan va hali omborda turgan partiyalar. Muddat — deadStockDays sozlamasi.`,
   infoCoverage: (n: number, all: number) => `Tannarx ${all} ta sotuvdan ${n} tasi uchun ma’lum.`,
   chartNoData: "Davrda sotuv yo‘q",
 };

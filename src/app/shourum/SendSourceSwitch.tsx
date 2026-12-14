@@ -37,7 +37,6 @@ export default function SendSourceSwitch({
           { value: "slab", label: t.srcSlab },
           { value: "piece", label: t.srcPiece },
         ]}
-        hint={source === "batch" ? t.srcBatchHint : undefined}
       />
       <div hidden={source !== "batch"}>{batchForm}</div>
       <div hidden={source !== "slab"}>{slabForm}</div>

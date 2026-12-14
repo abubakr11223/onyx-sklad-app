@@ -23,7 +23,6 @@ import { LIST_BLOCK } from "@/components/ui/ios";
 import {
   IMPORT_KINDS,
   MAX_IMPORT_BYTES,
-  MAX_IMPORT_ROWS_BY_KIND,
   type ImportKind,
 } from "@/lib/import/columns";
 import type { RowReport, RowStatus } from "@/lib/import/validate";
@@ -124,7 +123,6 @@ export default function ImportForm() {
             value={kind}
             onChange={(k) => reset(k)}
             options={IMPORT_KINDS.map((k) => ({ value: k, label: m.kinds[k] }))}
-            hint={m.kindHint[kind]}
           />
         </div>
         <ul className={`${LIST_BLOCK} mt-3`}>
@@ -168,10 +166,7 @@ export default function ImportForm() {
             </label>
           </li>
         </ul>
-        <p className={`${hintClass} px-4 pt-2`}>
-          {file ? null : <span className="block">{m.noFileChosen}</span>}
-          {m.fileHint(MAX_IMPORT_ROWS_BY_KIND[kind])}
-        </p>
+        {file ? null : <p className={`${hintClass} px-4 pt-2`}>{m.noFileChosen}</p>}
         {localError && (
           <Alert variant="danger" className="mt-3">
             {localError}
@@ -189,7 +184,6 @@ export default function ImportForm() {
           >
             {pending && action === "check" ? m.checking : m.check}
           </Button>
-          <p className={`${hintClass} px-4`}>{m.checkNote}</p>
         </div>
       </section>
 

@@ -43,7 +43,6 @@ const ru = {
   // /zayavki — очередь менеджера.
   metaTitle: "Заявки — Onyx",
   title: "Заявки",
-  subtitle: "Заявки и интересы партнёров, заявки клиентов с QR.",
   transition: {
     NEW: "Вернуть в новые",
     CONTACTED: "Связался",
@@ -150,7 +149,7 @@ const ru = {
   myMetaTitle: "Мои заявки — Onyx",
   myTitle: "Мои заявки",
   myManager: "Ваш менеджер:",
-  myEmpty: "Заявок пока нет. Бронь и заявку на объём можно запросить в карточке камня.",
+  myEmpty: "Заявок пока нет",
   openCatalog: "Открыть каталог",
   stoneUnknown: "Камень не указан",
   fromDate: (date: string) => `от ${date}`,
@@ -208,7 +207,6 @@ const uz: typeof ru = {
 
   metaTitle: "Arizalar — Onyx",
   title: "Arizalar",
-  subtitle: "Hamkorlarning arizalari va qiziqishlari, QR orqali mijozlar arizalari.",
   transition: {
     NEW: "Yangilarga qaytarish",
     CONTACTED: "Bog‘landim",
@@ -312,7 +310,7 @@ const uz: typeof ru = {
   myMetaTitle: "Mening arizalarim — Onyx",
   myTitle: "Mening arizalarim",
   myManager: "Menejeringiz:",
-  myEmpty: "Hozircha arizalar yo‘q. Bron va hajmga arizani tosh kartochkasida so‘rash mumkin.",
+  myEmpty: "Hozircha arizalar yo‘q",
   openCatalog: "Katalogni ochish",
   stoneUnknown: "Tosh ko‘rsatilmagan",
   fromDate: (date: string) => `Yuborilgan: ${date}`,

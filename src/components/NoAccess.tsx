@@ -32,9 +32,6 @@ export default async function NoAccess() {
                 className="shrink-0 text-gold-deep"
               />
               <span className="shrink-0 font-semibold">{section.label}</span>
-              <span className="ml-auto text-right text-sm text-ink-2">
-                {section.description}
-              </span>
             </>
           );
           return (

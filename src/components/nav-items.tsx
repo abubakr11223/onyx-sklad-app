@@ -283,7 +283,6 @@ export type NavItem = {
   label: string;
   /** Короткая подпись для узкого нижнего таб-бара. */
   short: string;
-  description: string;
   Icon: IconType;
   /** Внешняя (статическая) страница — обычный <a>, не next/link. */
   external?: boolean;
@@ -294,7 +293,7 @@ type NavDef = Pick<NavItem, "key" | "href" | "Icon" | "external">;
 /** Подписи раздела на нужном языке (src/i18n/nav.ts). */
 function localize(def: NavDef, locale: Locale): NavItem {
   const t = (navDict[locale] ?? navDict.ru).items[def.key];
-  return { ...def, label: t.label, short: t.short, description: t.description };
+  return { ...def, label: t.label, short: t.short };
 }
 
 const HOME_DEF: NavDef = { key: "home", href: "/", Icon: HomeIcon };
@@ -353,7 +352,6 @@ export function visibleNavItems(caps: Capabilities, locale: Locale = "ru"): NavI
 export type HubSection = {
   href: string;
   label: string;
-  description: string;
   Icon: IconType;
   external?: boolean;
 };
@@ -372,7 +370,7 @@ function BotIcon(props: SVGProps<SVGSVGElement>) {
 export function hubSectionItems(caps: Capabilities, locale: Locale = "ru"): HubSection[] {
   const h = (hubsDict[locale] ?? hubsDict.ru).extra;
   const extra: HubSection[] = caps.canManageAccounts
-    ? [{ href: "/accounts/bot", label: h.bot.label, description: h.bot.description, Icon: BotIcon }]
+    ? [{ href: "/accounts/bot", label: h.bot.label, Icon: BotIcon }]
     : [];
   return [...visibleNavItems(caps, locale), ...extra];
 }

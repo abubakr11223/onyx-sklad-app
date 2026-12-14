@@ -9,7 +9,6 @@ export function viewerLabels(t: PublicDict): ViewerLabels {
     hall: t.scene3dHall,
     loading: t.scene3dLoading,
     noWebgl: t.scene3dNoWebgl,
-    hint: t.scene3dHint,
     stones: t.scene3dStones,
     slab: t.scene3dSlab,
     fullscreen: t.fullscreen,

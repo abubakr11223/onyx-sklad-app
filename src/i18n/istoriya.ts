@@ -10,7 +10,6 @@ const ru = {
   // Страница.
   metaTitle: "История — Onyx",
   title: "История",
-  intro: (n: number) => `Последние ${n} ${pluralRu(n, "действие", "действия", "действий")}, новые сверху.`,
   salesArchive: "Архив продаж →",
   empty: "Действий пока нет",
   system: "Система",
@@ -220,7 +219,6 @@ const ru = {
 const uz: typeof ru = {
   metaTitle: "Tarix — Onyx",
   title: "Tarix",
-  intro: (n: number) => `Oxirgi ${n} ta amal, yangilari yuqorida.`,
   salesArchive: "Sotuvlar arxivi →",
   empty: "Hozircha amallar yo‘q",
   system: "Tizim",

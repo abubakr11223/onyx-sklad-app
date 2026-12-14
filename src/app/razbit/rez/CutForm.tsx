@@ -14,7 +14,6 @@ import { OFFLINE_LABEL_FIELD } from "@/lib/offline/outbox";
 import { toast } from "@/components/ui/toast";
 import offlineDict from "@/i18n/offline";
 import ShapeSvg from "@/components/shape/ShapeSvg";
-import InfoTip from "@/components/shape/InfoTip";
 import { parseNum } from "@/components/shape/shape-draft";
 import Field, { inputClass, labelClass, errorClass } from "@/components/ui/Field";
 import Button from "@/components/ui/Button";
@@ -289,15 +288,7 @@ export default function CutForm({
       )}
 
       <FormGroup
-        title={
-          <span className="inline-flex items-center gap-1">
-            {t.purpose}
-            <InfoTip
-              label={t.purpose}
-              text={purpose === "SELL" ? t.purposeHintSell : purpose === "KEEP" ? t.purposeHintKeep : t.purposeHintBreak}
-            />
-          </span>
-        }
+        title={t.purpose}
       >
         <SegmentedControl
           label={t.purpose}

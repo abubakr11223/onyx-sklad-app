@@ -8,7 +8,6 @@ export type WriteOffReasonCode = "SOLD" | "BROKEN" | "DEFECT" | "OTHER";
 const ru = {
   open: "Списать",
   title: "Списать со склада",
-  footer: "Остаток партии уменьшится. Кто, сколько и почему — видно в «Истории».",
   pattern: "Узор",
   patternPick: "Выберите узор",
   patternFree: (desc: string, slabs: number) => `${desc} · свободно ${slabs}`,
@@ -53,7 +52,6 @@ const ru = {
 const uz: typeof ru = {
   open: "Hisobdan chiqarish",
   title: "Ombordan hisobdan chiqarish",
-  footer: "Partiya qoldig‘i kamayadi. Kim, qancha va nega — «Tarix»da ko‘rinadi.",
   pattern: "Naqsh",
   patternPick: "Naqshni tanlang",
   patternFree: (desc: string, slabs: number) => `${desc} · bo‘sh ${slabs}`,

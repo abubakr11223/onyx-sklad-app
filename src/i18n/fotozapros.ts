@@ -12,8 +12,6 @@ const ru = {
   newCommentPh: "Комментарий складу",
   newSubmit: "Запросить фото",
   titleTasks: "Задачи на фото",
-  introManage: "Запросы уходят складчикам в Telegram, фото приходят в бот.",
-  introTasks: "Сфотографируйте камень здесь или отправьте фото в Telegram-бот.",
 
   status: {
     PENDING: "ожидает",
@@ -46,7 +44,6 @@ const ru = {
   closedAll: " (все открытые)",
 
   workersTitle: "Складчики и Telegram",
-  workersIntro: "Запросы получают активные складчики с Telegram, кроме демо-аккаунтов.",
   tgUnlinked: "Telegram отвязан.",
   tgUnlinkFailed: (code: string) => `Не удалось отвязать Telegram (${code}).`,
   noWorkersBefore: "Нет складчиков с Telegram — запросы не доставляются. Добавьте складчика в",
@@ -61,12 +58,9 @@ const ru = {
   ownerChatWarn: "У складчика указан ваш личный Telegram — отвяжите его.",
   demoLinkedWarn:
     "К демо-складчику привязан Telegram — отвяжите его и привяжите реального складчика.",
-  linkHint:
-    "Чтобы привязать Telegram, укажите телефон в карточке сотрудника и нажмите /start в боте.",
 
   emptyManage: "Запросов на фото пока нет",
   emptyTasks: "Открытых задач нет",
-  emptyManageBody: "Запросить фото можно в карточке камня.",
   stoneFallback: "камень",
   noLocation: "локация не указана",
   commentLabel: "Комментарий:",
@@ -124,8 +118,6 @@ const uz: typeof ru = {
   newCommentPh: "Omborga izoh",
   newSubmit: "Foto so‘rash",
   titleTasks: "Foto vazifalari",
-  introManage: "So‘rovlar omborchilarga Telegramda boradi, foto botga keladi.",
-  introTasks: "Toshni shu yerda suratga oling yoki suratni Telegram botga yuboring.",
 
   status: {
     PENDING: "kutilmoqda",
@@ -157,7 +149,6 @@ const uz: typeof ru = {
   closedAll: " (barcha ochiqlari)",
 
   workersTitle: "Omborchilar va Telegram",
-  workersIntro: "So‘rovlarni Telegrami bor faol omborchilar oladi, demo akkauntlardan tashqari.",
   tgUnlinked: "Telegram uzildi.",
   tgUnlinkFailed: (code: string) => `Telegramni uzib bo‘lmadi (${code}).`,
   noWorkersBefore: "Telegrami bor omborchi yo‘q — so‘rovlar yetkazilmaydi. Omborchini",
@@ -172,12 +163,9 @@ const uz: typeof ru = {
   ownerChatWarn: "Omborchida sizning shaxsiy Telegramingiz ko‘rsatilgan — uni uzing.",
   demoLinkedWarn:
     "Demo omborchiga Telegram ulangan — uni uzing va haqiqiy omborchini ulang.",
-  linkHint:
-    "Telegramni ulash uchun xodim kartasida telefonni ko‘rsating va botda /start bosing.",
 
   emptyManage: "Hozircha foto so‘rovlar yo‘q",
   emptyTasks: "Ochiq vazifalar yo‘q",
-  emptyManageBody: "Fotoni tosh kartasida so‘rash mumkin.",
   stoneFallback: "tosh",
   noLocation: "joy ko‘rsatilmagan",
   commentLabel: "Izoh:",

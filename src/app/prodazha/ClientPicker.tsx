@@ -450,8 +450,7 @@ export default function ClientPicker({
               )}
               {similar && similar.length > 0 && (
                 <Alert variant="warning" title={t.sameNameTitle}>
-                  <p className="text-sm">{t.sameNameHint}</p>
-                  <ul className="mt-2 flex flex-col gap-2">
+                  <ul className="flex flex-col gap-2">
                     {similar.map((c) => (
                       <li key={c.id} className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-sm">

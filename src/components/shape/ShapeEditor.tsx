@@ -15,7 +15,6 @@ import { useLocale } from "@/lib/i18n/client";
 import shapeDict from "@/i18n/shape";
 import common from "@/i18n/common";
 import ShapeSvg from "./ShapeSvg";
-import InfoTip from "./InfoTip";
 import {
   addSide,
   draftErrorText,
@@ -34,7 +33,6 @@ export default function ShapeEditor({
   name,
   idPrefix = "shape",
   allowRect = true,
-  hint,
   error,
 }: {
   value: ShapeDraft;
@@ -43,8 +41,6 @@ export default function ShapeEditor({
   name?: string;
   idPrefix?: string;
   allowRect?: boolean;
-  /** Текст подсказки «i» (по умолчанию — про стороны и углы). */
-  hint?: string;
   /** Ошибка от сервера (показывается, если своя проверка молчит). */
   error?: string;
 }) {
@@ -102,9 +98,6 @@ export default function ShapeEditor({
         </div>
       ) : (
         <>
-          <div className="-my-2 flex justify-end">
-            <InfoTip text={hint ?? t.hint} label={t.modeLabel} />
-          </div>
           <ol className="flex flex-col gap-3">
             {value.sides.map((side, i) => {
               const last = i === n - 1;

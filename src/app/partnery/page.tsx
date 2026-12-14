@@ -113,7 +113,7 @@ export default async function PartnersPage({
 
   return (
     <main className={FORM_MAIN}>
-      <PageHeader title={m.title} subtitle={m.subtitle} />
+      <PageHeader title={m.title} />
 
       {ok && m.ok[ok] && (
         <Alert variant="success" className="mb-4">

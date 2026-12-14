@@ -97,7 +97,6 @@ export default function ProfileSheet({
                 href={s.href}
                 external={s.external}
                 title={s.label}
-                subtitle={s.description}
                 media={<s.Icon width={22} height={22} className="text-honey-ink" />}
               />
             ))}

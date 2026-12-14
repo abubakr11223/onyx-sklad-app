@@ -25,9 +25,7 @@ const ru = {
   salesCount: "Продаж:",
 
   nothingFoundTitle: "Ничего не найдено",
-  changeFilters: "Измените условия поиска.",
   emptyTitle: "Клиентов пока нет",
-  emptyBody: "Добавьте клиента кнопкой «Добавить клиента» или при оформлении продажи.",
   // Q1 — карточка клиента, которого менеджер не видит.
   otherManagerTitle: "Этот клиент у другого менеджера",
   otherManagerBody: "Карточку ведёт другой менеджер. Нужен доступ — спросите владельца.",
@@ -73,9 +71,7 @@ const ru = {
   overdue: "просрочен",
   allSamples: "Все образцы",
   collectionsHeading: (n: number) => `Подборки камней (${n})`,
-  noCollectionsBefore: "Подборок нет. Собрать подборку можно в разделе ",
-  noCollectionsLink: "«Подборки»",
-  noCollectionsAfter: ".",
+  noCollections: "Подборок нет.",
   collectionClosed: "закрыта",
   stonesCount: "камней:",
   likesCount: "нравится:",
@@ -131,9 +127,7 @@ const uz: typeof ru = {
   salesCount: "Sotuvlar:",
 
   nothingFoundTitle: "Hech narsa topilmadi",
-  changeFilters: "Qidiruv shartlarini o‘zgartiring.",
   emptyTitle: "Hozircha mijozlar yo‘q",
-  emptyBody: "Mijozni «Mijoz qo‘shish» tugmasi bilan yoki sotuvda qo‘shing.",
   otherManagerTitle: "Bu mijoz boshqa menejerda",
   otherManagerBody: "Kartochkani boshqa menejer yuritadi. Kirish kerak bo‘lsa — egasidan so‘rang.",
 
@@ -176,9 +170,7 @@ const uz: typeof ru = {
   overdue: "muddati o‘tgan",
   allSamples: "Barcha namunalar",
   collectionsHeading: (n: number) => `Tosh to‘plamlari (${n})`,
-  noCollectionsBefore: "To‘plamlar yo‘q. To‘plamni ",
-  noCollectionsLink: "«To‘plamlar»",
-  noCollectionsAfter: " bo‘limida yig‘ish mumkin.",
+  noCollections: "To‘plamlar yo‘q.",
   collectionClosed: "yopilgan",
   stonesCount: "toshlar:",
   likesCount: "yoqdi:",

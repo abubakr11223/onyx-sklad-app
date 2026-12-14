@@ -519,11 +519,6 @@ export default async function KartaSkladaPage({
         <Section
           title={m.addBlockTitle}
           className="md:max-w-[760px]"
-          footer={
-            /* ТЗ №17 §3.1 — код блока только латиницей: подсказка совпадает
-               с текстом ошибки, чтобы не вводить в заблуждение. */
-            m.codeHint
-          }
         >
           <form action={addBlock} className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
             <input
@@ -578,13 +573,7 @@ export default async function KartaSkladaPage({
               </Link>
             ) : undefined
           }
-        >
-          {editMode
-            ? m.emptyEdit
-            : canEditMap
-              ? undefined
-              : m.emptyReadonly}
-        </EmptyState>
+        />
       ) : (
         <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
           {viewBlocks.map((blk) => {
@@ -657,11 +646,6 @@ export default async function KartaSkladaPage({
               {/* ── Режим редактирования: правки блока (все блоки, ТЗ №7 §4) ── */}
               {editMode && !blk.unknown && (
                 <div className="mb-3 flex flex-col gap-2 rounded-field bg-honey-soft p-3">
-                  {!blk.blockId && (
-                    <p className="text-[13px] text-ink-2">
-                      {m.fromIntake}
-                    </p>
-                  )}
                   <form action={renameBlock} className="flex flex-wrap items-end gap-1.5">
                     {idField}
                     <input

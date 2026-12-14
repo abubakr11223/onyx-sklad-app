@@ -130,11 +130,9 @@ export default async function ObektyPage({
 
       {sites.length === 0 ? (
         q || status || type || clientId ? (
-          <EmptyState title={k.nothingFoundTitle}>{k.changeFilters}</EmptyState>
+          <EmptyState title={k.nothingFoundTitle} />
         ) : (
-          <EmptyState title={o.emptyTitle}>
-            {o.emptyBody}
-          </EmptyState>
+          <EmptyState title={o.emptyTitle} />
         )
       ) : (
         <>
