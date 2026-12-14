@@ -5,7 +5,10 @@
 // prisma/migrations/*_domain_model/migration.sql ga qarang.
 
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  // Вложенные include/select одним SQL (LATERAL JOIN) вместо отдельного
+  // запроса на каждый уровень: до Neon каждый проход — сетевая задержка.
+  previewFeatures = ["relationJoins"]
 }
 
 datasource db {
