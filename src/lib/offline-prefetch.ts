@@ -9,6 +9,8 @@
 export const PREFETCH_LIMIT = 24;
 /** Пауза после загрузки страницы — сначала то, что видит пользователь. */
 export const PREFETCH_DELAY_MS = 2500;
+/** Через сколько после перехода сохранять офлайн-копию открытой страницы. */
+export const PAGE_WARM_DELAY_MS = 2000;
 export const PREFETCHED_KEY = "onyx-prefetched";
 /** Карточек со страницы за раз. */
 export const DETAIL_LIMIT = 12;

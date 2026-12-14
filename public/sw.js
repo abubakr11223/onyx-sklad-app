@@ -57,6 +57,15 @@ const PREFETCH_MIN_AGE_MS = 30 * 60 * 1000;
 const PREFETCH_GAP_MS = 400;
 /** Не больше стольких разделов за одно сообщение клиента. */
 const PREFETCH_MAX = 36;
+/**
+ * Фоновое сохранение разделов уступает пользователю: пока он переходит по
+ * приложению или сохраняет форму, SW ждёт столько тишины. Иначе десятки
+ * фоновых загрузок страниц шли одновременно с его нажатиями, и переход
+ * с одной кнопки на другую на телефоне заметно запаздывал.
+ */
+const USER_IDLE_MS = 2500;
+/** Дольше не ждём: сохранение для офлайна тоже нужно. */
+const USER_IDLE_MAX_WAIT_MS = 20000;
 /** Не больше стольких файлов сборки на одну страницу. */
 const ASSETS_MAX = 120;
 
@@ -146,7 +155,17 @@ function isStorablePageResponse(res) {
   return ct.includes("text/html");
 }
 
+/**
+ * Запрос, который делает сам пользователь: переход Next (RSC без пометки
+ * prefetch) или отправка формы (server action). Фоновые prefetch Next — нет.
+ */
+function isUserActivityRequest(headers) {
+  if (headers.get("Next-Action")) return true;
+  return !!headers.get("RSC") && !headers.get("Next-Router-Prefetch");
+}
+
 self.__onyxSw = {
+  isUserActivityRequest,
   extractStaticAssets,
   navTimeoutMs,
   wantsFreshPage,
@@ -346,9 +365,22 @@ async function cacheAssets(html) {
   }
 }
 
+let lastUserActivityAt = 0;
+
+/** Ждать, пока пользователь не перестанет переходить/сохранять. */
+async function waitUserIdle() {
+  const started = Date.now();
+  for (;;) {
+    const quiet = Date.now() - lastUserActivityAt;
+    if (quiet >= USER_IDLE_MS || Date.now() - started >= USER_IDLE_MAX_WAIT_MS) return;
+    await new Promise((r) => setTimeout(r, USER_IDLE_MS - quiet));
+  }
+}
+
 /** Разделы приложения — заранее, по одному, чтобы не нагружать сервер. */
 async function prefetchPages(urls) {
   for (const u of urls.slice(0, PREFETCH_MAX)) {
+    await waitUserIdle();
     if (self.navigator && self.navigator.onLine === false) return;
     await warmPage(u, PREFETCH_MIN_AGE_MS);
     // Пауза: запросы пользователя идут первыми, связь не забивается.
@@ -451,6 +483,7 @@ self.addEventListener("message", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const req = event.request;
+  if (req.headers && isUserActivityRequest(req.headers)) lastUserActivityAt = Date.now();
   if (req.method !== "GET") return; // POST, server actions — только сеть
   if (req.headers.get("RSC") || req.headers.get("Next-Action")) return;
 
