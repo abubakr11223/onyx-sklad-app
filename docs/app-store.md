@@ -23,7 +23,7 @@ Ilova tasodifan ochiq chiqib ketmasligi uchun versiya **qo'lda chiqariladi**
 | Eksport (shifrlash) | `ITSAppUsesNonExemptEncryption = false` — Apple savol bermaydi |
 | Kamera/galereya ruxsati matni | bor (`NSCameraUsageDescription`, `NSPhotoLibraryUsageDescription`) |
 | Privacy manifest | Capacitor 8 o'z manifesti bilan keladi; ilovaning o'z kodida "required reason" API yo'q |
-| Maxfiylik siyosati + yordam | `https://onyxstone.uz/maxfiylik` (kirishsiz ochiladi; kontaktlar `ONYX_SUPPORT_EMAIL`, `ONYX_SUPPORT_PHONE` dan) |
+| Maxfiylik siyosati + yordam | `https://onyxstone.uz/maxfiylik` (kirishsiz ochiladi; kontaktlar: Telegram-bot `TELEGRAM_BOT_USERNAME`, ixtiyoriy `ONYX_SUPPORT_EMAIL`, `ONYX_SUPPORT_PHONE`) |
 | Ro'yxatdan o'tish | yo'q (hisobni admin ochadi) → hisobni ilova ichida o'chirish tugmasi talab qilinmaydi |
 | Reklama/kuzatuv | yo'q |
 

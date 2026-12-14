@@ -1,7 +1,7 @@
 // Политика конфиденциальности и контакты поддержки приложения Onyx.
 // Открывается без входа: этот адрес указан в App Store (Privacy Policy URL и
-// Support URL). Контакты берутся из ONYX_SUPPORT_EMAIL / ONYX_SUPPORT_PHONE
-// (Vercel → Environment Variables); пока они не заданы, блок контактов скрыт.
+// Support URL). Контакты — src/lib/support-contacts.ts (почта, телефон,
+// Telegram-бот со страницы входа); нет ни одного — блок контактов скрыт.
 import type { Metadata } from "next";
 import { cookies, headers } from "next/headers";
 import {
@@ -29,6 +29,7 @@ const T: Record<
     contactTitle: string;
     email: string;
     phone: string;
+    telegram: string;
     other: string;
   }
 > = {
@@ -86,6 +87,7 @@ const T: Record<
     contactTitle: "Поддержка",
     email: "Почта",
     phone: "Телефон",
+    telegram: "Telegram",
     other: "O‘zbekcha",
   },
   uz: {
@@ -142,6 +144,7 @@ const T: Record<
     contactTitle: "Yordam",
     email: "Pochta",
     phone: "Telefon",
+    telegram: "Telegram",
     other: "Русский",
   },
 };
@@ -166,7 +169,7 @@ export default async function MaxfiylikPage({ searchParams }: Props) {
   const locale = await pageLocale((await searchParams).lang);
   const t = T[locale];
   const otherLocale: PublicLocale = locale === "ru" ? "uz" : "ru";
-  const { email, phone } = supportContacts();
+  const { email, phone, telegram } = supportContacts();
 
   return (
     <main
@@ -190,7 +193,7 @@ export default async function MaxfiylikPage({ searchParams }: Props) {
         </a>
       </div>
 
-      {(email || phone) && (
+      {(email || phone || telegram) && (
         <section id="aloqa" aria-labelledby="maxfiylik-aloqa" className="rounded-[20px] bg-marble p-5">
           <h2 id="maxfiylik-aloqa" className="text-[20px] font-semibold text-ink">
             {t.contactTitle}
@@ -202,6 +205,16 @@ export default async function MaxfiylikPage({ searchParams }: Props) {
                 <dd>
                   <a href={`mailto:${email}`} className="font-semibold text-honey-ink">
                     {email}
+                  </a>
+                </dd>
+              </div>
+            )}
+            {telegram && (
+              <div className="flex gap-2">
+                <dt className="text-ink-2">{t.telegram}:</dt>
+                <dd>
+                  <a href={`https://t.me/${telegram}`} className="font-semibold text-honey-ink">
+                    @{telegram}
                   </a>
                 </dd>
               </div>
