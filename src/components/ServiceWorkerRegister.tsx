@@ -13,7 +13,7 @@
 //    (src/lib/offline-prefetch.ts).
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
-import { PREFETCH_DELAY_MS, prefetchUrls, takeNew } from "@/lib/offline-prefetch";
+import { PAGE_WARM_DELAY_MS, PREFETCH_DELAY_MS, prefetchUrls, takeNew } from "@/lib/offline-prefetch";
 
 const enabled = () =>
   process.env.NODE_ENV === "production" &&
@@ -52,9 +52,16 @@ export default function ServiceWorkerRegister({ userId }: { userId: string }) {
     post({ type: "session", uid: userId });
   }, [userId]);
 
+  // Офлайн-копия открытой страницы — не сразу, а когда человек задержался на
+  // ней: иначе каждое нажатие тянуло вторую полную загрузку той же страницы
+  // параллельно с переходом, и следующий переход на телефоне запаздывал.
   useEffect(() => {
-    if (!enabled() || !userId || !navigator.onLine) return;
-    post({ type: "page", url: window.location.href });
+    if (!enabled() || !userId) return;
+    const timer = window.setTimeout(() => {
+      if (!navigator.onLine) return;
+      post({ type: "page", url: window.location.href });
+    }, PAGE_WARM_DELAY_MS);
+    return () => window.clearTimeout(timer);
   }, [pathname, userId]);
 
   // Разделы со страницы — заранее, после загрузки и паузы.

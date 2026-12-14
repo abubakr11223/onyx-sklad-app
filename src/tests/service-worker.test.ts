@@ -11,6 +11,7 @@ const SOURCE = readFileSync(join(process.cwd(), "public/sw.js"), "utf8");
 const ORIGIN = "https://onyx.test";
 
 type Rules = {
+  isUserActivityRequest(h: Headers): boolean;
   navTimeoutMs(isLaunch: boolean): number;
   wantsFreshPage(cacheMode: string): boolean;
   isNeverCachePath(p: string): boolean;
@@ -165,7 +166,19 @@ function loadSw() {
       preloadResponse: Promise.resolve(undefined),
     });
 
+  const rsc = (path: string, extra: Record<string, string> = {}) =>
+    dispatch("fetch", {
+      request: {
+        url: ORIGIN + path,
+        method: "GET",
+        mode: "cors",
+        destination: "",
+        headers: new Headers({ RSC: "1", ...extra }),
+      },
+    });
+
   return {
+    rsc,
     rules: (self.__onyxSw as Rules),
     caches,
     net,
@@ -352,4 +365,36 @@ describe("sw.js — офлайн-просмотр и разделение пол
     await sw.message({ type: "page", url: ORIGIN + "/login" });
     expect(sw.net.calls).toHaveLength(0);
   });
+});
+
+describe("sw.js — фон уступает нажатиям пользователя", () => {
+  it("переход и форма — активность; prefetch Next — нет", () => {
+    const { rules } = loadSw();
+    expect(rules.isUserActivityRequest(new Headers({ RSC: "1" }))).toBe(true);
+    expect(rules.isUserActivityRequest(new Headers({ "Next-Action": "abc" }))).toBe(true);
+    expect(rules.isUserActivityRequest(new Headers({ RSC: "1", "Next-Router-Prefetch": "1" }))).toBe(false);
+    expect(rules.isUserActivityRequest(new Headers({ accept: "text/html" }))).toBe(false);
+  });
+
+  it("без нажатий разделы сохраняются сразу", async () => {
+    const sw = loadSw();
+    sw.net.pages.set(ORIGIN + "/klienty", () => page(html("u1", "клиенты")));
+    await sw.message({ type: "session", uid: "u1" });
+    const t0 = Date.now();
+    await sw.message({ type: "prefetch", urls: ["/klienty"] });
+    expect(Date.now() - t0).toBeLessThan(1500);
+    expect(sw.net.calls).toContain(ORIGIN + "/klienty");
+  });
+
+  it("сразу после перехода фоновая загрузка ждёт тишины", async () => {
+    const sw = loadSw();
+    sw.net.pages.set(ORIGIN + "/klienty", () => page(html("u1", "клиенты")));
+    await sw.message({ type: "session", uid: "u1" });
+    await sw.rsc("/prodazha");
+    expect(sw.net.calls).not.toContain(ORIGIN + "/prodazha"); // RSC — только сеть, SW не трогает
+    const t0 = Date.now();
+    await sw.message({ type: "prefetch", urls: ["/klienty"] });
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(2000);
+    expect(sw.net.calls).toContain(ORIGIN + "/klienty");
+  }, 10000);
 });
