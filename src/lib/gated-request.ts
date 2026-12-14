@@ -39,6 +39,8 @@ export function isProxyPublicPath(pathname: string): boolean {
   if (pathname === "/showroom-3d") return true;
   // Страница установки Android-приложения: открывают до входа.
   if (pathname === "/ilova") return true;
+  // Политика конфиденциальности и поддержка (адреса из App Store): без входа.
+  if (pathname === "/maxfiylik") return true;
   return false;
 }
 
