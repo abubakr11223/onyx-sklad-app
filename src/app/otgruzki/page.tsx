@@ -716,7 +716,6 @@ export default async function OtgruzkiPage({
                               label={t.qtyAreaLabel}
                             />
                           </div>
-                          <p className="text-xs text-ink-2">{t.partHint}</p>
                         </fieldset>
                       )}
 

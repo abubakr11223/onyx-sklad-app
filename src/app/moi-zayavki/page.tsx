@@ -89,15 +89,13 @@ export default async function MyLeadsPage() {
 
       {leads.length === 0 ? (
         <EmptyState
-          title={m.myTitle}
+          title={m.myEmpty}
           action={
             <Link href="/katalog" className={buttonClass("primary", "lg", "w-full px-8")}>
               {m.openCatalog}
             </Link>
           }
-        >
-          {m.myEmpty}
-        </EmptyState>
+        />
       ) : (
         <ListSection>
           {leads.map((l) => {

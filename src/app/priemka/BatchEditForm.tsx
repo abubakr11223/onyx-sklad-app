@@ -850,11 +850,6 @@ export default function BatchEditForm(props: EditBatchProps) {
       )}
 
       <FormGroup title={m.quantity}>
-        {hasPatterns && (
-          <p className="-mt-2 mb-3 text-sm text-ink-2">
-            {m.sumEditHint}
-          </p>
-        )}
         <div className="grid grid-cols-2 gap-3">
           <Field
             id="slabsTotal"
@@ -965,9 +960,6 @@ export default function BatchEditForm(props: EditBatchProps) {
               onChange={onPhotoChange}
               className={photoInputClass}
             />
-            {props.batchPhotos.length > 0 && (
-              <p className="text-xs text-ink-2">{m.newPhotosAdded}</p>
-            )}
             {photoErr && (
               <p className="text-sm font-medium text-carnelian">{photoErr}</p>
             )}
@@ -1276,11 +1268,6 @@ export default function BatchEditForm(props: EditBatchProps) {
                           />
                           {m.removePatternPhoto}
                         </label>
-                      )}
-                      {p && (
-                        <p className="text-xs text-ink-2">
-                          {m.oldPhotoArchive}
-                        </p>
                       )}
                     </div>
                   </div>

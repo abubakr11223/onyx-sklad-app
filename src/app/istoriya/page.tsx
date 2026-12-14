@@ -275,7 +275,7 @@ export default async function IstoriyaPage({
 
   return (
     <main className={LIST_MAIN}>
-      <PageHeader title={m.title} subtitle={m.intro(entries.length)} />
+      <PageHeader title={m.title} />
       <ListSection>
         <ListRow href="/prodazha?view=history" tone="honey" title={m.salesArchive} />
       </ListSection>

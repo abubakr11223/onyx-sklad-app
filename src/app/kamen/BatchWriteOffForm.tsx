@@ -188,7 +188,6 @@ export default function BatchWriteOffForm({
       </label>
 
       {state.error && <Alert variant="danger">{state.error}</Alert>}
-      <p className={hintClass}>{t.footer}</p>
 
       <div className="flex flex-wrap gap-2">
         <ConfirmSubmitButton

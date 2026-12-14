@@ -108,7 +108,6 @@ const ru = {
   locPickBlock: "— выберите блок —",
   locNotOnMap: "(нет в карте)",
   locLandmark: "Ориентир",
-  locLandmarkHint: "Ориентир можно не указывать — тогда камень числится за блоком целиком.",
   locNoLandmark: "— без ориентира —",
   locBlockFirst: "— сначала блок —",
   /** Проверка локаций по карте склада (src/lib/warehouse-grid.ts). */
@@ -213,7 +212,6 @@ const uz: typeof ru = {
   locPickBlock: "— tanlang —",
   locNotOnMap: "(xaritada yo‘q)",
   locLandmark: "Mo‘ljal",
-  locLandmarkHint: "Mo‘ljalni ko‘rsatmasa ham bo‘ladi — unda tosh butun blokka yoziladi.",
   locNoLandmark: "— mo‘ljalsiz —",
   locBlockFirst: "Avval blok",
   locGridNoBlock: (block: string) =>

@@ -7,7 +7,6 @@ import type { Locale } from "@/lib/i18n/locale";
 const ru = {
   metaTitle: "Партнёры — Onyx",
   title: "Партнёры",
-  subtitle: "Партнёр видит каталог с остатками. Цены, клиенты и склад ему закрыты.",
 
   err: {
     denied: "Недостаточно прав.",
@@ -66,7 +65,6 @@ const ru = {
 const uz: typeof ru = {
   metaTitle: "Hamkorlar — Onyx",
   title: "Hamkorlar",
-  subtitle: "Hamkor katalogni qoldiqlar bilan ko‘radi. Narxlar, mijozlar va ombor unga yopiq.",
 
   err: {
     denied: "Ruxsat yetarli emas.",

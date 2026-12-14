@@ -18,7 +18,6 @@ import Alert from "@/components/ui/Alert";
 import ConfirmSubmitButton from "@/components/ConfirmSubmitButton";
 import { ListRow, ListSection } from "@/components/ui/List";
 import { FORM_MAIN } from "@/app/_ui-office/ios";
-import InfoHint from "@/components/InfoHint";
 import { archiveRole } from "../actions";
 import RoleEditorForm from "../RoleEditorForm";
 
@@ -95,12 +94,7 @@ export default async function RoleEditorPage({
       />
 
       <ListSection
-        title={
-          <span className="inline-flex items-center gap-1">
-            {t.ownerOnlyTitle}
-            <InfoHint text={t.ownerOnlyHint} />
-          </span>
-        }
+        title={t.ownerOnlyTitle}
       >
         {ownerOnlyCapabilityList().map((k) => (
           <ListRow key={k} title={<span className="text-ink-2">{capLabel(k)}</span>} dense />

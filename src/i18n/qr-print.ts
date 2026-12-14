@@ -16,12 +16,8 @@ const ru = {
   missing: (n: number) => `Не найдено кодов: ${n}.`,
   invalid: (n: number) => `Не похожи на код ONX: ${n}.`,
   truncated: (n: number) => `Сверх лимита отброшено: ${n} — напечатайте их отдельно.`,
-  howToOpen:
-    "Откройте печать кнопкой «QR» в карточке камня, в «Шоу-руме» или отметьте камни в «Поиске».",
   labelAria: (code: string) => `Этикетка ${code}`,
   allButton: "Все этикетки склада",
-  allIntro: (total: number) =>
-    `Все этикетки склада: ${total}. Печатайте по листам — каждая страница до 120 этикеток.`,
   allPage: (page: number, pages: number) => `Страница ${page} из ${pages}`,
   prevPage: "← Назад",
   nextPage: "Дальше →",
@@ -43,12 +39,8 @@ const uz: typeof ru = {
   missing: (n: number) => `Topilmagan kodlar: ${n}.`,
   invalid: (n: number) => `ONX kodiga o‘xshamaydi: ${n}.`,
   truncated: (n: number) => `Limitdan ortiq tashlab yuborildi: ${n} — ularni alohida chop eting.`,
-  howToOpen:
-    "Chop etishni tosh kartasidagi, «Shourum»dagi «QR» tugmasi orqali oching yoki «Qidiruv»da toshlarni belgilang.",
   labelAria: (code: string) => `Yorliq ${code}`,
   allButton: "Ombordagi barcha yorliqlar",
-  allIntro: (total: number) =>
-    `Ombordagi barcha yorliqlar: ${total}. Sahifalab chop eting — har sahifada 120 tagacha yorliq.`,
   allPage: (page: number, pages: number) => `${pages} dan ${page}-sahifa`,
   prevPage: "← Orqaga",
   nextPage: "Keyingi →",

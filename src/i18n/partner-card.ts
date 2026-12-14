@@ -6,7 +6,6 @@ import type { Locale } from "@/lib/i18n/locale";
 const ru = {
   // «Забронировать» — партнёр просит, бронь ставит менеджер.
   reserve: "Забронировать",
-  reserveHint: "Бронь ставит менеджер. Статус — в «Моих заявках».",
   reserveSlabs: "Плит",
   reserveArea: "м²",
   reserveFor: "Для кого",
@@ -35,13 +34,10 @@ const ru = {
   askLeadTimeErr: "Не удалось отправить. Попробуйте ещё раз.",
   // «Скачать для 3D».
   download3d: "Скачать для 3D",
-  download3dHint:
-    "ZIP: фото плиты (оригинал и 2048 px), бесшовная текстура, карты roughness, bump и normal, info.txt с размером в см.",
 };
 
 const uz: typeof ru = {
   reserve: "Bron qilish",
-  reserveHint: "Bronni menejer qo‘yadi. Holati — «Mening arizalarim»da.",
   reserveSlabs: "Plita",
   reserveArea: "m²",
   reserveFor: "Kim uchun",
@@ -67,8 +63,6 @@ const uz: typeof ru = {
   askLeadTimeOk: "Menejerdan so‘raldi",
   askLeadTimeErr: "Yuborib bo‘lmadi. Qayta urinib ko‘ring.",
   download3d: "3D uchun yuklab olish",
-  download3dHint:
-    "ZIP: plita surati (asl va 2048 px), choksiz tekstura, roughness, bump va normal xaritalari, o‘lchami sm da yozilgan info.txt.",
 };
 
 export type PartnerCardMessages = typeof ru;

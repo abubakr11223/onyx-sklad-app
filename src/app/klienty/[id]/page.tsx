@@ -506,13 +506,7 @@ export default async function ClientCardPage({
         (collections.length === 0 ? (
           <section className="mb-6">
             <h2 className={sectionTitleClass}>{m.collectionsHeading(collections.length)}</h2>
-            <p className="rounded-card bg-marble px-4 py-4 text-[15px] text-ink-2">
-              {m.noCollectionsBefore}
-              <Link href="/podborki" className="font-medium text-honey-ink underline-offset-4 hover:underline">
-                {m.noCollectionsLink}
-              </Link>
-              {m.noCollectionsAfter}
-            </p>
+            <p className="rounded-card bg-marble px-4 py-4 text-[15px] text-ink-2">{m.noCollections}</p>
           </section>
         ) : (
           <ListSection title={m.collectionsHeading(collections.length)}>

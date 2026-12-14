@@ -183,9 +183,7 @@ export default async function ObraztsyPage({
                 {t.issueCta}
               </Link>
             }
-          >
-            {t.emptyHint}
-          </EmptyState>
+          />
         )
       ) : (
         <div className="xl:grid xl:grid-cols-2 xl:items-start xl:gap-x-8">

@@ -5,7 +5,6 @@
 //    galereya, RequestPhotoForm) yoki Telegram-botda; qoidalar bir xil.
 // W9-A: dispatch is a deliberate broadcast to every linked WAREHOUSE worker;
 // page shows WHO received Telegram delivery and which workers are TG-connected.
-import InfoHint from "@/components/InfoHint";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { db } from "@/lib/db";
@@ -259,9 +258,6 @@ export default async function FotozaprosPage({
     (u) => u.isActive && u.telegramId,
   );
   const realLinked = linkedWorkers.filter((u) => !isDemoWarehouseAccount(u));
-  const unlinkedActive = warehouseUsers.filter(
-    (u) => u.isActive && !u.telegramId,
-  );
   const demoLinked = linkedWorkers.filter((u) => isDemoWarehouseAccount(u));
   const ownerChatOnWarehouse = linkedWorkers.filter((u) =>
     telegramIdMatchesOwner(u.telegramId, ownerTelegramIds),
@@ -365,8 +361,6 @@ export default async function FotozaprosPage({
             as="div"
             className="mb-0"
             title={m.workersTitle}
-            titleAfter={<InfoHint text={m.workersIntro} className="-my-2.5 -me-2.5 desk:-my-1 desk:-me-1" />}
-            footer={unlinkedActive.length > 0 ? m.linkHint : undefined}
           >
             {warehouseUsers.map((u) => {
               const demo = isDemoWarehouseAccount(u);
@@ -440,11 +434,7 @@ export default async function FotozaprosPage({
       )}
 
       {requests.length === 0 ? (
-        <EmptyState
-          title={canManageRequests ? m.emptyManage : m.emptyTasks}
-        >
-          {canManageRequests ? m.emptyManageBody : undefined}
-        </EmptyState>
+        <EmptyState title={canManageRequests ? m.emptyManage : m.emptyTasks} />
       ) : (
         <ul className="grid gap-4 xl:grid-cols-2 xl:items-start">
           {requests.map((r) => {

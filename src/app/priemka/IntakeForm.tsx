@@ -63,7 +63,6 @@ import { formatLocation } from "@/lib/locations";
 import AreaHint from "./AreaHint";
 import TrackSlabsToggle from "./TrackSlabsToggle";
 import { STICKY_CTA } from "./sticky-cta";
-import { MAX_BATCH_PHOTOS } from "@/lib/photos";
 import { formatMegabytes, photoSubmitBlock, usePhotoShrink } from "@/lib/client-image";
 import { useLocale } from "@/lib/i18n/client";
 import priemka from "@/i18n/priemka";
@@ -1357,7 +1356,6 @@ export default function IntakeForm({
             <Field
               id="newDescription"
               label={tr.description}
-              hint={tr.descHint}
               error={e.newDescription}
             >
               <textarea
@@ -1381,7 +1379,6 @@ export default function IntakeForm({
                 value={values.newBasePrice}
                 onChange={setField("newBasePrice")}
                 error={e.newBasePrice}
-                hint={tr.optional}
               />
             )}
           </div>
@@ -1716,9 +1713,6 @@ export default function IntakeForm({
                           onChange={onPhotoChange}
                           className={FILE_INPUT}
                         />
-                        <p className="text-xs text-ink-2">
-                          {tr.patternPhotoHint}
-                        </p>
                       </div>
                     </div>
                     </div>
@@ -2183,13 +2177,10 @@ export default function IntakeForm({
                     // ТЗ №19 A2 — узор только в этой строке: пусто = весь узор.
                     const auto = autoSlabsAt(idx);
                     const optional = whole || auto !== null;
-                    const hint = e[`loc-${idx}-slabsHere`]
-                      ? undefined
-                      : whole
-                        ? tr.wholeHere
-                        : auto !== null
-                          ? tr.fromPattern(auto)
-                          : undefined;
+                    const hint =
+                      !e[`loc-${idx}-slabsHere`] && !whole && auto !== null
+                        ? tr.fromPattern(auto)
+                        : undefined;
                     return (
                       <Field
                         id={`locSlabsHere-${idx}`}
@@ -2410,9 +2401,6 @@ export default function IntakeForm({
               onChange={onPhotoChange}
               className={FILE_INPUT}
             />
-            <p className="text-xs text-ink-2">
-              {tr.batchPhotoHint(MAX_BATCH_PHOTOS)}
-            </p>
             {e.photos && (
               <p role="alert" className="text-sm font-medium text-carnelian">
                 {e.photos}

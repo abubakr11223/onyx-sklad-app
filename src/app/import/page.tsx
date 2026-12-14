@@ -31,7 +31,7 @@ export default async function ImportPage() {
   const m = importDict[await getLocale()];
   return (
     <main className={FORM_MAIN}>
-      <PageHeader title={m.title} subtitle={m.intro} />
+      <PageHeader title={m.title} />
       <ImportForm />
     </main>
   );

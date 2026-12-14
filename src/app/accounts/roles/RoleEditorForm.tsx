@@ -9,7 +9,6 @@ import { FormRow, FormSection, SelectChevrons, Toggle, rowInputClass, rowSelectC
 import Button from "@/components/ui/Button";
 import BottomActionBar from "@/components/ui/BottomActionBar";
 import Alert from "@/components/ui/Alert";
-import InfoHint from "@/components/InfoHint";
 import { useLocale } from "@/lib/i18n/client";
 import { roleLabel } from "@/lib/role-labels";
 import {
@@ -99,12 +98,7 @@ export default function RoleEditorForm({
           />
         </FormRow>
         <FormRow
-          label={
-            <span className="inline-flex items-center">
-              {t.baseLabel}
-              <InfoHint text={t.baseHint} />
-            </span>
-          }
+          label={t.baseLabel}
           htmlFor="role-base"
           error={err(state.errors.baseRole)}
         >

@@ -29,7 +29,6 @@ const ru = {
   seeLivePre: "Назовите менеджеру в шоу-руме камень",
   seeLivePost: "— покажут образец и цену.",
   writeTelegram: "Написать в Telegram →",
-  staffNote: "Вы вошли как сотрудник — доступны остатки, локации и цены.",
   openStaffCard: "Открыть складскую карточку →",
 };
 
@@ -57,7 +56,6 @@ const uz: typeof ru = {
   seeLivePre: "Shourumdagi menejerga toshning nomini ayting:",
   seeLivePost: "— namuna va narxni ko‘rsatishadi.",
   writeTelegram: "Telegramda yozish →",
-  staffNote: "Siz xodim sifatida kirdingiz — qoldiqlar, joylar va narxlar ochiq.",
   openStaffCard: "Ombor kartochkasini ochish →",
 };
 

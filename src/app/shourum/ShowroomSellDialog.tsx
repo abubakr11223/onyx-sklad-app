@@ -485,10 +485,7 @@ export default function ShowroomSellDialog({
                 )}
                 {nameHint && nameHint.length > 0 && (
                   <Alert variant="warning" title={t.sameNameTitle} className="mt-1">
-                    <p className="text-sm">
-                      {t.sameNameHint}
-                    </p>
-                    <ul className="mt-2 flex flex-col gap-2">
+                    <ul className="flex flex-col gap-2">
                       {nameHint.map((h) => (
                         <li key={h.id} className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-sm">
@@ -639,7 +636,6 @@ export default function ShowroomSellDialog({
                   value={debtDueDate}
                   onChange={(ev) => setDebtDueDate(ev.target.value)}
                   error={e.debtDueDate}
-                  hint={t.optional}
                 />
                 <Field
                   id={`sell-debtComment-${unitId}`}

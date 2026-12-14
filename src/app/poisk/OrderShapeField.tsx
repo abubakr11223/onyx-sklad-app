@@ -40,7 +40,7 @@ export default function OrderShapeField({ initial }: { initial: string }) {
       </summary>
       <div className="flex flex-col gap-3 px-4 pb-4">
         <input type="hidden" name="fs" value={value} />
-        <ShapeEditor value={draft} onChange={setDraft} idPrefix="fs" allowRect={false} hint={`${t.orderShapeHint} ${shapeDict[locale].editor.hint}`} />
+        <ShapeEditor value={draft} onChange={setDraft} idPrefix="fs" allowRect={false} />
         <Button type="button" variant="ghost" size="sm" onClick={() => setDraft(emptyDraft("poly"))}>
           {common[locale].reset}
         </Button>

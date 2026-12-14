@@ -305,7 +305,7 @@ export default async function AccountCardPage({
               приходят владельцу: очистить — и они пойдут только складчикам. */}
           <form action={changeTelegramId}>
             {hidden}
-            <FormSection footer={m.tgIdHint}>
+            <FormSection>
               <FormRow label={m.tgIdLabel} htmlFor="my-tg">
                 <input
                   id="my-tg"
@@ -409,7 +409,7 @@ export default async function AccountCardPage({
           {isRoleToggleable && (
             <form action={setCanWriteOff}>
               {hidden}
-              <FormSection footer={m.writeOffFooter}>
+              <FormSection>
                 <li className="group/row">
                   <label className="flex min-h-11 cursor-pointer items-center gap-3 ps-4">
                     <span className="relative flex min-w-0 flex-1 items-center gap-3 py-2 pe-4 hairline-b">
@@ -484,7 +484,7 @@ export default async function AccountCardPage({
               снимается с другого аккаунта (одна привязка — один аккаунт). */}
           <form action={changeTelegramId}>
             {hidden}
-            <FormSection footer={m.tgIdHint}>
+            <FormSection>
               <FormRow label={m.tgIdLabel} htmlFor="tg">
                 <input
                   id="tg"

@@ -37,7 +37,6 @@ export interface ViewerLabels {
   hall: string;
   loading: string;
   noWebgl: string;
-  hint: string;
   stones: string;
   slab: string;
   fullscreen: string;
@@ -622,10 +621,7 @@ export default function StoneViewer3D({
           <aside className="w-72 shrink-0 border-l border-line bg-paper-2 lg:w-80">{stoneList}</aside>
         )
       ) : (
-        <>
-          <p className="text-xs text-ink/55">{labels.hint}</p>
-          {stoneList}
-        </>
+        stoneList
       )}
     </div>
   );

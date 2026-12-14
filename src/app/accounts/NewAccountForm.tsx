@@ -68,7 +68,7 @@ export default function NewAccountForm() {
           {errText}
         </Alert>
       )}
-      <FormSection footer={m.phoneHint}>
+      <FormSection>
         <FormRow label={c.name} htmlFor="name" required error={at("name")}>
           <input
             id="name"

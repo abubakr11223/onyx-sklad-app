@@ -20,7 +20,6 @@ export interface CatalogFilterLabels {
   filterSize: string;
   lengthPlaceholder: string;
   widthPlaceholder: string;
-  sizeHint: string;
   applyFilters: string;
   resetFilters: string;
   cm: string;
@@ -185,7 +184,6 @@ export default function CatalogFilterSheet({
                 />
               </label>
             </div>
-            <p className="px-4 pt-2 text-[13px] text-ink-2">{t.sizeHint}</p>
           </fieldset>
           <div className="flex flex-col gap-2">
             <Button type="submit" size="lg" className="w-full">

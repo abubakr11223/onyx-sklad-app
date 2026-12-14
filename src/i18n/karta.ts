@@ -45,16 +45,12 @@ const ru = {
   areaPlaceholder: "Площадь, м²",
   blockAreaAria: "Площадь блока",
   addBlock: "Добавить блок",
-  codeHint: "Код блока — только латиницей и цифрами, например A1, D3.",
 
   emptyTitle: "Склад ещё не размечен",
-  emptyEdit: "Добавьте первый блок выше.",
-  emptyReadonly: "Блоки добавляет владелец или зав. складом.",
 
   blockWord: "блок",
   full: "заполнен",
   hasRoom: "есть место",
-  fromIntake: "Блок из приёмки — после правки появится в сетке склада.",
   rename: "Переименовать",
   areaAria: "Площадь",
   notePlaceholder: "Заметка: у ворот, плохой заезд",
@@ -118,16 +114,12 @@ const uz: typeof ru = {
   areaPlaceholder: "Maydon, m²",
   blockAreaAria: "Blok maydoni",
   addBlock: "Blok qo‘shish",
-  codeHint: "Blok kodi — faqat lotin harflari va raqamlar, masalan A1, D3.",
 
   emptyTitle: "Ombor hali belgilanmagan",
-  emptyEdit: "Birinchi blokni yuqorida qo‘shing.",
-  emptyReadonly: "Bloklarni egasi yoki ombor mudiri qo‘shadi.",
 
   blockWord: "blok",
   full: "to‘la",
   hasRoom: "joy bor",
-  fromIntake: "Qabuldan kelgan blok — tahrirdan keyin ombor jadvalida chiqadi.",
   rename: "Nomini o‘zgartirish",
   areaAria: "Maydon",
   notePlaceholder: "Eslatma: darvoza oldida",

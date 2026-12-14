@@ -72,8 +72,7 @@ export default async function Stone3DPage({ params }: { params: Promise<{ code: 
         </Link>
         {viewer !== "staff" && <LocaleSwitch locale={locale} back={`/k/${encodeURIComponent(code)}/3d`} t={t} />}
       </div>
-      <h1 className="text-display font-bold text-ink">{t.show3d}</h1>
-      <p className="mb-4 mt-1 text-[15px] text-ink-2">{t.show3dHint}</p>
+      <h1 className="mb-4 text-display font-bold text-ink">{t.show3d}</h1>
       {own.length === 0 ? (
         <div className="rounded-card bg-marble px-6 py-10 text-center">
           <p className="text-[17px] text-ink-2">{hit ? t.scene3dEmpty : t.notFoundBody}</p>

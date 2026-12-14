@@ -408,7 +408,6 @@ function RatingSection({
         <p className="text-[15px] text-ink-2">
           {t.period(periodCaption(period, t))}
           {scopeOwn ? t.ownOnly : ""}
-          {t.ratingNote}
         </p>
       </Card>
       {rows.length === 0 ? (
@@ -513,7 +512,7 @@ function ManagersSection({
     <section className="mb-6">
       <h2 className={sectionTitleClass + " pb-1"}>{t.managersTitle}</h2>
       <p className="mb-2 px-4 text-[15px] text-ink-2">
-        {t.period(periodCaption(period, t))} {t.managersNote}
+        {t.period(periodCaption(period, t))}
       </p>
       {rows.length === 0 ? (
         <p className="rounded-card bg-marble px-4 py-4 text-[15px] text-ink-2">{t.managersEmpty}</p>
@@ -694,7 +693,7 @@ function PartnersSection({
     <section className="mb-6">
       <h2 className={sectionTitleClass + " pb-1"}>{t.partnersTitle}</h2>
       <p className="mb-2 px-4 text-[15px] text-ink-2">
-        {t.period(periodCaption(period, t))} {t.partnersNote}
+        {t.period(periodCaption(period, t))}
       </p>
       {rows.length === 0 ? (
         <p className="rounded-card bg-marble px-4 py-4 text-[15px] text-ink-2">
@@ -791,7 +790,7 @@ function TopScansSection({
     <section className="mb-6">
       <h2 className={sectionTitleClass + " pb-1"}>{t.scansTitle}</h2>
       <p className="mb-2 px-4 text-[15px] text-ink-2">
-        {t.period(periodCaption(period, t))} {t.scansNote}
+        {t.period(periodCaption(period, t))}
       </p>
       {rows.length === 0 ? (
         <p className="rounded-card bg-marble px-4 py-4 text-[15px] text-ink-2">{t.scansEmpty}</p>
@@ -1002,10 +1001,7 @@ export default async function SvodkaPage({
         </Card>
           <Card>
             <h3 className="text-[15px] font-medium text-ink-2">
-              B2B{" "}
-              <span className="font-normal">
-                {t.b2bHint}
-              </span>
+              B2B
             </h3>
             <KpiMoney rows={segments.b2b.totals} locale={locale} />
             <p className="mt-1 text-[15px] text-ink-2">
@@ -1015,10 +1011,7 @@ export default async function SvodkaPage({
           </Card>
           <Card>
             <h3 className="text-[15px] font-medium text-ink-2">
-              B2C{" "}
-              <span className="font-normal">
-                {t.b2cHint}
-              </span>
+              B2C
             </h3>
             <KpiMoney rows={segments.b2c.totals} locale={locale} />
             <p className="mt-1 text-[15px] text-ink-2">

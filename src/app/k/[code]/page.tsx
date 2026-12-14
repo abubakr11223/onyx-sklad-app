@@ -57,7 +57,6 @@ import AskLeadTimeButton from "./AskLeadTimeButton";
 import partnerCard from "@/i18n/partner-card";
 import { leadTimeLabel } from "@/lib/lead-time";
 import { leadTimeDedupeKey, reserveDedupeKey } from "@/lib/partner-reserve";
-import InfoHint from "@/components/InfoHint";
 import PartnerRequestForm, { type PartnerRequestTexts } from "./PartnerRequestForm";
 import SimilarStones from "./SimilarStones";
 import UnitPanel from "./UnitPanel";
@@ -965,8 +964,7 @@ export default async function StoneByCodePage({
         {/* ТЗ №20 J (§11.2) — «Скачать текстуру для 3D»: партнёр и сотрудник.
             Партнёру и при отсутствии текстуры — прямо: файла пока нет. */}
         {view.viewer !== "client" && view.textureDownloads.length === 1 && (
-          // Одна кнопка «Скачать для 3D»; что внутри архива — за значком «i».
-          // Свой блок без overflow-hidden: подсказка раскрывается поверх соседей.
+          // Одна кнопка «Скачать для 3D».
           <section id="texture" className="mb-6 min-w-0 scroll-mt-20">
             {textureMissing && (
               <p role="alert" className="mb-2 px-4 text-[15px] font-medium text-carnelian">
@@ -980,12 +978,11 @@ export default async function StoneByCodePage({
               >
                 {pc.download3d}
               </a>
-              <InfoHint text={pc.download3dHint} />
             </div>
           </section>
         )}
         {view.viewer !== "client" && view.textureDownloads.length > 1 && (
-          <Section title={pc.download3d} hint={pc.download3dHint} id="texture" flush>
+          <Section title={pc.download3d} id="texture" flush>
             {textureMissing && (
               <p role="alert" className="px-4 pt-3 text-[15px] font-medium text-carnelian">
                 {TEXTURE_FILE_MISSING[locale]}
@@ -1041,7 +1038,7 @@ export default async function StoneByCodePage({
         {/* «Забронировать» — запрос менеджеру (склад партнёр не блокирует):
             только пока камень в наличии; открытый запрос — вместо формы. */}
         {view.viewer === "partner" && (canAskReserve || openReserve) && (
-          <Section title={pc.reserve} hint={pc.reserveHint} id="bron">
+          <Section title={pc.reserve} id="bron">
             <PartnerReserveForm stoneCode={view.code} unit={isUnitCode} open={openReserve !== null} t={pc} />
           </Section>
         )}

@@ -69,7 +69,6 @@ import { buttonClass } from "@/components/ui/Button";
 import SubmitButton from "@/components/ui/SubmitButton";
 import { DisclosureChevron, SearchIcon, summaryClass } from "@/components/ui/Icons";
 import PageHeader from "@/components/ui/PageHeader";
-import InfoHint from "@/components/InfoHint";
 import { ListRow, ListSection } from "@/components/ui/List";
 import { ROWS, SEARCH_INPUT, SearchGlyph, Section } from "@/app/kamen/_ui/ios-blocks";
 import { formatThickness, thicknessToNumber } from "@/lib/dimensions";
@@ -267,7 +266,6 @@ function SearchForm({
       <fieldset className="min-w-0">
         <legend className="flex w-full items-center justify-between px-4 pb-1 text-[15px] font-semibold text-ink-2">
           {m.sizeLegend}
-          <InfoHint text={m.marginHint(CUTTING_MARGIN_MM)} className="-my-2 -me-2.5 font-normal desk:-me-1" />
         </legend>
         <div className="flex items-center rounded-card bg-marble">
           <input
@@ -915,7 +913,7 @@ export default async function PoiskPage({
       )}
 
       {hasDims && showroomHits > 0 && (
-        <Section id="shourum" title={m.inShowroomTitle} footer={m.showroomBody} flush>
+        <Section id="shourum" title={m.inShowroomTitle} flush>
           <ul className={ROWS}>
             {showroomSlabsMatched.map((s) => (
               <li key={s.id} className="px-4 py-3">
@@ -1101,12 +1099,11 @@ export default async function PoiskPage({
       {hasDims && batchHits.length > 0 && (
         <section className="mb-6">
           <h2 className="px-4 pb-1 text-[17px] font-semibold text-ink-2 desk:text-[15px]">{m.batchesTitle}</h2>
-          <p className="px-4 pb-2 text-[13px] text-ink-2">
-            {m.batchesSub}
-            {canSeeExact && (
-              <> · {m.shown(`${batchHits.length}${batchesCapped ? "+" : ""}`)}</>
-            )}
-          </p>
+          {canSeeExact && (
+            <p className="px-4 pb-2 text-[13px] text-ink-2">
+              {m.shown(`${batchHits.length}${batchesCapped ? "+" : ""}`)}
+            </p>
+          )}
           <ul className={"overflow-hidden rounded-card bg-marble " + ROWS}>
             {batchHits.map((h) => {
               const qty = canSeeExact ? formatHitQty(h.free, locale) : null;

@@ -293,7 +293,8 @@ export default async function QrStonePage({
                 </li>
               )}
               {/* Сотрудник по тому же QR — полная складская карточка (остатки/цены). */}
-              {staff && <ListRow href={staff.fullCardHref} title={t.openStaffCard} subtitle={t.staffNote} tone="honey" />}
+              {staff && <ListRow href={staff.fullCardHref} title={t.openStaffCard} tone="honey" />
+}
             </ListSection>
           )}
 

@@ -44,7 +44,7 @@ import {
   resolvePublicLocale,
   type PublicLocale,
 } from "@/lib/public-i18n";
-import { CUTTING_MARGIN_CM, formatThickness } from "@/lib/dimensions";
+import { formatThickness } from "@/lib/dimensions";
 import { getLocale } from "@/lib/i18n/server";
 import poisk from "@/i18n/poisk";
 import LocaleSwitch from "@/components/public/LocaleSwitch";
@@ -240,7 +240,6 @@ export default async function CatalogPage({
             filterSize: t.filterSize,
             lengthPlaceholder: t.lengthPlaceholder,
             widthPlaceholder: t.widthPlaceholder,
-            sizeHint: viewer === "staff" ? ps.marginHint(CUTTING_MARGIN_CM) : t.sizeHint,
             applyFilters: t.applyFilters,
             resetFilters: t.resetFilters,
             cm: t.cm,
@@ -322,7 +321,6 @@ export default async function CatalogPage({
             submit: t.aiSubmit,
             thinking: t.aiThinking,
             photo: t.aiPhoto,
-            photoHint: t.aiPhotoHint,
             photoBad: t.aiPhotoBad,
           }}
         />

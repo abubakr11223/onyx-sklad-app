@@ -151,7 +151,7 @@ export default async function ProdazhiReportPage({ searchParams }: { searchParam
               compact={moneyShort(profit)}
               delta={deltaPercent(profit ?? 0n, grossProfit(p) ?? 0n)}
               meta={vsPrev}
-              info={`${t.infoProfit(report.costCurrency)} ${t.infoCoverage(a.costedCount, a.count)}`}
+              info={t.infoCoverage(a.costedCount, a.count)}
               infoLabel={t.info}
             />
           ) : (

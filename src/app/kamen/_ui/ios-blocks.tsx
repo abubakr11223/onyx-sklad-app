@@ -16,22 +16,18 @@
 import type { ReactNode } from "react";
 import { sectionTitleClass } from "@/components/ui/List";
 import { merge } from "@/components/ui/ios";
-import InfoHint from "@/components/InfoHint";
 
 /** Секция iOS: заголовок НАД белым блоком (не внутри), подпись — под ним. */
 export function Section({
   title,
   titleAfter,
   footer,
-  hint,
   id,
   children,
   className = "",
   bodyClassName = "",
   flush = false,
 }: {
-  /** Короткая подсказка за значком «i» у заголовка (вместо абзаца под блоком). */
-  hint?: string;
   title?: ReactNode;
   /** Справа от заголовка: статус, ссылка «Все», кнопка. */
   titleAfter?: ReactNode;
@@ -56,10 +52,9 @@ export function Section({
           <h2 id={titleId} className="min-w-0">
             {title}
           </h2>
-          {(titleAfter || hint) && (
+          {titleAfter && (
             <div className="flex shrink-0 items-center gap-2 text-[15px] font-normal">
               {titleAfter}
-              {hint && <InfoHint text={hint} className="-my-2.5 -me-2.5 desk:-my-1 desk:-me-1" />}
             </div>
           )}
         </div>

@@ -108,7 +108,7 @@ export default async function CollectionsPage({
       />
 
       {rows.length === 0 ? (
-        <EmptyState title={t.emptyTitle}>{t.emptyBody}</EmptyState>
+        <EmptyState title={t.emptyTitle} />
       ) : (
         <>
           {/* До 1280 — строками iOS; шире — таблица. */}

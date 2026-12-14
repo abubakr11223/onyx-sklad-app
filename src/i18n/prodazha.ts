@@ -168,10 +168,8 @@ const ru = {
     slabsLabel: "Плит",
     areaLabel: "Площадь",
     whereFrom: "Откуда брать",
-    whereFromHint: "Если здесь меньше плит, чем продаёте, остаток возьмётся из других мест узора.",
     myResTitle: "У вас есть бронь на эту партию",
     closeMyRes: (label: string) => `Закрыть мою бронь (${label}) этой продажей`,
-    noTickKeeps: "Без галочки бронь остаётся в силе.",
     change: "Сменить",
     pick: "Выбрать",
     savingShort: "Сохранение…",
@@ -193,7 +191,6 @@ const ru = {
 
     shipment: "Отгрузка",
     whenPickup: "Когда заберут",
-    optionalHint: "Необязательно",
     time: "Время",
     pickup: "Самовывоз",
     delivery: "Доставка на объект",
@@ -251,7 +248,6 @@ const ru = {
     samePattern: "в тот же узор и место",
     toRemainder: "в бой/остаток",
     reason: "Причина",
-    hint: "Неотгруженный камень вернётся в остаток сразу, отгруженный — после приёма складом.",
   },
 };
 
@@ -413,11 +409,8 @@ const uz: typeof ru = {
     slabsLabel: "Plita",
     areaLabel: "Maydon",
     whereFrom: "Qayerdan olinadi",
-    whereFromHint:
-      "Bu yerda sotilayotgandan kam plita bo‘lsa, qolgani naqshning boshqa joylaridan olinadi.",
     myResTitle: "Bu partiyada sizning broningiz bor",
     closeMyRes: (label: string) => `Mening bronimni (${label}) shu sotuv bilan yopish`,
-    noTickKeeps: "Belgi qo‘yilmasa, bron kuchda qoladi.",
     change: "Almashtirish",
     pick: "Tanlash",
     savingShort: "Saqlanmoqda…",
@@ -439,7 +432,6 @@ const uz: typeof ru = {
 
     shipment: "Jo‘natish",
     whenPickup: "Qachon olib ketiladi",
-    optionalHint: "Ixtiyoriy",
     time: "Vaqt",
     pickup: "O‘zi olib ketadi",
     delivery: "Obyektga yetkazish",
@@ -496,7 +488,6 @@ const uz: typeof ru = {
     samePattern: "o‘sha naqsh va joyga",
     toRemainder: "siniq/qoldiqqa",
     reason: "Sabab",
-    hint: "Jo‘natilmagan tosh qoldiqqa darhol qaytadi, jo‘natilgani — ombor qabul qilgandan keyin.",
   },
 };
 

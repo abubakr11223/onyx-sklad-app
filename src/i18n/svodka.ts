@@ -43,7 +43,6 @@ const ru = {
   ratingTitle: "Рейтинг клиентов",
   directory: "справочник",
   ownOnly: " Только ваши клиенты.",
-  ratingNote: " Без возвратов. Долг — текущий остаток.",
   ratingEmpty: "Нет продаж клиентам за период.",
   colType: "Тип",
   colSumUzs: "Сумма, сум",
@@ -58,7 +57,6 @@ const ru = {
 
   // Продажи по менеджерам.
   managersTitle: "Продажи по менеджерам",
-  managersNote: "«Собрано» — платежи за период минус возвраты денег.",
   managersEmpty: "Нет продаж и платежей за период.",
   inactive: "неактивен",
   colCollectedUzs: "Собрано, сум",
@@ -78,7 +76,6 @@ const ru = {
 
   // Партнёры.
   partnersTitle: "Партнёры",
-  partnersNote: "«Интересы» — просмотры карточек и скачанные текстуры.",
   partnersEmpty: "Партнёров пока нет —",
   partnersAdd: "добавить",
   managerOf: (name: string) => `менеджер: ${name}`,
@@ -89,7 +86,6 @@ const ru = {
 
   // Сканы.
   scansTitle: "Чаще всего сканируют",
-  scansNote: "Сканы сотрудников не считаются.",
   scansEmpty: "За период карточки по QR не открывали.",
   colOpens: "Открытий",
   codeKind: {
@@ -105,8 +101,6 @@ const ru = {
   dateTo: "По",
   revenue: "Выручка периода",
   salesNoReturns: (n: number) => `Продаж (без возвратов): ${n}`,
-  b2bHint: "(компания или объект)",
-  b2cHint: "(частные без объекта)",
   volumeNone: "объём: —",
   salesCount: (n: number) => `${n} ${pluralRu(n, "продажа", "продажи", "продаж")}`,
   unlinked: "Без карточки клиента:",
@@ -159,7 +153,6 @@ const uz: typeof ru = {
   ratingTitle: "Mijozlar reytingi",
   directory: "ma’lumotnoma",
   ownOnly: " Faqat sizning mijozlaringiz.",
-  ratingNote: " Qaytarishlarsiz. Qarz — joriy qoldiq.",
   ratingEmpty: "Davr uchun mijozlarga sotuv yo‘q.",
   colType: "Turi",
   colSumUzs: "Summa, so‘m",
@@ -173,7 +166,6 @@ const uz: typeof ru = {
   clientType: { B2C: "Xususiy", B2B: "Kompaniya" },
 
   managersTitle: "Menejerlar bo‘yicha sotuvlar",
-  managersNote: "«Yig‘ildi» — davr to‘lovlari minus qaytarilgan pullar.",
   managersEmpty: "Davr uchun sotuv va to‘lov yo‘q.",
   inactive: "faol emas",
   colCollectedUzs: "Yig‘ildi, so‘m",
@@ -190,7 +182,6 @@ const uz: typeof ru = {
   notInStock: "omborda yo‘q",
 
   partnersTitle: "Hamkorlar",
-  partnersNote: "«Qiziqishlar» — kartochka ko‘rishlari va yuklab olingan teksturalar.",
   partnersEmpty: "Hozircha hamkorlar yo‘q —",
   partnersAdd: "qo‘shish",
   managerOf: (name: string) => `menejer: ${name}`,
@@ -200,7 +191,6 @@ const uz: typeof ru = {
   colPartnerSales: "Sotuvlar",
 
   scansTitle: "Eng ko‘p skanerlanadi",
-  scansNote: "Xodimlar skanlari hisobga olinmaydi.",
   scansEmpty: "Davr uchun QR orqali kartochka ochilmadi.",
   colOpens: "Ochilishlar",
   codeKind: {
@@ -215,8 +205,6 @@ const uz: typeof ru = {
   dateTo: "Gacha",
   revenue: "Davr tushumi",
   salesNoReturns: (n: number) => `Sotuvlar (qaytarishlarsiz): ${n}`,
-  b2bHint: "(kompaniya yoki obyekt)",
-  b2cHint: "(obyektsiz xususiy)",
   volumeNone: "hajm: —",
   salesCount: (n: number) => `${n} sotuv`,
   unlinked: "Mijoz kartochkasisiz:",

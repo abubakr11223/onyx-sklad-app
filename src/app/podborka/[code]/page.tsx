@@ -12,8 +12,6 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { cookies, headers } from "next/headers";
 import { db } from "@/lib/db";
-import { getCurrentUser } from "@/lib/session";
-import { viewerForRole } from "@/lib/public-card";
 import { collectionPath, loadPublicCollection } from "@/lib/collections";
 import { typesWithTexture } from "@/lib/texture-store";
 
@@ -79,13 +77,11 @@ export default async function PublicCollectionPage({
 }: {
   params: Promise<{ code: string }>;
 }) {
-  const [{ code }, user, cookieStore, h] = await Promise.all([
+  const [{ code }, cookieStore, h] = await Promise.all([
     params,
-    getCurrentUser().catch(() => null),
     cookies(),
     headers(),
   ]);
-  const isStaff = viewerForRole(user?.role) === "staff";
   const locale = resolvePublicLocale({
     cookie: cookieStore.get(PUBLIC_LOCALE_COOKIE)?.value,
     acceptLanguage: h.get("accept-language"),
@@ -130,8 +126,6 @@ export default async function PublicCollectionPage({
       {top}
       <header className="mb-5">
         <h1 className="text-display font-bold text-ink [overflow-wrap:anywhere]">{data.title}</h1>
-        <p className="mt-1 text-[15px] text-ink-2">{t.collectionHint}</p>
-        {isStaff && <p className="mt-1 text-[15px] text-ink-2">{t.staffCollectionNote}</p>}
         <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           {has3d && (
             <Link href={`${path}/3d`} className={buttonClass("primary", "md", "w-full sm:w-auto")}>

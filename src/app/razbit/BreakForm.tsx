@@ -630,7 +630,7 @@ export default function BreakForm({
       </FormGroup>
 
       {photo.outline && (
-        <FormGroup title={m.stepOutline} footer={m.tapSide}>
+        <FormGroup title={m.stepOutline}>
           <div className="flex justify-center">
             <CutDrawing
               poly={derived.poly}
@@ -709,7 +709,6 @@ export default function BreakForm({
         <FormGroup
           title={m.stepPieces}
           blockClassName="py-1"
-          footer={mode === "direct" ? m.eachPieceHint : undefined}
         >
           {derived.plan.pieces.length === 0 && (
             <p className="py-3 text-[15px] text-ink-2">{m.noCutPieces}</p>
@@ -976,9 +975,6 @@ export default function BreakForm({
       >
         {m.addPiece}
       </Button>
-      {mode === "direct" && derived.k == null && rowIds.length > 1 && (
-        <p className="-mt-4 px-4 text-[13px] text-ink-2">{m.eachPieceHint}</p>
-      )}
 
       {/* TZ §5.6 — причина (AuditLog + экран успеха). */}
       <FormGroup>

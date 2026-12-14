@@ -8,18 +8,12 @@ import { pluralRu } from "@/lib/list-summary";
 const ru = {
   metaTitle: "Импорт из Excel — Onyx",
   title: "Импорт из Excel",
-  intro: "Загрузите готовые данные из таблицы вместо ручного ввода.",
 
   kindLabel: "Что загружаем",
   kinds: {
     stones: "Камни",
     stock: "Остатки",
     clients: "Клиенты",
-  },
-  kindHint: {
-    stones: "Виды камня для каталога. Уже существующие пропускаются.",
-    stock: "Партии на складе. Вид камня должен уже быть в каталоге.",
-    clients: "Клиенты. Если телефон уже есть — строка пропускается.",
   },
 
   step1: "1. Скачайте шаблон и заполните его",
@@ -28,13 +22,11 @@ const ru = {
   fileLabel: "Файл .xlsx",
   chooseFile: "Выбрать файл",
   noFileChosen: "Файл не выбран",
-  fileHint: (rows: number) => `До 4 МБ и ${rows.toLocaleString("ru-RU")} строк.`,
   check: "Проверить",
   checking: "Проверяем…",
   load: (n: number) => `Загрузить ${n} ${pluralRu(n, "строку", "строки", "строк")}`,
   loading: "Загружаем…",
   again: "Загрузить другой файл",
-  checkNote: "Проверка ничего не записывает.",
 
   // Итоги проверки / загрузки.
   sumAdd: "Будет добавлено",
@@ -148,18 +140,12 @@ const ru = {
 const uz: typeof ru = {
   metaTitle: "Excel’dan import — Onyx",
   title: "Excel’dan import",
-  intro: "Ma’lumotlarni qo‘lda kiritish o‘rniga jadvaldan yuklang.",
 
   kindLabel: "Nimani yuklaymiz",
   kinds: {
     stones: "Toshlar",
     stock: "Qoldiqlar",
     clients: "Mijozlar",
-  },
-  kindHint: {
-    stones: "Katalog uchun tosh turlari. Mavjudlari o‘tkazib yuboriladi.",
-    stock: "Ombordagi partiyalar. Tosh turi katalogda bo‘lishi kerak.",
-    clients: "Mijozlar. Telefon allaqachon bo‘lsa — qator o‘tkazib yuboriladi.",
   },
 
   step1: "1. Shablonni yuklab oling va to‘ldiring",
@@ -168,13 +154,11 @@ const uz: typeof ru = {
   fileLabel: ".xlsx fayl",
   chooseFile: "Faylni tanlash",
   noFileChosen: "Fayl tanlanmagan",
-  fileHint: (rows: number) => `4 MB va ${rows.toLocaleString("ru-RU")} qatorgacha.`,
   check: "Tekshirish",
   checking: "Tekshirilmoqda…",
   load: (n: number) => `${n} qatorni yuklash`,
   loading: "Yuklanmoqda…",
   again: "Boshqa fayl yuklash",
-  checkNote: "Tekshiruv hech narsa yozmaydi.",
 
   sumAdd: "Qo‘shiladi",
   sumExists: "Allaqachon bor",

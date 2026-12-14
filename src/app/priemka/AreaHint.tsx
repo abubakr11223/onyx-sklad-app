@@ -1,10 +1,9 @@
 // ТЗ №22 A3/B2 — подсказка под полем площади: одна на приёмку и правку партии.
-//  • «Авто»:    «Посчитано: 40 × 280 × 160 см = 179,20 м² · можно поправить
-//               вручную» (узор — «авто»); само число стоит в поле подсказкой
-//               (placeholder), поле пустое = авто (W7-A B1);
+//  • «Авто»:    «Посчитано: 40 × 280 × 160 см = 179,20 м²» (узор — «авто»);
+//               само число стоит в поле подсказкой (placeholder), поле пустое = авто;
 //  • «Вручную»: «Изменено вручную. По размерам выходит … · Пересчитать»
 //               (узор — «вручную · пересчитать», формула во всплывающей подсказке);
-//  • не из чего считать: «Укажите количество и размер — площадь посчитается сама».
+//  • не из чего считать — ничего.
 
 import { autoAreaM2Text, sameAreaText } from "@/lib/dimensions";
 import {
@@ -51,14 +50,7 @@ export default function AreaHint({
   const auto = sizes
     ? autoAreaFromRowsText(sizes)
     : autoAreaM2Text(lengthCm, widthCm, slabs);
-  if (auto === "") {
-    if (compact || manual) return null;
-    return (
-      <p className="mt-2 text-xs text-ink-2">
-        {m.hintNeedQty}
-      </p>
-    );
-  }
+  if (auto === "") return null;
   const formula = parsedSizes
     ? `${slabSizesText(parsedSizes, " + ")} ${c.cm} = ${auto} ${c.m2}`
     : `${slabs.trim()} × ${lengthCm.trim()} × ${widthCm.trim()} ${c.cm} = ${auto} ${c.m2}`;
@@ -80,9 +72,8 @@ export default function AreaHint({
   }
 
   return isAuto ? (
-    // W7-A — короткое напоминание: пустое поле = авто, но число можно вписать.
     <p className="mt-2 text-xs text-ink-2">
-      <span className="tnum">{m.counted(formula)}</span> · {m.canFixByHand}
+      <span className="tnum">{m.counted(formula)}</span>
     </p>
   ) : (
     <p className="mt-2 flex flex-wrap items-center gap-x-1 text-xs text-ink-2">

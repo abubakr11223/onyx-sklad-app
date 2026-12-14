@@ -54,7 +54,6 @@ const ru = {
   kpiOverdue: "Просрочено",
   debtsCount: (n: number) => `${n} ${pluralRu(n, "долг", "долга", "долгов")}`,
   revenueTitle: "Выручка по способам оплаты",
-  revenueHint: "Продажи без возвратов.",
 
   tabActive: "Активные",
   tabRepaid: "Погашенные",
@@ -154,7 +153,6 @@ const uz: typeof ru = {
   kpiOverdue: "Muddati o‘tgan",
   debtsCount: (n: number) => `${n} qarz`,
   revenueTitle: "To‘lov usullari bo‘yicha tushum",
-  revenueHint: "Qaytarishlarsiz sotuvlar.",
 
   tabActive: "Faol",
   tabRepaid: "Yopilgan",

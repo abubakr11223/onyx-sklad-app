@@ -71,7 +71,7 @@ export default async function BotPage({
 
   return (
     <main className={FORM_MAIN}>
-      <PageHeader title={b.title} subtitle={b.intro} />
+      <PageHeader title={b.title} />
 
       {sp.ok && OK[sp.ok] && (
         <Alert variant="success" className="mb-4">
@@ -154,7 +154,7 @@ export default async function BotPage({
         </section>
       )}
 
-      <ListSection title={b.recipients} footer={b.recipientsHint}>
+      <ListSection title={b.recipients}>
         {staff.map((u) => (
           <ListRow
             key={u.id}

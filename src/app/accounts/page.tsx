@@ -32,7 +32,6 @@ import {
 import twoFactorDict from "@/i18n/two-factor";
 import AccountsTabs from "./roles/AccountsTabs";
 import NewAccountForm from "./NewAccountForm";
-import InfoHint from "@/components/InfoHint";
 import { setTwoFactorPolicyAction } from "./two-factor-actions";
 import { mapFlashCode, mapOkFlash } from "@/lib/form-errors";
 import {
@@ -347,12 +346,7 @@ export default async function AccountsPage({
       {/* ── T-16: обязателен ли код из Telegram при входе ── */}
       <form action={setTwoFactorPolicyAction}>
         <FormSection
-          title={
-            <span className="inline-flex items-center gap-1">
-              {tf.policyTitle}
-              <InfoHint text={tf.policyFooter} />
-            </span>
-          }
+          title={tf.policyTitle}
         >
           {twoFactorUncovered > 0 && (
             <li className="flex min-h-11 items-center px-4">

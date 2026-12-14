@@ -255,7 +255,7 @@ function SearchBody({ onClose }: { onClose: () => void }) {
           </button>
         </div>
         <div aria-live="polite" className="min-h-5 pt-1.5 text-[13px] text-ink-2">
-          {tooShort ? (trimmed === "" ? t.hint : t.typeMore) : status === "loading" ? t.loading : ""}
+          {tooShort ? (trimmed === "" ? "" : t.typeMore) : status === "loading" ? t.loading : ""}
         </div>
       </form>
 
@@ -291,7 +291,6 @@ function SearchBody({ onClose }: { onClose: () => void }) {
         {shown && status !== "error" && total === 0 && (
           <div className="py-8 text-center">
             <p className="text-[17px] font-semibold text-ink">{t.nothing(trimmed)}</p>
-            <p className="mt-1 text-[15px] text-ink-2">{t.nothingHint}</p>
           </div>
         )}
 
