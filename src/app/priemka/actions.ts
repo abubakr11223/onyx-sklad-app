@@ -4,6 +4,7 @@
 // Вся запись — ОДНОЙ транзакцией: StoneType (если новый) + Batch +
 // BatchLocation[] + AuditLog(INTAKE) — правило data-model.md §1.10.
 
+import { revalidatePath } from "next/cache";
 import { parseSupplierChoice } from "@/lib/suppliers";
 import specsDict from "@/i18n/specs";
 import { scheduleTraitsRefresh } from "@/lib/traits-hook";
@@ -144,6 +145,7 @@ export async function submitIntake(
   _prev: IntakeFormState,
   formData: FormData,
 ): Promise<IntakeFormState> {
+  revalidatePath("/", "layout"); // tez o'tish keshi: o'zgarishdan keyin hamma sahifa yangilansin
   // R2 — DEFENSE-IN-DEPTH: приёмку делает склад (canManageWarehouse: OWNER/WAREHOUSE).
   // TZ §3: MANAGER складом не управляет. Прямой POST блокируется на сервере.
   const [caps, locale] = await Promise.all([getCapabilities(), getLocale()]);

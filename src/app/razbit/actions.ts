@@ -10,6 +10,7 @@
 // записью Photo(PIECE) сразу после неё. Двойная отправка гасится квитанцией
 // mutationId (break-receipt.ts), как раньше в «Бое по фото».
 
+import { revalidatePath } from "next/cache";
 import { redirect, RedirectType } from "next/navigation";
 import { purgeRouterCache } from "@/lib/router-cache";
 import { db } from "@/lib/db";
@@ -208,6 +209,7 @@ export async function submitBreak(
   _prev: BreakFormState,
   formData: FormData,
 ): Promise<BreakFormState> {
+  revalidatePath("/", "layout"); // tez o'tish keshi: o'zgarishdan keyin hamma sahifa yangilansin
   const locale = await getLocale();
   const m = razbit[locale];
   // R2 — DEFENSE-IN-DEPTH: бой/распил делает склад (canManageWarehouse:

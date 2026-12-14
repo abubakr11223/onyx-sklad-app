@@ -74,7 +74,7 @@ export default function BottomTabBar({ caps, user }: { caps: Capabilities; user:
               <TabbarLink
                 key={h.key}
                 component={NextLink}
-                linkProps={{ href: h.href }}
+                linkProps={{ href: h.href, prefetch: true }}
                 active={on}
                 aria-current={on ? "page" : undefined}
                 className="min-w-0 flex-1 px-1!"

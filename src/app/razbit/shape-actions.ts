@@ -6,6 +6,7 @@
 // форма — склад (canManageWarehouse); разрез — склад, а продажа части —
 // только canSell. Двойное касание разреза гасится квитанцией mutationId.
 
+import { revalidatePath } from "next/cache";
 import { redirect, RedirectType } from "next/navigation";
 import { purgeRouterCache } from "@/lib/router-cache";
 import { db } from "@/lib/db";
@@ -28,6 +29,7 @@ export interface ShapeFormState {
 }
 
 export async function saveShapeAction(_prev: ShapeFormState, formData: FormData): Promise<ShapeFormState> {
+  revalidatePath("/", "layout"); // tez o'tish keshi: o'zgarishdan keyin hamma sahifa yangilansin
   const locale = await getLocale();
   const t = shapeDict[locale];
   if (!(await getCapabilities()).canManageWarehouse) return { errors: { form: t.forma.errDenied } };
@@ -52,6 +54,7 @@ export interface CutFormState {
 }
 
 export async function cutAction(_prev: CutFormState, formData: FormData): Promise<CutFormState> {
+  revalidatePath("/", "layout"); // tez o'tish keshi: o'zgarishdan keyin hamma sahifa yangilansin
   const locale = await getLocale();
   const t = shapeDict[locale];
   const caps = await getCapabilities();

@@ -4,6 +4,7 @@
 // (переиспользуется будущим Telegram-ботом); здесь только разбор формы,
 // стаб-авторизация и маршрутизация ошибок в UI.
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { getCapabilities, currentActorId } from "@/lib/session";
 import {
@@ -43,6 +44,7 @@ export async function createReservation(
   _prev: ReserveFormState,
   formData: FormData,
 ): Promise<ReserveFormState> {
+  revalidatePath("/", "layout"); // tez o'tish keshi: o'zgarishdan keyin hamma sahifa yangilansin
   // R2 — DEFENSE-IN-DEPTH: бронь доступна OWNER/MANAGER (canReserve). Прямой POST
   // склада/партнёра блокируется на сервере, не только скрытием UI.
   const locale = await getLocale();
@@ -205,6 +207,7 @@ export async function createReservation(
 }
 
 export async function cancelReservationAction(formData: FormData): Promise<void> {
+  revalidatePath("/", "layout"); // tez o'tish keshi: o'zgarishdan keyin hamma sahifa yangilansin
   const locale = await getLocale();
   const t = bronDict[locale];
   // R2 — DEFENSE-IN-DEPTH: снятие брони тоже требует canReserve (OWNER/MANAGER).
@@ -239,6 +242,7 @@ export async function cancelReservationAction(formData: FormData): Promise<void>
  * (canReserve на входе; в lib — только её менеджер или владелец).
  */
 export async function extendReservationAction(formData: FormData): Promise<void> {
+  revalidatePath("/", "layout"); // tez o'tish keshi: o'zgarishdan keyin hamma sahifa yangilansin
   const locale = await getLocale();
   const t = bronDict[locale];
   if (!(await getCapabilities()).canReserve) {
