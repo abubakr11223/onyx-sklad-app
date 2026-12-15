@@ -19,6 +19,7 @@ import ProfileSheet from "@/components/shell/ProfileSheet";
 import QrSheet from "@/components/shell/QrSheet";
 import SearchSheet, { OPEN_SEARCH_EVENT } from "@/components/shell/SearchSheet";
 import { useRoleHubs, type ShellUser } from "@/components/shell/shared";
+import { useShellCounts } from "@/components/shell/useShellCounts";
 import { QR_ROLES } from "@/lib/hubs";
 import Loading from "@/app/loading";
 import { INSTANT_NAV_ATTR, INSTANT_NAV_TIMEOUT_MS, instantNavTarget } from "@/lib/instant-nav";
@@ -42,6 +43,8 @@ export default function AppShell({
   const staff = QR_ROLES.includes(user.role);
   // Мгновенный отклик меню: куда нажали, пока сервер готовит экран.
   const [pendingPath, setPendingPath] = useState<string | null>(null);
+  // Колокольчик и бейджи меню — с сервера после загрузки (страницы их не ждут).
+  const counts = useShellCounts(pathname);
 
   // Переход по ссылке из листа — лист закрывается (адрес сменился).
   if (openedAt !== pathname) {
@@ -105,13 +108,14 @@ export default function AppShell({
 
   return (
     <>
-      <Nav caps={caps} user={user} pendingPath={pendingPath} onOpenProfile={() => setProfileOpen(true)} />
+      <Nav caps={caps} user={user} counts={counts} pendingPath={pendingPath} onOpenProfile={() => setProfileOpen(true)} />
       <div className="onyx-shell-content flex min-h-screen flex-col pb-[calc(var(--onyx-tabbar-h)+env(safe-area-inset-bottom)+1rem)] md:pb-8 md:pl-[var(--onyx-sidebar-w)]">
         <AppNavbar
           user={user}
           placement={placement}
           showQr={staff}
           showSearch={staff}
+          unread={counts.unread}
           onOpenProfile={() => setProfileOpen(true)}
           onOpenQr={() => setQrOpen(true)}
           onOpenSearch={() => setSearchOpen(true)}
@@ -124,7 +128,7 @@ export default function AppShell({
         )}
         <div className={pendingPath ? "hidden" : "mx-auto w-full max-w-[1200px] flex-1"}>{children}</div>
       </div>
-      <BottomTabBar caps={caps} user={user} pendingPath={pendingPath} />
+      <BottomTabBar caps={caps} user={user} counts={counts} pendingPath={pendingPath} />
       <ProfileSheet
         open={profileOpen}
         onClose={() => setProfileOpen(false)}

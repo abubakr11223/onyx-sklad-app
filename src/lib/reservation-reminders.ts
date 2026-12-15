@@ -22,6 +22,7 @@
 
 import type { PrismaClient } from "@prisma/client";
 import type { SendResult } from "@/lib/telegram";
+import type { InAppNotify } from "@/lib/notifications";
 import { userLocale, type Locale } from "@/lib/i18n/locale";
 import { tgMessages } from "@/lib/telegram-i18n";
 import { formatTashkentDateTime, todayTashkentISO } from "@/lib/datetime";
@@ -70,6 +71,8 @@ export interface ReservationReminderDeps {
   now: Date;
   /** База абсолютной ссылки, без хвостового «/». */
   baseUrl: string;
+  /** В приложение — менеджеру брони, с Telegram или без. */
+  notify?: InAppNotify;
 }
 
 export interface ReservationReminderStats {
@@ -164,6 +167,29 @@ export async function runReservationReminders(
       `[reservation-reminders] не загрузились брони: ${e instanceof Error ? e.message : String(e)}`,
     );
     return stats;
+  }
+
+  // Колокольчик — по одной строке на бронь и срок (ключ со сроком: продлили —
+  // напомним о новом). Независимо от Telegram: менеджер без бота тоже узнаёт.
+  if (deps.notify) {
+    for (const r of items) {
+      if (r.manager.isActive === false) continue;
+      try {
+        await deps.notify([r.manager.id], {
+          kind: "RESERVATION_EXPIRING",
+          params: {
+            stone: r.slabLabel ? `${r.stoneName} · ${r.slabLabel}` : r.stoneName,
+            code: r.code,
+            customer: r.customerName,
+            until: r.expiresAt.toISOString(),
+          },
+          href: "/bron?expiring=1",
+          dedupeKey: `reservation-expiring:${r.id}:${r.expiresAt.toISOString()}`,
+        });
+      } catch (e) {
+        console.warn(`[reservation-reminders] бронь ${r.id}: в приложение не записано:`, e);
+      }
+    }
   }
 
   const byManager = new Map<string, ReservationReminderItem[]>();

@@ -27,6 +27,7 @@ import type { Locale } from "./i18n/locale";
 import { userLocale } from "./i18n/locale";
 import { partnerTypeLabel } from "./partner-labels";
 import { tgMessages } from "./telegram-i18n";
+import { notifyLeadSafe } from "./notify-events";
 
 // Коды и тексты ошибок «Заявки на объём» — в чистом модуле (их показывает
 // и FlashToaster в браузере).
@@ -356,7 +357,7 @@ export async function partnerLeadRecipientChats(
 
 export type SendFn = (chatId: string, text: string, opts?: SendMessageOptions) => Promise<SendResult>;
 
-type NotifyDb = Pick<PrismaClient, "user" | "lead">;
+type NotifyDb = Pick<PrismaClient, "user" | "lead" | "notification">;
 
 /**
  * Уведомить о заявке/интересе партнёра (после коммита). Заявка — с кнопкой
@@ -388,6 +389,8 @@ export async function notifyPartnerLeadSafe(
       },
     });
     if (!lead || !lead.createdById || lead.createdBy?.role !== "PARTNER") return 0;
+    // В приложение — закреплённому менеджеру (или всем офисным), с Telegram или без.
+    await notifyLeadSafe(db, lead.id);
     const facts: PartnerLeadFacts = {
       partnerPhone: lead.createdBy.phone ?? null,
       free: lead.kind === "REQUEST" ? (extra.free ?? null) : null,

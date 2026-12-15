@@ -773,6 +773,8 @@ model User {
   partners              User[]              @relation("PartnerManager")
   /// ТЗ №20 K — кто вручную правил признаки камня.
   traitsEdited          StoneTraits[]       @relation("TraitsEditedBy")
+  /// Уведомления в приложении (колокольчик, /uvedomleniya).
+  notifications         Notification[]
 }
 
 /// §1.8 — fotozapros (Telegram vazifasi). IN_PROGRESS statusi ataylab yo'q.
@@ -1816,5 +1818,30 @@ model LoginCode {
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([userId, createdAt])
+}
+
+/// Уведомление в приложении — то же событие, что бот шлёт в Telegram, но
+/// получатель выбирается БЕЗ условия «есть telegramId». Текст не хранится:
+/// kind + params рендерятся на языке читателя (src/i18n/notifications.ts).
+/// dedupeKey — идемпотентность: cron/повтор действия не создаёт второй строки
+/// тому же получателю (уникальность (userId, dedupeKey); NULL не сравнивается).
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  /// Вид события: PHOTO_REQUEST, SHIPMENT_TASK, SALE … (src/lib/notifications.ts).
+  kind      String
+  /// Данные для текста (имя камня, клиент, сумма…) — рендер на языке читателя.
+  params    Json      @default("{}")
+  /// Куда ведёт нажатие (локальный путь приложения).
+  href      String?
+  dedupeKey String?
+  createdAt DateTime  @default(now())
+  readAt    DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, readAt])
   @@index([userId, createdAt])
 }

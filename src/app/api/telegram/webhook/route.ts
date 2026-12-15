@@ -17,6 +17,7 @@ import { loadStoneCodeCard } from "@/lib/stone-code";
 import { publicBaseUrl } from "@/lib/qr";
 import { handleLeadClaimCallback } from "@/lib/public-lead";
 import { separateSlabWithPhoto } from "@/lib/slab-separation";
+import { notifyPhotoReadySafe } from "@/lib/notify-events";
 import {
   claimTelegramUpdateId,
   releaseTelegramUpdateId,
@@ -71,6 +72,8 @@ export async function POST(req: Request) {
     // Аудит ТЗ №7 #1 + W10-B — Slab+Photo.SLAB bitta TX (batch-lock + guard §3).
     separateSlabWithPhoto: (input, photo) =>
       separateSlabWithPhoto(input, photo),
+    // Фото по запросу — менеджеру в приложение (колокольчик).
+    notifyPhotoReady: (requestId) => notifyPhotoReadySafe(db, requestId),
     // W9-D — update_id receipt (TelegramWebhookReceipt); replay = no-op.
     claimTelegramUpdate: (updateId) => claimTelegramUpdateId(updateId),
     // W10-B — domain fail → release claim (retry ishlasin).

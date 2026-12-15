@@ -35,6 +35,7 @@ import {
   parseMutationId,
 } from "@/lib/intake-receipt";
 import { checkMinStockSafe } from "@/lib/min-stock-hook";
+import { notifyPhotoRequestSafe, notifyStockInSafe } from "@/lib/notify-events";
 import { planIntakeStorage } from "@/lib/intake-separate";
 import { getLocale } from "@/lib/i18n/server";
 import priemka from "@/i18n/priemka";
@@ -366,7 +367,7 @@ export async function submitIntake(
       for (let i = 0; i < summary.patternIds.length; i++) {
         if (photographed.has(i)) continue; // фото уже приложено в форме — запрос не нужен
         try {
-          await createAndDispatchPhotoRequest(
+          const created = await createAndDispatchPhotoRequest(
             {
               managerId: actorId,
               batchId: summary.batchId,
@@ -378,6 +379,7 @@ export async function submitIntake(
             },
             { db, sendMessage },
           );
+          await notifyPhotoRequestSafe(db, created.request.id);
         } catch (err) {
           // Доставка не критична — партия сохранена. Логируем и продолжаем.
           if (!(err instanceof PhotoRequestError)) {
@@ -388,6 +390,18 @@ export async function submitIntake(
     }
   }
 
+  // Новая партия — владельцу и менеджерам в приложение (не повтор формы).
+  if (!summary.replay) {
+    const totals = planIntakeStorage(data);
+    await notifyStockInSafe(db, {
+      batchId: summary.batchId,
+      stoneTypeId: summary.stoneTypeId,
+      stoneName: summary.stoneName,
+      slabs: totals.slabsTotal,
+      areaM2: totals.areaTotalM2,
+      actorId,
+    });
+  }
   // ТЗ №20 C — приёмка: остаток вырос → снять пометку «мало», если выше порога.
   await checkMinStockSafe({ batchIds: [summary.batchId] });
   // ТЗ №20 K (§12.1) — признаки узоров по новым фото: после ответа, в фоне.

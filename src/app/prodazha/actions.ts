@@ -13,6 +13,7 @@ import { db } from "@/lib/db";
 import { getCapabilities, currentActorId } from "@/lib/session";
 import { notifyWarehouseSafe } from "@/lib/shipment-notify-hook";
 import { checkMinStockSafe } from "@/lib/min-stock-hook";
+import { notifySaleSafe } from "@/lib/notify-events";
 import {
   confirmReturnedUnit,
   returnSale,
@@ -347,6 +348,8 @@ export async function submitSale(
   // не откатывает её и не показывается менеджеру как ошибка — очередь
   // /otgruzki остаётся источником правды.
   await notifyWarehouseSafe(result.shipmentId, managerId);
+  // Продажа — владельцу в приложение (сам продал — не себе).
+  await notifySaleSafe(db, result.saleId, managerId);
   // ТЗ №20 C — списание: проверить «Минимальный остаток» вида (после коммита,
   // сбой не роняет продажу).
   await checkMinStockSafe({

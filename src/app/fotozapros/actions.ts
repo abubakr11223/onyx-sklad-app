@@ -19,6 +19,7 @@ import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { getCapabilities, getCurrentUser } from "@/lib/session";
 import { putPhotoBlob } from "@/lib/photo-blob";
+import { notifyPhotoReadySafe } from "@/lib/notify-events";
 import { separateSlabWithPhoto } from "@/lib/slab-separation";
 import { sendMessage } from "@/lib/telegram";
 import {
@@ -142,5 +143,7 @@ export async function uploadRequestPhoto(formData: FormData): Promise<void> {
     storageKey: storageKey!,
   });
   if (result !== "saved") fail(m.photoResult[result]);
+  // Менеджеру — в приложение (Telegram ему уже ушёл из attachRequestPhoto).
+  await notifyPhotoReadySafe(db, id);
   redirect("/fotozapros?shot=ok");
 }

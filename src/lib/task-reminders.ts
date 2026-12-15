@@ -20,6 +20,7 @@
 
 import type { PrismaClient } from "@prisma/client";
 import type { SendResult } from "@/lib/telegram";
+import type { InAppNotify } from "@/lib/notifications";
 import { userLocale, type Locale } from "@/lib/i18n/locale";
 import { todayTashkentISO } from "@/lib/datetime";
 import { tashkentHm, taskYmd } from "@/lib/manager-tasks";
@@ -83,6 +84,8 @@ export async function runTaskReminders(deps: {
   sendMessage: SendFn;
   now: Date;
   baseUrl: string;
+  /** В приложение — исполнителю, с Telegram или без. */
+  notify?: InAppNotify;
 }): Promise<TaskReminderStats> {
   const { store, now } = deps;
   const stats: TaskReminderStats = { due: 0, sent: 0, skippedUnlinked: 0, failed: 0 };
@@ -94,6 +97,20 @@ export async function runTaskReminders(deps: {
   for (const task of due) {
     if (!(await store.claim(task.id, now))) continue;
     const a = task.assignee;
+    // Колокольчик — один раз на срок (ключ со сроком: перенос — новое напоминание;
+    // откат захвата после сбоя Telegram дубля не даст).
+    if (a.isActive && deps.notify) {
+      try {
+        await deps.notify([a.id], {
+          kind: "TASK_DUE",
+          params: { title: task.title, dueAt: task.dueAt.toISOString(), client: task.clientName },
+          href: `/zadachi/${encodeURIComponent(task.id)}`,
+          dedupeKey: `task-due:${task.id}:${task.dueAt.toISOString()}`,
+        });
+      } catch (e) {
+        console.warn(`[task-reminders] ${task.id}: в приложение не записано:`, e);
+      }
+    }
     if (!a.isActive || !a.telegramId) {
       stats.skippedUnlinked += 1;
       continue;

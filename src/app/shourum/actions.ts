@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { getCapabilities, currentActorId } from "@/lib/session";
 import { notifyWarehouseSafe } from "@/lib/shipment-notify-hook";
 import { checkMinStockSafe } from "@/lib/min-stock-hook";
+import { notifySaleSafe } from "@/lib/notify-events";
 import {
   sendBatchSlabToShowroom,
   sendToShowroom,
@@ -282,6 +283,8 @@ export async function sellFromShowroomAction(
   // ТЗ №15 §8.2 — задача на отгрузку создана в той же транзакции; складчика
   // зовём ПОСЛЕ коммита (внешний I/O не откатывает продажу).
   await notifyWarehouseSafe(res.shipmentId, actorId);
+  // Продажа — владельцу в приложение (сам продал — не себе).
+  await notifySaleSafe(db, res.saleId, actorId);
   // ТЗ №20 C — продажа из шоу-рума: проверить порог вида.
   await checkMinStockSafe(targetType === "SLAB" ? { slabIds: [unitId] } : { pieceIds: [unitId] });
 

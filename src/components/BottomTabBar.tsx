@@ -25,6 +25,8 @@ import { useEffect, useRef } from "react";
 import NextLink from "next/link";
 import { Tabbar, TabbarLink, ToolbarPane } from "konsta/react";
 import { HUB_ICONS } from "@/components/shell/hub-icons";
+import CountBadge from "@/components/shell/CountBadge";
+import { EMPTY_SHELL_COUNTS, hubBadge, type ShellCounts } from "@/lib/shell-counts";
 import { useRoleHubs, type ShellUser } from "@/components/shell/shared";
 import { useLocale } from "@/lib/i18n/client";
 import hubsDict from "@/i18n/hubs";
@@ -43,9 +45,12 @@ export default function BottomTabBar({
   caps,
   user,
   pendingPath = null,
+  counts = EMPTY_SHELL_COUNTS,
 }: {
   caps: Capabilities;
   user: ShellUser;
+  /** Бейджи «ждущей работы» — сумма по разделам центра. */
+  counts?: ShellCounts;
   /** Куда только что нажали — подсветить сразу, не дожидаясь сервера. */
   pendingPath?: string | null;
 }) {
@@ -82,6 +87,7 @@ export default function BottomTabBar({
           {tabs.map((h) => {
             const on = h.key === active;
             const Icon = HUB_ICONS[h.key];
+            const n = hubBadge(counts, h.sections.map((s) => s.href));
             return (
               <TabbarLink
                 key={h.key}
@@ -91,7 +97,12 @@ export default function BottomTabBar({
                 aria-current={on ? "page" : undefined}
                 className="min-w-0 flex-1 px-1!"
                 colors={{ textActiveIos: "text-honey-ink", textIos: "text-ink" }}
-                icon={<Icon active={on} />}
+                icon={
+                  <span className="relative inline-block">
+                    <Icon active={on} />
+                    <CountBadge n={n} className="absolute -right-2.5 -top-1" />
+                  </span>
+                }
                 label={<span className="block max-w-full truncate">{h.label}</span>}
               />
             );

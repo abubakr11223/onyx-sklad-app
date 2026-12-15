@@ -88,6 +88,8 @@ export const SNAPSHOT_EXCLUDED = [
   "MutationReceipt",
   // Одноразовые коды входа живут 5 минут — в копии они бессмысленны.
   "LoginCode",
+  // Лента уведомлений — производная от событий, восстанавливать её не нужно.
+  "Notification",
 ] as const;
 
 export interface Snapshot {

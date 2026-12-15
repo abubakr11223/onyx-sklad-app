@@ -18,6 +18,7 @@ import { validateSaleClientLink } from "@/lib/validators/sale-client";
 import { parseMutationId } from "@/lib/intake-receipt";
 import { notifyWarehouseSafe } from "@/lib/shipment-notify-hook";
 import { checkMinStockSafe } from "@/lib/min-stock-hook";
+import { notifySaleSafe } from "@/lib/notify-events";
 import { strOf } from "@/lib/form";
 import { getLocale } from "@/lib/i18n/server";
 import shapeDict from "@/i18n/shape";
@@ -150,6 +151,7 @@ export async function cutAction(_prev: CutFormState, formData: FormData): Promis
   if (result.sale) {
     // После коммита: Telegram складчику и порог «Минимальный остаток».
     await notifyWarehouseSafe(result.sale.shipmentId, byUserId);
+    await notifySaleSafe(db, result.sale.saleId, byUserId);
     await checkMinStockSafe({ saleRecordIds: [result.sale.saleId] });
   }
   // «Назад» после записи не должен показывать форму из кэша роутера (плита

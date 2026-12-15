@@ -23,6 +23,8 @@ import {
   staleBackupMessage,
 } from "@/lib/backup-status";
 import { sendMessage } from "@/lib/telegram";
+import { inAppNotifier, notifyUsers } from "@/lib/notifications";
+import { todayTashkentISO } from "@/lib/datetime";
 import { userLocale } from "@/lib/i18n/locale";
 import {
   prismaReservationReminderStore,
@@ -108,6 +110,7 @@ async function remindExpiringSafe(): Promise<ReservationReminderStats | null> {
       sendMessage: (chatId, text) => sendMessage(chatId, text),
       now: new Date(),
       baseUrl: baseUrl(),
+      notify: inAppNotifier(db),
     });
     console.info(`[cron/expire-reservations] reminders ${JSON.stringify(stats)}`);
     return stats;
@@ -145,6 +148,25 @@ async function checkBackupAlive(): Promise<BackupCheck> {
     `[cron/expire-reservations] zaxira eskirgan (oxirgisi: ${lastOkAt ?? "hech qachon"}).`,
   );
   let notified = 0;
+  // В приложение — всем активным владельцам, раз в сутки (notifyUsers не бросает).
+  try {
+    const ownerIds = await db.user.findMany({
+      where: { role: "OWNER", isActive: true },
+      select: { id: true },
+    });
+    await notifyUsers(
+      db,
+      ownerIds.map((o) => o.id),
+      {
+        kind: "BACKUP_STALE",
+        params: { lastOkAt, at: nowIso },
+        href: null,
+        dedupeKey: `backup-stale:${todayTashkentISO(new Date(nowIso))}`,
+      },
+    );
+  } catch (e) {
+    console.warn("[cron/expire-reservations] уведомление о копии в приложение не записано:", e);
+  }
   try {
     const owners = await db.user.findMany({
       where: { role: "OWNER", telegramId: { not: null } },

@@ -12,6 +12,7 @@ import { isCronAuthorized } from "@/lib/cron-auth";
 import { prismaReminderStore, runDebtReminders } from "@/lib/debt-reminders";
 import { publicBaseUrl } from "@/lib/qr";
 import { sendMessage } from "@/lib/telegram";
+import { inAppNotifier } from "@/lib/notifications";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -32,6 +33,7 @@ export async function GET(req: Request): Promise<Response> {
     sendMessage: (chatId, text) => sendMessage(chatId, text),
     now: new Date(),
     baseUrl: baseUrl(),
+    notify: inAppNotifier(db),
   });
   console.info(`[cron/debt-reminders] ${JSON.stringify(stats)}`);
   return Response.json({ ok: true, ...stats });
