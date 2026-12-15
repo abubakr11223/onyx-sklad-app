@@ -1,6 +1,6 @@
-// Rasm proksisi (TG-B2). storageKey = Telegram file_id. Bu endpoint file_id
-// bo'yicha getFile → file_path oladi, so'ng downloadFile bilan baytlarni qaytaradi.
-// Rasmni o'zimiz saqlamaymiz — talab bo'yicha Telegram'dan. Ochiq GET.
+// Rasm proksisi (TG-B2). storageKey uch shaklda (lib/storage/photo-storage.ts):
+// https URL → redirect, `local:` → diskdan, qolgani — Telegram file_id (eski /
+// ko'chirib bo'lmagan bot rasmlari): getFile → file_path → downloadFile. Ochiq GET.
 //
 // BATCH-B (perf): rasm mazmuni id bo'yicha O'ZGARMAS — shuning uchun uzoq muddatli
 // CDN kesh (bir viewer'ga bir marta Telegram'dan olinadi, keyin CDN'dan). `dynamic`

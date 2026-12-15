@@ -8,9 +8,13 @@ import { signMagicLinkToken } from "@/lib/auth";
 import { db } from "@/lib/db";
 import {
   answerCallbackQuery,
+  downloadFile,
   editMessageText,
+  getFile,
   sendMessage,
 } from "@/lib/telegram";
+import { putPhotoBlob } from "@/lib/photo-blob";
+import { persistBotPhoto } from "@/lib/telegram-photo-copy";
 import type { TgUpdate } from "@/lib/telegram";
 import { handleUpdate } from "@/lib/telegram-webhook";
 import { loadStoneCodeCard } from "@/lib/stone-code";
@@ -99,6 +103,9 @@ export async function POST(req: Request) {
       }),
     // Кнопки языка «O‘zbekcha» / «Русский» — подтверждение нажатия.
     answerCallbackQuery: (id, text, alert) => answerCallbackQuery(id, text, alert),
+    // Bot rasmi — o'z omborimizga (bot o'chirilsa ham qoladi); yiqilsa file_id.
+    persistPhoto: (fileId, pathPrefix) =>
+      persistBotPhoto(fileId, pathPrefix, { getFile, downloadFile, putPhotoBlob }),
   });
   return Response.json({ ok: true });
 }
