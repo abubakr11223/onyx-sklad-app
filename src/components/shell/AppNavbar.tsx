@@ -17,11 +17,13 @@ import NextLink from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Navbar } from "konsta/react";
-import { BackChevron, QrIcon, SearchIcon } from "@/components/shell/hub-icons";
+import { BackChevron, BellIcon, QrIcon, SearchIcon } from "@/components/shell/hub-icons";
+import CountBadge from "@/components/shell/CountBadge";
 import { Avatar, type ShellUser } from "@/components/shell/shared";
 import { isRootPath, parentHref, type HubPlacement } from "@/lib/hubs";
 import { useLocale } from "@/lib/i18n/client";
 import hubsDict from "@/i18n/hubs";
+import notificationsDict from "@/i18n/notifications";
 
 // Глубина истории внутри приложения: + при переходе, − при «Назад» браузера.
 let inAppDepth = 0;
@@ -110,6 +112,7 @@ export default function AppNavbar({
   placement,
   showQr,
   showSearch,
+  unread = 0,
   onOpenProfile,
   onOpenQr,
   onOpenSearch,
@@ -118,6 +121,8 @@ export default function AppNavbar({
   placement: HubPlacement[];
   showQr: boolean;
   showSearch: boolean;
+  /** Непрочитанные уведомления — число на колокольчике. */
+  unread?: number;
   onOpenProfile: () => void;
   onOpenQr: () => void;
   onOpenSearch: () => void;
@@ -182,6 +187,15 @@ export default function AppNavbar({
               <SearchIcon />
             </button>
           )}
+          <NextLink
+            href="/uvedomleniya"
+            aria-label={unread > 0 ? `${notificationsDict[locale].bell}: ${unread}` : notificationsDict[locale].bell}
+            title={notificationsDict[locale].bell}
+            className={`${glassBtn} relative`}
+          >
+            <BellIcon />
+            <CountBadge n={unread} className="absolute right-0.5 top-0.5" />
+          </NextLink>
           {showQr && (
             <button type="button" onClick={onOpenQr} aria-label={t.qrOpen} title={t.qrOpen} className={glassBtn}>
               <QrIcon />

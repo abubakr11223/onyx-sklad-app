@@ -12,6 +12,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { sendMessage } from "@/lib/telegram";
+import { notifyLeadSafe } from "@/lib/notify-events";
 import {
   PUBLIC_LEAD_HONEYPOT_FIELD,
   submitPublicLead,
@@ -83,6 +84,8 @@ export async function submitCardLead(
       },
       { send: (chatId, text, opts) => sendMessage(chatId, text, opts) },
     );
+    // Новая заявка — в приложение владельцам и менеджерам (не бросает).
+    if (r.status === "ok" && r.leadId) await notifyLeadSafe(db, r.leadId);
     switch (r.status) {
       case "ok":
         return {

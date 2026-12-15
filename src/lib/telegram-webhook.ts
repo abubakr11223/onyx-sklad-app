@@ -190,6 +190,12 @@ export type LinkUserRow = {
 type ChatUser = { id: string; role: string; locale?: Locale | null };
 
 export interface WebhookDeps {
+  /**
+   * Фото по запросу сохранено → менеджеру в приложение (колокольчик), с
+   * Telegram или без. Route: notify-events.notifyPhotoReadySafe. Не задано
+   * (тесты) — только Telegram.
+   */
+  notifyPhotoReady?(photoRequestId: string): Promise<unknown>;
   db: {
     user: {
       findMany(args: {
@@ -1281,6 +1287,11 @@ async function handlePhoto(
     await deps.sendMessage(chatId, m.photoSaved);
     // Менежерни хабардор қиламиз (алоҳида try/catch — асосий оқим бузилмасин).
     try {
+      await deps.notifyPhotoReady?.(claimed.id);
+    } catch (err) {
+      console.error("[telegram-webhook] уведомление в приложение (узор):", err);
+    }
+    try {
       const manager = await deps.db.user.findUnique({
         where: { id: claimed.managerId },
         select: { telegramId: true, locale: true },
@@ -1358,6 +1369,11 @@ async function handlePhoto(
   // (7) Menejerni xabardor qilamiz — ALOHIDA try/catch: bu yiqilsa skladchining
   // saqlash+javob oqimi buzilmasin. Muvaffaqiyatsizlik claim'ni BO'SHATMAYDI
   // (slab+photo allaqachon commit).
+  try {
+    await deps.notifyPhotoReady?.(claimed.id);
+  } catch (err) {
+    console.error("[telegram-webhook] уведомление в приложение:", err);
+  }
   try {
     const manager = await deps.db.user.findUnique({
       where: { id: claimed.managerId },

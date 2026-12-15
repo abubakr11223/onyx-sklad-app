@@ -37,6 +37,7 @@ import {
   getBatchReservationHolds,
 } from "./batch-remainders";
 import type { SendResult } from "./telegram";
+import type { InAppNotify, NotifyInput } from "./notifications";
 import type { Locale } from "./i18n/locale";
 import { userLocale } from "./i18n/locale";
 import { tgMessages } from "./telegram-i18n";
@@ -392,6 +393,8 @@ export function formatLowStockShort(
 /** Внешние зависимости — подменяются в тестах. */
 export interface CheckMinStockDeps {
   sendMessage: (chatId: string, text: string) => Promise<SendResult>;
+  /** Уведомление в приложении — всем активным владельцам, с Telegram или без. */
+  notify?: InAppNotify;
   /** По умолчанию loadStockLevels(db, …). */
   loadLevels?: (ids: readonly string[], now: Date) => Promise<Map<string, StockLevel>>;
   now?: Date;
@@ -441,6 +444,7 @@ export async function checkMinStock(
 
   // Текст собирается для каждого владельца на его языке (User.locale).
   const messages: ((locale: Locale) => string)[] = [];
+  const inApp: NotifyInput[] = [];
   for (const t of relevant) {
     const threshold = thresholdOf(t.minStockQty, t.minStockUnit);
     const level = levels.get(t.id) ?? { slabs: 0, areaM2: 0 };
@@ -457,6 +461,18 @@ export async function checkMinStock(
       if (upd.count === 1) {
         res.alerted.push(t.id);
         messages.push((locale) => formatLowStockMessage(t.name, level, threshold, locale));
+        inApp.push({
+          kind: "LOW_STOCK",
+          params: {
+            stone: t.name,
+            qty: freeInUnit(level, threshold.unit),
+            unit: threshold.unit,
+            threshold: threshold.qty,
+          },
+          href: `/kamen/${encodeURIComponent(t.id)}`,
+          // Одна пометка «мало» — одно уведомление (пометку ставим мы, CAS выше).
+          dedupeKey: `low-stock:${t.id}:${now.toISOString()}`,
+        });
       }
     } else if (decision === "rearm") {
       const upd = await db.stoneType.updateMany({
@@ -468,10 +484,23 @@ export async function checkMinStock(
   }
   if (messages.length === 0) return res;
 
+  // Владельцы — все активные: в приложение каждому, в Telegram — привязанным.
   const owners = await db.user.findMany({
-    where: { role: "OWNER", isActive: true, telegramId: { not: null } },
+    where: { role: "OWNER", isActive: true },
     select: { id: true, telegramId: true, locale: true },
   });
+  if (deps.notify) {
+    for (const n of inApp) {
+      try {
+        await deps.notify(
+          owners.map((o) => o.id),
+          n,
+        );
+      } catch (e) {
+        console.warn("[min-stock] уведомление в приложении не записано:", e);
+      }
+    }
+  }
   for (const o of owners) {
     if (!o.telegramId) continue;
     for (const textFor of messages) {

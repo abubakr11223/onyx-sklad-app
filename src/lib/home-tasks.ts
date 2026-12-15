@@ -113,6 +113,46 @@ export function expiringReservationsWhere(
   };
 }
 
+// Where-хелперы счётчиков «работы» — общие с бейджами меню (src/lib/nav-badges.ts):
+// число на плитке, на бейдже и строк в списке — одно и то же.
+
+/** «К отгрузке сегодня» = /otgruzki?today=1. */
+export function shipTodayWhere(
+  caps: Pick<Capabilities, "canConfirmShipment" | "canSeeAllClients">,
+  actorId: string | null,
+) {
+  return shipmentsListWhere({
+    canSeeAll: caps.canConfirmShipment || caps.canSeeAllClients,
+    actorId,
+    tab: "open",
+    filters: { today: true },
+  });
+}
+
+/** Ждущие фотозапросы = /fotozapros (менеджеру — только PENDING). */
+export function pendingPhotosWhere(
+  caps: Pick<Capabilities, "canRequestPhoto">,
+  actorId: string | null,
+) {
+  const scope = photoTasksListWhere({ canRequestPhoto: caps.canRequestPhoto, actorId });
+  // Менеджеру/владельцу список показывает все запросы — на плитке ждущие.
+  return caps.canRequestPhoto ? { ...scope, status: "PENDING" as const } : scope;
+}
+
+/** «Новые заявки» = /zayavki?status=NEW. */
+export function newLeadsWhere() {
+  return leadsPageWhere({ status: "NEW", cursor: null });
+}
+
+/** Просроченные задачи (менеджер — свои) = /zadachi?tab=overdue. */
+export function overdueTasksCountWhere(
+  caps: Pick<Capabilities, "canSeeAllClients">,
+  actorId: string,
+  now: Date,
+) {
+  return overdueTasksWhere({ canSeeAllClients: caps.canSeeAllClients, actorId }, now);
+}
+
 function guard<T>(p: Promise<T>, key: HomeTaskKey): Promise<T | null> {
   return p.catch((e: unknown) => {
     console.warn(`[home] ${key}:`, e);
@@ -137,19 +177,12 @@ export async function loadHomeTasks(
     switch (key) {
       case "shipToday": {
         if (!caps.canSeeShipments) return Promise.resolve(null);
-        const where = shipmentsListWhere({
-          canSeeAll: caps.canConfirmShipment || caps.canSeeAllClients,
-          actorId,
-          tab: "open",
-          filters: { today: true },
-        });
+        const where = shipTodayWhere(caps, actorId);
         return guard(db.shipment.count({ where }).then((n) => task(n)), key);
       }
       case "photos": {
         if (!caps.canViewPhotoTasks) return Promise.resolve(null);
-        const scope = photoTasksListWhere({ canRequestPhoto: caps.canRequestPhoto, actorId });
-        // Менеджеру/владельцу список показывает все запросы — на плитке ждущие.
-        const where = caps.canRequestPhoto ? { ...scope, status: "PENDING" as const } : scope;
+        const where = pendingPhotosWhere(caps, actorId);
         return guard(db.photoRequest.count({ where }).then((n) => task(n)), key);
       }
       case "needsCheck": {
@@ -165,12 +198,12 @@ export async function loadHomeTasks(
       case "tasksOverdue": {
         // Тендер ТЗ T-11 — просроченные задачи менеджера (свои).
         if (!caps.canSeeClients || !actorId) return Promise.resolve(null);
-        const where = overdueTasksWhere({ canSeeAllClients: caps.canSeeAllClients, actorId }, now);
+        const where = overdueTasksCountWhere(caps, actorId, now);
         return guard(db.managerTask.count({ where }).then((n) => task(n)), key);
       }
       case "newLeads": {
         if (!caps.canSeeLeads) return Promise.resolve(null);
-        const where = leadsPageWhere({ status: "NEW", cursor: null });
+        const where = newLeadsWhere();
         return guard(db.lead.count({ where }).then((n) => task(n)), key);
       }
       case "debts": {

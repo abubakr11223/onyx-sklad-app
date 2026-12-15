@@ -17,6 +17,8 @@ import Link from "next/link";
 import { ListRow, ListSection } from "@/components/ui/List";
 import { merge } from "@/components/ui/ios";
 import { HUB_ICONS } from "@/components/shell/hub-icons";
+import CountBadge from "@/components/shell/CountBadge";
+import { EMPTY_SHELL_COUNTS, sectionBadge, type ShellCounts } from "@/lib/shell-counts";
 import { Avatar, useRoleHubs, type ShellUser } from "@/components/shell/shared";
 import { INSTANT_NAV_ATTR } from "@/lib/instant-nav";
 import { pathInSection, sectionOf } from "@/lib/hubs";
@@ -30,9 +32,12 @@ export default function Nav({
   user,
   onOpenProfile,
   pendingPath = null,
+  counts = EMPTY_SHELL_COUNTS,
 }: {
   caps: Capabilities;
   user: ShellUser;
+  /** Бейджи «ждущей работы» у пунктов меню. */
+  counts?: ShellCounts;
   /** Куда только что нажали — подсветить сразу, не дожидаясь сервера. */
   pendingPath?: string | null;
   /** Открыть лист профиля (язык, тема, выход). */
@@ -119,6 +124,7 @@ export default function Nav({
                   label={s.label}
                   icon={s.Icon}
                   external={s.external}
+                  badge={sectionBadge(counts, s.href)}
                   active={current === s.href || (current == null && pathInSection(pathname, s.href))}
                 />
               ))}
@@ -135,12 +141,14 @@ function SidebarRow({
   icon: Icon,
   active,
   external,
+  badge = 0,
 }: {
   href: string;
   label: string;
   icon: React.ComponentType<React.SVGProps<SVGSVGElement> & { active?: boolean }>;
   active: boolean;
   external?: boolean;
+  badge?: number;
 }) {
   return (
     <ListRow
@@ -150,6 +158,7 @@ function SidebarRow({
       active={active}
       aria-current={active ? "page" : undefined}
       chevron={false}
+      after={badge > 0 ? <CountBadge n={badge} /> : undefined}
       media={<Icon width={22} height={22} className="text-honey-ink" />}
       dense
     />

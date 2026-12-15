@@ -25,6 +25,7 @@ import {
   notifyWarehouseOfShipment,
   type NotifyWarehouseResult,
 } from "@/lib/shipment-telegram-notify";
+import { notifyShipmentTaskSafe } from "@/lib/notify-events";
 
 /**
  * Уведомить складчиков о новой задаче. Fire-and-forget: результат возвращается
@@ -39,6 +40,8 @@ export async function notifyWarehouseSafe(
 ): Promise<NotifyWarehouseResult | null> {
   const id = shipmentId?.trim();
   if (!id) return null;
+  // В приложение — всему складу, с Telegram или без (никогда не бросает).
+  await notifyShipmentTaskSafe(db, id);
   try {
     return await notifyWarehouseOfShipment(
       id,

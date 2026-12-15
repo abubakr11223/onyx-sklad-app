@@ -16,6 +16,7 @@ import {
 import { AI_PHOTO_MAX_BYTES, aiPhotoSearch, aiTextSearch } from "@/lib/ai-search";
 import { poiskDescribeHref, poiskSearchHref } from "@/lib/poisk-describe";
 import { safeLocalPath } from "@/lib/safe-path";
+import { notifyPhotoRequestSafe } from "@/lib/notify-events";
 
 /**
  * Куда вернуться после запроса фото. По умолчанию /poisk (поведение как было).
@@ -58,6 +59,8 @@ export async function requestPhoto(formData: FormData): Promise<void> {
       { db, sendMessage },
     );
     noDelivery = result.noWorkers || result.dispatchedTo === 0;
+    // В приложение — всему складу, с Telegram или без (не бросает).
+    await notifyPhotoRequestSafe(db, result.request.id);
   } catch (e) {
     if (e instanceof PhotoRequestError) {
       // batchId уже проверен выше: VALIDATION здесь — только чужая локация.

@@ -13,6 +13,7 @@
 import { db } from "@/lib/db";
 import { sendMessage } from "@/lib/telegram";
 import { checkMinStock, type CheckMinStockResult } from "@/lib/min-stock";
+import { inAppNotifier } from "@/lib/notifications";
 
 /** Ссылки на затронутый камень — любое подмножество. */
 export interface MinStockRefs {
@@ -97,6 +98,7 @@ export async function checkMinStockSafe(
     if (ids.length === 0) return null;
     return await checkMinStock(db, ids, {
       sendMessage: (chatId, text) => sendMessage(chatId, text),
+      notify: inAppNotifier(db),
     });
   } catch (e) {
     console.warn("[min-stock] проверка порога не удалась (операция сохранена):", e);
@@ -119,7 +121,7 @@ export async function recheckAlertedMinStockSafe(): Promise<CheckMinStockResult 
     return await checkMinStock(
       db,
       rows.map((r) => r.id),
-      { sendMessage: (chatId, text) => sendMessage(chatId, text) },
+      { sendMessage: (chatId, text) => sendMessage(chatId, text), notify: inAppNotifier(db) },
     );
   } catch (e) {
     console.warn("[min-stock] пересчёт помеченных видов не удался:", e);

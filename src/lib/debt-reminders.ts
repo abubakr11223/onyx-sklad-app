@@ -33,6 +33,7 @@ import type { Currency, PrismaClient } from "@prisma/client";
 import { tashkentYmd } from "@/lib/debts";
 import { debtRemainingCents, formatMoneyCents } from "@/lib/payments";
 import type { SendResult } from "@/lib/telegram";
+import type { InAppNotify, NotifyInput } from "@/lib/notifications";
 import { userLocale, type Locale } from "@/lib/i18n/locale";
 import { tgMessages } from "@/lib/telegram-i18n";
 
@@ -88,6 +89,8 @@ export interface DebtReminderDeps {
   now: Date;
   /** База абсолютной ссылки, без хвостового «/». */
   baseUrl: string;
+  /** В приложение — тем же людям, с Telegram или без. */
+  notify?: InAppNotify;
 }
 
 export interface DebtReminderStats {
@@ -324,6 +327,38 @@ function allFailed(d: Delivery): boolean {
   return d.sent === 0 && d.failed > 0;
 }
 
+// ───────────────────────── В приложение ─────────────────────────
+
+/** Активные получатели без дублей (владелец сам продал — одна строка). */
+function activePeopleIds(people: (ReminderPerson | null)[]): string[] {
+  return [...new Set(people.filter((p): p is ReminderPerson => !!p && p.isActive !== false).map((p) => p.id))];
+}
+
+/** Число просроченных долгов — как в summaryText. */
+export function overdueDebtCount(debts: ReminderDebt[], now: Date): number {
+  return debts.filter(
+    (d) => debtRemainingCents(d) > 0 && d.dueDate != null && daysPastDue(d.dueDate, now) >= 1,
+  ).length;
+}
+
+/** Путь долга без домена (для колокольчика). */
+function debtPath(d: ReminderDebt): string {
+  return debtLink("", d);
+}
+
+async function inApp(
+  notify: InAppNotify | undefined,
+  people: (ReminderPerson | null)[],
+  input: NotifyInput,
+): Promise<void> {
+  if (!notify) return;
+  try {
+    await notify(activePeopleIds(people), input);
+  } catch (e) {
+    console.warn(`[debt-reminders] в приложение не записано (${input.kind}):`, e);
+  }
+}
+
 // ───────────────────────── Основной проход ─────────────────────────
 
 export async function runDebtReminders(deps: DebtReminderDeps): Promise<DebtReminderStats> {
@@ -359,6 +394,12 @@ export async function runDebtReminders(deps: DebtReminderDeps): Promise<DebtRemi
         const already =
           d.remindedDueAt != null && d.remindedDueAt.getTime() === d.dueDate.getTime();
         if (!already && (await store.claimTomorrow(d.id, d.dueDate))) {
+          await inApp(deps.notify, [d.manager], {
+            kind: "DEBT_TOMORROW",
+            params: { customer: d.customerName, cents: debtRemainingCents(d), currency: d.currency },
+            href: debtPath(d),
+            dedupeKey: `debt-tomorrow:${d.id}:${d.dueDate.toISOString()}`,
+          });
           const r = await deliver([d.manager], (l) => tomorrowText(d, baseUrl, l), send, "завтра");
           add(r);
           if (allFailed(r)) await store.releaseTomorrow(d.id, d.dueDate, d.remindedDueAt);
@@ -371,6 +412,17 @@ export async function runDebtReminders(deps: DebtReminderDeps): Promise<DebtRemi
       const milestone = reachedMilestone(days);
       if (milestone > d.overdueRemindDay) {
         if (await store.setOverdueDay(d.id, d.overdueRemindDay, milestone)) {
+          await inApp(deps.notify, [d.manager, ...owners], {
+            kind: "DEBT_OVERDUE",
+            params: {
+              customer: d.customerName,
+              cents: debtRemainingCents(d),
+              currency: d.currency,
+              days,
+            },
+            href: debtPath(d),
+            dedupeKey: `debt-overdue:${d.id}:${milestone}:${d.dueDate.toISOString()}`,
+          });
           const r = await deliver(
             [d.manager, ...owners],
             (l) => overdueText(d, days, baseUrl, l),
@@ -391,6 +443,14 @@ export async function runDebtReminders(deps: DebtReminderDeps): Promise<DebtRemi
   }
 
   // Ежедневная сводка владельцу — одна в ташкентские сутки.
+  // В приложение — каждому активному владельцу (ключ дня: повтор cron'а не дублирует).
+  const overdueNow = overdueDebtCount(open, now);
+  await inApp(deps.notify, owners, {
+    kind: "DEBT_SUMMARY",
+    params: { overdue: overdueNow },
+    href: overdueNow > 0 ? "/dolzhniki?overdue=1" : "/dolzhniki",
+    dedupeKey: `debt-summary:${tashkentYmd(now)}`,
+  });
   try {
     const ymd = tashkentYmd(now);
     if (owners.some((o) => o.isActive !== false && o.telegramId)) {
