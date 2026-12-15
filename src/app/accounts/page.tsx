@@ -10,7 +10,7 @@
 
 import Link from "next/link";
 import type { Metadata } from "next";
-import { PhoneIcon, ChevronDownIcon, SendIcon } from "@/components/ui/Icons";
+import { PhoneIcon, ChevronDownIcon, PackageIcon, SendIcon } from "@/components/ui/Icons";
 import { db } from "@/lib/db";
 import { getRealSessionUser } from "@/lib/session";
 import { getLocale } from "@/lib/i18n/server";
@@ -202,6 +202,15 @@ export default async function AccountsPage({
             </RowIcon>
           }
           title={m.linkBot}
+        />
+        <ListRow
+          href="/accounts/backups"
+          media={
+            <RowIcon>
+              <PackageIcon />
+            </RowIcon>
+          }
+          title={m.linkBackups}
         />
       </ListSection>
 
