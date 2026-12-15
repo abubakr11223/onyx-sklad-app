@@ -79,6 +79,13 @@ const ru = {
     rejected: "Сервер не принял",
     unknown: "Не знаем, записалось ли — проверьте вручную",
   },
+  /** Коды отказа сервера (?err=denied…) → текст в списке «Не отправлено». */
+  reason: {
+    denied: "нет прав",
+    notfound: "запись не найдена",
+    limit: "слишком много фото",
+    badfile: "файл не подходит",
+  } as Record<string, string>,
   sendNow: "Отправить сейчас",
   retry: "Отправить ещё раз",
   remove: "Удалить",
@@ -162,6 +169,12 @@ const uz: typeof ru = {
     pending: "Internetni kutmoqda",
     rejected: "Server qabul qilmadi",
     unknown: "Yozilgan-yozilmagani noma’lum — qo‘lda tekshiring",
+  },
+  reason: {
+    denied: "ruxsat yo‘q",
+    notfound: "yozuv topilmadi",
+    limit: "rasm juda ko‘p",
+    badfile: "fayl mos emas",
   },
   sendNow: "Hozir yuborish",
   retry: "Qayta yuborish",
