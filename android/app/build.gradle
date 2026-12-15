@@ -78,6 +78,17 @@ dependencies {
     implementation project(':capacitor-cordova-android-plugins')
 }
 
+// Push (FCM): google-services.json кладёт Codemagic из переменной
+// GOOGLE_SERVICES_JSON_BASE64 (в репозиторий файл не попадает). Нет файла —
+// сборка идёт без Firebase, приложение работает без push (OnyxPushPlugin
+// говорит странице «push не готов», и она не трогает плагин).
+def googleServicesJson = file('google-services.json')
+if (googleServicesJson.exists() && googleServicesJson.text.trim()) {
+    apply plugin: 'com.google.gms.google-services'
+} else {
+    logger.lifecycle('google-services.json not found: building without push notifications')
+}
+
 apply from: 'capacitor.build.gradle'
 
 try {

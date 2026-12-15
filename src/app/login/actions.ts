@@ -25,6 +25,7 @@ import {
   recordLoginFailure,
 } from "@/lib/login-throttle";
 import { safeLocalPath } from "@/lib/safe-path";
+import { PUSH_COOKIE, forgetDeviceToken } from "@/lib/device-tokens";
 import { sendMessage } from "@/lib/telegram";
 import {
   canResendLoginCode,
@@ -100,6 +101,7 @@ export async function login(formData: FormData): Promise<void> {
 
 export async function logout(): Promise<void> {
   const store = await cookies();
+  await forgetThisDevice(store);
   store.delete(COOKIE_NAME);
   redirect("/");
 }
@@ -396,6 +398,22 @@ export async function cancelLoginCode(): Promise<void> {
 /** Haqiqiy sessiyadan chiqish — `onyx_session` cookie'sini tozalaydi. */
 export async function logoutSession(): Promise<void> {
   const store = await cookies();
+  await forgetThisDevice(store);
   store.delete(SESSION_COOKIE);
   redirect("/login");
+}
+
+/**
+ * Выход: push на этот телефон больше не идёт — токен из cookie забывается.
+ * Сбой базы выход не ломает.
+ */
+async function forgetThisDevice(store: Awaited<ReturnType<typeof cookies>>): Promise<void> {
+  const token = store.get(PUSH_COOKIE)?.value;
+  if (!token) return;
+  try {
+    await forgetDeviceToken(db, token);
+  } catch (e) {
+    console.warn("[logout] токен push не удалён:", e);
+  }
+  store.delete(PUSH_COOKIE);
 }

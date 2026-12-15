@@ -251,6 +251,29 @@ keytool -genkeypair -v -keystore onyx-release.jks -alias onyx \
   (Apple не спрашивает про шифрование при каждой загрузке).
 - Номер сборки — последний в TestFlight + 1 (ставит Codemagic).
 
+## Push-уведомления (FCM)
+
+Всё, что попадает в колокольчик приложения (`/uvedomleniya`), приходит и push'ем
+на телефон — Android и iPhone, через Firebase Cloud Messaging (HTTP v1).
+Нажатие открывает тот же раздел. Без ключей и файлов Firebase всё работает
+как раньше, только без push.
+
+Один раз (владелец):
+
+1. Firebase Console → создать проект → добавить приложения Android и iOS с id `uz.onyx.sklad`.
+2. Скачать `google-services.json` (Android) и `GoogleService-Info.plist` (iOS).
+3. Apple Developer → Keys → создать ключ APNs (.p8) → загрузить его в Firebase → Project settings → Cloud Messaging → Apple app.
+4. Apple Developer → Identifiers → `uz.onyx.sklad` → включить Push Notifications (без этого iOS-сборка не подпишется).
+5. Codemagic → группа переменных `firebase`: `GOOGLE_SERVICES_JSON_BASE64` = `base64 -i google-services.json`, `GOOGLE_SERVICE_INFO_PLIST_BASE64` = `base64 -i GoogleService-Info.plist`.
+6. Firebase → Project settings → Service accounts → Generate new private key → JSON целиком в переменную Vercel `FCM_SERVICE_ACCOUNT_JSON` (или `FIREBASE_PROJECT_ID` / `FIREBASE_CLIENT_EMAIL` / `FIREBASE_PRIVATE_KEY`).
+7. Собрать новые APK и TestFlight в Codemagic, установить, войти, разрешить уведомления.
+
+Что в коде: `src/lib/fcm.ts` (отправка), `src/lib/push.ts` (кому и какой текст),
+`src/app/api/push/token/route.ts` (токен телефона; выход из аккаунта его
+удаляет), `src/components/PushRegistrar.tsx` (разрешение и нажатие),
+`android/app/src/main/java/uz/onyx/sklad/OnyxPushPlugin.java`,
+`ios/App/App/AppDelegate.swift`, `ios/App/App/App.entitlements`.
+
 ## Значок
 
 Значки Android (обычный + adaptive) и iOS, заставка — нарисованы из

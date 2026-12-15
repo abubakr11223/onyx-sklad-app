@@ -16,6 +16,8 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        // Плагины самого приложения регистрируются до super.onCreate (Capacitor).
+        registerPlugin(OnyxPushPlugin.class);
         super.onCreate(savedInstanceState);
         // Файлы (Excel-отчёты, архив текстур, документы поставки): WebView сам
         // ничего не скачивает — отдаём ссылку системному загрузчику вместе с

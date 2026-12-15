@@ -20,6 +20,7 @@ import QrSheet from "@/components/shell/QrSheet";
 import SearchSheet, { OPEN_SEARCH_EVENT } from "@/components/shell/SearchSheet";
 import { useRoleHubs, type ShellUser } from "@/components/shell/shared";
 import { useShellCounts } from "@/components/shell/useShellCounts";
+import PushRegistrar from "@/components/PushRegistrar";
 import { QR_ROLES } from "@/lib/hubs";
 import Loading from "@/app/loading";
 import { INSTANT_NAV_ATTR, INSTANT_NAV_TIMEOUT_MS, instantNavTarget } from "@/lib/instant-nav";
@@ -137,6 +138,7 @@ export default function AppShell({
       />
       <QrSheet open={qrOpen} onClose={() => setQrOpen(false)} />
       {staff && <SearchSheet open={searchOpen} onClose={() => setSearchOpen(false)} />}
+      <PushRegistrar />
     </>
   );
 }
