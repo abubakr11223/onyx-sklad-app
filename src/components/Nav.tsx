@@ -18,6 +18,7 @@ import { ListRow, ListSection } from "@/components/ui/List";
 import { merge } from "@/components/ui/ios";
 import { HUB_ICONS } from "@/components/shell/hub-icons";
 import { Avatar, useRoleHubs, type ShellUser } from "@/components/shell/shared";
+import { INSTANT_NAV_ATTR } from "@/lib/instant-nav";
 import { pathInSection, sectionOf } from "@/lib/hubs";
 import { roleLabel } from "@/lib/role-labels";
 import { useLocale } from "@/lib/i18n/client";
@@ -28,15 +29,19 @@ export default function Nav({
   caps,
   user,
   onOpenProfile,
+  pendingPath = null,
 }: {
   caps: Capabilities;
   user: ShellUser;
+  /** Куда только что нажали — подсветить сразу, не дожидаясь сервера. */
+  pendingPath?: string | null;
   /** Открыть лист профиля (язык, тема, выход). */
   onOpenProfile?: () => void;
 }) {
   const locale = useLocale();
   const t = navDict[locale];
-  const { hubs, pathname } = useRoleHubs(caps, user.role);
+  const { hubs, pathname: routePath } = useRoleHubs(caps, user.role);
+  const pathname = pendingPath ?? routePath;
   // Активная строка — самый длинный раздел, в котором лежит адрес.
   const allSections = hubs.flatMap((x) => x.sections.map((s) => s.href));
   const current = sectionOf(pathname, allSections);
@@ -59,7 +64,7 @@ export default function Nav({
         </Link>
       </div>
 
-      <nav aria-label={t.mainNav} className="px-3">
+      <nav aria-label={t.mainNav} className="px-3" {...{ [INSTANT_NAV_ATTR]: "" }}>
         {/* Профиль — открывает лист (язык, оформление, выход). */}
         <ListSection as="div" className="mb-5">
           <ListRow
