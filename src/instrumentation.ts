@@ -62,6 +62,10 @@ export async function register(): Promise<void> {
   // ISHLAYDI; klaster/instance himoyasi esa reservation-cron ichida.
   if (process.env.NEXT_RUNTIME === "edge") return;
 
+  // TEST STEND: env'ni (baza, bot, AI, rasm ombori) birinchi bo'lib almashtiramiz.
+  const { applyTestStandEnv } = await import("./lib/test-stand");
+  applyTestStandEnv();
+
   const { scheduleReservationSweep } = await import("./reservation-cron");
   scheduleReservationSweep();
 }

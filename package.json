@@ -11,7 +11,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "vercel-build": "prisma generate && prisma migrate deploy && next build",
+    "vercel-build": "prisma generate && tsx scripts/test-stand/build.ts",
     "migrate:deploy": "prisma migrate deploy",
     "start": "next start",
     "lint": "eslint .",
