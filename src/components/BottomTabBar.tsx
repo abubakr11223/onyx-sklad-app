@@ -29,6 +29,8 @@ import { useRoleHubs, type ShellUser } from "@/components/shell/shared";
 import { useLocale } from "@/lib/i18n/client";
 import hubsDict from "@/i18n/hubs";
 import type { Capabilities } from "@/lib/permissions";
+import { activeHub } from "@/lib/hubs";
+import { INSTANT_NAV_ATTR } from "@/lib/instant-nav";
 
 /** Настоящий клик сразу после программного клика Konsta — дубль, отменить. */
 export const DOUBLE_CLICK_WINDOW_MS = 1000;
@@ -37,7 +39,16 @@ export function blockNativeTabClick(isTrusted: boolean, now: number, syntheticAt
   return isTrusted && now - syntheticAt < DOUBLE_CLICK_WINDOW_MS;
 }
 
-export default function BottomTabBar({ caps, user }: { caps: Capabilities; user: ShellUser }) {
+export default function BottomTabBar({
+  caps,
+  user,
+  pendingPath = null,
+}: {
+  caps: Capabilities;
+  user: ShellUser;
+  /** Куда только что нажали — подсветить сразу, не дожидаясь сервера. */
+  pendingPath?: string | null;
+}) {
   const locale = useLocale();
   const navRef = useRef<HTMLElement>(null);
 
@@ -60,11 +71,12 @@ export default function BottomTabBar({ caps, user }: { caps: Capabilities; user:
     document.addEventListener("click", onClick, true);
     return () => document.removeEventListener("click", onClick, true);
   }, []);
-  const { hubs, active } = useRoleHubs(caps, user.role);
+  const { hubs, placement, active: routeActive } = useRoleHubs(caps, user.role);
+  const active = pendingPath ? activeHub(pendingPath, placement) : routeActive;
   const tabs = hubs.filter((h) => h.tab && h.href);
 
   return (
-    <nav ref={navRef} aria-label={hubsDict[locale].hubNav} className="onyx-shell-chrome md:hidden">
+    <nav ref={navRef} aria-label={hubsDict[locale].hubNav} className="onyx-shell-chrome md:hidden" {...{ [INSTANT_NAV_ATTR]: "" }}>
       <Tabbar labels icons className="fixed! bottom-0 left-0 z-40">
         <ToolbarPane>
           {tabs.map((h) => {

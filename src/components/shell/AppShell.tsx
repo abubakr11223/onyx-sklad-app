@@ -20,6 +20,8 @@ import QrSheet from "@/components/shell/QrSheet";
 import SearchSheet, { OPEN_SEARCH_EVENT } from "@/components/shell/SearchSheet";
 import { useRoleHubs, type ShellUser } from "@/components/shell/shared";
 import { QR_ROLES } from "@/lib/hubs";
+import Loading from "@/app/loading";
+import { INSTANT_NAV_ATTR, INSTANT_NAV_TIMEOUT_MS, instantNavTarget } from "@/lib/instant-nav";
 import type { Capabilities } from "@/lib/permissions";
 
 export default function AppShell({
@@ -38,14 +40,45 @@ export default function AppShell({
   const [searchOpen, setSearchOpen] = useState(false);
   const [openedAt, setOpenedAt] = useState(pathname);
   const staff = QR_ROLES.includes(user.role);
+  // Мгновенный отклик меню: куда нажали, пока сервер готовит экран.
+  const [pendingPath, setPendingPath] = useState<string | null>(null);
 
   // Переход по ссылке из листа — лист закрывается (адрес сменился).
   if (openedAt !== pathname) {
     setOpenedAt(pathname);
+    if (pendingPath) setPendingPath(null);
     if (profileOpen) setProfileOpen(false);
     if (qrOpen) setQrOpen(false);
     if (searchOpen) setSearchOpen(false);
   }
+
+  useEffect(() => {
+    // Фаза захвата: раньше, чем Konsta/Next остановят событие.
+    const onClick = (e: MouseEvent) => {
+      const el = e.target instanceof Element ? e.target : null;
+      const a = el?.closest<HTMLAnchorElement>(`[${INSTANT_NAV_ATTR}] a[href]`);
+      if (!a) return;
+      const to = instantNavTarget(a.href, window.location.href, {
+        button: e.button,
+        metaKey: e.metaKey,
+        ctrlKey: e.ctrlKey,
+        shiftKey: e.shiftKey,
+        altKey: e.altKey,
+        target: a.getAttribute("target"),
+        download: a.hasAttribute("download"),
+      });
+      if (to) setPendingPath(to);
+    };
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
+  }, []);
+
+  // Переход не случился (нет сети, ошибка) — вернуть прежний экран.
+  useEffect(() => {
+    if (!pendingPath) return;
+    const t = setTimeout(() => setPendingPath(null), INSTANT_NAV_TIMEOUT_MS);
+    return () => clearTimeout(t);
+  }, [pendingPath]);
 
   // Qidiruv: «Сегодня»dagi qator (hodisa), ⌘K / Ctrl+K va «/» (klaviatura bilan).
   useEffect(() => {
@@ -72,7 +105,7 @@ export default function AppShell({
 
   return (
     <>
-      <Nav caps={caps} user={user} onOpenProfile={() => setProfileOpen(true)} />
+      <Nav caps={caps} user={user} pendingPath={pendingPath} onOpenProfile={() => setProfileOpen(true)} />
       <div className="onyx-shell-content flex min-h-screen flex-col pb-[calc(var(--onyx-tabbar-h)+env(safe-area-inset-bottom)+1rem)] md:pb-8 md:pl-[var(--onyx-sidebar-w)]">
         <AppNavbar
           user={user}
@@ -83,9 +116,15 @@ export default function AppShell({
           onOpenQr={() => setQrOpen(true)}
           onOpenSearch={() => setSearchOpen(true)}
         />
-        <div className="mx-auto w-full max-w-[1200px] flex-1">{children}</div>
+        {/* Старый экран прячется (не размонтируется), пока сервер готовит новый. */}
+        {pendingPath && (
+          <div className="mx-auto w-full max-w-[1200px] flex-1" data-nav-pending>
+            <Loading />
+          </div>
+        )}
+        <div className={pendingPath ? "hidden" : "mx-auto w-full max-w-[1200px] flex-1"}>{children}</div>
       </div>
-      <BottomTabBar caps={caps} user={user} />
+      <BottomTabBar caps={caps} user={user} pendingPath={pendingPath} />
       <ProfileSheet
         open={profileOpen}
         onClose={() => setProfileOpen(false)}
