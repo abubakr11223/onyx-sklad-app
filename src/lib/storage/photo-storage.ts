@@ -17,8 +17,9 @@
 // rasmlar yangi omborga tushadi; eskilarini ko'chirish — alohida skript ishi.
 //
 // ⚠️ Telegram file_id — bu bizning ombor EMAS: baytlar Telegram serverida.
-// Bot tokeni saqlansa ko'chishdan keyin ham ochiladi, lekin to'liq mustaqillik
-// uchun ularni bir kun o'z omborimizga ko'chirish kerak (alohida vazifa).
+// Yangi bot rasmlari qabul paytida o'z omborimizga ko'chiriladi, eskilari —
+// /api/cron/telegram-photos orqali (lib/telegram-photo-copy.ts). file_id kalit
+// faqat ko'chirish yiqilgan holda qoladi.
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";

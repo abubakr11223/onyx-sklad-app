@@ -45,7 +45,7 @@ import {
 //    «Фото» qilib yuborish yoki JPEG/PNG ga aylantirish aytiladi
 //  • size: 10 MiB — photo proksi serverless'da butun faylni buferlaydi; Bot API
 //    getFile max 20 MB, lekin ombor surati uchun 10 MB yetarli va xavfsizroq
-//  • storageKey = Telegram file_id (model o'zgarmaydi)
+//  • storageKey = o'z omborimiz (deps.persistPhoto); yiqilsa — Telegram file_id
 
 /** Brauzerda ishonchli ko'rinadigan rasm MIME'lari (document orqali). */
 export const ACCEPTED_IMAGE_DOCUMENT_MIMES = [
@@ -328,7 +328,7 @@ export interface WebhookDeps {
   // §4.1 L3 / §6.1 — выделение «Плиты №N» (+ Photo.SLAB, W10-B atomik).
   // Транзакция с batch-lock'ом и guard'ом остатка §3 + photo.create bir TX
   // (slab-separation.separateSlabWithPhoto). Handler DI-чистый; route inject.
-  // storageKey = Telegram file_id (fayl yuklash TX tashqarisida — yo'q).
+  // storageKey — persistPhoto natijasi (ombor nusxasi TX'dan OLDIN, tashqarida).
   separateSlabWithPhoto(
     input: SeparateSlabInput,
     photo: { storageKey: string; takenById: string },
@@ -387,6 +387,13 @@ export interface WebhookDeps {
     input: { text: string } | { photoFileId: string },
     locale?: Locale,
   ): Promise<string>;
+  /**
+   * Bot rasmini O'Z omborimizga ko'chirish (bot o'chirilsa ham rasm qolsin).
+   * Qaytaradi: Photo.storageKey — ombor kaliti yoki (ko'chirib bo'lmasa)
+   * file_id. Inject: route → telegram-photo-copy.persistBotPhoto. Berilmagan
+   * (testlar, eski chaqiruvchilar) — eskicha file_id.
+   */
+  persistPhoto?(fileId: string, pathPrefix: string): Promise<string>;
 }
 
 // ───────────────────────── Matnlar (ru/uz) ─────────────────────────
@@ -1135,8 +1142,8 @@ async function handleContact(
  * Skladchi yuborgan fotoni qabul qiladi (TG-B2). Faqat bog'langan (telegramId,
  * isActive) foydalanuvchi topshira oladi. Foto eng eski PENDING zaprosga
  * biriktiriladi (umumiy navbat yoki o'ziga tayinlangan), zapros DONE bo'ladi,
- * menejer xabardor qilinadi. Rasm o'zi saqlanmaydi — Telegram file_id saqlanadi
- * (storageKey), keyin proksi orqali oqim bilan ko'rsatiladi.
+ * menejer xabardor qilinadi. Rasm o'z omborimizga ko'chiriladi (persistPhoto);
+ * ko'chirib bo'lmasa — eskicha Telegram file_id (proksi orqali ko'rsatiladi).
  *
  * handleUpdate try/catch ichida — bu funksiya throw qilsa ham webhook 200 qaytadi.
  */
@@ -1166,7 +1173,8 @@ async function handlePhoto(
     return;
   }
 
-  // (2) storageKey = file_id (photo[] yoki image document — resolveIncomingImage).
+  // (2) fileId — photo[] yoki image document (resolveIncomingImage). Omborga
+  //     ko'chirish zapros aniqlangandan KEYIN (rad etilgan rasm yuklanmasin).
 
   const requestInclude = {
     batch: {
@@ -1247,13 +1255,16 @@ async function handlePhoto(
     return;
   }
 
+  // (4a) Rasmni o'z omborimizga — DB yozuvidan OLDIN, TX tashqarisida.
+  const storageKey = await botPhotoStorageKey(deps, fileId, claimed.id);
+
   // (4b) ТЗ №3 — УЗОР-подгруппа: фото привязывается к узору (Photo.batchPatternId),
   // БЕЗ создания плиты (это не отдельная плита, а образец узора). Один снимок
   // ЗАКРЫВАЕТ запрос (DONE) — в отличие от слэб-запроса, что копит N плит.
   if (claimed.batchPatternId) {
     await deps.db.photo.create({
       data: {
-        storageKey: fileId,
+        storageKey,
         kind: "SAMPLE", // vid/узор namunasi (плита EMAS)
         takenAt: new Date(),
         takenById: user.id,
@@ -1291,7 +1302,7 @@ async function handlePhoto(
   // so'ng photo.create yiqilsa → fotosiz plita + update_id claim → retry no-op.
   // Qayta surat (slabId to'la): faqat Photo (yangi slab YO'Q).
   //
-  // Network: sendMessage TX DAN KEYIN (past). Fayl yuklash yo'q — faqat file_id.
+  // Network: sendMessage TX DAN KEYIN (past). Ombor nusxasi (4a) — TX'dan oldin.
   const loc = claimed.batchLocation;
   if (claimed.slabId == null) {
     try {
@@ -1305,7 +1316,7 @@ async function handlePhoto(
           needsCheck: loc == null,
           separatedById: user.id,
         },
-        { storageKey: fileId, takenById: user.id },
+        { storageKey, takenById: user.id },
       );
     } catch (err) {
       const code = (err as { code?: string })?.code;
@@ -1330,7 +1341,7 @@ async function handlePhoto(
   } else {
     await deps.db.photo.create({
       data: {
-        storageKey: fileId,
+        storageKey,
         kind: "SLAB",
         takenAt: new Date(),
         takenById: user.id,
@@ -1362,3 +1373,24 @@ async function handlePhoto(
   }
 }
 
+/**
+ * Photo.storageKey bot rasmi uchun. persistPhoto yo'q / yiqildi / bo'sh qaytardi
+ * → file_id: rasm hech qachon yo'qolmaydi va skladchining oqimi to'xtamaydi.
+ */
+async function botPhotoStorageKey(
+  deps: WebhookDeps,
+  fileId: string,
+  photoRequestId: string,
+): Promise<string> {
+  if (!deps.persistPhoto) return fileId;
+  try {
+    const key = await deps.persistPhoto(
+      fileId,
+      `photo-requests/${photoRequestId}/tg-${Date.now()}`,
+    );
+    return key || fileId;
+  } catch (err) {
+    console.error("[telegram-webhook] rasm omborga ko'chmadi — file_id saqlanadi:", err);
+    return fileId;
+  }
+}
