@@ -24,7 +24,7 @@ coverage/
 .vercel
 
 # lokal zaxiralar (scripts/backup.sh, har kuni 3:30)
-backups/
+/backups/
 
 # ТЗ №21 video pipeline
 video/remotion/out/

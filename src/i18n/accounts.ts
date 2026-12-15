@@ -10,6 +10,16 @@ const ru = {
   // U2-C — список (имя, роль, статус) → карточка /accounts/[id] с действиями.
   linkPartners: "Партнёры",
   linkBot: "Бот",
+  linkBackups: "Резервные копии",
+  // /accounts/backups — копии в собственном хранилище (cron/backup).
+  backups: {
+    metaTitle: "Резервные копии — Onyx",
+    title: "Резервные копии",
+    download: "Скачать",
+    empty: "Копий пока нет",
+    notConfigured: "Хранилище не подключено",
+    loadFailed: "Хранилище недоступно",
+  },
   backToList: "Сотрудники",
   tgPanelSummary: (linked: number, total: number) =>
     `Фотозапросы в Telegram получают ${linked} из ${total} складчиков.`,
@@ -179,6 +189,15 @@ const uz: typeof ru = {
   title: "Xodimlar",
   linkPartners: "Hamkorlar",
   linkBot: "Bot",
+  linkBackups: "Zaxira nusxalar",
+  backups: {
+    metaTitle: "Zaxira nusxalar — Onyx",
+    title: "Zaxira nusxalar",
+    download: "Yuklab olish",
+    empty: "Hozircha nusxa yo‘q",
+    notConfigured: "Ombor ulanmagan",
+    loadFailed: "Ombor javob bermadi",
+  },
   backToList: "Xodimlar",
   tgPanelSummary: (linked: number, total: number) =>
     `Telegramda foto so‘rovlarni ${total} omborchidan ${linked} tasi oladi.`,

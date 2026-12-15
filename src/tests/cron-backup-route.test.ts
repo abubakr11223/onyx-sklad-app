@@ -35,6 +35,7 @@ const M = vi.hoisted(() => ({
   packOverride: null as { bytes: Buffer; filename: string; encrypted: boolean; redacted: string[] } | null,
   auditCreate: vi.fn(),
   appConfigUpsert: vi.fn(),
+  saveStorage: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => {
@@ -59,6 +60,11 @@ vi.mock("@/lib/db", () => {
 vi.mock("@/lib/telegram", () => ({
   sendDocument: (...a: unknown[]) => M.sendDocument(...a),
   sendMessage: (...a: unknown[]) => M.sendMessage(...a),
+}));
+
+// O'z ombori — soxta: haqiqiy Blob/diskka hech narsa yozilmaydi.
+vi.mock("@/lib/backup-storage", () => ({
+  saveBackupToStorage: (...a: unknown[]) => M.saveStorage(...a),
 }));
 
 vi.mock("@/lib/backup-file", async (importOriginal) => {
@@ -106,6 +112,10 @@ beforeEach(() => {
   M.appConfigFindMany.mockReset();
   M.sendDocument.mockReset();
   M.sendMessage.mockReset();
+  M.saveStorage.mockReset();
+  M.saveStorage.mockImplementation((name: string) =>
+    Promise.resolve({ ok: true, driver: "vercel-blob", name, pruned: [] }),
+  );
   vi.spyOn(console, "info").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -329,5 +339,107 @@ describe("har bir egaga o'z tilida (User.locale)", () => {
     expect(msgUz).toContain("yetkazilmadi");
     expect(/[А-Яа-яЁё]/.test(msgUz)).toBe(false);
     expect(msgRu).toContain("не доставлена (1 из 2 чатов");
+  });
+});
+
+describe("o'z ombori (Telegram'dan mustaqil)", () => {
+  it("baxtli yo'l: fayl omborga ham yoziladi, javobda storage.ok", async () => {
+    const res = await GET(req());
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.ok).toBe(true);
+    expect(body.storage).toMatchObject({ ok: true, driver: "vercel-blob" });
+    expect(M.saveStorage).toHaveBeenCalledTimes(1);
+    const [name, bytes] = M.saveStorage.mock.calls[0] as [string, Buffer];
+    expect(name).toMatch(/^onyx-backup-\d{4}-\d{2}-\d{2}\.json\.gz$/);
+    // Telegram'ga ketgan baytlar bilan bir xil fayl.
+    expect(Buffer.compare(bytes, M.sendDocument.mock.calls[0][2] as Buffer)).toBe(0);
+    const audit = M.auditCreate.mock.calls[0][0] as { data: { payload: { storage: string } } };
+    expect(audit.data.payload.storage).toBe("vercel-blob");
+  });
+
+  it("ombor yiqildi → Telegram baribir yuboriladi; 500 storage_failed, ega ogohlantiriladi", async () => {
+    M.saveStorage.mockResolvedValue({ ok: false, driver: "vercel-blob", reason: "failed", error: "blob 503" });
+    const res = await GET(req());
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body).toMatchObject({ ok: false, reason: "storage_failed", delivered: 1, heartbeat: true });
+    expect(body.storage).toMatchObject({ ok: false, reason: "failed" });
+    expect(M.sendDocument).toHaveBeenCalledTimes(1);
+    expect(M.sendMessage).toHaveBeenCalledTimes(1);
+    const msg = String(M.sendMessage.mock.calls[0][1]);
+    expect(msg).toContain("НЕ сохранена в хранилище");
+    expect(msg).toContain("blob 503");
+  });
+
+  it("ombor throw qilsa ham Telegram yo'li buzilmaydi", async () => {
+    M.saveStorage.mockRejectedValue(new Error("boom"));
+    const res = await GET(req());
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body.reason).toBe("storage_failed");
+    expect(body.storage).toMatchObject({ ok: false, error: "boom" });
+    expect(M.sendDocument).toHaveBeenCalledTimes(1);
+  });
+
+  it("Telegram yiqildi, ombor ishladi → send_failed, storage.ok javobda; xabarda ombor qatori yo'q", async () => {
+    M.sendDocument.mockResolvedValue({ ok: false, error: "bot blocked" });
+    const res = await GET(req());
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body.reason).toBe("send_failed");
+    expect(body.storage).toMatchObject({ ok: true });
+    expect(String(M.sendMessage.mock.calls[0][1])).not.toContain("хранилище");
+  });
+
+  it("ikkalasi ham yiqildi → bitta xabarda ikkala muammo", async () => {
+    M.sendDocument.mockResolvedValue({ ok: false, error: "bot blocked" });
+    M.saveStorage.mockResolvedValue({ ok: false, driver: "vercel-blob", reason: "failed", error: "blob 503" });
+    const res = await GET(req());
+    expect(res.status).toBe(500);
+    expect(M.sendMessage).toHaveBeenCalledTimes(1);
+    const msg = String(M.sendMessage.mock.calls[0][1]);
+    expect(msg).toContain("не доставлена");
+    expect(msg).toContain("НЕ сохранена в хранилище");
+  });
+
+  it("ombor sozlanmagan (not_configured) → 200, ogohlantirish yo'q, javobda ko'rinadi", async () => {
+    M.saveStorage.mockResolvedValue({ ok: false, driver: "none", reason: "not_configured" });
+    const res = await GET(req());
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.ok).toBe(true);
+    expect(body.storage).toEqual({ ok: false, driver: "none", reason: "not_configured" });
+    expect(M.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("ega yo'q bo'lsa ham nusxa omborga yoziladi", async () => {
+    M.userFindMany.mockImplementation(() => Promise.resolve([]));
+    const res = await GET(req());
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body.reason).toBe("no_owners");
+    expect(M.saveStorage).toHaveBeenCalledTimes(1);
+    expect(body.storage).toMatchObject({ ok: true });
+  });
+
+  it("50 MB dan katta fayl ham omborga yoziladi", async () => {
+    M.packOverride = {
+      bytes: Buffer.alloc(TELEGRAM_DOCUMENT_LIMIT_BYTES + 1),
+      filename: "onyx-backup-2026-12-15.json.gz",
+      encrypted: false,
+      redacted: [],
+    };
+    const res = await GET(req());
+    const body = await res.json();
+    expect(body.reason).toBe("oversize");
+    expect(M.saveStorage).toHaveBeenCalledTimes(1);
+    expect(body.storage).toMatchObject({ ok: true });
+  });
+
+  it("snapshot yiqilsa omborga hech narsa yozilmaydi", async () => {
+    M.appConfigFindMany.mockRejectedValue(new Error("db down"));
+    await GET(req());
+    expect(M.saveStorage).not.toHaveBeenCalled();
   });
 });

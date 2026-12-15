@@ -11,6 +11,7 @@
 |---|---|---|---|
 | Bazaning o'z tiklashi | butun baza | baza xizmati ichida | uzluksiz |
 | Kunlik zaxira | **hamma jadval** (matn) | Telegram — egalarga | kuniga 1 marta |
+| O'z omboridagi nusxa | o'sha fayl, oxirgi 14 kun | yopiq (private) ombor — 2a-bo'lim | kuniga 1 marta |
 | Ikkinchi nusxa | o'sha fayl | **siz sozlaysiz** (2-bo'lim) | kuniga 1 marta |
 | Rasmlar | surat fayllari | **siz sozlaysiz** (3-bo'lim) | kuniga 1 marta |
 
@@ -25,6 +26,24 @@ o'sha kunning barcha sotuvi, qabuli va bronlari yo'qoladi. Bu ataylab qabul
 qilingan qaror: kuniga bir marta — sodda va ishonchli. Agar 24 soat ko'p bo'lsa,
 `docker-compose.prod.yml` dagi `CRON_BACKUP_UTC` ni bir necha marta chaqirishga
 o'zgartiring yoki bazaning uzluksiz jurnalini yoqing.
+
+## 2a. O'z omboridagi nusxa (avtomatik)
+
+`/api/cron/backup` o'sha faylni Telegram'dan tashqari **yopiq** omborga ham
+yozadi va oxirgi 14 kunini saqlaydi (eskisi o'chiriladi, faqat
+`backups/daily/` ichida). Ega uni **Сотрудники → Резервные копии**
+(`/accounts/backups`) sahifasidan yuklab oladi.
+
+Ombor sozlamasi (bittasi yetadi):
+
+- **Vercel:** alohida **private** Blob store yarating va uning tokenini
+  `BACKUP_BLOB_READ_WRITE_TOKEN` ga yozing. Rasmlar ombori (`BLOB_READ_WRITE_TOKEN`)
+  ochiq — unga zaxira **yozilmaydi**.
+- **O'z serveri:** `BACKUP_STORAGE_DIR=/data/backups` (Docker volume).
+
+Hech biri berilmasa — nusxa yozilmaydi, cron javobida `storage.reason:
+"not_configured"` ko'rinadi. Yozish yiqilsa — egalarga Telegram'da xabar,
+cron javobi 500 (`storage_failed`); Telegram yuborilishi baribir davom etadi.
 
 ## 2. Ikkinchi nusxa — Telegram'dan mustaqil
 

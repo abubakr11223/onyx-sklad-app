@@ -16,6 +16,13 @@
 // sendMessage orqali ogohlantirish (best-effort — o'zi hech qachon throw
 // qilmaydi, natijasi javob tanasida ko'rinadi).
 //
+// O'z ombori (src/lib/backup-storage): o'sha fayl Telegram'dan MUSTAQIL
+// ravishda yopiq (private) omborga ham yoziladi, oxirgi 14 kun saqlanadi.
+// Ikki yo'l bir-biridan mustaqil: ombor yiqilsa Telegram baribir yuboriladi
+// va aksincha. Javobda ikkalasining natijasi bor (delivered/failed + storage).
+// Ombor yiqilsa — egalarga ogohlantirish, javob 500 (reason: storage_failed).
+// Ombor sozlanmagan bo'lsa (not_configured) — faqat javobda ko'rinadi.
+//
 // Jadval: vercel.json → crons, kuniga bir marta (Vercel Hobby cheklovi).
 import { Prisma } from "@prisma/client";
 
@@ -23,6 +30,7 @@ import { db } from "@/lib/db";
 import { isCronAuthorized } from "@/lib/cron-auth";
 import { friendlyBackupFilename, packBackup, resolveBackupKey } from "@/lib/backup-file";
 import { recordBackupOk } from "@/lib/backup-status";
+import { saveBackupToStorage, type BackupStorageResult } from "@/lib/backup-storage";
 import {
   buildSnapshot,
   snapshotCaption,
@@ -167,6 +175,27 @@ export async function GET(req: Request): Promise<Response> {
   const filename = packed.filename;
   const dayLabel = snapshotDayLabel(takenAt);
 
+  // (1b) O'z omborimizga — Telegram'dan OLDIN va undan mustaqil: egalar yo'q
+  // bo'lsa yoki fayl Telegram uchun katta bo'lsa ham nusxa saqlanib qoladi.
+  // saveBackupToStorage shartnoma bo'yicha throw qilmaydi — catch faqat ehtiyot.
+  const storage: BackupStorageResult = await saveBackupToStorage(filename, bytes).catch(
+    (e: unknown): BackupStorageResult => ({
+      ok: false,
+      driver: "vercel-blob",
+      reason: "failed",
+      error: e instanceof Error ? e.message : String(e),
+    }),
+  );
+  if (!storage.ok && storage.reason === "failed") {
+    console.error(`[cron/backup] omborga saqlanmadi: ${storage.error}`);
+  }
+  const storageFailed = !storage.ok && storage.reason === "failed";
+  /** Ombor yiqilgan bo'lsa — ogohlantirishga qo'shiladigan qatorlar. */
+  const storageLines = (t: BackupTexts): string[] =>
+    !storage.ok && storage.reason === "failed"
+      ? [t.storageFailed(day), t.error(storage.error).slice(0, 300)]
+      : [];
+
   if (ownersError !== null || owners.length === 0) {
     // Yuboradigan hech kim yo'q — zaxira hech kimga ketmadi, bu ham jim
     // qolmasin: cron logi qizil bo'lsin (egani ogohlantira olmaymiz — chat yo'q).
@@ -183,6 +212,7 @@ export async function GET(req: Request): Promise<Response> {
         bytes: bytes.length,
         totalRows: total,
         counts,
+        storage,
       },
       { status: 500 },
     );
@@ -197,7 +227,12 @@ export async function GET(req: Request): Promise<Response> {
       `[cron/backup] zaxira ${bytes.length} bayt (${mb} MB) — Telegram 50 MB chegarasidan katta, yuborilmadi.`,
     );
     const notify = await notifyOwners(owners, (t) =>
-      [t.oversize(day, mb), t.downloadManually(EXPORT_SNAPSHOT_PATH), t.needAuthHeader].join("\n"),
+      [
+        t.oversize(day, mb),
+        t.downloadManually(EXPORT_SNAPSHOT_PATH),
+        t.needAuthHeader,
+        ...storageLines(t),
+      ].join("\n"),
     );
     return Response.json(
       {
@@ -208,6 +243,7 @@ export async function GET(req: Request): Promise<Response> {
         limit: TELEGRAM_DOCUMENT_LIMIT_BYTES,
         totalRows: total,
         counts,
+        storage,
         ...notify,
       },
       { status: 500 },
@@ -237,6 +273,7 @@ export async function GET(req: Request): Promise<Response> {
         t.notDelivered(day, failed.length, owners.length),
         t.downloadManually(EXPORT_SNAPSHOT_PATH),
         t.detailsInLogs,
+        ...storageLines(t),
       ].join("\n"),
     );
     return Response.json(
@@ -249,6 +286,7 @@ export async function GET(req: Request): Promise<Response> {
         counts,
         delivered: delivered.length,
         failed,
+        storage,
         ...notify,
       },
       { status: 500 },
@@ -274,12 +312,38 @@ export async function GET(req: Request): Promise<Response> {
           encrypted: packed.encrypted,
           redacted: packed.redacted,
           delivered: delivered.length,
+          storage: storage.ok ? storage.driver : storage.reason,
         },
       },
     });
   } catch (e) {
     console.warn(
       `[cron/backup] jurnal yozuvi qo'shilmadi: ${e instanceof Error ? e.message : String(e)}`,
+    );
+  }
+
+  // (6) Telegram yetkazildi, lekin ombor yiqildi — cron logi qizil, egalarga xabar.
+  if (storageFailed) {
+    const notify = await notifyOwners(owners, (t) =>
+      [...storageLines(t), t.checkLogs].join("\n"),
+    );
+    return Response.json(
+      {
+        ok: false,
+        reason: "storage_failed",
+        takenAt,
+        bytes: bytes.length,
+        totalRows: total,
+        counts,
+        encrypted: packed.encrypted,
+        redacted: packed.redacted,
+        heartbeat,
+        delivered: delivered.length,
+        failed,
+        storage,
+        ...notify,
+      },
+      { status: 500 },
     );
   }
 
@@ -294,5 +358,6 @@ export async function GET(req: Request): Promise<Response> {
     heartbeat,
     delivered: delivered.length,
     failed,
+    storage,
   });
 }

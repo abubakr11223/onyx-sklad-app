@@ -282,6 +282,7 @@ const ru = {
     notDelivered: (day: string, failed: number, total: number) =>
       `⚠️ Onyx: резервная копия ${day} не доставлена (${failed} из ${total} чатов — ошибка отправки файла).`,
     detailsInLogs: "Подробности — в логах Vercel (cron/backup).",
+    storageFailed: (day: string) => `⚠️ Onyx: резервная копия ${day} НЕ сохранена в хранилище.`,
     staleTitle: "⚠️ Onyx: резервные копии не приходят.",
     staleNever: "ни одной резервной копии ещё не было",
     staleLast: (at: string, hours: number | null) => `последняя копия: ${at} UTC (${hours} ч назад)`,
@@ -539,6 +540,7 @@ const uz: typeof ru = {
     notDelivered: (day: string, failed: number, total: number) =>
       `⚠️ Onyx: ${day} zaxira nusxasi yetkazilmadi (${total} ta chatdan ${failed} tasida fayl yuborishda xato).`,
     detailsInLogs: "Tafsilotlar — Vercel loglarida (cron/backup).",
+    storageFailed: (day: string) => `⚠️ Onyx: ${day} zaxira nusxasi omborga SAQLANMADI.`,
     staleTitle: "⚠️ Onyx: zaxira nusxalar kelmayapti.",
     staleNever: "hali birorta ham zaxira nusxa bo‘lmagan",
     staleLast: (at: string, hours: number | null) => `oxirgi nusxa: ${at} UTC (${hours} soat oldin)`,

@@ -9,8 +9,8 @@
 // ⚠️ ROSTI (audit 2026-09-02). Bu izohda ilgari «Cowork jadvalli vazifasi
 // nusxani Google Drive/Sheets'ga ko'chiradi» deb yozilgan edi. Bunday vazifa
 // HECH QACHON bo'lmagan — izoh yo'q himoyani bor deb ko'rsatib turgan. Hozir
-// zaxiraning yagona avtomatik manzili — Telegram. Ikkinchi nusxa QO'LDA
-// sozlanadi va u docs/zaxira.md §2 da yozilgan.
+// avtomatik manzillar — Telegram va yopiq o'z ombori (src/lib/backup-storage,
+// sozlansa). Tafsilot — docs/zaxira.md §2a va §2.
 //
 // Nima kirmaydi: LoginAttempt, ConsumedMagicLinkToken, TelegramWebhookReceipt,
 // MutationReceipt — bular xavfsizlik/idempotentlik izlari, tiklashda keraksiz
