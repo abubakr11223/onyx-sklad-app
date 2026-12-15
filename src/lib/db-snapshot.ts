@@ -90,6 +90,8 @@ export const SNAPSHOT_EXCLUDED = [
   "LoginCode",
   // Лента уведомлений — производная от событий, восстанавливать её не нужно.
   "Notification",
+  // Токены push привязаны к телефонам — после восстановления телефон пришлёт свой.
+  "DeviceToken",
 ] as const;
 
 export interface Snapshot {

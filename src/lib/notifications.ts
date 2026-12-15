@@ -26,6 +26,7 @@ import { taskWhen } from "@/lib/task-reminders";
 import { leadKindLabel } from "@/lib/leads";
 import { safeLocalPath } from "@/lib/safe-path";
 import { staleBackupMessage } from "@/lib/backup-status";
+import type { PushDb } from "@/lib/push";
 import type { LeadKind } from "@prisma/client";
 
 // ───────────────────────── Виды ─────────────────────────
@@ -113,8 +114,9 @@ export async function notifyUsers(
   if (ids.length === 0) return [];
   const href = safeNotificationHref(input.href);
   const dedupeKey = input.dedupeKey?.trim() || null;
+  let created: CreatedNotification[];
   try {
-    return await db.notification.createManyAndReturn({
+    created = await db.notification.createManyAndReturn({
       data: ids.map((userId) => ({
         userId,
         kind: input.kind,
@@ -128,6 +130,38 @@ export async function notifyUsers(
   } catch (e) {
     console.warn(`[notifications] ${input.kind} не записано (действие сохранено):`, e);
     return [];
+  }
+  // Push на телефоны — только для НОВЫХ строк (повтор по ключу push не шлёт).
+  if (created.length > 0 && hasDeviceTokens(db)) {
+    await schedulePush(db, created, { ...input, href });
+  }
+  return created;
+}
+
+function hasDeviceTokens(db: NotificationWriter): db is NotificationWriter & PushDb {
+  return typeof (db as Partial<PushDb>).deviceToken?.findMany === "function";
+}
+
+/**
+ * Push — после ответа пользователю (next/server after), чтобы действие не ждало
+ * FCM. Вне запроса (скрипт, тест) — сразу. Без ключей FCM — ничего.
+ */
+async function schedulePush(db: PushDb, created: CreatedNotification[], input: NotifyInput): Promise<void> {
+  try {
+    const { pushConfigured, pushNotifications } = await import("@/lib/push");
+    if (!pushConfigured()) {
+      await pushNotifications(db, created, input, { config: null }); // только строка в лог
+      return;
+    }
+    const task = () => pushNotifications(db, created, input).then(() => undefined);
+    try {
+      const { after } = await import("next/server");
+      after(task);
+    } catch {
+      await task();
+    }
+  } catch (e) {
+    console.warn(`[notifications] push ${input.kind}:`, e);
   }
 }
 

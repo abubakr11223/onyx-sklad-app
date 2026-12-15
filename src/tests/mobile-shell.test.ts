@@ -55,10 +55,14 @@ describe("capacitor.config.ts", () => {
 });
 
 describe("нативные проекты", () => {
-  it("Android: только камера (сканер QR) и сеть, камера доступна через <queries>", () => {
+  it("Android: только камера (сканер QR), сеть и push, камера доступна через <queries>", () => {
     const manifest = read("android/app/src/main/AndroidManifest.xml");
     const perms = [...manifest.matchAll(/<uses-permission android:name="([^"]+)"/g)].map((m) => m[1]);
-    expect(perms).toEqual(["android.permission.CAMERA", "android.permission.INTERNET"]);
+    expect(perms).toEqual([
+      "android.permission.CAMERA",
+      "android.permission.INTERNET",
+      "android.permission.POST_NOTIFICATIONS",
+    ]);
     expect(manifest).toContain("android.media.action.IMAGE_CAPTURE");
     expect(manifest).toContain('android:allowBackup="false"');
     // Файлы (отчёты, текстуры, документы) скачивает оболочка — WebView сам не умеет.
@@ -78,5 +82,47 @@ describe("нативные проекты", () => {
   });
   it("iOS: тот же Bundle ID", () => {
     expect(read("ios/App/App.xcodeproj/project.pbxproj")).toContain(`PRODUCT_BUNDLE_IDENTIFIER = ${APP_ID};`);
+  });
+});
+
+describe("push (FCM) в оболочке", () => {
+  it("плагин push подключён в Android и iOS (как после cap sync)", () => {
+    expect(read("android/capacitor.settings.gradle")).toContain("@capacitor/push-notifications/android");
+    expect(read("android/app/capacitor.build.gradle")).toContain("implementation project(':capacitor-push-notifications')");
+    expect(read("ios/App/CapApp-SPM/Package.swift")).toContain('.product(name: "CapacitorPushNotifications"');
+  });
+  it("Android: без google-services.json сборка идёт без Firebase; оболочка говорит, готов ли push", () => {
+    const gradle = read("android/app/build.gradle");
+    expect(gradle).toMatch(/googleServicesJson\.exists\(\)[\s\S]*apply plugin: 'com\.google\.gms\.google-services'/);
+    expect(read("android/app/src/main/java/uz/onyx/sklad/MainActivity.java")).toContain(
+      "registerPlugin(OnyxPushPlugin.class)",
+    );
+    expect(read("android/app/src/main/java/uz/onyx/sklad/OnyxPushPlugin.java")).toContain('"google_app_id"');
+  });
+  it("iOS: aps-environment, токен APNs → FCM в AppDelegate, plist Firebase — по наличию", () => {
+    expect(read("ios/App/App/App.entitlements")).toContain("<key>aps-environment</key>");
+    const pbx = read("ios/App/App.xcodeproj/project.pbxproj");
+    expect(pbx).toContain("CODE_SIGN_ENTITLEMENTS = App/App.entitlements;");
+    expect(pbx).toContain("APS_ENVIRONMENT = production;");
+    expect(pbx).toContain("productName = FirebaseMessaging;");
+    expect(pbx).toContain('if [ -f \\"$PLIST\\" ]');
+    const delegate = read("ios/App/App/AppDelegate.swift");
+    expect(delegate).toContain("didRegisterForRemoteNotificationsWithDeviceToken");
+    expect(delegate).toContain("didFailToRegisterForRemoteNotificationsWithError");
+    expect(delegate).toContain("Messaging.messaging().apnsToken = deviceToken");
+    expect(delegate).toContain('Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil');
+  });
+  it("Codemagic кладёт файлы Firebase из base64-переменных, в репозитории их нет", () => {
+    const yml = read("codemagic.yaml");
+    expect(yml).toContain("GOOGLE_SERVICES_JSON_BASE64");
+    expect(yml).toContain("> android/app/google-services.json");
+    expect(yml).toContain("GOOGLE_SERVICE_INFO_PLIST_BASE64");
+    expect(yml).toContain("> ios/App/App/GoogleService-Info.plist");
+    const ignore = read(".gitignore");
+    expect(ignore).toContain("android/app/google-services.json");
+    expect(ignore).toContain("ios/App/App/GoogleService-Info.plist");
+  });
+  it("iOS показывает push и при открытом приложении", () => {
+    expect(config.plugins?.PushNotifications).toEqual({ presentationOptions: ["badge", "sound", "alert"] });
   });
 });

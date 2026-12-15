@@ -45,3 +45,7 @@ mobile/www/
 *.p8
 *.mobileprovision
 keystore.properties
+
+# Push (Firebase): файлы конфигурации кладёт Codemagic из переменных окружения.
+android/app/google-services.json
+ios/App/App/GoogleService-Info.plist

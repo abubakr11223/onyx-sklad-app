@@ -775,6 +775,7 @@ model User {
   traitsEdited          StoneTraits[]       @relation("TraitsEditedBy")
   /// Уведомления в приложении (колокольчик, /uvedomleniya).
   notifications         Notification[]
+  deviceTokens          DeviceToken[]
 }
 
 /// §1.8 — fotozapros (Telegram vazifasi). IN_PROGRESS statusi ataylab yo'q.
@@ -1844,4 +1845,21 @@ model Notification {
   @@unique([userId, dedupeKey])
   @@index([userId, readAt])
   @@index([userId, createdAt])
+}
+
+/// Телефон с приложением Onyx (Capacitor), куда слать push (FCM HTTP v1).
+/// Токен один на установку: вошёл другой человек — строка переходит к нему.
+/// Выход из аккаунта и ответ FCM «токен недействителен» — строка удаляется.
+model DeviceToken {
+  id         String   @id @default(cuid())
+  userId     String
+  token      String   @unique
+  /// "android" | "ios"
+  platform   String
+  createdAt  DateTime @default(now())
+  lastSeenAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }

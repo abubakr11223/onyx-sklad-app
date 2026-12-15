@@ -96,6 +96,11 @@ const config: CapacitorConfig = {
       style: "DARK",
       initialViewportFitValueHint: "cover",
     },
+    // Push (src/components/PushRegistrar.tsx): iOS показывает уведомление и
+    // когда приложение открыто.
+    PushNotifications: {
+      presentationOptions: ["badge", "sound", "alert"],
+    },
   },
 };
 

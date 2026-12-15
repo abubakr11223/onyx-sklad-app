@@ -5,7 +5,10 @@
 #   • "Onyx App Store Connect" — API-ключ App Store Connect
 #     (Codemagic → Team settings → Integrations → Developer Portal);
 #   • "onyx_release_keystore" — ключ подписи Android
-#     (Codemagic → Team settings → Code signing identities → Android keystores).
+#     (Codemagic → Team settings → Code signing identities → Android keystores);
+#   • группа переменных "firebase" — файлы Firebase для push в base64:
+#     GOOGLE_SERVICES_JSON_BASE64 (Android) и GOOGLE_SERVICE_INFO_PLIST_BASE64 (iOS).
+#     Нет переменной — приложение собирается без push.
 # Запуск — вручную кнопкой «Start new build» (автозапуска нет).
 
 workflows:
@@ -24,11 +27,20 @@ workflows:
         CAP_SERVER_URL: https://onyxstone.uz
         # Apple ID приложения: App Store Connect → приложение → App Information → Apple ID.
         APP_STORE_APPLE_ID: "6844165352"
+      groups:
+        - firebase
       node: 22
       xcode: latest
     scripts:
       - name: Установить зависимости
         script: npm ci
+      - name: Push — GoogleService-Info.plist из GOOGLE_SERVICE_INFO_PLIST_BASE64
+        script: |
+          if [ -n "$GOOGLE_SERVICE_INFO_PLIST_BASE64" ]; then
+            echo "$GOOGLE_SERVICE_INFO_PLIST_BASE64" | base64 --decode > ios/App/App/GoogleService-Info.plist
+          else
+            echo "GOOGLE_SERVICE_INFO_PLIST_BASE64 is not set: building without push notifications"
+          fi
       - name: Capacitor — страницы приложения, App-Bound Domains, синхронизация iOS
         script: npm run cap:sync -- ios --release
       - name: Подпись (профиль App Store из ключа API)
@@ -60,11 +72,20 @@ workflows:
         - onyx_release_keystore
       vars:
         CAP_SERVER_URL: https://onyxstone.uz
+      groups:
+        - firebase
       node: 22
       java: 21
     scripts:
       - name: Установить зависимости
         script: npm ci
+      - name: Push — google-services.json из GOOGLE_SERVICES_JSON_BASE64
+        script: |
+          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
+          else
+            echo "GOOGLE_SERVICES_JSON_BASE64 is not set: building without push notifications"
+          fi
       - name: Capacitor — страницы приложения, синхронизация Android
         script: npm run cap:sync -- android --release
       - name: Собрать APK (versionCode = номер сборки Codemagic)
