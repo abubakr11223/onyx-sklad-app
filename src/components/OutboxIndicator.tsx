@@ -14,6 +14,7 @@ import { toast } from "@/components/ui/toast";
 import { useLocale } from "@/lib/i18n/client";
 import offlineQueue from "@/i18n/offline-queue";
 import type { OutboxItem } from "@/lib/offline/outbox";
+import { readableRejectReason } from "@/lib/offline/reject-reason";
 import {
   OUTBOX_EVENT,
   clearReadCacheExcept,
@@ -134,7 +135,10 @@ export default function OutboxIndicator() {
                   }
                 >
                   {m.status[it.status]}
-                  {it.message ? `: ${it.message}` : ""}
+                  {(() => {
+                    const why = readableRejectReason(it.message, m.reason);
+                    return why ? `: ${why}` : "";
+                  })()}
                 </div>
                 <div className="mt-2 flex gap-2">
                   {it.status !== "pending" && (
