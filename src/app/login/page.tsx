@@ -6,6 +6,7 @@ import { TWO_FACTOR_COOKIE, verifyTwoFactorToken } from "@/lib/auth";
 import { getRealSessionUser } from "@/lib/session";
 import { safeLocalPath } from "@/lib/safe-path";
 import { LoginPageClient } from "./LoginPageClient";
+import { TestStandPanel } from "./TestStandPanel";
 
 export default async function LoginPage({
   searchParams,
@@ -47,6 +48,7 @@ export default async function LoginPage({
     : null;
 
   return (
+    <>
     <LoginPageClient
       next={next}
       loginError={loginError}
@@ -57,5 +59,7 @@ export default async function LoginPage({
       twoFactorError={twoFactorError}
       codeResent={codeStep && sp.ok === "resent"}
     />
+    <TestStandPanel />
+    </>
   );
 }
