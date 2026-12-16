@@ -200,3 +200,33 @@ export async function askDirectorAi(db: Db, question: string, now: Date = new Da
     return `ИИ сейчас недоступен (${msg.slice(0, 200)}).`;
   }
 }
+
+/** Модель для расшифровки голосовых (принимает аудио). */
+const VOICE_MODEL = process.env.DIRECTOR_VOICE_MODEL || "google/gemini-2.5-flash";
+
+/** Голосовое → текст (как сказано, по-русски/узбекски). null — не вышло. */
+export async function transcribeVoice(bytes: Uint8Array, mediaType: string): Promise<string | null> {
+  try {
+    const result = await generateText({
+      model: VOICE_MODEL,
+      messages: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: "Дословно расшифруй это голосовое сообщение. Верни ТОЛЬКО текст сказанного, без пояснений. Если ничего не слышно — верни пустую строку.",
+            },
+            { type: "file", data: bytes, mediaType },
+          ],
+        },
+      ],
+      abortSignal: AbortSignal.timeout(30_000),
+    });
+    const text = result.text.trim().replace(/^«|»$/g, "");
+    return text ? text.slice(0, 1500) : null;
+  } catch (e) {
+    console.warn("[director-ai] transcribe:", e);
+    return null;
+  }
+}
