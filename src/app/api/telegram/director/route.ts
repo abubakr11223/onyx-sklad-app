@@ -17,7 +17,7 @@ type DirUpdate = {
   update_id?: number;
   message?: {
     chat: { id: number; type?: string };
-    from?: { id: number };
+    from?: { id: number; username?: string };
     text?: string;
     contact?: { phone_number: string; user_id?: number };
     voice?: { file_id: string; duration?: number; mime_type?: string };
@@ -108,6 +108,13 @@ async function handle(update: DirUpdate): Promise<void> {
     const saved = await db.appConfig.findUnique({ where: { key: cfgKey }, select: { value: true } });
     if (saved && extraPhones.some((p) => phonesEqual(saved.value, p))) owner = { id: tgId, name: "" };
   }
+  // Ник Telegram из DIRECTOR_BOT_USERNAMES (через запятую, без @, регистр не важен).
+  const extraUsernames = (process.env.DIRECTOR_BOT_USERNAMES ?? "")
+    .split(",")
+    .map((u) => u.trim().replace(/^@/, "").toLowerCase())
+    .filter(Boolean);
+  const uname = msg.from.username?.toLowerCase();
+  if (!owner && uname && extraUsernames.includes(uname)) owner = { id: tgId, name: "" };
 
   // Номер телефона → владелец с этим номером (только свой контакт).
   if (!owner && msg.contact) {
