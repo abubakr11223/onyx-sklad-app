@@ -186,7 +186,7 @@ export default async function KlientyPage({
                   <th className="py-2 pl-3">{c.phone}</th>
                   <th className="py-2 pl-3 text-right">{m.colSales}</th>
                   <th className="py-2 pl-3 text-right">{m.colPurchases}</th>
-                  <th className="py-2 pl-3 text-right">{m.colDebt}</th>
+                  <th className="py-2 px-3 text-right">{m.colDebt}</th>
                   {caps.canSeeAllClients && <th className="py-2 px-3">{c.manager}</th>}
                 </tr>
               </thead>
@@ -210,7 +210,7 @@ export default async function KlientyPage({
                       <td className="tnum whitespace-nowrap py-2.5 pl-3 text-ink-2">{cl.phone}</td>
                       <td className="tnum py-2.5 pl-3 text-right">{cl.saleCount}</td>
                       <td className="tnum py-2.5 pl-3 text-right">{money || <span className="text-ink-2">—</span>}</td>
-                      <td className="tnum py-2.5 pl-3 text-right">
+                      <td className="tnum whitespace-nowrap py-2.5 px-3 text-right">
                         {cl.hasActiveDebt ? (
                           <span className="font-medium text-carnelian">{debt || m.debtWord}</span>
                         ) : (

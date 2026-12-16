@@ -67,7 +67,8 @@ export function homeTaskKeys(role: HomeRole | null): HomeTaskKey[] {
     case "warehouse":
       return ["shipToday", "photos", "needsCheck"];
     case "manager":
-      return ["tasksOverdue", "reservationsExpiring", "newLeads"];
+      // Правка 29: менеджер начинает день с новых заявок.
+      return ["newLeads", "tasksOverdue", "reservationsExpiring"];
     case "owner":
       return ["debts", "salesToday", "needsCheck", "reservationsExpiring"];
     default:
