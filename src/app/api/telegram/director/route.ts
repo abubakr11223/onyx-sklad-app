@@ -115,7 +115,8 @@ async function handle(update: DirUpdate): Promise<void> {
       await say(chatId, `Доступ открыт.\n\n${HELP}`, { reply_markup: { remove_keyboard: true } });
       return;
     }
-    await say(chatId, "Этот бот только для директора компании. Доступ не найден.", {
+    console.warn(`[director-bot] отказ: tg=${tgId} phone=${wanted}`);
+    await say(chatId, `Этот бот только для директора компании. Номер +${wanted} не в списке доступа.`, {
       reply_markup: { remove_keyboard: true },
     });
     return;
