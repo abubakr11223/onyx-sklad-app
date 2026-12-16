@@ -205,7 +205,11 @@ export function LoginPageClient({
             </a>
           )}
         </section>
-        <a href="/ilova" className="login-app-link">
+        {/* Ссылка на Android-APK — только в браузере. Внутри приложения
+            (html.onyx-app, ставит INTRO_SCRIPT до отрисовки) она скрыта:
+            в iOS это запрещает App Store (правило 2.3.10), в Android-
+            приложении она не нужна. */}
+        <a href="/ilova" className="login-app-link login-android-link">
           {m.appLink}
         </a>
           </>
@@ -386,6 +390,9 @@ export function LoginPageClient({
           font-size: 15px;
           font-weight: 600;
           color: var(--color-honey-ink);
+        }
+        .onyx-app .login-android-link {
+          display: none;
         }
         .login-button-secondary {
           margin-top: 10px;
