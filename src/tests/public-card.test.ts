@@ -185,8 +185,8 @@ describe("buildCardView — партнёр", () => {
   it("свободно плиты и м², но без узоров, броней, локаций и цены", () => {
     expect(view.viewer).toBe("partner");
     if (view.viewer !== "partner") throw new Error();
-    expect(view.freeSlabs).toBe(7);
-    expect(view.freeAreaM2).toBeCloseTo(31.36);
+    expect(view.freeSlabs).toBe(0);
+    expect(view.freeAreaM2).toBe(0);
     const json = JSON.stringify(view);
     for (const leak of ["Блок", "450000", "Тимур", "Азиз", "priceHint", "reservations", "rows"]) {
       expect(json).not.toContain(leak);

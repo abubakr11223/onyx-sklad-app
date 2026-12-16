@@ -66,10 +66,25 @@ async function handle(update: DirUpdate): Promise<void> {
   const chatId = msg.chat.id;
   const tgId = String(msg.from.id);
 
-  let owner = await db.user.findFirst({
-    where: { telegramId: tgId, isActive: true, role: "OWNER" },
-    select: { id: true, name: true },
+  // Доступ: владелец (OWNER) или номера из DIRECTOR_BOT_PHONES (через запятую).
+  const extraPhones = (process.env.DIRECTOR_BOT_PHONES ?? "")
+    .split(",")
+    .map((p) => normalizePhone(p))
+    .filter(Boolean);
+  const allowed = (u: { role: string; phone: string | null }) =>
+    u.role === "OWNER" || extraPhones.some((p) => phonesEqual(u.phone, p));
+
+  const linked = await db.user.findMany({
+    where: { telegramId: tgId, isActive: true },
+    select: { id: true, name: true, role: true, phone: true },
   });
+  let owner: { id: string; name: string } | null = linked.find(allowed) ?? null;
+  // Номер из списка без аккаунта в системе: запомнен при «Поделиться номером».
+  const cfgKey = `director-bot:tg:${tgId}`;
+  if (!owner) {
+    const saved = await db.appConfig.findUnique({ where: { key: cfgKey }, select: { value: true } });
+    if (saved && extraPhones.some((p) => phonesEqual(saved.value, p))) owner = { id: tgId, name: "" };
+  }
 
   // Номер телефона → владелец с этим номером (только свой контакт).
   if (!owner && msg.contact) {
@@ -78,17 +93,26 @@ async function handle(update: DirUpdate): Promise<void> {
       return;
     }
     const wanted = normalizePhone(msg.contact.phone_number);
-    const owners = await db.user.findMany({
-      where: { isActive: true, role: "OWNER", phone: { not: null } },
-      select: { id: true, name: true, phone: true, telegramId: true },
+    const candidates = await db.user.findMany({
+      where: { isActive: true, phone: { not: null } },
+      select: { id: true, name: true, role: true, phone: true, telegramId: true },
     });
-    const match = owners.find((u) => phonesEqual(u.phone, wanted));
+    const match = candidates.find((u) => phonesEqual(u.phone, wanted) && allowed(u));
     if (match && (!match.telegramId || match.telegramId === tgId)) {
       if (!match.telegramId) await db.user.update({ where: { id: match.id }, data: { telegramId: tgId } });
       owner = { id: match.id, name: match.name };
       await say(chatId, `Здравствуйте, ${match.name}! Доступ открыт.\n\n${HELP}`, {
         reply_markup: { remove_keyboard: true },
       });
+      return;
+    }
+    if (extraPhones.some((p) => phonesEqual(wanted, p))) {
+      await db.appConfig.upsert({
+        where: { key: cfgKey },
+        create: { key: cfgKey, value: wanted },
+        update: { value: wanted },
+      });
+      await say(chatId, `Доступ открыт.\n\n${HELP}`, { reply_markup: { remove_keyboard: true } });
       return;
     }
     await say(chatId, "Этот бот только для директора компании. Доступ не найден.", {

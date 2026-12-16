@@ -323,7 +323,8 @@ export function buildCardView(
   const freeSlabs = Math.max(0, Math.floor(f.free.slabs));
   const freeAreaM2 = Math.max(0, f.free.areaM2);
   if (viewer === "partner") {
-    return { viewer, ...base, stoneTypeId: f.stoneTypeId, textureDownloads, freeSlabs, freeAreaM2 };
+    // Количество на складе партнёру не отдаём (конкуренты) — только «в наличии».
+    return { viewer, ...base, stoneTypeId: f.stoneTypeId, textureDownloads, freeSlabs: 0, freeAreaM2: 0 };
   }
   const s = f.staff;
   const hint =

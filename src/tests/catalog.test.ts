@@ -132,9 +132,9 @@ describe("каталог — поля по ролям (таблица 9.1)", () 
     expect(item.thicknesses).toEqual(["2"]);
   });
 
-  it("партнёру — свободно плит и м²; сотруднику — ещё бой и пометка", () => {
+  it("партнёру — количество скрыто (только «в наличии»); сотруднику — ещё бой и пометка", () => {
     const p = buildCatalogItem(facts(), "partner");
-    expect(p).toMatchObject({ viewer: "partner", freeSlabs: 4, freeAreaM2: 17.92 });
+    expect(p).toMatchObject({ viewer: "partner", freeSlabs: 0, freeAreaM2: 0, availability: "IN_STOCK" });
     expect(p).not.toHaveProperty("stoneTypeId");
     const s = buildCatalogItem(facts({ showInCatalog: false, freePieces: 2 }), "staff");
     expect(s).toMatchObject({ viewer: "staff", freePieces: 2, hiddenReason: "flagOff" });

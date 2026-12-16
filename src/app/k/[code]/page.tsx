@@ -834,18 +834,7 @@ export default async function StoneByCodePage({
 
           {/* Наличие: клиенту — словом (в шапке), партнёру — ещё плиты и м²,
               сотруднику — блок «Склад» ниже. */}
-          {view.viewer === "partner" && view.availability === "IN_STOCK" && (
-            <ListSection>
-              <ListRow
-                title={t.freeNow}
-                after={
-                  <span className="font-semibold text-ink">
-                    {view.freeSlabs} {t.slabsShort} · {m2Fmt.format(view.freeAreaM2)} {t.m2}
-                  </span>
-                }
-              />
-            </ListSection>
-          )}
+          {/* Партнёру количество на складе не показываем (конкуренты): только «в наличии» в шапке и заявка. */}
 
           {/* ТЗ №20 J (§11.3) — «Показать в интерьере» (есть текстура для 3D). */}
           {view.has3d && (
