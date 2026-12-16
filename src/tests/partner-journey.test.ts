@@ -104,20 +104,21 @@ describe("скачивание текстуры партнёром — один 
 describe("маршрут: заявки партнёров закреплённого менеджера", () => {
   it("«Мои партнёры» — фильтр по partnerManagerId партнёра", () => {
     expect(leadsPageWhere({ cursor: null, partnerManagerId: "m1" })).toEqual({
-      createdBy: { role: "PARTNER", partnerManagerId: "m1" },
+      AND: [{ kind: { notIn: ["VIEW", "TEXTURE_DOWNLOAD"] } }, { createdBy: { role: "PARTNER", partnerManagerId: "m1" } }],
     });
   });
   it("сочетается со статусом и типом партнёра", () => {
     expect(leadsPageWhere({ cursor: null, status: "NEW", partnerType: "FOREMAN", partnerManagerId: "m1" })).toEqual({
       AND: [
+        { kind: { notIn: ["VIEW", "TEXTURE_DOWNLOAD"] } },
         { status: "NEW" },
         { createdBy: { role: "PARTNER", partnerManagerId: "m1" } },
         { createdBy: { role: "PARTNER", partnerType: "FOREMAN" } },
       ],
     });
   });
-  it("без фильтра — все заявки", () => {
-    expect(leadsPageWhere({ cursor: null })).toBeUndefined();
+  it("без фильтра — все заявки, кроме просмотров и скачиваний (правка 30)", () => {
+    expect(leadsPageWhere({ cursor: null })).toEqual({ kind: { notIn: ["VIEW", "TEXTURE_DOWNLOAD"] } });
   });
 });
 

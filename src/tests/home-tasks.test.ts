@@ -93,7 +93,7 @@ describe("homeRoleOf / homeTaskKeys", () => {
 
   it("2–4 плитки на роль, без «Партий» и дублей меню", () => {
     expect(homeTaskKeys("warehouse")).toEqual(["shipToday", "photos", "needsCheck"]);
-    expect(homeTaskKeys("manager")).toEqual(["tasksOverdue", "reservationsExpiring", "newLeads"]);
+    expect(homeTaskKeys("manager")).toEqual(["newLeads", "tasksOverdue", "reservationsExpiring"]);
     expect(homeTaskKeys("owner")).toEqual([
       "debts",
       "salesToday",
@@ -162,9 +162,9 @@ describe("loadHomeTasks — менеджер", () => {
     const tasks = await loadHomeTasks(db, { caps: caps("MANAGER"), actorId: "u-m", now: NOW });
 
     expect(tasks.map((t) => [t.key, t.count, t.href])).toEqual([
+      ["newLeads", 5, "/zayavki?status=NEW"],
       ["tasksOverdue", 2, "/zadachi?tab=overdue"],
       ["reservationsExpiring", 3, "/bron?expiring=1"],
-      ["newLeads", 5, "/zayavki?status=NEW"],
     ]);
     expect(whereOf(calls, "reservation")).toEqual({
       status: "ACTIVE",

@@ -449,6 +449,9 @@ export function leadsKeysetWhere(
 }
 
 /** Полный where страницы: фильтр по статусу + keyset (отдельной веткой AND). */
+/** Пассивные отметки интереса — история партнёра, а не заявки в очередь. */
+export const PASSIVE_LEAD_KINDS = ["VIEW", "TEXTURE_DOWNLOAD"] as const satisfies readonly LeadKind[];
+
 export function leadsPageWhere(args: {
   status?: LeadStatus;
   cursor: LeadsListCursor | null;
@@ -462,7 +465,9 @@ export function leadsPageWhere(args: {
    */
   partnerManagerId?: string;
 }): Prisma.LeadWhereInput | undefined {
-  const parts: Prisma.LeadWhereInput[] = [];
+  // Правка 30: просмотр камня и скачивание текстуры — не заявки (звонить не нужно).
+  // В очереди, счётчике и на «Сегодня» — только то, что партнёр отправил сам.
+  const parts: Prisma.LeadWhereInput[] = [{ kind: { notIn: [...PASSIVE_LEAD_KINDS] } }];
   if (args.status) parts.push({ status: args.status });
   if (args.partnerId) parts.push({ createdById: args.partnerId });
   if (args.partnerManagerId) {

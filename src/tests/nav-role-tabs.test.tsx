@@ -54,7 +54,7 @@ describe("вкладки нижней панели по роли (центры)"
   });
 
   it("менеджер: Сегодня · Камни · Продажи · Клиенты", () => {
-    expect(tabs("MANAGER").map((h) => h.label)).toEqual(["Сегодня", "Камни", "Продажи", "Клиенты"]);
+    expect(tabs("MANAGER").map((h) => h.label)).toEqual(["Сегодня", "Клиенты", "Продажи", "Камни"]);
   });
 
   it("владелец: Сегодня · Камни · Продажи · Клиенты · Отчёты; «Управление» не вкладка", () => {
@@ -104,7 +104,7 @@ describe("ничего не потерялось: каждый раздел — 
   it("неизвестный раздел не теряется — уходит в последний центр-вкладку", () => {
     const p = placeSections("MANAGER", ["/poisk", "/novyi-razdel"]);
     expect(p.flatMap((h) => h.sections)).toContain("/novyi-razdel");
-    expect(p.find((h) => h.key === "klienty")?.sections).toContain("/novyi-razdel");
+    expect(p.find((h) => h.key === "kamni")?.sections).toContain("/novyi-razdel");
   });
 
   it("у владельца склад внутри «Камней», отгрузки — внутри «Продаж»", () => {

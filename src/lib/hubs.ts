@@ -51,7 +51,8 @@ export function isHubKey(v: unknown): v is HubKey {
 export const ROLE_HUBS: Record<Role, readonly HubKey[]> = {
   WAREHOUSE: ["today", "priemka", "otgruzka", "kamni"],
   WAREHOUSE_LEAD: ["today", "priemka", "otgruzka", "kamni"],
-  MANAGER: ["today", "kamni", "prodazhi", "klienty"],
+  // Правка 29: у менеджера клиенты и заявки — первыми после «Сегодня».
+  MANAGER: ["today", "klienty", "prodazhi", "kamni"],
   OWNER: ["today", "kamni", "prodazhi", "klienty", "otchety"],
   PARTNER: ["katalog", "moiZayavki"],
 };
@@ -93,14 +94,14 @@ export const SECTION_HUBS: Record<string, readonly HubKey[]> = {
   "/prodazha": ["prodazhi"],
   "/bron": ["prodazhi"],
   "/obraztsy": ["prodazhi"],
-  // Клиенты: клиенты, объекты, партнёры, долги, заявки.
+  // Клиенты: заявки (правка 29 — первыми), клиенты, задачи, партнёры, объекты, долги.
+  "/zayavki": ["klienty"],
   "/klienty": ["klienty"],
   // Тендер ТЗ T-11 — задачи менеджеров и календарь.
   "/zadachi": ["klienty"],
-  "/obekty": ["klienty"],
   "/partnery": ["klienty"],
+  "/obekty": ["klienty"],
   "/dolzhniki": ["klienty"],
-  "/zayavki": ["klienty"],
   // Отчёты (владелец); у менеджера «Сводка» (своя) — внутри «Продаж».
   "/svodka": ["otchety", "prodazhi"],
   "/otchety": ["otchety", "prodazhi"],
