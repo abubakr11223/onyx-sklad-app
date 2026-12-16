@@ -2,6 +2,7 @@
 // `x-telegram-bot-api-secret-token` sarlavhasida keladi — uni timing-safe
 // solishtiramiz (auth.ts naqshi). Auth o'tsa update handler chaqiriladi va
 // DOIM 200 qaytadi (Telegram qayta urmasligi uchun). Auth xatosi → 401.
+import { askDirectorAi } from "@/lib/director-ai";
 import { botAiSearchReply } from "@/lib/ai-search";
 import { readPhotoBytes } from "@/lib/traits-store";
 import { signMagicLinkToken } from "@/lib/auth";
@@ -94,6 +95,8 @@ export async function POST(req: Request) {
         })
       )?.roleDefinition ?? null,
     stoneCodeBaseUrl: publicBaseUrl(),
+    // Правка 33 — ИИ-помощник директора (только чтение), только при DIRECTOR_AI=1.
+    askDirector: process.env.DIRECTOR_AI === "1" ? (q) => askDirectorAi(db, q) : undefined,
     // ТЗ №20 K (§12.4) — /naiti: ИИ-поиск, топ-5 с наличием и ссылками.
     aiSearch: (input, locale) =>
       botAiSearchReply(db, input, publicBaseUrl(), { downloadPhoto: readPhotoBytes }, locale),

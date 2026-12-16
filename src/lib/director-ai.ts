@@ -1,0 +1,201 @@
+// ИИ-помощник директора в Telegram-боте (правка 33, этап 1 — ТОЛЬКО ЧТЕНИЕ).
+//
+// Владелец пишет боту обычным текстом («сколько продали сегодня?», «кто должен
+// больше всех?», «сколько осталось Calacatta?») — сильная модель через Vercel
+// AI Gateway вызывает инструменты ниже и отвечает коротко по-русски.
+//
+// Безопасность: инструменты только читают БД (findMany/aggregate/count).
+// Ничего не создают, не меняют и не удаляют. Доступ — только роль OWNER
+// (проверяет вызывающий код в telegram-webhook.ts).
+// Fail-closed: нет ключа / ошибка модели → null, бот отвечает обычной подсказкой.
+import { generateText, jsonSchema, stepCountIs, tool } from "ai";
+import type { PrismaClient } from "@prisma/client";
+import { loadStockLevels } from "./min-stock";
+
+/** Модель — env'ом; по умолчанию сильная модель Claude через AI Gateway. */
+export const DIRECTOR_AI_MODEL = process.env.DIRECTOR_AI_MODEL || "anthropic/claude-opus-4.5";
+
+const TZ_OFFSET_MS = 5 * 60 * 60 * 1000; // Ташкент, UTC+5, без перехода на летнее время
+
+/** Начало дня по Ташкенту для даты YYYY-MM-DD (или сегодня). */
+function tashkentDayStart(iso: string | undefined, now: Date): Date {
+  if (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso)) return new Date(`${iso}T00:00:00+05:00`);
+  const local = new Date(now.getTime() + TZ_OFFSET_MS);
+  return new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate()) - TZ_OFFSET_MS);
+}
+
+const num = (d: { toString(): string } | null | undefined): number => (d == null ? 0 : Number(d.toString()));
+
+type Db = Pick<PrismaClient, "saleRecord" | "debt" | "stoneType" | "lead" | "reservation" | "client">;
+
+export function directorTools(db: Db, now: Date = new Date()) {
+  return {
+    sales: tool({
+      description:
+        "Продажи за период (по дате продажи, время Ташкента). Возвращает число продаж и сумму по валютам, а также по менеджерам. Даты включительно.",
+      inputSchema: jsonSchema<{ from?: string; to?: string }>({
+        type: "object",
+        properties: {
+          from: { type: "string", description: "YYYY-MM-DD, по умолчанию сегодня" },
+          to: { type: "string", description: "YYYY-MM-DD, по умолчанию = from" },
+        },
+        additionalProperties: false,
+      }),
+      execute: async ({ from, to }) => {
+        const start = tashkentDayStart(from, now);
+        const end = new Date(tashkentDayStart(to ?? from, now).getTime() + 86_400_000);
+        const rows = await db.saleRecord.findMany({
+          where: { soldAt: { gte: start, lt: end } },
+          select: { price: true, currency: true, returnedAmount: true, manager: { select: { name: true } } },
+          take: 5000,
+        });
+        const totals: Record<string, number> = {};
+        const byManager: Record<string, { count: number; totals: Record<string, number> }> = {};
+        for (const r of rows) {
+          const cur = r.currency ?? "?";
+          const v = num(r.price) - num(r.returnedAmount);
+          totals[cur] = (totals[cur] ?? 0) + v;
+          const m = (byManager[r.manager.name] ??= { count: 0, totals: {} });
+          m.count += 1;
+          m.totals[cur] = (m.totals[cur] ?? 0) + v;
+        }
+        return { period: { from: start.toISOString(), toExclusive: end.toISOString() }, count: rows.length, totals, byManager };
+      },
+    }),
+    debts: tool({
+      description: "Активные долги клиентов: общая сумма по валютам, просроченные и крупнейшие должники.",
+      inputSchema: jsonSchema<{ limit?: number }>({
+        type: "object",
+        properties: { limit: { type: "number", description: "сколько должников показать, по умолчанию 10" } },
+        additionalProperties: false,
+      }),
+      execute: async ({ limit }) => {
+        const rows = await db.debt.findMany({
+          where: { status: "ACTIVE" },
+          select: {
+            amount: true,
+            repaidAmount: true,
+            currency: true,
+            dueDate: true,
+            saleRecord: { select: { customerName: true, manager: { select: { name: true } } } },
+            client: { select: { name: true } },
+          },
+          take: 5000,
+        });
+        const totals: Record<string, number> = {};
+        const overdue: Record<string, number> = {};
+        const list = rows.map((d) => {
+          const left = num(d.amount) - num(d.repaidAmount);
+          totals[d.currency] = (totals[d.currency] ?? 0) + left;
+          const isOverdue = d.dueDate !== null && d.dueDate < now;
+          if (isOverdue) overdue[d.currency] = (overdue[d.currency] ?? 0) + left;
+          return {
+            client: d.client?.name ?? d.saleRecord.customerName,
+            manager: d.saleRecord.manager.name,
+            left,
+            currency: d.currency,
+            dueDate: d.dueDate?.toISOString().slice(0, 10) ?? null,
+            overdue: isOverdue,
+          };
+        });
+        list.sort((a, b) => b.left - a.left);
+        return { count: rows.length, totals, overdue, top: list.slice(0, Math.min(Math.max(limit ?? 10, 1), 30)) };
+      },
+    }),
+    stock: tool({
+      description: "Остаток камня на складе по названию (или части названия): свободные плиты и м².",
+      inputSchema: jsonSchema<{ name: string }>({
+        type: "object",
+        properties: { name: { type: "string", description: "название камня или его часть" } },
+        required: ["name"],
+        additionalProperties: false,
+      }),
+      execute: async ({ name }) => {
+        const types = await db.stoneType.findMany({
+          where: { name: { contains: name.trim(), mode: "insensitive" } },
+          select: { id: true, name: true },
+          take: 15,
+        });
+        const levels = await loadStockLevels(db as PrismaClient, types.map((t) => t.id), now);
+        return types.map((t) => ({ stone: t.name, freeSlabs: levels.get(t.id)?.slabs ?? 0, freeM2: levels.get(t.id)?.areaM2 ?? 0 }));
+      },
+    }),
+    leads: tool({
+      description: "Заявки от дизайнеров/партнёров: сколько новых и ждут ответа, последние заявки. Просмотры камней не считаются.",
+      inputSchema: jsonSchema<Record<string, never>>({ type: "object", properties: {}, additionalProperties: false }),
+      execute: async () => {
+        const where = { kind: { notIn: ["VIEW" as const, "TEXTURE_DOWNLOAD" as const] } };
+        const [fresh, contacted, latest] = await Promise.all([
+          db.lead.count({ where: { ...where, status: "NEW" } }),
+          db.lead.count({ where: { ...where, status: "CONTACTED" } }),
+          db.lead.findMany({
+            where: { ...where, status: { not: "CLOSED" } },
+            orderBy: { createdAt: "desc" },
+            take: 10,
+            select: {
+              kind: true,
+              status: true,
+              createdAt: true,
+              clientName: true,
+              stoneType: { select: { name: true } },
+              createdBy: { select: { name: true } },
+            },
+          }),
+        ]);
+        return {
+          newCount: fresh,
+          contactedCount: contacted,
+          latest: latest.map((l) => ({
+            kind: l.kind,
+            status: l.status,
+            date: l.createdAt.toISOString().slice(0, 10),
+            from: l.createdBy?.name ?? null,
+            client: l.clientName,
+            stone: l.stoneType?.name ?? null,
+          })),
+        };
+      },
+    }),
+    reservations: tool({
+      description: "Активные брони: сколько всего и какие истекают в ближайшие 2 дня.",
+      inputSchema: jsonSchema<Record<string, never>>({ type: "object", properties: {}, additionalProperties: false }),
+      execute: async () => {
+        const soon = new Date(now.getTime() + 2 * 86_400_000);
+        const [active, expiring] = await Promise.all([
+          db.reservation.count({ where: { status: "ACTIVE" } }),
+          db.reservation.count({ where: { status: "ACTIVE", expiresAt: { gt: now, lte: soon } } }),
+        ]);
+        return { active, expiringIn2Days: expiring };
+      },
+    }),
+  };
+}
+
+const SYSTEM = [
+  "Ты — помощник директора компании Onyx (склад и продажа натурального камня, Ташкент).",
+  "Отвечай по-русски, коротко и по делу: цифры, имена, без воды. Формат Telegram: обычный текст, списки через «•».",
+  "Данные бери ТОЛЬКО из инструментов; если инструмента для вопроса нет — честно скажи, что пока не умеешь, и подскажи раздел в приложении.",
+  "Ты ничего не можешь менять в системе — только смотреть.",
+  "Суммы пиши с разделителем тысяч и валютой ($ для USD, «сум» для UZS). Валюты не складывай между собой.",
+].join(" ");
+
+/** Ответ директору или null (нет ключа / модель недоступна). */
+export async function askDirectorAi(db: Db, question: string, now: Date = new Date()): Promise<string | null> {
+  if (!process.env.AI_GATEWAY_API_KEY && !process.env.VERCEL_OIDC_TOKEN) return null;
+  try {
+    const today = new Date(now.getTime() + TZ_OFFSET_MS).toISOString().slice(0, 10);
+    const result = await generateText({
+      model: DIRECTOR_AI_MODEL,
+      system: `${SYSTEM} Сегодня ${today} (Ташкент).`,
+      prompt: question.slice(0, 2000),
+      tools: directorTools(db, now),
+      stopWhen: stepCountIs(6),
+      abortSignal: AbortSignal.timeout(45_000),
+    });
+    const text = result.text.trim();
+    return text ? text.slice(0, 3900) : null;
+  } catch (e) {
+    console.warn("[director-ai] ошибка:", e);
+    return null;
+  }
+}

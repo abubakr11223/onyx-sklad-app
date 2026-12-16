@@ -191,6 +191,11 @@ type ChatUser = { id: string; role: string; locale?: Locale | null };
 
 export interface WebhookDeps {
   /**
+   * Правка 33 — ИИ-помощник директора (только чтение). Свободный текст от
+   * владельца → ответ модели; null → обычная подсказка. Нет зависимости → выключено.
+   */
+  askDirector?: (question: string) => Promise<string | null>;
+  /**
    * Фото по запросу сохранено → менеджеру в приложение (колокольчик), с
    * Telegram или без. Route: notify-events.notifyPhotoReadySafe. Не задано
    * (тесты) — только Telegram.
@@ -753,6 +758,24 @@ export async function handleUpdate(
         reply_markup: contactKeyboard(locale),
       });
       return;
+    }
+
+    // 4b) Правка 33 — владелец пишет обычный вопрос → ИИ-помощник (только чтение).
+    if (
+      deps.askDirector &&
+      chatUser?.role === "OWNER" &&
+      typeof message.text === "string" &&
+      message.text.trim() &&
+      !message.text.trim().startsWith("/")
+    ) {
+      const answer = await deps.askDirector(message.text.trim()).catch((e: unknown) => {
+        console.warn("[telegram] askDirector:", e);
+        return null;
+      });
+      if (answer) {
+        await deps.sendMessage(chatId, answer);
+        return;
+      }
     }
 
     // 5) Boshqa matn / noma'lum xabar — qisqa yo'riqnoma (jimlik YO'Q) +
