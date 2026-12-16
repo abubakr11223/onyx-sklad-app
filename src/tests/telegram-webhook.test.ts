@@ -1887,3 +1887,38 @@ describe("/naiti — ИИ-поиск в боте", () => {
     expect(sendMessage.mock.calls.at(-1)?.[1]).toContain("/naiti");
   });
 });
+
+describe("правка 33 — ИИ-помощник директора (только чтение)", () => {
+  const msg = (text: string): TgUpdate =>
+    ({ update_id: 9001, message: { message_id: 1, chat: { id: 77 }, text } }) as unknown as TgUpdate;
+
+  it("владелец: свободный текст → ответ ИИ", async () => {
+    userFindFirst.mockResolvedValue({ id: "o1", role: "OWNER", locale: "ru" });
+    const askDirector = vi.fn(async () => "Сегодня 3 продажи");
+    await handleUpdate(msg("сколько продали сегодня?"), makeDeps({ askDirector }));
+    expect(askDirector).toHaveBeenCalledWith("сколько продали сегодня?");
+    expect(sendMessage).toHaveBeenCalledWith(77, "Сегодня 3 продажи");
+  });
+
+  it("менеджер — ИИ не вызывается, обычная подсказка", async () => {
+    userFindFirst.mockResolvedValue({ id: "m1", role: "MANAGER", locale: "ru" });
+    const askDirector = vi.fn(async () => "x");
+    await handleUpdate(msg("сколько продали?"), makeDeps({ askDirector }));
+    expect(askDirector).not.toHaveBeenCalled();
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("ИИ недоступен (null) — владелец получает обычную подсказку", async () => {
+    userFindFirst.mockResolvedValue({ id: "o1", role: "OWNER", locale: "ru" });
+    await handleUpdate(msg("привет"), makeDeps({ askDirector: async () => null }));
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sendMessage.mock.calls[0][1]).not.toBe("привет");
+  });
+
+  it("команды (/login) не уходят в ИИ", async () => {
+    userFindFirst.mockResolvedValue({ id: "o1", role: "OWNER", locale: "ru" });
+    const askDirector = vi.fn(async () => "x");
+    await handleUpdate(msg("/login"), makeDeps({ askDirector }));
+    expect(askDirector).not.toHaveBeenCalled();
+  });
+});
