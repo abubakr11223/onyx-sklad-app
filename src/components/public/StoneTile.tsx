@@ -83,7 +83,7 @@ export default function StoneTile({
         </span>
       </Link>
       {sub && <p className="text-[15px] leading-snug text-ink-2">{sub}</p>}
-      {item.viewer !== "client" && item.availability === "IN_STOCK" && (
+      {item.viewer === "staff" && item.availability === "IN_STOCK" && (
         <p className="tnum text-[15px] leading-snug text-ink">
           <span className="sr-only">{t.freeNow}: </span>
           {item.freeSlabs} {t.slabsShort} · {m2Fmt.format(item.freeAreaM2)} {t.m2}
