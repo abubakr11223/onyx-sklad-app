@@ -27,10 +27,75 @@ function tashkentDayStart(iso: string | undefined, now: Date): Date {
 
 const num = (d: { toString(): string } | null | undefined): number => (d == null ? 0 : Number(d.toString()));
 
-type Db = Pick<PrismaClient, "saleRecord" | "debt" | "stoneType" | "lead" | "reservation" | "client">;
+type Db = Pick<
+  PrismaClient,
+  "saleRecord" | "debt" | "stoneType" | "lead" | "reservation" | "client" | "user" | "auditLog" | "$transaction" | "$queryRawUnsafe"
+>;
+
+/** Таблицы и колонки с секретами — ИИ их не видит и не может запросить. */
+const HIDDEN_TABLES = ["ConsumedMagicLinkToken", "LoginCode", "DeviceToken", "LoginAttempt", "MutationReceipt", "TelegramWebhookReceipt", "_prisma_migrations"];
+const HIDDEN_COLUMN_RE = /hash|secret|token|password|otp/i;
+const HIDDEN_IN_SQL_RE = new RegExp(`(${[...HIDDEN_TABLES, "passwordHash", "codeHash", "tokenVersion"].join("|")})|pg_|information_schema|\\bset\\b|\\bcopy\\b`, "i");
+
+function redact(row: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(row)) {
+    if (HIDDEN_COLUMN_RE.test(k)) continue;
+    out[k] = typeof v === "bigint" ? Number(v) : v;
+  }
+  return out;
+}
+
+/** Любой SELECT — в транзакции READ ONLY, с таймаутом и лимитом строк. Изменить данные невозможно. */
+export async function runReadOnlySql(db: Db, query: string): Promise<{ rows: Record<string, unknown>[]; truncated: boolean } | { error: string }> {
+  const q = query.trim().replace(/;+\s*$/, "");
+  if (!/^(select|with)\b/i.test(q) || q.includes(";")) return { error: "Только один запрос SELECT." };
+  if (HIDDEN_IN_SQL_RE.test(q)) return { error: "Эти данные закрыты (секреты/служебные таблицы)." };
+  const rows = await db.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe("SET TRANSACTION READ ONLY");
+    await tx.$executeRawUnsafe("SET LOCAL statement_timeout = '10s'");
+    return tx.$queryRawUnsafe<Record<string, unknown>[]>(`SELECT * FROM (${q}) AS _q LIMIT 201`);
+  }, { timeout: 15_000 });
+  return { rows: rows.slice(0, 200).map(redact), truncated: rows.length > 200 };
+}
+
+let schemaCache: string | null = null;
+/** Схема БД кратко: Таблица(колонка тип, …) + значения enum'ов. Кэш на процесс. */
+async function dbSchema(db: Db): Promise<string> {
+  if (schemaCache) return schemaCache;
+  const cols = await db.$queryRawUnsafe<{ t: string; c: string; ty: string }[]>(
+    `SELECT table_name AS t, column_name AS c, CASE WHEN data_type='USER-DEFINED' THEN udt_name ELSE data_type END AS ty
+     FROM information_schema.columns WHERE table_schema='public' ORDER BY table_name, ordinal_position`,
+  );
+  const enums = await db.$queryRawUnsafe<{ n: string; v: string }[]>(
+    `SELECT t.typname AS n, string_agg(e.enumlabel, '|' ORDER BY e.enumsortorder) AS v
+     FROM pg_type t JOIN pg_enum e ON e.enumtypid=t.oid GROUP BY t.typname ORDER BY 1`,
+  );
+  const byTable = new Map<string, string[]>();
+  for (const r of cols) {
+    if (HIDDEN_TABLES.includes(r.t) || HIDDEN_COLUMN_RE.test(r.c)) continue;
+    const ty = r.ty.replace("timestamp without time zone", "ts").replace("character varying", "text").replace("double precision", "float");
+    byTable.set(r.t, [...(byTable.get(r.t) ?? []), `${r.c} ${ty}`]);
+  }
+  schemaCache =
+    [...byTable].map(([t, c]) => `"${t}"(${c.join(", ")})`).join("\n") +
+    "\nENUM: " +
+    enums.map((e) => `${e.n}=${e.v}`).join("; ");
+  return schemaCache;
+}
 
 export function directorTools(db: Db, now: Date = new Date()) {
   return {
+    sql: tool({
+      description:
+        "Универсальный доступ ко ВСЕЙ базе приложения (только чтение). Один SELECT на PostgreSQL по схеме из системного сообщения; имена таблиц и колонок в двойных кавычках (\"SaleRecord\".\"createdAt\"). Максимум 200 строк — агрегируй (count/sum/group by). Время в UTC, Ташкент = +5 ч. Используй, когда готовых инструментов не хватает.",
+      inputSchema: jsonSchema<{ query: string }>({
+        type: "object",
+        properties: { query: { type: "string", description: "SELECT … (без ;)" } },
+        required: ["query"],
+      }),
+      execute: async ({ query }) => runReadOnlySql(db, query),
+    }),
     sales: tool({
       description:
         "Продажи за период (по дате продажи, время Ташкента). Возвращает число продаж и сумму по валютам, а также по менеджерам. Даты включительно.",
@@ -157,6 +222,39 @@ export function directorTools(db: Db, now: Date = new Date()) {
         };
       },
     }),
+    employees: tool({
+      description:
+        "Сотрудники с доступом к системе: имя, роль, активен ли аккаунт, привязан ли Telegram, когда последний раз что-то делал в системе.",
+      inputSchema: jsonSchema<Record<string, never>>({ type: "object", properties: {}, additionalProperties: false }),
+      execute: async () => {
+        const ROLE: Record<string, string> = {
+          OWNER: "владелец",
+          MANAGER: "менеджер",
+          WAREHOUSE: "кладовщик",
+          WAREHOUSE_LEAD: "зав. складом",
+          PARTNER: "партнёр/дизайнер",
+        };
+        const users = await db.user.findMany({
+          where: { isActive: true },
+          orderBy: [{ role: "asc" }, { name: "asc" }],
+          select: { id: true, name: true, role: true, telegramId: true, createdAt: true },
+          take: 500,
+        });
+        const last = await db.auditLog.groupBy({
+          by: ["userId"],
+          where: { userId: { in: users.map((u) => u.id) } },
+          _max: { createdAt: true },
+        });
+        const lastBy = new Map(last.map((l) => [l.userId, l._max.createdAt]));
+        return users.map((u) => ({
+          name: u.name,
+          role: ROLE[u.role] ?? u.role,
+          telegram: Boolean(u.telegramId),
+          addedAt: u.createdAt.toISOString().slice(0, 10),
+          lastAction: lastBy.get(u.id)?.toISOString().slice(0, 10) ?? null,
+        }));
+      },
+    }),
     reservations: tool({
       description: "Активные брони: сколько всего и какие истекают в ближайшие 2 дня.",
       inputSchema: jsonSchema<Record<string, never>>({ type: "object", properties: {}, additionalProperties: false }),
@@ -175,10 +273,40 @@ export function directorTools(db: Db, now: Date = new Date()) {
 const SYSTEM = [
   "Ты — помощник директора компании Onyx (склад и продажа натурального камня, Ташкент).",
   "Отвечай по-русски, коротко и по делу: цифры, имена, без воды. Формат Telegram: обычный текст, списки через «•».",
-  "Данные бери ТОЛЬКО из инструментов; если инструмента для вопроса нет — честно скажи, что пока не умеешь, и подскажи раздел в приложении.",
+  "Данные бери ТОЛЬКО из инструментов. У тебя есть доступ на чтение ко всей базе (инструмент sql) — отвечай на ЛЮБОЙ вопрос о компании: склад, партии, плиты, куски, продажи, оплаты, долги, клиенты, заявки, брони, отгрузки, образцы, сотрудники, история действий (AuditLog). Не говори «нет доступа» — сначала посмотри в базе. Если запрос упал — исправь и повтори.",
   "Ты ничего не можешь менять в системе — только смотреть.",
   "Суммы пиши с разделителем тысяч и валютой ($ для USD, «сум» для UZS). Валюты не складывай между собой.",
+  "На вопросы «как сделать в приложении» отвечай по инструкции ниже, по шагам, коротко. Не выдумывай кнопок, которых в ней нет; если шага нет в инструкции — скажи, в каком разделе искать.",
 ].join(" ");
+
+/** Как пользоваться приложением Onyx (onyxstone.uz и приложение) — для вопросов «как…». */
+const APP_GUIDE = `
+ИНСТРУКЦИЯ ПО ПРИЛОЖЕНИЮ ONYX (вкладки внизу экрана на телефоне, слева — на компьютере).
+
+Менеджер (вкладки: Сегодня · Клиенты · Продажи · Камни):
+• Утро: «Сегодня» — сверху новые заявки, ниже просроченные задачи и брони, у которых истекает срок.
+• Заявки от дизайнеров/партнёров: «Клиенты» → «Заявки». Позвонить клиенту → «Связался»; клиент готов купить → «Оформить продажу».
+• Новый клиент: «Клиенты» → «Добавить клиента» (имя, телефон). В карточке клиента — покупки, брони, долг.
+• Продажа: «Продажи» → «Продажа» (или «+ Новая продажа» на «Сегодня»): 1) выбрать камень; 2) указать количество (плиты или м²); 3) выбрать клиента; 4) цена и способ оплаты; если оплачено не всё — остаток становится долгом с датой; 5) подтвердить.
+• Бронь: «Продажи» → «Бронь» — камень держится за клиентом до выбранной даты.
+• Отгрузки: «Продажи» → «Отгрузки» — что склад собрал и отгрузил.
+
+Кладовщик (вкладки: Сегодня · Приёмка · Отгрузка · Камни):
+• «Сегодня» — что отгрузить сегодня, фотозапросы, что проверить.
+• Пришла машина: «Приёмка» → вид камня, размер плит, количество, место на складе (блок, ориентир) → сохранить.
+• Отгрузка: «Отгрузка» — список на сегодня и где взять камень; собрал → «Отгрузить».
+• Плита треснула: «Разбить» — фото кусков и их размеры, остаток снова в учёте.
+• «Карта склада» — где что лежит.
+
+Зав. складом: всё как у кладовщика + правка принятых партий и справочник «Поставщики».
+
+Владелец/директор:
+• «Сегодня» — продажи за день, долги, что пора заказывать. «Сводка» и «Отчёты» — деньги и склад за период. «Должники» — кто должен и сколько.
+• Сотрудники: аватар вверху → «Управление» → «Сотрудники» → «Добавить»: имя, телефон, роль, логин (email), пароль. Там же отключить доступ.
+• Сотрудник входит по email и паролю; для уведомлений — в Telegram-боте компании «Старт» → «Поделиться номером» (номер должен совпадать с указанным в системе).
+
+Дизайнер/партнёр: «Каталог» → карточка камня (фото, размеры, «в наличии»/«под заказ») → заявка или бронь; статус — во вкладке «Мои заявки». Количество плит на складе партнёрам не показывается.
+`;
 
 /** Ответ директору: Claude напрямую (ANTHROPIC_API_KEY), инструменты — только чтение. */
 export async function askDirectorAi(db: Db, question: string, now: Date = new Date()): Promise<string | null> {
@@ -188,14 +316,18 @@ export async function askDirectorAi(db: Db, question: string, now: Date = new Da
       string,
       { description: string; inputSchema: { jsonSchema: Record<string, unknown> }; execute: (a: unknown, o: unknown) => Promise<unknown> }
     >;
+    const schema = await dbSchema(db).catch(() => "(схема недоступна)");
     const client = new Anthropic();
     const messages: Anthropic.MessageParam[] = [{ role: "user", content: question.slice(0, 2000) }];
-    for (let step = 0; step < 6; step++) {
+    for (let step = 0; step < 10; step++) {
       const res = await client.messages.create(
         {
           model: DIRECTOR_AI_MODEL,
           max_tokens: 4096,
-          system: `${SYSTEM} Сегодня ${today} (Ташкент).`,
+          system: [
+            { type: "text", text: `${SYSTEM}\n${APP_GUIDE}\nСХЕМА БАЗЫ:\n${schema}`, cache_control: { type: "ephemeral" } },
+            { type: "text", text: `Сегодня ${today} (Ташкент).` },
+          ],
           tools: Object.entries(tools).map(([name, t]) => ({
             name,
             description: t.description,

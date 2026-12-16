@@ -11,7 +11,7 @@ import { askDirectorAi, transcribeVoice } from "@/lib/director-ai";
 import { normalizePhone, phonesEqual } from "@/lib/telegram-webhook";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 type DirUpdate = {
   update_id?: number;
