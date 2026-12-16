@@ -131,4 +131,12 @@ describe("/login — спокойный экран", () => {
     expect(css).not.toMatch(/\.login-root\s*{[^}]*overflow:\s*hidden/);
     expect(css).toContain("overflow-x: hidden");
   });
+
+  it("ссылка на Android-приложение скрыта внутри приложения (App Store 2.3.10)", () => {
+    render(<LoginPageClient {...baseProps} />);
+    const link = screen.getByRole("link", { name: auth.ru.appLink });
+    expect(link.getAttribute("href")).toBe("/ilova");
+    expect(link.classList.contains("login-android-link")).toBe(true);
+    expect(styles()).toMatch(/\.onyx-app \.login-android-link\s*{\s*display:\s*none;/);
+  });
 });
