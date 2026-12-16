@@ -181,7 +181,6 @@ const SYSTEM = [
 
 /** Ответ директору или null (нет ключа / модель недоступна). */
 export async function askDirectorAi(db: Db, question: string, now: Date = new Date()): Promise<string | null> {
-  if (!process.env.AI_GATEWAY_API_KEY && !process.env.VERCEL_OIDC_TOKEN) return null;
   try {
     const today = new Date(now.getTime() + TZ_OFFSET_MS).toISOString().slice(0, 10);
     const result = await generateText({
@@ -196,6 +195,8 @@ export async function askDirectorAi(db: Db, question: string, now: Date = new Da
     return text ? text.slice(0, 3900) : null;
   } catch (e) {
     console.warn("[director-ai] ошибка:", e);
-    return null;
+    // Причина — коротко (бот только для директора): чтобы сразу было видно, что чинить.
+    const msg = e instanceof Error ? e.message : String(e);
+    return `ИИ сейчас недоступен (${msg.slice(0, 200)}).`;
   }
 }
