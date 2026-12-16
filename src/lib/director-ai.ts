@@ -1,19 +1,20 @@
 // ИИ-помощник директора в Telegram-боте (правка 33, этап 1 — ТОЛЬКО ЧТЕНИЕ).
 //
 // Владелец пишет боту обычным текстом («сколько продали сегодня?», «кто должен
-// больше всех?», «сколько осталось Calacatta?») — сильная модель через Vercel
-// AI Gateway вызывает инструменты ниже и отвечает коротко по-русски.
+// больше всех?», «сколько осталось Calacatta?») — Claude (ANTHROPIC_API_KEY)
+// вызывает инструменты ниже и отвечает коротко по-русски.
 //
 // Безопасность: инструменты только читают БД (findMany/aggregate/count).
 // Ничего не создают, не меняют и не удаляют. Доступ — только роль OWNER
 // (проверяет вызывающий код в telegram-webhook.ts).
 // Fail-closed: нет ключа / ошибка модели → null, бот отвечает обычной подсказкой.
-import { generateText, jsonSchema, stepCountIs, tool } from "ai";
+import Anthropic from "@anthropic-ai/sdk";
+import { generateText, jsonSchema, tool } from "ai";
 import type { PrismaClient } from "@prisma/client";
 import { loadStockLevels } from "./min-stock";
 
 /** Модель — env'ом; по умолчанию сильная модель Claude через AI Gateway. */
-export const DIRECTOR_AI_MODEL = process.env.DIRECTOR_AI_MODEL || "anthropic/claude-opus-4.5";
+export const DIRECTOR_AI_MODEL = process.env.DIRECTOR_AI_MODEL || "claude-opus-5-5";
 
 const TZ_OFFSET_MS = 5 * 60 * 60 * 1000; // Ташкент, UTC+5, без перехода на летнее время
 
@@ -179,24 +180,89 @@ const SYSTEM = [
   "Суммы пиши с разделителем тысяч и валютой ($ для USD, «сум» для UZS). Валюты не складывай между собой.",
 ].join(" ");
 
-/** Ответ директору или null (нет ключа / модель недоступна). */
+/** Ответ директору: Claude напрямую (ANTHROPIC_API_KEY), инструменты — только чтение. */
 export async function askDirectorAi(db: Db, question: string, now: Date = new Date()): Promise<string | null> {
   try {
     const today = new Date(now.getTime() + TZ_OFFSET_MS).toISOString().slice(0, 10);
-    const result = await generateText({
-      model: DIRECTOR_AI_MODEL,
-      system: `${SYSTEM} Сегодня ${today} (Ташкент).`,
-      prompt: question.slice(0, 2000),
-      tools: directorTools(db, now),
-      stopWhen: stepCountIs(6),
-      abortSignal: AbortSignal.timeout(45_000),
-    });
-    const text = result.text.trim();
-    return text ? text.slice(0, 3900) : null;
+    const tools = directorTools(db, now) as unknown as Record<
+      string,
+      { description: string; inputSchema: { jsonSchema: Record<string, unknown> }; execute: (a: unknown, o: unknown) => Promise<unknown> }
+    >;
+    const client = new Anthropic();
+    const messages: Anthropic.MessageParam[] = [{ role: "user", content: question.slice(0, 2000) }];
+    for (let step = 0; step < 6; step++) {
+      const res = await client.messages.create(
+        {
+          model: DIRECTOR_AI_MODEL,
+          max_tokens: 4096,
+          system: `${SYSTEM} Сегодня ${today} (Ташкент).`,
+          tools: Object.entries(tools).map(([name, t]) => ({
+            name,
+            description: t.description,
+            input_schema: t.inputSchema.jsonSchema as Anthropic.Tool.InputSchema,
+          })),
+          messages,
+        },
+        { timeout: 45_000 },
+      );
+      messages.push({ role: "assistant", content: res.content });
+      const calls = res.content.filter((b): b is Anthropic.ToolUseBlock => b.type === "tool_use");
+      if (res.stop_reason !== "tool_use" || calls.length === 0) {
+        const text = res.content
+          .filter((b): b is Anthropic.TextBlock => b.type === "text")
+          .map((b) => b.text)
+          .join("\n")
+          .trim();
+        return text ? text.slice(0, 3900) : null;
+      }
+      const results: Anthropic.ToolResultBlockParam[] = [];
+      for (const c of calls) {
+        const t = tools[c.name];
+        let out: unknown;
+        try {
+          out = t ? await t.execute(c.input ?? {}, { toolCallId: c.id, messages: [] }) : { error: "нет такого инструмента" };
+        } catch (e) {
+          out = { error: e instanceof Error ? e.message : String(e) };
+        }
+        results.push({ type: "tool_result", tool_use_id: c.id, content: JSON.stringify(out).slice(0, 20000) });
+      }
+      messages.push({ role: "user", content: results });
+    }
+    return "Не успел посчитать — спросите проще, пожалуйста.";
   } catch (e) {
     console.warn("[director-ai] ошибка:", e);
     // Причина — коротко (бот только для директора): чтобы сразу было видно, что чинить.
     const msg = e instanceof Error ? e.message : String(e);
     return `ИИ сейчас недоступен (${msg.slice(0, 200)}).`;
+  }
+}
+
+/** Модель для расшифровки голосовых (принимает аудио). */
+const VOICE_MODEL = process.env.DIRECTOR_VOICE_MODEL || "google/gemini-2.5-flash";
+
+/** Голосовое → текст (как сказано, по-русски/узбекски). null — не вышло. */
+export async function transcribeVoice(bytes: Uint8Array, mediaType: string): Promise<string | null> {
+  try {
+    const result = await generateText({
+      model: VOICE_MODEL,
+      messages: [
+        {
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: "Дословно расшифруй это голосовое сообщение. Верни ТОЛЬКО текст сказанного, без пояснений. Если ничего не слышно — верни пустую строку.",
+            },
+            { type: "file", data: bytes, mediaType },
+          ],
+        },
+      ],
+      abortSignal: AbortSignal.timeout(30_000),
+    });
+    const text = result.text.trim().replace(/^«|»$/g, "");
+    return text ? text.slice(0, 1500) : null;
+  } catch (e) {
+    console.warn("[director-ai] transcribe:", e);
+    return null;
   }
 }

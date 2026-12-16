@@ -7,7 +7,7 @@
 // Env: DIRECTOR_BOT_TOKEN, DIRECTOR_BOT_SECRET (заголовок вебхука). Нет — 401.
 import { after } from "next/server";
 import { db } from "@/lib/db";
-import { askDirectorAi } from "@/lib/director-ai";
+import { askDirectorAi, transcribeVoice } from "@/lib/director-ai";
 import { normalizePhone, phonesEqual } from "@/lib/telegram-webhook";
 
 export const dynamic = "force-dynamic";
@@ -20,6 +20,8 @@ type DirUpdate = {
     from?: { id: number };
     text?: string;
     contact?: { phone_number: string; user_id?: number };
+    voice?: { file_id: string; duration?: number; mime_type?: string };
+    audio?: { file_id: string; duration?: number; mime_type?: string };
   };
 };
 
@@ -46,6 +48,27 @@ async function tg(method: string, body: Record<string, unknown>): Promise<void> 
   }
 }
 
+/** Файл из Telegram (голосовое) — байты или null. До 20 МБ (лимит Bot API). */
+async function downloadFile(fileId: string): Promise<Uint8Array | null> {
+  const token = process.env.DIRECTOR_BOT_TOKEN;
+  if (!token) return null;
+  try {
+    const meta = (await (
+      await fetch(`https://api.telegram.org/bot${token}/getFile?file_id=${encodeURIComponent(fileId)}`, {
+        signal: AbortSignal.timeout(10_000),
+      })
+    ).json()) as { ok: boolean; result?: { file_path?: string } };
+    const path = meta.ok ? meta.result?.file_path : undefined;
+    if (!path) return null;
+    const res = await fetch(`https://api.telegram.org/file/bot${token}/${path}`, { signal: AbortSignal.timeout(15_000) });
+    if (!res.ok) return null;
+    return new Uint8Array(await res.arrayBuffer());
+  } catch (e) {
+    console.warn("[director-bot] downloadFile:", e);
+    return null;
+  }
+}
+
 const say = (chatId: number, text: string, extra: Record<string, unknown> = {}) =>
   tg("sendMessage", { chat_id: chatId, text, ...extra });
 
@@ -58,7 +81,7 @@ const ASK_CONTACT = {
 };
 
 const HELP =
-  "Спросите обычным текстом, например:\n• Сколько продали сегодня?\n• Кто должен больше всех?\n• Сколько осталось Statuario?\n• Сколько новых заявок?";
+  "Спросите текстом или голосовым, например:\n• Сколько продали сегодня?\n• Кто должен больше всех?\n• Сколько осталось Statuario?\n• Сколько новых заявок?";
 
 async function handle(update: DirUpdate): Promise<void> {
   const msg = update.message;
@@ -127,7 +150,24 @@ async function handle(update: DirUpdate): Promise<void> {
     return;
   }
 
-  const text = (msg.text ?? "").trim();
+  let text = (msg.text ?? "").trim();
+  // Голосовое → расшифровка → обычный вопрос.
+  const voice = msg.voice ?? msg.audio;
+  if (!text && voice) {
+    if ((voice.duration ?? 0) > 120) {
+      await say(chatId, "Голосовое слишком длинное — до 2 минут, пожалуйста.");
+      return;
+    }
+    await tg("sendChatAction", { chat_id: chatId, action: "typing" });
+    const audio = await downloadFile(voice.file_id);
+    const heard = audio ? await transcribeVoice(audio, voice.mime_type ?? "audio/ogg") : null;
+    if (!heard) {
+      await say(chatId, "Не получилось разобрать голосовое. Попробуйте ещё раз или напишите текстом.");
+      return;
+    }
+    text = heard;
+    await say(chatId, `🎤 «${heard}»`);
+  }
   if (!text || text.startsWith("/")) {
     await say(chatId, HELP);
     return;
