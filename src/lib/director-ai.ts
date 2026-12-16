@@ -27,7 +27,7 @@ function tashkentDayStart(iso: string | undefined, now: Date): Date {
 
 const num = (d: { toString(): string } | null | undefined): number => (d == null ? 0 : Number(d.toString()));
 
-type Db = Pick<PrismaClient, "saleRecord" | "debt" | "stoneType" | "lead" | "reservation" | "client">;
+type Db = Pick<PrismaClient, "saleRecord" | "debt" | "stoneType" | "lead" | "reservation" | "client" | "user" | "auditLog">;
 
 export function directorTools(db: Db, now: Date = new Date()) {
   return {
@@ -157,6 +157,39 @@ export function directorTools(db: Db, now: Date = new Date()) {
         };
       },
     }),
+    employees: tool({
+      description:
+        "Сотрудники с доступом к системе: имя, роль, активен ли аккаунт, привязан ли Telegram, когда последний раз что-то делал в системе.",
+      inputSchema: jsonSchema<Record<string, never>>({ type: "object", properties: {}, additionalProperties: false }),
+      execute: async () => {
+        const ROLE: Record<string, string> = {
+          OWNER: "владелец",
+          MANAGER: "менеджер",
+          WAREHOUSE: "кладовщик",
+          WAREHOUSE_LEAD: "зав. складом",
+          PARTNER: "партнёр/дизайнер",
+        };
+        const users = await db.user.findMany({
+          where: { isActive: true },
+          orderBy: [{ role: "asc" }, { name: "asc" }],
+          select: { id: true, name: true, role: true, telegramId: true, createdAt: true },
+          take: 500,
+        });
+        const last = await db.auditLog.groupBy({
+          by: ["userId"],
+          where: { userId: { in: users.map((u) => u.id) } },
+          _max: { createdAt: true },
+        });
+        const lastBy = new Map(last.map((l) => [l.userId, l._max.createdAt]));
+        return users.map((u) => ({
+          name: u.name,
+          role: ROLE[u.role] ?? u.role,
+          telegram: Boolean(u.telegramId),
+          addedAt: u.createdAt.toISOString().slice(0, 10),
+          lastAction: lastBy.get(u.id)?.toISOString().slice(0, 10) ?? null,
+        }));
+      },
+    }),
     reservations: tool({
       description: "Активные брони: сколько всего и какие истекают в ближайшие 2 дня.",
       inputSchema: jsonSchema<Record<string, never>>({ type: "object", properties: {}, additionalProperties: false }),
@@ -175,7 +208,7 @@ export function directorTools(db: Db, now: Date = new Date()) {
 const SYSTEM = [
   "Ты — помощник директора компании Onyx (склад и продажа натурального камня, Ташкент).",
   "Отвечай по-русски, коротко и по делу: цифры, имена, без воды. Формат Telegram: обычный текст, списки через «•».",
-  "Данные бери ТОЛЬКО из инструментов; если инструмента для вопроса нет — честно скажи, что пока не умеешь, и подскажи раздел в приложении.",
+  "Данные бери ТОЛЬКО из инструментов (продажи, долги, склад, заявки, брони, сотрудники); если инструмента для вопроса нет — честно скажи, что пока не умеешь, и подскажи раздел в приложении.",
   "Ты ничего не можешь менять в системе — только смотреть.",
   "Суммы пиши с разделителем тысяч и валютой ($ для USD, «сум» для UZS). Валюты не складывай между собой.",
 ].join(" ");
