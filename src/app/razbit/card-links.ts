@@ -27,6 +27,10 @@ export function shapeCardLinks(
   const canEdit = !status || EDITABLE.has(status);
   const canCut = !status || CUTTABLE.has(status);
   return [
+    // Правка 44 — сломанные углы плиты (тот же экран, режим углов).
+    ...(canEdit && kind === "SLAB"
+      ? [{ href: `/razbit/forma?${q}&mode=ugly`, label: locale === "uz" ? "Singan burchaklar" : "Сломанные углы" }]
+      : []),
     ...(canEdit ? [{ href: `/razbit/forma?${q}`, label: t.editShape }] : []),
     ...(canCut ? [{ href: `/razbit/rez?${q}`, label: t.cut }] : []),
   ];

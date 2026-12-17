@@ -22,6 +22,12 @@ export default function TrackSlabsToggle({ error }: { error?: string }) {
         aria-describedby={error ? "trackSlabs-error" : undefined}
       />
       <input type="hidden" name="trackSlabs" value={on ? "1" : ""} />
+      {/* Правка 44 — сломанные углы отмечаются у каждой плиты, значит — поштучно. */}
+      <p className="px-4 pb-3 text-[13px] text-ink-2">
+        {useLocale() === "uz"
+          ? "Singan burchaklar bormi? Yoqing — saqlagandan so‘ng har bir plitada «Singan burchaklar» bo‘ladi."
+          : "Есть сломанные углы? Включите — после сохранения у каждой плиты будет «Сломанные углы»."}
+      </p>
       {error && (
         <p id="trackSlabs-error" role="alert" className="mt-1.5 text-[13px] text-carnelian">
           {error}
