@@ -1,8 +1,7 @@
 "use client";
 
 // Тендер ТЗ T-18 — «Изменить форму»: редактор формы + сохранение.
-import { submitKeeping } from "@/lib/submit-keeping";
-import { useActionState, useState } from "react";
+import { startTransition, useActionState, useState } from "react";
 import ShapeEditor from "@/components/shape/ShapeEditor";
 import { evaluateDraft, type ShapeDraft } from "@/components/shape/shape-draft";
 import Button from "@/components/ui/Button";
@@ -34,12 +33,27 @@ export default function ShapeForm({
   // Черновик — в состоянии: после ответа сервера ничего не теряется.
   const [draft, setDraft] = useState<ShapeDraft>(initialDraft);
   const lk = useLocale() === "uz" ? "uz" : "ru";
-  const [mode, setMode] = useState<"corners" | "sides">(corners?.open ? "corners" : "sides");
+  const [mode, setModeRaw] = useState<"corners" | "sides">(corners?.open ? "corners" : "sides");
+  // Правка 44 — снимок плиты с отмеченными углами (сохраняется у плиты).
+  const [photo, setPhoto] = useState<Blob | null>(null);
+  const setMode = (m: "corners" | "sides") => {
+    if (m !== mode) setPhoto(null); // вкладка «Сломанные углы» снимается вместе с фото
+    setModeRaw(m);
+  };
   const cornerMode = !!corners && mode === "corners";
   const ready = cornerMode ? true : evaluateDraft(draft).ok;
 
   return (
-    <form onSubmit={submitKeeping(action)} className="flex flex-col gap-6">
+    <form
+      // Без авто-сброса формы (как submitKeeping) + снимок плиты из памяти.
+      onSubmit={(ev) => {
+        ev.preventDefault();
+        const fd = new FormData(ev.currentTarget);
+        if (cornerMode && photo) fd.set("slabPhoto", photo, photo.type === "image/png" ? "slab.png" : "slab.jpg");
+        startTransition(() => action(fd));
+      }}
+      className="flex flex-col gap-6"
+    >
       <input type="hidden" name="unitType" value={unitType} />
       <input type="hidden" name="unitId" value={unitId} />
       {state.errors.form && <Alert variant="danger">{state.errors.form}</Alert>}
@@ -63,7 +77,13 @@ export default function ShapeForm({
       )}
       {cornerMode ? (
         <>
-          <CornerEditor length={corners!.length} width={corners!.width} initial={corners!.cuts} name="shape" />
+          <CornerEditor
+            length={corners!.length}
+            width={corners!.width}
+            initial={corners!.cuts}
+            name="shape"
+            onPhoto={setPhoto}
+          />
           {state.errors.shape && <Alert variant="danger">{state.errors.shape}</Alert>}
         </>
       ) : (

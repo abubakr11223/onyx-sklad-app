@@ -16,6 +16,7 @@ import {
   type CornerKey,
 } from "@/lib/broken-corners";
 import { useLocale } from "@/lib/i18n/client";
+import PhotoCornerMarker from "./PhotoCornerMarker";
 
 const TEXT = {
   ru: {
@@ -77,11 +78,14 @@ export default function CornerEditor({
   width,
   initial,
   name,
+  onPhoto,
 }: {
   length: number;
   width: number;
   initial?: CornerCuts | null;
   name: string;
+  /** Есть — углы можно отметить на фото плиты; снимок уходит наверх для сохранения. */
+  onPhoto?: (blob: Blob | null) => void;
 }) {
   const t = TEXT[useLocale() === "uz" ? "uz" : "ru"];
   const id = useId();
@@ -116,11 +120,31 @@ export default function CornerEditor({
   const r = (Math.min(length, width) || 100) * 0.09;
   const cur = raw[sel] ?? { dx: "", dy: "" };
   const setCur = (field: "dx" | "dy", v: string) => setRaw((prev) => ({ ...prev, [sel]: { ...cur, [field]: v } }));
+  const str = (n: number) => String(n).replace(".", ",");
 
   return (
     <div className="flex flex-col gap-4">
       <input type="hidden" name={name} value={input ? JSON.stringify(input) : ""} />
       <p className="text-[15px] text-ink-2">{t.hint}</p>
+      {onPhoto && (
+        <PhotoCornerMarker
+          length={length}
+          width={width}
+          cuts={cuts}
+          selected={sel}
+          onSelect={setSel}
+          onCut={(k, c) => setRaw((prev) => ({ ...prev, [k]: c ? { dx: str(c.dx), dy: str(c.dy) } : undefined }))}
+          onCuts={(all) => {
+            const next: Raw = {};
+            for (const k of CORNER_KEYS) {
+              const c = all[k];
+              if (c) next[k] = { dx: str(c.dx), dy: str(c.dy) };
+            }
+            setRaw(next);
+          }}
+          onPhoto={onPhoto}
+        />
+      )}
       <svg viewBox={vb} className="w-full max-w-[520px] self-center" role="img" aria-label={t.left}>
         <rect x={0} y={0} width={length} height={width} className="fill-stone-100 stroke-ink/20" strokeWidth={pad * 0.06} />
         {svgPts && <polygon points={svgPts} className="fill-honey/20 stroke-ink" strokeWidth={pad * 0.1} />}

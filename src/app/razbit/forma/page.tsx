@@ -98,8 +98,9 @@ export default async function FormaPage({
         }
       />
       {ok && (
-        <Alert variant="success" title={t.forma.saved} className="mb-6">
+        <Alert variant={sp.photoWarn === "1" ? "warning" : "success"} title={t.forma.saved} className="mb-6">
           {unit.length && unit.width ? `${t.editor.gabarit} ${unit.length}×${unit.width} ${c.cm}` : null}
+          {sp.photoWarn === "1" && <p className="mt-1 font-medium">{t.forma.photoWarn}</p>}
         </Alert>
       )}
       {poly && (

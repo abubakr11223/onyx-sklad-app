@@ -64,6 +64,8 @@ const ru = {
     cutLink: "Разрезать по чертежу",
     errStale: "Форма устарела — обновите страницу.",
     errDenied: "Менять форму может склад или владелец.",
+    errPhoto: "Фото не подошло: нужен JPEG или PNG до 10 МБ.",
+    photoWarn: "Форма сохранена, а фото — нет. Попробуйте ещё раз.",
   },
   rez: {
     metaTitle: "Разрез по чертежу — Onyx",
@@ -201,6 +203,8 @@ const uz: typeof ru = {
     cutLink: "Chizma bo‘yicha kesish",
     errStale: "Shakl eskirgan — sahifani yangilang.",
     errDenied: "Shaklni ombor yoki egasi o‘zgartiradi.",
+    errPhoto: "Foto mos kelmadi: 10 MB gacha JPEG yoki PNG kerak.",
+    photoWarn: "Shakl saqlandi, foto esa yo‘q. Yana urinib ko‘ring.",
   },
   rez: {
     metaTitle: "Chizma bo‘yicha kesish — Onyx",
