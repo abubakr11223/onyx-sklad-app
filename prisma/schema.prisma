@@ -1892,3 +1892,45 @@ model DeviceToken {
 
   @@index([userId])
 }
+
+/// Бот директора: изменение данных только после подтверждения кнопкой.
+/// Бот сам ничего не пишет — создаёт запрос «было → станет»; запрос
+/// выполняется доменными функциями приложения, когда все нужные люди нажали
+/// «Подтвердить». Не подтвердили за 2 часа — EXPIRED.
+enum BotChangeStatus {
+  PENDING
+  /// Все подтвердили, выполняется (захват — условным UPDATE, ровно один раз).
+  APPLYING
+  APPLIED
+  REJECTED
+  EXPIRED
+  FAILED
+}
+
+model BotChange {
+  id                String          @id @default(cuid())
+  /// price.set · stock.* · money.* · task.create · staff.set_active
+  kind              String
+  /// single (сам директор) · lead (директор + зав. складом) · director2 (два директора)
+  level             String
+  /// Проверенные параметры изменения (id сущностей и значения).
+  payload           Json
+  /// Текст «было → станет», который видели подтверждающие.
+  preview           String
+  /// Слоты подтверждений: ["requester"] / ["requester","lead"] / ["requester","director2"].
+  requiredApprovers Json
+  /// [{ slot, tgId, userId, name, at }]
+  approvals         Json            @default("[]")
+  status            BotChangeStatus @default(PENDING)
+  requestedByTgId   String
+  requestedByUserId String?
+  requestedByName   String
+  /// Сообщения с кнопками: [{ bot: "director"|"staff", chatId, messageId }].
+  messages          Json            @default("[]")
+  expiresAt         DateTime
+  createdAt         DateTime        @default(now())
+  decidedAt         DateTime?
+  error             String?
+
+  @@index([status, expiresAt])
+}

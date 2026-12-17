@@ -1,4 +1,4 @@
-// ИИ-помощник директора в Telegram-боте (правка 33, этап 1 — ТОЛЬКО ЧТЕНИЕ).
+// ИИ-помощник директора в Telegram-боте (правка 33).
 //
 // Владелец пишет боту обычным текстом («сколько продали сегодня?», «кто должен
 // больше всех?», «сколько осталось Calacatta?») — Claude (ANTHROPIC_API_KEY)
@@ -7,6 +7,9 @@
 // Безопасность: инструменты только читают БД (findMany/aggregate/count).
 // Ничего не создают, не меняют и не удаляют. Доступ — только роль OWNER
 // (проверяет вызывающий код в telegram-webhook.ts).
+// Изменения — только в боте директора: инструмент propose_change создаёт
+// ЗАПРОС «было → станет» с кнопками (src/lib/bot-changes.ts); данные меняются
+// лишь после подтверждения людьми. Без ctx.propose инструмента нет.
 // Fail-closed: нет ключа / ошибка модели → null, бот отвечает обычной подсказкой.
 import Anthropic from "@anthropic-ai/sdk";
 import { generateText, jsonSchema, tool } from "ai";
@@ -270,13 +273,85 @@ export function directorTools(db: Db, now: Date = new Date()) {
   };
 }
 
+/** Строгая схема propose_change: kind + поля этого вида (проверка — parseChangeInput). */
+const PROPOSE_SCHEMA = {
+  type: "object",
+  properties: {
+    kind: {
+      type: "string",
+      enum: [
+        "price.set",
+        "stock.adjust",
+        "stock.write_off_batch",
+        "stock.write_off_unit",
+        "stock.move_slab",
+        "stock.move_qty",
+        "money.debt_payment",
+        "money.debt_write_off",
+        "money.sale_cancel",
+        "task.create",
+        "staff.set_active",
+      ],
+    },
+    stoneTypeId: { type: "string", description: "price.set — id вида камня (StoneType.id)" },
+    uzsM2: { type: ["number", "null"], description: "price.set — ориентир сум/м²; null — убрать; не передавать — не менять" },
+    usdM2: { type: ["number", "null"], description: "price.set — ориентир $/м²; null — убрать; не передавать — не менять" },
+    batchId: { type: "string", description: "stock.adjust / stock.write_off_batch — Batch.id" },
+    freeSlabs: { type: "integer", description: "stock.adjust — сколько СВОБОДНЫХ плит должно стать" },
+    freeAreaM2: { type: "number", description: "stock.adjust — сколько свободных м² должно стать" },
+    patternId: { type: "string", description: "stock.write_off_batch — BatchPattern.id (обязателен у партии с узорами)" },
+    qtySlabs: { type: "integer", description: "stock.write_off_batch / stock.move_qty — плит" },
+    qtyAreaM2: { type: "number", description: "stock.write_off_batch / stock.move_qty — м²" },
+    reason: {
+      type: "string",
+      description:
+        "stock.write_off_batch: SOLD|BROKEN|DEFECT|OTHER; stock.write_off_unit, money.debt_write_off, money.sale_cancel: причина словами",
+    },
+    comment: { type: "string", description: "stock.write_off_batch (обязателен при OTHER), task.create" },
+    code: { type: "string", description: "stock.write_off_unit / stock.move_slab — код плиты или куска ONX-XXXXX" },
+    block: { type: "string", description: "stock.move_slab — блок на карте склада" },
+    landmark: { type: "string", description: "stock.move_slab — ориентир в блоке" },
+    fromLocationId: { type: "string", description: "stock.move_qty — BatchLocation.id откуда" },
+    toLocationId: { type: "string", description: "stock.move_qty — BatchLocation.id куда (та же партия)" },
+    debtId: { type: "string", description: "money.debt_payment / money.debt_write_off — Debt.id" },
+    amount: { type: "number", description: "money.debt_payment — сумма в валюте долга" },
+    method: { type: "string", description: "money.debt_payment — CASH|CARD|TRANSFER" },
+    paidAt: { type: "string", description: "money.debt_payment — YYYY-MM-DD, по умолчанию сегодня" },
+    saleRecordId: { type: "string", description: "money.sale_cancel — SaleRecord.id" },
+    refundMethod: { type: "string", description: "money.sale_cancel — как вернуть деньги: CASH|CARD|TRANSFER" },
+    assigneeId: { type: "string", description: "task.create — User.id исполнителя (активный менеджер или владелец)" },
+    title: { type: "string", description: "task.create — что сделать" },
+    dueDate: { type: "string", description: "task.create — YYYY-MM-DD" },
+    dueTime: { type: "string", description: "task.create — HH:MM, по умолчанию 18:00" },
+    clientId: { type: "string", description: "task.create — Client.id (необязательно)" },
+    userId: { type: "string", description: "staff.set_active — User.id сотрудника" },
+    active: { type: "boolean", description: "staff.set_active — true вернуть доступ, false отключить" },
+  },
+  required: ["kind"],
+  additionalProperties: false,
+} as const;
+
+export type DirectorAiCtx = {
+  /** Создать запрос на изменение (кнопки уходят директору сразу). Нет — только чтение. */
+  propose?: (input: unknown) => Promise<{ ok: true; preview: string; level: string } | { ok: false; error: string }>;
+};
+
 const SYSTEM = [
   "Ты — помощник директора компании Onyx (склад и продажа натурального камня, Ташкент).",
   "Отвечай по-русски, коротко и по делу: цифры, имена, без воды. Формат Telegram: обычный текст, списки через «•».",
   "Данные бери ТОЛЬКО из инструментов. У тебя есть доступ на чтение ко всей базе (инструмент sql) — отвечай на ЛЮБОЙ вопрос о компании: склад, партии, плиты, куски, продажи, оплаты, долги, клиенты, заявки, брони, отгрузки, образцы, сотрудники, история действий (AuditLog). Не говори «нет доступа» — сначала посмотри в базе. Если запрос упал — исправь и повтори.",
-  "Ты ничего не можешь менять в системе — только смотреть.",
   "Суммы пиши с разделителем тысяч и валютой ($ для USD, «сум» для UZS). Валюты не складывай между собой.",
   "На вопросы «как сделать в приложении» отвечай по инструкции ниже, по шагам, коротко. Не выдумывай кнопок, которых в ней нет; если шага нет в инструкции — скажи, в каком разделе искать.",
+].join(" ");
+
+const READ_ONLY = "Ты ничего не можешь менять в системе — только смотреть.";
+
+const CHANGES = [
+  "ИЗМЕНЕНИЯ. Сам ты ничего не меняешь. Если директор просит изменить данные, вызови propose_change — он создаст запрос «было → станет», директор получит его с кнопками «Подтвердить/Отклонить».",
+  "Можно: цена-ориентир за м² вида камня (price.set; скидок как настройки в системе нет — скидка вводится в продаже); склад — свободный остаток партии (stock.adjust), списание объёма партии (stock.write_off_batch), списание плиты/куска по коду (stock.write_off_unit), место плиты (stock.move_slab), перенос количества между местами партии (stock.move_qty); деньги — платёж по долгу (money.debt_payment), списать долг (money.debt_write_off), отменить продажу полностью (money.sale_cancel); задача сотруднику (task.create); отключить/вернуть доступ сотруднику (staff.set_active). Другое менять нельзя — так и скажи.",
+  "Перед propose_change ОБЯЗАТЕЛЬНО найди точные записи через sql (id, код, название, текущие значения). Если подходит несколько — спроси, какую, не угадывай. Не придумывай id.",
+  "Склад подтверждают двое: директор и зав. складом. Деньги — двое разных директоров. Цены, задачи, сотрудники — сам директор.",
+  "НИКОГДА не пиши, что изменение сделано: оно выполнится только после подтверждения кнопкой. После успешного propose_change ответь одной короткой фразой (превью с кнопками уже отправлено, не повторяй его). Если propose_change вернул ошибку — объясни её коротко.",
 ].join(" ");
 
 /** Как пользоваться приложением Onyx (onyxstone.uz и приложение) — для вопросов «как…». */
@@ -308,14 +383,28 @@ const APP_GUIDE = `
 Дизайнер/партнёр: «Каталог» → карточка камня (фото, размеры, «в наличии»/«под заказ») → заявка или бронь; статус — во вкладке «Мои заявки». Количество плит на складе партнёрам не показывается.
 `;
 
-/** Ответ директору: Claude напрямую (ANTHROPIC_API_KEY), инструменты — только чтение. */
-export async function askDirectorAi(db: Db, question: string, now: Date = new Date()): Promise<string | null> {
+/** Ответ директору: Claude напрямую (ANTHROPIC_API_KEY). Читает сам; менять — только запросом с подтверждением (ctx.propose). */
+export async function askDirectorAi(
+  db: Db,
+  question: string,
+  now: Date = new Date(),
+  ctx: DirectorAiCtx = {},
+): Promise<string | null> {
   try {
     const today = new Date(now.getTime() + TZ_OFFSET_MS).toISOString().slice(0, 10);
     const tools = directorTools(db, now) as unknown as Record<
       string,
       { description: string; inputSchema: { jsonSchema: Record<string, unknown> }; execute: (a: unknown, o: unknown) => Promise<unknown> }
     >;
+    const propose = ctx.propose;
+    if (propose) {
+      tools.propose_change = {
+        description:
+          "Предложить изменение данных. НЕ меняет данные: создаёт запрос «было → станет» и отправляет директору кнопки подтверждения. Поля — только для выбранного kind. Сначала найди точные id через sql.",
+        inputSchema: { jsonSchema: PROPOSE_SCHEMA as unknown as Record<string, unknown> },
+        execute: async (a) => propose(a),
+      };
+    }
     const schema = await dbSchema(db).catch(() => "(схема недоступна)");
     const client = new Anthropic();
     const messages: Anthropic.MessageParam[] = [{ role: "user", content: question.slice(0, 2000) }];
@@ -325,7 +414,11 @@ export async function askDirectorAi(db: Db, question: string, now: Date = new Da
           model: DIRECTOR_AI_MODEL,
           max_tokens: 4096,
           system: [
-            { type: "text", text: `${SYSTEM}\n${APP_GUIDE}\nСХЕМА БАЗЫ:\n${schema}`, cache_control: { type: "ephemeral" } },
+            {
+              type: "text",
+              text: `${SYSTEM} ${propose ? CHANGES : READ_ONLY}\n${APP_GUIDE}\nСХЕМА БАЗЫ:\n${schema}`,
+              cache_control: { type: "ephemeral" },
+            },
             { type: "text", text: `Сегодня ${today} (Ташкент).` },
           ],
           tools: Object.entries(tools).map(([name, t]) => ({

@@ -21,6 +21,8 @@ import { handleUpdate } from "@/lib/telegram-webhook";
 import { loadStoneCodeCard } from "@/lib/stone-code";
 import { publicBaseUrl } from "@/lib/qr";
 import { handleLeadClaimCallback } from "@/lib/public-lead";
+import { handleStaffChangeCallback } from "@/lib/bot-changes";
+import { telegramOutbox } from "@/lib/director-bot";
 import { separateSlabWithPhoto } from "@/lib/slab-separation";
 import { notifyPhotoReadySafe } from "@/lib/notify-events";
 import {
@@ -101,7 +103,9 @@ export async function POST(req: Request) {
     aiSearch: (input, locale) =>
       botAiSearchReply(db, input, publicBaseUrl(), { downloadPhoto: readPhotoBytes }, locale),
     // ТЗ №20 H (§9.2) — «Менеджер связался»: первый нажавший берёт заявку.
-    handleCallbackQuery: (cq) =>
+    // Бот директора — зав. складом подтверждает/отклоняет изменение склада («bc:…»).
+    handleCallbackQuery: async (cq) =>
+      (await handleStaffChangeCallback(cq, { db, outbox: telegramOutbox() })) ||
       handleLeadClaimCallback(cq, {
         db,
         answer: (id, text, alert) => answerCallbackQuery(id, text, alert),

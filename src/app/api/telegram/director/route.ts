@@ -3,21 +3,36 @@
 //
 // Доступ — только владелец (роль OWNER): узнаём по Telegram id, привязанному
 // в системе, или по номеру телефона (кнопка «Поделиться номером»).
-// Ответы — ИИ-помощник только для чтения (src/lib/director-ai.ts).
+// Ответы — ИИ-помощник (src/lib/director-ai.ts): читает сам, а изменения только
+// предлагает — запрос «было → станет» с кнопками (src/lib/bot-changes.ts).
 // Env: DIRECTOR_BOT_TOKEN, DIRECTOR_BOT_SECRET (заголовок вебхука). Нет — 401.
 import { after } from "next/server";
 import { db } from "@/lib/db";
 import { askDirectorAi, transcribeVoice } from "@/lib/director-ai";
 import { normalizePhone, phonesEqual } from "@/lib/telegram-webhook";
+import {
+  directorPhoneKey,
+  directorPhones,
+  findDirector,
+  isDirectorAccount,
+  rememberDirector,
+  telegramOutbox,
+} from "@/lib/director-bot";
+import { decideChange, parseCallbackData, proposeChange } from "@/lib/bot-changes";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
 type DirUpdate = {
   update_id?: number;
+  callback_query?: {
+    id: string;
+    from: { id: number; username?: string; first_name?: string; last_name?: string };
+    data?: string;
+  };
   message?: {
     chat: { id: number; type?: string };
-    from?: { id: number; username?: string };
+    from?: { id: number; username?: string; first_name?: string; last_name?: string };
     text?: string;
     contact?: { phone_number: string; user_id?: number };
     voice?: { file_id: string; duration?: number; mime_type?: string };
@@ -36,6 +51,10 @@ function timingSafeEqual(a: string, b: string): boolean {
 async function tg(method: string, body: Record<string, unknown>): Promise<void> {
   const token = process.env.DIRECTOR_BOT_TOKEN;
   if (!token) return;
+  if (outboxLog()) {
+    console.info(`[tg-outbox] director.${method} ${JSON.stringify(body)}`);
+    return;
+  }
   try {
     await fetch(`https://api.telegram.org/bot${token}/${method}`, {
       method: "POST",
@@ -69,6 +88,8 @@ async function downloadFile(fileId: string): Promise<Uint8Array | null> {
   }
 }
 
+const outboxLog = () => process.env.TELEGRAM_OUTBOX_LOG === "1" && process.env.NODE_ENV !== "production";
+
 const say = (chatId: number, text: string, extra: Record<string, unknown> = {}) =>
   tg("sendMessage", { chat_id: chatId, text, ...extra });
 
@@ -83,38 +104,37 @@ const ASK_CONTACT = {
 const HELP =
   "Спросите текстом или голосовым, например:\n• Сколько продали сегодня?\n• Кто должен больше всех?\n• Сколько осталось Statuario?\n• Сколько новых заявок?";
 
+/** Нажатие «Подтвердить» / «Отклонить» под запросом на изменение. */
+async function handleCallback(cq: NonNullable<DirUpdate["callback_query"]>): Promise<void> {
+  const outbox = telegramOutbox();
+  const parsed = parseCallbackData(cq.data);
+  if (!parsed) {
+    await outbox.answer("director", cq.id, "");
+    return;
+  }
+  const director = await findDirector(db, cq.from);
+  await decideChange(
+    { db, outbox },
+    { id: parsed.id, action: parsed.action, callbackId: cq.id, presser: { bot: "director", tgId: String(cq.from.id), director } },
+  );
+}
+
 async function handle(update: DirUpdate): Promise<void> {
+  if (update.callback_query) {
+    await handleCallback(update.callback_query);
+    return;
+  }
   const msg = update.message;
   if (!msg || !msg.from || msg.chat.type && msg.chat.type !== "private") return;
   const chatId = msg.chat.id;
   const tgId = String(msg.from.id);
 
-  // Доступ: владелец (OWNER) или номера из DIRECTOR_BOT_PHONES (через запятую).
-  const extraPhones = (process.env.DIRECTOR_BOT_PHONES ?? "")
-    .split(",")
-    .map((p) => normalizePhone(p))
-    .filter(Boolean);
-  const allowed = (u: { role: string; phone: string | null }) =>
-    u.role === "OWNER" || extraPhones.some((p) => phonesEqual(u.phone, p));
-
-  const linked = await db.user.findMany({
-    where: { telegramId: tgId, isActive: true },
-    select: { id: true, name: true, role: true, phone: true },
-  });
-  let owner: { id: string; name: string } | null = linked.find(allowed) ?? null;
-  // Номер из списка без аккаунта в системе: запомнен при «Поделиться номером».
-  const cfgKey = `director-bot:tg:${tgId}`;
-  if (!owner) {
-    const saved = await db.appConfig.findUnique({ where: { key: cfgKey }, select: { value: true } });
-    if (saved && extraPhones.some((p) => phonesEqual(saved.value, p))) owner = { id: tgId, name: "" };
-  }
-  // Ник Telegram из DIRECTOR_BOT_USERNAMES (через запятую, без @, регистр не важен).
-  const extraUsernames = (process.env.DIRECTOR_BOT_USERNAMES ?? "")
-    .split(",")
-    .map((u) => u.trim().replace(/^@/, "").toLowerCase())
-    .filter(Boolean);
-  const uname = msg.from.username?.toLowerCase();
-  if (!owner && uname && extraUsernames.includes(uname)) owner = { id: tgId, name: "" };
+  // Доступ: владелец (OWNER), номера из DIRECTOR_BOT_PHONES, ники из DIRECTOR_BOT_USERNAMES.
+  const extraPhones = directorPhones();
+  const allowed = (u: { role: string; phone: string | null }) => isDirectorAccount(u, extraPhones);
+  const director = await findDirector(db, msg.from);
+  let owner: { id: string; name: string } | null = director ? { id: director.userId ?? tgId, name: director.name } : null;
+  const cfgKey = directorPhoneKey(tgId);
 
   // Номер телефона → владелец с этим номером (только свой контакт).
   if (!owner && msg.contact) {
@@ -180,8 +200,19 @@ async function handle(update: DirUpdate): Promise<void> {
     return;
   }
 
+  // Директор пишет боту — запоминаем (второму директору можно отправить запрос на подтверждение).
+  if (director) await rememberDirector(db, director, msg.from.username).catch(() => undefined);
+
   await tg("sendChatAction", { chat_id: chatId, action: "typing" });
-  const answer = await askDirectorAi(db, text);
+  const requester = director ?? { tgId, userId: null, name: owner.name || "Директор" };
+  let proposals = 0;
+  const answer = await askDirectorAi(db, text, new Date(), {
+    propose: async (input) => {
+      // Не больше 3 запросов на одно сообщение директора.
+      if (++proposals > 3) return { ok: false as const, error: "Слишком много изменений за раз — по одному, пожалуйста." };
+      return proposeChange({ db, outbox: telegramOutbox() }, requester, input);
+    },
+  });
   await say(chatId, answer ?? "ИИ сейчас недоступен. Попробуйте через минуту.");
 }
 

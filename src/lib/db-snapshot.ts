@@ -92,6 +92,8 @@ export const SNAPSHOT_EXCLUDED = [
   "Notification",
   // Токены push привязаны к телефонам — после восстановления телефон пришлёт свой.
   "DeviceToken",
+  // Запросы бота директора живут 2 часа; итог (кто запросил и подтвердил) — в AuditLog.
+  "BotChange",
 ] as const;
 
 export interface Snapshot {
