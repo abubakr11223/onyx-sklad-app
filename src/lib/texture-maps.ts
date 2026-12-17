@@ -4,7 +4,7 @@
 //       плавно перекрываются полосой SEAMLESS_OVERLAP (жилы сохраняют ход и
 //       направление; зеркалить нельзя — на камне с прожилками выходит «бабочка»);
 //   roughness.jpg — шероховатость: полированный камень = низкая и ровная,
-//       жилы и поры чуть матовее;
+//       матовые только поры и трещины (жилы глянец не меняют);
 //   bump.jpg — рельеф (высоты) из яркости без крупных пятен, слабый;
 //   normal.jpg — нормали из bump (OpenGL, Y+).
 //
@@ -19,6 +19,8 @@ export const SEAMLESS_PX = 2048;
 /** Полировка: 0 = зеркало, 1 = мел. */
 export const ROUGHNESS_BASE = 0.14;
 const ROUGHNESS_GAIN = 0.6;
+/** Насколько точка темнее окружения, чтобы считаться порой/трещиной (0…255). */
+export const PORE_THRESHOLD = 40;
 const ROUGHNESS_MAX = 0.4;
 const BUMP_GAIN = 0.7;
 const NORMAL_STRENGTH = 1.5;
@@ -122,14 +124,19 @@ export function bumpFromDetail(gray: Uint8Array, blurred: Uint8Array): Uint8Arra
   return out;
 }
 
-/** Шероховатость: ровная база; тёмные жилы и поры чуть матовее. */
+/**
+ * Шероховатость (глянец G = 1 − R): полировка ровная по всей плите — жилы и
+ * рисунок на глянец НЕ влияют (п.25: иначе карта глянца — «другой камень»).
+ * Матовые только поры и трещины: резкий локальный провал яркости глубже
+ * PORE_THRESHOLD.
+ */
 export function roughnessFromDetail(gray: Uint8Array, blurred: Uint8Array): Uint8Array {
   const base = ROUGHNESS_BASE * 255;
   const max = ROUGHNESS_MAX * 255;
   const out = new Uint8Array(gray.length);
   for (let i = 0; i < gray.length; i++) {
-    const darker = blurred[i] - gray[i];
-    out[i] = clamp8(Math.min(max, base + (darker > 0 ? darker * ROUGHNESS_GAIN : 0)));
+    const pore = blurred[i] - gray[i] - PORE_THRESHOLD;
+    out[i] = clamp8(Math.min(max, base + (pore > 0 ? pore * ROUGHNESS_GAIN : 0)));
   }
   return out;
 }
