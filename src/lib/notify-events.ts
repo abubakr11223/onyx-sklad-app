@@ -280,8 +280,11 @@ export function notifyLeadSafe(
       },
     });
     if (!lead) return [];
+    // Правка 30: просмотр камня / скачанная текстура — не заявка. В «Уведомления»
+    // (непрочитанные = работа) не попадает; история — в карточке партнёра.
+    if (lead.kind === "VIEW" || lead.kind === "TEXTURE_DOWNLOAD") return [];
     const stone = lead.stoneType?.name ?? lead.stoneCode ?? null;
-    const href = lead.kind === "VIEW" || lead.kind === "TEXTURE_DOWNLOAD" ? "/zayavki" : "/zayavki?status=NEW";
+    const href = "/zayavki?status=NEW";
     if (lead.createdById && lead.createdBy?.role === "PARTNER") {
       const to = await partnerLeadRecipientIds(db, lead.createdById);
       return notifyUsers(db, to, {

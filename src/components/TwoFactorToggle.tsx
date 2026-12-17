@@ -17,6 +17,7 @@ export default function TwoFactorToggle({
   locked,
   hint,
   hidden,
+  extraRow,
 }: {
   action: (formData: FormData) => Promise<void>;
   title?: string;
@@ -28,6 +29,8 @@ export default function TwoFactorToggle({
   /** Почему заблокировано — короткая фраза за значком «i». */
   hint?: string | null;
   hidden?: ReactNode;
+  /** Строка под переключателем (профиль: «Привязать Telegram»). */
+  extraRow?: ReactNode;
 }) {
   const toggleId = useId();
   return (
@@ -52,6 +55,7 @@ export default function TwoFactorToggle({
           </div>
           <input type="hidden" name="value" value="false" />
         </li>
+        {extraRow}
         {!locked && (
           <li>
             <SubmitButton variant="ghost" className="w-full rounded-none">

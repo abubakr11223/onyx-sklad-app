@@ -186,7 +186,7 @@ describe("получатели по событиям", () => {
     const { db, rows } = fakeDb({
       lead: {
         id: "l2",
-        kind: "VIEW",
+        kind: "REQUEST",
         clientName: null,
         stoneCode: "ONX-1",
         createdById: "p2",
@@ -196,7 +196,25 @@ describe("получатели по событиям", () => {
     });
     await notifyLeadSafe(db, "l2");
     expect(to(rows)).toEqual(["m1", "m2", "o1"]);
-    expect(rows[0]).toMatchObject({ href: "/zayavki", params: { stone: "ONX-1", leadKind: "VIEW" } });
+    expect(rows[0]).toMatchObject({ href: "/zayavki?status=NEW", params: { stone: "ONX-1", leadKind: "REQUEST" } });
+  });
+
+  it("правка 30: просмотр камня / скачанная текстура — не заявка, в уведомления не идёт", async () => {
+    for (const kind of ["VIEW", "TEXTURE_DOWNLOAD"] as const) {
+      const { db, rows } = fakeDb({
+        lead: {
+          id: "l4",
+          kind,
+          clientName: null,
+          stoneCode: "ONX-1",
+          createdById: "p2",
+          createdBy: { name: "Студия 2", role: "PARTNER" },
+          stoneType: null,
+        },
+      });
+      expect(await notifyLeadSafe(db, "l4")).toEqual([]);
+      expect(rows).toEqual([]);
+    }
   });
 
   it("заявка клиента (публичная) → владельцы и менеджеры", async () => {
