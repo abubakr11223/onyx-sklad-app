@@ -115,6 +115,8 @@ const ru = {
   markForQr: (name: string) => `Отметить ${name} для печати QR`,
   belowMin: (s: string) => `Ниже минимального остатка: ${s}`,
   low: "мало",
+  // Правка 9 — вид без «Применения»: подсветка в списке, чтобы не забыли.
+  noApps: "нет применения",
   separateSlabs: (n: number) => `отдельных плит: ${n}`,
   piecesCount: (n: number) => `боя и остатков: ${n}`,
   patternsCount: (n: number) => `узоров: ${n}`,
@@ -262,6 +264,7 @@ const uz: typeof ru = {
   markForQr: (name: string) => `${name} — QR chop etish uchun belgilash`,
   belowMin: (s: string) => `Minimal qoldiqdan kam: ${s}`,
   low: "kam",
+  noApps: "qo‘llanilishi yo‘q",
   separateSlabs: (n: number) => `alohida plitalar: ${n}`,
   piecesCount: (n: number) => `siniq va qoldiqlar: ${n}`,
   patternsCount: (n: number) => `naqshlar: ${n}`,

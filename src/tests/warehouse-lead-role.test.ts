@@ -35,7 +35,7 @@ describe("Зав. складом = складчик во всём, кроме к
       (k) => a[k] !== b[k],
     );
     expect(differing.sort()).toEqual(
-      ["canEditBatchQuantity", "canEditWarehouseMap", "canManageSuppliers", "canSetMinStock"].sort(),
+      ["canEditBatchQuantity", "canEditStoneApplications", "canEditWarehouseMap", "canManageSuppliers", "canSetMinStock"].sort(),
     );
   });
 

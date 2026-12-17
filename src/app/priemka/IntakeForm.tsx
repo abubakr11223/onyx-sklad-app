@@ -23,16 +23,24 @@ import { AlertTriangleIcon, ChevronDownIcon } from "@/components/ui/Icons";
 import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { submitIntake, type IntakeFormState } from "./actions";
 import {
+  parsePositiveInt,
   soleLocationPatternSlabs,
   validateIntake,
+  validateIntakeStone,
   type IntakeErrors,
   type IntakeInput,
 } from "@/lib/validators/intake";
+import { STONE_APPLICATIONS } from "@/lib/stone-specs";
+import { suggestApplications } from "@/lib/stone-applications";
+import specsDict from "@/i18n/specs";
+import razbitDict from "@/i18n/razbit";
+import slabsDict from "@/i18n/slabs";
 import { parseMutationId } from "@/lib/intake-receipt";
 import SegmentedControl from "@/components/ui/SegmentedControl";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import { FILE_INPUT, FormGroup, SUBGROUP, SWITCH, TOTAL_PILL } from "@/app/_components/ios-form";
+import { Chip } from "@/components/ui/Badge";
 import Field, { inputClass } from "@/components/ui/Field";
 import Alert from "@/components/ui/Alert";
 import { orderedErrorMessages } from "@/lib/form-errors";
@@ -234,6 +242,45 @@ function sepComplete(s: SepValues | undefined): boolean {
   return (s.thicknessMm ?? "").trim() === "" || parseThicknessCm(s.thicknessMm) !== undefined;
 }
 
+/**
+ * Правка 43 — значения одного куска боя (см). Место у каждого куска своё:
+ * новый кусок берёт место и толщину прошлого.
+ */
+interface PieceValues {
+  lengthCm: string;
+  widthCm: string;
+  sides: string;
+  thickness: string;
+  area: string;
+  block: string;
+  landmark: string;
+}
+const emptyPiece = (): PieceValues => ({
+  lengthCm: "",
+  widthCm: "",
+  sides: "",
+  thickness: "",
+  area: "",
+  block: "",
+  landmark: "",
+});
+/** Поля куска по порядку — для фокуса и баннера (ключ ошибки → id поля). */
+const PIECE_FIELDS = [
+  ["length", "pcLength"],
+  ["width", "pcWidth"],
+  ["sides", "pcSides"],
+  ["thickness", "pcThickness"],
+  ["area", "pcArea"],
+  ["block", "locBlock"],
+  ["landmark", "locLandmark"],
+] as const;
+/** Индекс WarehouseLocationSelect куска: id не пересекаются с местами партии. */
+const PIECE_LOC_BASE = 1000;
+/** id поля куска i (место — id селекта WarehouseLocationSelect). */
+function pieceFieldId(dom: string, i: number): string {
+  return dom.startsWith("loc") ? `${dom}-${PIECE_LOC_BASE + i}` : `${dom}-${i}`;
+}
+
 /** Число из поля формы («12,5» → 12.5); NaN — пусто/мусор. */
 function num(raw: string): number {
   return Number.parseFloat((raw ?? "").replace(",", "."));
@@ -287,6 +334,7 @@ export default function IntakeForm({
   canSeePrices = false,
   suppliers = [],
   placeHints,
+  rockTypes = [],
 }: {
   /** Виды, известные вызывающему (имя без запроса); выбор — единый выбор камня. */
   stoneTypes?: StoneTypeOption[];
@@ -302,6 +350,8 @@ export default function IntakeForm({
   suppliers?: SupplierOption[];
   /** Тендер ТЗ T-21 — где уже лежит камень / где есть место. */
   placeHints?: PlaceHints;
+  /** Правка 37 — справочник пород (+ породы из базы) для нового вида. */
+  rockTypes?: string[];
 }) {
   const [state, formAction, pending] = useActionState(submitIntake, initialState);
   // W10-A — фото ужимаются в браузере сразу после выбора (лимит запроса).
@@ -309,6 +359,8 @@ export default function IntakeForm({
   const locale = useLocale();
   const tr = priemka[locale];
   const co = common[locale];
+  const ck = tr.chk;
+  const spc = specsDict[locale];
   const [isNewType, setIsNewType] = useState(false);
   // Выбранный вид (имя, фото) — для поля и сводки; в форму уходит
   // values.stoneTypeId (он же живёт в черновике).
@@ -348,6 +400,24 @@ export default function IntakeForm({
   const [seps, setSeps] = useState<Record<number, SepValues>>({});
   // G3 — свёрнутые карточки узоров («p-<id>») и отдельных плит («s-<id>»).
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+
+  // ── Правка 43 — что пришло: плиты или уже разбитый камень (бой) ──
+  const [mode, setMode] = useState<"slabs" | "pieces">("slabs");
+  const [pieceRowIds, setPieceRowIds] = useState<number[]>([0]);
+  const nextPieceId = useRef(1);
+  const [pcs, setPcs] = useState<Record<number, PieceValues>>({ 0: emptyPiece() });
+  const [pcPhotoOpen, setPcPhotoOpen] = useState<Record<number, boolean>>({});
+
+  // ── Правка 9 — «Применение» нового вида: галочки по породе, человек
+  // проверяет. Тронул чип руками — смена породы его выбор не перетирает.
+  const [newApps, setNewApps] = useState<string[]>([]);
+  const [appsTouched, setAppsTouched] = useState(false);
+  // Правка 37 — порода из справочника; «Другая…» — своя строкой.
+  const [rockOther, setRockOther] = useState(false);
+
+  // ── T-17 / правка 44 — поштучно и «есть сломанные углы» ──
+  const [trackOn, setTrackOn] = useState(false);
+  const [cornersOn, setCornersOn] = useState(false);
 
   // Ошибки клиентской валидации; null = клиент не блокировал, показываем серверные.
   const [clientErrors, setClientErrors] = useState<IntakeErrors | null>(null);
@@ -396,7 +466,7 @@ export default function IntakeForm({
   const [detailsOpen, setDetailsOpen] = useState(false);
   // Для восстановления черновика при монтировании (эффект без зависимостей).
   const defaultDateRef = useRef(defaultDate);
-  const detailsShown = detailsOpen || Boolean(e.arrivedAt || e.photos || e.supplierId);
+  const detailsShown = detailsOpen || Boolean(e.arrivedAt);
   // Mint once per mount; restore may overwrite. Not in save-effect deps —
   // otherwise empty mount would write a draft (breaks hydrated-gate tests).
   const [mutationId, setMutationId] = useState(newMutationId);
@@ -429,6 +499,15 @@ export default function IntakeForm({
           pats,
           sepRowIds,
           seps,
+          // Правки 43 / 9 / 44 — бой, применение, поштучно / углы.
+          mode,
+          pieceRowIds,
+          pcs,
+          newApps,
+          appsTouched,
+          rockOther,
+          trackOn,
+          cornersOn,
           mutationId,
         }),
       );
@@ -436,7 +515,25 @@ export default function IntakeForm({
       /* localStorage может быть недоступен — не критично */
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mutationId intentionally omitted (see comment above)
-  }, [values, isNewType, locs, rowIds, patternsEnabled, patRowIds, pats, sepRowIds, seps]);
+  }, [
+    values,
+    isNewType,
+    locs,
+    rowIds,
+    patternsEnabled,
+    patRowIds,
+    pats,
+    sepRowIds,
+    seps,
+    mode,
+    pieceRowIds,
+    pcs,
+    newApps,
+    appsTouched,
+    rockOther,
+    trackOn,
+    cornersOn,
+  ]);
 
   // При монтировании: успех (?ok=1) → чистим черновик; иначе — восстанавливаем.
   // Microtask: setState sync effect emas. finally: draftReady=true (ref).
@@ -475,6 +572,14 @@ export default function IntakeForm({
           pats?: typeof pats;
           sepRowIds?: number[];
           seps?: typeof seps;
+          mode?: string;
+          pieceRowIds?: number[];
+          pcs?: typeof pcs;
+          newApps?: string[];
+          appsTouched?: boolean;
+          rockOther?: boolean;
+          trackOn?: boolean;
+          cornersOn?: boolean;
           mutationId?: string;
         };
         // BUG-01: МЕРЖ поверх дефолтов, не замена. Черновик, записанный старой
@@ -549,6 +654,21 @@ export default function IntakeForm({
           }
           setCollapsed(restored);
         }
+        // Правки 43 / 9 / 44.
+        if (d.mode === "pieces") setMode("pieces");
+        if (Array.isArray(d.pieceRowIds) && d.pieceRowIds.length && d.pcs) {
+          const pcsD = d.pcs;
+          setPieceRowIds(d.pieceRowIds);
+          setPcs(pcsD);
+          nextPieceId.current = Math.max(...d.pieceRowIds) + 1;
+        }
+        if (Array.isArray(d.newApps)) {
+          setNewApps(d.newApps.filter((a) => typeof a === "string"));
+        }
+        if (d.appsTouched === true) setAppsTouched(true);
+        if (d.rockOther === true) setRockOther(true);
+        if (d.trackOn === true) setTrackOn(true);
+        if (d.cornersOn === true) setCornersOn(true);
         const restoredId = parseMutationId(d.mutationId ?? null);
         if (restoredId) setMutationId(restoredId);
         setDraftRestored(true);
@@ -807,6 +927,65 @@ export default function IntakeForm({
     });
   };
 
+  // ── Правка 43 — куски боя ──
+  const setPc =
+    (id: number, key: keyof PieceValues) =>
+    (ev: React.ChangeEvent<HTMLInputElement>) =>
+      setPcs((m) => ({ ...m, [id]: { ...(m[id] ?? emptyPiece()), [key]: ev.target.value } }));
+  const setPcValue = (id: number, key: keyof PieceValues) => (value: string) =>
+    setPcs((m) => ({ ...m, [id]: { ...(m[id] ?? emptyPiece()), [key]: value } }));
+  /** Смена блока куска обнуляет ориентир (как у мест партии). */
+  const setPcBlock = (id: number) => (value: string) =>
+    setPcs((m) => ({ ...m, [id]: { ...(m[id] ?? emptyPiece()), block: value, landmark: "" } }));
+  /** Новый кусок берёт толщину и место прошлого: бой обычно лежит вместе. */
+  const addPiece = () => {
+    const id = nextPieceId.current++;
+    const prev = pcs[pieceRowIds[pieceRowIds.length - 1]];
+    setPieceRowIds((ids) => [...ids, id]);
+    setPcs((m) => ({
+      ...m,
+      [id]: {
+        ...emptyPiece(),
+        thickness: prev?.thickness ?? "",
+        block: prev?.block ?? "",
+        landmark: prev?.landmark ?? "",
+      },
+    }));
+  };
+  const removePiece = (id: number) => {
+    if (pieceRowIds.length <= 1) return;
+    setPieceRowIds((ids) => ids.filter((x) => x !== id));
+    setPcs((m) => {
+      const next = { ...m };
+      delete next[id];
+      return next;
+    });
+  };
+  /** м² куска: введённая или длина × ширина (как посчитает сервер). */
+  const pieceAreaText = (p: PieceValues | undefined): string =>
+    p ? (p.area.trim() !== "" ? p.area.trim() : autoAreaM2Text(p.lengthCm, p.widthCm, "1")) : "";
+  const pieceTotals = pieceRowIds.reduce(
+    (acc, id) => {
+      const a = num(pieceAreaText(pcs[id]));
+      return { n: acc.n + 1, area: acc.area + (Number.isFinite(a) ? a : 0) };
+    },
+    { n: 0, area: 0 },
+  );
+
+  // ── Правка 9 — порода → «Применение» (пока человек не тронул чипы) ──
+  const setRock = (rock: string) => {
+    setValues((v) => ({ ...v, newRockType: rock }));
+    if (!appsTouched) setNewApps(suggestApplications(rock));
+  };
+  const toggleApp = (code: string) => {
+    setAppsTouched(true);
+    setNewApps((a) =>
+      a.includes(code)
+        ? a.filter((x) => x !== code)
+        : STONE_APPLICATIONS.filter((x) => x === code || a.includes(x)),
+    );
+  };
+
   // Живой ИТОГО по узорам (подсказка; строгая проверка — в validateIntake).
   const patTotals = patRowIds.reduce(
     (acc, id) => {
@@ -912,6 +1091,7 @@ export default function IntakeForm({
     newDescription: values.newDescription,
     // Без canSeePrices поле в UI нет — шлём пусто (сервер всё равно гейтит).
     newBasePrice: canSeePrices ? values.newBasePrice : "",
+    newApplications: isNewType ? newApps : [],
     // ТЗ №19 A1 — с узорами валидатор всё равно берёт ИТОГО по узорам.
     slabsTotal: effSlabsTotal,
     areaTotalM2: effAreaTotal,
@@ -957,6 +1137,9 @@ export default function IntakeForm({
   // Первое проблемное поле (в порядке формы) → id DOM-элемента для фокуса.
   // W7-A B7 — порядок как на экране: партия → узоры → локации → детали.
   const firstErrorFieldId = (errs: IntakeErrors): string | null => {
+    // Правка 37 — поставщик и дата теперь первые на экране.
+    if (errs.supplierId) return "supplierId";
+    if (errs.arrivedAt) return "arrivedAt";
     const simple = [
       "stoneTypeId",
       "newName",
@@ -972,6 +1155,16 @@ export default function IntakeForm({
     ];
     for (const k of simple) if (errs[k]) return k;
     if (errs.quantity) return "slabsTotal";
+    if (mode === "pieces") {
+      // Правка 43 — куски боя по порядку.
+      if (errs.pieces) return pieceFieldId("pcLength", 0);
+      for (let i = 0; i < pieceRowIds.length; i++) {
+        for (const [key, dom] of PIECE_FIELDS) {
+          if (errs[`piece-${i}-${key}`]) return pieceFieldId(dom, i);
+        }
+      }
+      return null;
+    }
     // ТЗ №3 — узоры.
     if (errs.patternsTotals || errs.patterns || errs.patternsSum) {
       return patRowIds.length > 0 ? "patDescription-0" : "slabsTotal";
@@ -1041,6 +1234,11 @@ export default function IntakeForm({
       const sp = /^sep-(\d+)-/.exec(k);
       // W11-A — строка размера плиты: «Узор 1 · Плита 2: Длина, см — …».
       const sm = /^pattern-\d+-size-(\d+)-/.exec(k);
+      const pcm = /^piece-(\d+)-/.exec(k);
+      if (pcm) {
+        labelled[k] = `${ck.pieceN(Number(pcm[1]) + 1)}: ${msg}`;
+        continue;
+      }
       labelled[k] = pm
         ? `${tr.pattern(Number(pm[1]) + 1)}${sm ? ` · ${tr.slabN(Number(sm[1]) + 1)}` : ""}: ${msg}`
         : lm
@@ -1058,6 +1256,8 @@ export default function IntakeForm({
     }
     const order: string[] = [
       "form",
+      "supplierId",
+      "arrivedAt",
       "stoneTypeId",
       "newName",
       "newRockType",
@@ -1085,7 +1285,11 @@ export default function IntakeForm({
         }
       }
     }
-    order.push("separate");
+    order.push("pieces");
+    for (let i = 0; i < pieceRowIds.length; i++) {
+      for (const [key] of PIECE_FIELDS) order.push(`piece-${i}-${key}`);
+    }
+    order.push("trackSlabs", "separate");
     for (let i = 0; i < sepRowIds.length; i++) {
       for (const [key] of SEP_FIELDS) order.push(`sep-${i}-${key}`);
     }
@@ -1095,7 +1299,7 @@ export default function IntakeForm({
         order.push(`loc-${i}-${f}`);
       }
     }
-    order.push("locationsSum", "arrivedAt");
+    order.push("locationsSum");
     return orderedErrorMessages(labelled, order);
   };
 
@@ -1106,17 +1310,44 @@ export default function IntakeForm({
     ev.preventDefault();
     if (pending) return;
     const form = ev.currentTarget;
-    const result = validateIntake(buildInput(), locale);
-    if (!result.ok) {
-      setClientErrors(result.errors);
-      focusFirstError(result.errors);
-      return;
+    if (mode === "pieces") {
+      // Правка 43 — бой: вид + у каждого куска длина, ширина и блок. Строгая
+      // проверка (стороны, толщина, м², карта склада) — на сервере (parsePieceRow).
+      const errs: IntakeErrors = {};
+      validateIntakeStone(buildInput(), errs, locale);
+      const rd = razbitDict[locale].dom;
+      pieceRowIds.forEach((id, i) => {
+        const p = pcs[id] ?? emptyPiece();
+        if (!parsePositiveInt(p.lengthCm)) errs[`piece-${i}-length`] = rd.lengthInt;
+        if (!parsePositiveInt(p.widthCm)) errs[`piece-${i}-width`] = rd.widthInt;
+        if (!p.block.trim()) errs[`piece-${i}-block`] = rd.blockRequired;
+      });
+      if (Object.keys(errs).length > 0) {
+        setClientErrors(errs);
+        focusFirstError(errs);
+        return;
+      }
+    } else {
+      const result = validateIntake(buildInput(), locale);
+      if (!result.ok) {
+        setClientErrors(result.errors);
+        focusFirstError(result.errors);
+        return;
+      }
+      // T-17 / правка 44 — поштучно (и сломанные углы) без числа плит нельзя:
+      // сервер скажет то же, но после отправки.
+      if ((trackOn || cornersOn) && !(Number.parseInt(effSlabsTotal, 10) > 0) && sepTotals.n === 0) {
+        const msg = slabsDict[locale].trackNeedsCount;
+        const errs = { slabsTotal: msg, trackSlabs: msg };
+        setClientErrors(errs);
+        focusFirstError(errs);
+        return;
+      }
     }
     setClientErrors(null);
     // W10-A — фото уже ужаты при выборе; вместе — не больше лимита запроса.
     const photoBlock = photoSubmitBlock(form, shrinking);
     if (photoBlock) {
-      setDetailsOpen(true);
       setClientErrors({
         photos:
           photoBlock.kind === "busy"
@@ -1260,6 +1491,66 @@ export default function IntakeForm({
     };
   })();
 
+  // Правка 37 — «чего не хватает» (сводка справа / снизу). Только подсказка:
+  // отправку решает validateIntake; «Применение» не обязательно, но пустое
+  // попадает в список (иначе вид уйдёт в каталог без него).
+  const missing: { label: string; target: string }[] = [];
+  if (isNewType) {
+    if (!values.newName.trim()) missing.push({ label: ck.mStone, target: "newName" });
+    if (!values.newRockType.trim()) missing.push({ label: ck.mRock, target: "newRockType" });
+    else if (newApps.length === 0) missing.push({ label: ck.mApps, target: "newApps" });
+  } else if (!values.stoneTypeId) {
+    missing.push({ label: ck.mStone, target: "stoneTypeId" });
+  }
+  if (mode === "pieces") {
+    pieceRowIds.forEach((id, i) => {
+      const p = pcs[id] ?? emptyPiece();
+      if (!parsePositiveInt(p.lengthCm) || !parsePositiveInt(p.widthCm)) {
+        missing.push({ label: ck.mPieceSize(i + 1), target: pieceFieldId("pcLength", i) });
+      }
+      if (!p.block.trim()) {
+        missing.push({ label: ck.mPieceBlock(i + 1), target: pieceFieldId("locBlock", i) });
+      }
+    });
+  } else {
+    if (patternsEnabled) {
+      const bad = patRowIds.findIndex((id) => patSizeText(pats[id]) === "");
+      if (bad >= 0) missing.push({ label: ck.mSize, target: `patSlabs-${bad}` });
+      if (patTotals.slabs <= 0) missing.push({ label: ck.mQty, target: "patSlabs-0" });
+    } else {
+      if (
+        !parsePositiveInt(values.lengthMm) ||
+        !parsePositiveInt(values.widthMm) ||
+        parseThicknessCm(values.thicknessMm) == null
+      ) {
+        missing.push({ label: ck.mSize, target: "lengthMm" });
+      }
+      if (!(num(values.slabsTotal) > 0) && !(num(effAreaTotal) > 0) && sepTotals.n === 0) {
+        missing.push({ label: ck.mQty, target: "slabsTotal" });
+      }
+    }
+    if (!(locs[rowIds[0]]?.block ?? "")) missing.push({ label: ck.mPlace, target: "locBlock-0" });
+  }
+  const goTo = (target: string) => {
+    const el = document.getElementById(target);
+    if (!el) return;
+    el.scrollIntoView?.({ block: "center" });
+    el.focus({ preventScroll: true });
+  };
+  const stoneLabel = isNewType ? values.newName.trim() : (stonePick?.type.name ?? "");
+  // Итог одной строкой (снизу на телефоне): «12 пл. · 38,40 м²» / «3 куска · 1,2 м²».
+  const totalLine =
+    mode === "pieces"
+      ? ck.piecesTotal(pieceTotals.n, pieceTotals.area > 0 ? formatArea2(pieceTotals.area) : "")
+      : [
+          effSlabsTotal || sepTotals.n > 0
+            ? tr.slabsShort((Number.parseInt(effSlabsTotal, 10) || 0) + sepTotals.n)
+            : "",
+          effAreaTotal ? `${effAreaTotal} ${co.m2}` : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+
   if (queuedLabel !== null) {
     return <OfflineQueuedNotice kind="intake" label={queuedLabel} againHref="/priemka" />;
   }
@@ -1309,8 +1600,51 @@ export default function IntakeForm({
       {/* ТЗ №17 §6 — datalist сетки склада больше не нужен: блок и ориентир
           выбираются селектами (см. WarehouseLocationSelect ниже). */}
 
-      {/* ── Вид камня ── */}
-      <FormGroup title={<><Step n={1} />{tr.stoneType}</>}>
+      {/* ── 1 · Поставщик (правка 37: чек сверху вниз). Дата и документ —
+          свёрнутая строка с датой (по умолчанию сегодня); поля всегда в DOM. ── */}
+      <FormGroup title={<><Step n={1} />{ck.supplier}</>}>
+        <SupplierPicker suppliers={suppliers} error={e.supplierId} />
+        <div className="-mx-4 mt-3 border-t border-line px-4 pt-1.5">
+          <button
+            type="button"
+            id="intakeDetailsToggle"
+            aria-expanded={detailsShown}
+            aria-controls="intakeDetails"
+            onClick={() => setDetailsOpen((o) => !o)}
+            className="flex min-h-11 w-full items-center justify-between gap-3 rounded-field text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey/40 desk:min-h-9"
+          >
+            <span className="text-[17px] text-ink desk:text-[15px]">{tr.detailsRow}</span>
+            <span className="flex shrink-0 items-center gap-2 text-sm text-ink-2">
+              {!detailsShown && <span className="tnum">{isoToRuDate(values.arrivedAt)}</span>}
+              <ChevronDownIcon
+                className={`transition-transform duration-150 ${detailsShown ? "rotate-180" : ""}`}
+              />
+            </span>
+          </button>
+          <div id="intakeDetails" className={detailsShown ? "mt-2 mb-1 flex flex-col gap-4" : "hidden"}>
+            <Field
+              id="arrivedAt"
+              name="arrivedAt"
+              type="date"
+              value={values.arrivedAt}
+              onChange={setField("arrivedAt")}
+              label={tr.arrivedAt}
+              error={e.arrivedAt}
+            />
+            <Field
+              id="supplierNote"
+              name="supplierNote"
+              label={tr.supplier}
+              placeholder={tr.supplierPlaceholder}
+              value={values.supplierNote}
+              onChange={setField("supplierNote")}
+            />
+          </div>
+        </div>
+      </FormGroup>
+
+      {/* ── 2 · Камень ── */}
+      <FormGroup title={<><Step n={2} />{ck.stone}</>}>
         <SegmentedControl
           className="mb-4"
           label={tr.stoneType}
@@ -1334,15 +1668,76 @@ export default function IntakeForm({
               onChange={setField("newName")}
               error={e.newName}
             />
-            <Field
-              id="newRockType"
-              name="newRockType"
-              label={<>{tr.rock} <Req /></>}
-              placeholder={tr.rockPlaceholder}
-              value={values.newRockType}
-              onChange={setField("newRockType")}
-              error={e.newRockType}
-            />
+            {/* Правка 37 — порода из справочника; «Другая…» — своя строкой. */}
+            {(() => {
+              const known = rockTypes.some((r) => r === values.newRockType);
+              const other = rockOther || (!known && values.newRockType.trim() !== "");
+              return (
+                <>
+                  <Field id="newRockType" label={<>{tr.rock} <Req /></>} error={other ? undefined : e.newRockType}>
+                    <select
+                      id={other ? "newRockTypePick" : "newRockType"}
+                      name={other ? undefined : "newRockType"}
+                      value={other ? "__other__" : values.newRockType}
+                      onChange={(ev) => {
+                        const v = ev.target.value;
+                        if (v === "__other__") {
+                          setRockOther(true);
+                          setRock("");
+                        } else {
+                          setRockOther(false);
+                          setRock(v);
+                        }
+                      }}
+                      className={inputClass}
+                      aria-invalid={e.newRockType && !other ? true : undefined}
+                    >
+                      <option value="">{ck.rockPick}</option>
+                      {rockTypes.map((r) => (
+                        <option key={r} value={r}>
+                          {r.charAt(0).toLocaleUpperCase("ru") + r.slice(1)}
+                        </option>
+                      ))}
+                      <option value="__other__">{ck.rockOther}</option>
+                    </select>
+                  </Field>
+                  {other && (
+                    <Field
+                      id="newRockType"
+                      name="newRockType"
+                      label={<>{ck.rockOtherLabel} <Req /></>}
+                      placeholder={tr.rockPlaceholder}
+                      value={values.newRockType}
+                      onChange={(ev: React.ChangeEvent<HTMLInputElement>) => setRock(ev.target.value)}
+                      error={e.newRockType}
+                    />
+                  )}
+                </>
+              );
+            })()}
+            {/* Правка 9 — «Применение»: галочки по породе, человек проверяет. */}
+            <div id="newApps" tabIndex={-1} className="flex flex-col gap-2 focus-visible:outline-none">
+              <span className="text-[15px] font-medium text-ink-2 desk:text-[13px]">{ck.apps}</span>
+              <div role="group" aria-label={ck.apps} className="flex flex-wrap gap-2">
+                {STONE_APPLICATIONS.map((a) => {
+                  const on = newApps.includes(a);
+                  return (
+                    <button
+                      key={a}
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => toggleApp(a)}
+                      className="min-h-11 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey/40 desk:min-h-9"
+                    >
+                      <Chip active={on}>{spc.app[a] ?? a}</Chip>
+                    </button>
+                  );
+                })}
+              </div>
+              {newApps.map((a) => (
+                <input key={a} type="hidden" name="newApplications" value={a} />
+              ))}
+            </div>
             <Field
               id="newColor"
               name="newColor"
@@ -1406,7 +1801,25 @@ export default function IntakeForm({
           площадь считается из него. U2 — «Разные размеры, узоры или
           толщины» — переключатель здесь же (выключен = однородная партия);
           включён → вместо размера узоры, у каждого свой размер. ── */}
-      <FormGroup title={<><Step n={2} />{patternsEnabled ? tr.patterns : tr.slabSize}</>}>
+      <FormGroup
+        title={<><Step n={3} />{ck.slabs}</>}
+        footer={patternsEnabled && mode === "slabs" ? tr.sumOfPatterns : undefined}
+      >
+        {/* Правка 43 — что пришло: плиты или уже разбитый камень (бой). */}
+        <input type="hidden" name="intakeMode" value={mode} />
+        <SegmentedControl
+          className="mb-4"
+          label={ck.modeAria}
+          value={mode}
+          onChange={(v) => setMode(v === "pieces" ? "pieces" : "slabs")}
+          options={[
+            { value: "slabs", label: ck.modeSlabs },
+            { value: "pieces", label: ck.modePieces },
+          ]}
+        />
+        {/* Поля плит остаются в DOM и в режиме боя (скрыты): выбранные фото
+            и параллельные массивы формы не теряются при переключении. */}
+        <div className={mode === "pieces" ? "hidden" : ""}>
         {patternsEnabled ? (
           <>
             <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-[17px] text-ink desk:min-h-9 desk:text-[15px]">
@@ -1738,7 +2151,10 @@ export default function IntakeForm({
           </>
         ) : (
           <>
-            <div className="grid grid-cols-3 gap-3">
+            {/* Правка 37 — однородная партия одной строкой таблицы:
+                длина × ширина × толщина · плит · м². */}
+            <div className="grid grid-cols-6 gap-3 sm:grid-cols-5">
+              <div className="col-span-2 sm:col-span-1">
               <Field
                 id="lengthMm"
                 name="lengthMm"
@@ -1748,6 +2164,8 @@ export default function IntakeForm({
                 onChange={setField("lengthMm")}
                 error={e.lengthMm}
               />
+              </div>
+              <div className="col-span-2 sm:col-span-1">
               <Field
                 id="widthMm"
                 name="widthMm"
@@ -1757,6 +2175,8 @@ export default function IntakeForm({
                 onChange={setField("widthMm")}
                 error={e.widthMm}
               />
+              </div>
+              <div className="col-span-2 sm:col-span-1">
               <Field
                 id="thicknessMm"
                 name="thicknessMm"
@@ -1766,7 +2186,53 @@ export default function IntakeForm({
                 onChange={setField("thicknessMm")}
                 error={e.thicknessMm}
               />
+              </div>
+              <div className="col-span-3 sm:col-span-1">
+              <Field
+                id="slabsTotal"
+                name="slabsTotal"
+                inputMode="numeric"
+                label={tr.slabsLabel}
+                placeholder={tr.eg("40")}
+                value={values.slabsTotal}
+                onChange={setField("slabsTotal")}
+                error={e.slabsTotal}
+              />
+              </div>
+              <div className="col-span-3 sm:col-span-1">
+              <Field
+                id="areaTotalM2"
+                name="areaTotalM2"
+                inputMode="decimal"
+                label={tr.area} suffix={co.m2}
+                // W7-A B1 — в поле только то, что ввёл человек; авто-число —
+                // подсказкой. Иначе очищенное поле тут же заполнялось расчётом,
+                // и набранное приписывалось к нему («53,7652,75»).
+                placeholder={autoArea || tr.auto}
+                value={areaManual ? values.areaTotalM2 : ""}
+                onChange={(ev) => {
+                  // ТЗ №22 A3 — ввели число руками → «Вручную» (расчёт его
+                  // не перезаписывает); очистили поле → снова «Авто».
+                  const v = ev.target.value;
+                  setValues((x) => ({
+                    ...x,
+                    areaTotalM2: v,
+                    areaManual: v.trim() === "" ? "" : "1",
+                  }));
+                }}
+                error={e.areaTotalM2}
+              />
+              </div>
             </div>
+            <input type="hidden" name="areaManual" value={areaManual ? "1" : "0"} />
+            <AreaHint
+              slabs={values.slabsTotal}
+              lengthCm={values.lengthMm}
+              widthCm={values.widthMm}
+              manual={areaManual}
+              value={values.areaTotalM2}
+              onRecalc={() => setValues((x) => ({ ...x, areaTotalM2: "", areaManual: "" }))}
+            />
             {/* W11-A — у однородной партии размер один. Плиты с разными
                 размерами — это узор со своим размером у каждой плиты: одна
                 кнопка включает узоры и переносит туда размер, толщину, плиты. */}
@@ -1789,17 +2255,12 @@ export default function IntakeForm({
             </label>
           </>
         )}
-      </FormGroup>
-
-      {/* ── Количество ── */}
-      <FormGroup
-        title={<><Step n={3} />{tr.quantity}</>}
-        footer={patternsEnabled ? tr.sumOfPatterns : undefined}
-      >
+        {/* ── Количество (однородная партия — в строке выше; с узорами —
+            ИТОГО по узорам), отдельные плиты, фото, поштучно / углы ── */}
         {patternsEnabled ? (
           // ТЗ №19 A1 — только чтение: = ИТОГО по узорам (складчик не
           // вводит одно и то же дважды и не ловит «не сходится»).
-          <div className="grid grid-cols-2 gap-3">
+          <div className="mt-4 grid grid-cols-2 gap-3">
             <Field id="slabsTotal" label={tr.slabsFromPatterns}>
               <input
                 id="slabsTotal"
@@ -1823,53 +2284,7 @@ export default function IntakeForm({
               />
             </Field>
           </div>
-        ) : (
-          <>
-            <div className="grid grid-cols-2 gap-3">
-              <Field
-                id="slabsTotal"
-                name="slabsTotal"
-                inputMode="numeric"
-                label={tr.slabsLabel}
-                placeholder={tr.eg("40")}
-                value={values.slabsTotal}
-                onChange={setField("slabsTotal")}
-                error={e.slabsTotal}
-              />
-              <Field
-                id="areaTotalM2"
-                name="areaTotalM2"
-                inputMode="decimal"
-                label={tr.area} suffix={co.m2}
-                // W7-A B1 — в поле только то, что ввёл человек; авто-число —
-                // подсказкой. Иначе очищенное поле тут же заполнялось расчётом,
-                // и набранное приписывалось к нему («53,7652,75»).
-                placeholder={autoArea || tr.auto}
-                value={areaManual ? values.areaTotalM2 : ""}
-                onChange={(ev) => {
-                  // ТЗ №22 A3 — ввели число руками → «Вручную» (расчёт его
-                  // не перезаписывает); очистили поле → снова «Авто».
-                  const v = ev.target.value;
-                  setValues((x) => ({
-                    ...x,
-                    areaTotalM2: v,
-                    areaManual: v.trim() === "" ? "" : "1",
-                  }));
-                }}
-                error={e.areaTotalM2}
-              />
-            </div>
-            <input type="hidden" name="areaManual" value={areaManual ? "1" : "0"} />
-            <AreaHint
-              slabs={values.slabsTotal}
-              lengthCm={values.lengthMm}
-              widthCm={values.widthMm}
-              manual={areaManual}
-              value={values.areaTotalM2}
-              onRecalc={() => setValues((x) => ({ ...x, areaTotalM2: "", areaManual: "" }))}
-            />
-          </>
-        )}
+        ) : null}
         <div className="mt-1.5">
           <CrossError msg={e.quantity} />
         </div>
@@ -2048,15 +2463,183 @@ export default function IntakeForm({
             })()}
           </p>
         )}
-      </FormGroup>
 
-      {/* T-17 — «Учёт поштучно» (отдельный компонент). */}
-      <TrackSlabsToggle error={e.trackSlabs} />
+        {/* ТЗ №16 B — общее фото партии (как поставка пришла: паллета,
+            контейнер, состояние). Фото узора — в карточке узора. */}
+        <div className="-mx-4 mt-3 flex flex-col gap-1.5 border-t border-line px-4 pt-3">
+          <label
+            htmlFor="batchPhoto"
+            className="text-[15px] font-medium text-ink-2 desk:text-[13px]"
+          >
+            {tr.batchPhoto}
+          </label>
+          <input
+            id="batchPhoto"
+            name="batchPhoto"
+            type="file"
+            accept="image/*"
+            capture="environment"
+            multiple
+            onChange={onPhotoChange}
+            className={FILE_INPUT}
+          />
+          {e.photos && (
+            <p role="alert" className="text-sm font-medium text-carnelian">
+              {e.photos}
+            </p>
+          )}
+        </div>
+
+        {/* T-17 — «Учёт поштучно»; правка 44 — «есть сломанные углы». */}
+        <TrackSlabsToggle
+          on={trackOn}
+          onChange={setTrackOn}
+          corners={cornersOn}
+          onCornersChange={setCornersOn}
+          error={e.trackSlabs}
+        />
+        </div>
+
+        {/* ── Правка 43 — бой (куски): стороны, толщина, фото, место. Куски
+            заводятся без партии — ни одна партия не уменьшается. ── */}
+        {mode === "pieces" && (
+        <div className="flex flex-col gap-4">
+          <CrossError msg={e.pieces} />
+          {pieceRowIds.map((id, idx) => {
+            const p = pcs[id] ?? emptyPiece();
+            const autoText = autoAreaM2Text(p.lengthCm, p.widthCm, "1");
+            const photoOpenP = pcPhotoOpen[id] === true;
+            return (
+              <div key={id} className={idx > 0 ? SUBGROUP : ""}>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <span className="text-base font-semibold text-ink">{ck.pieceN(idx + 1)}</span>
+                  {pieceRowIds.length > 1 && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => removePiece(id)}
+                      className="text-carnelian hover:bg-carnelian-bg"
+                    >
+                      {tr.remove}
+                    </Button>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <Field
+                    id={`pcLength-${idx}`}
+                    name="pcLength"
+                    inputMode="numeric"
+                    label={<>{tr.length} <Req /></>}
+                    suffix={co.cm}
+                    value={p.lengthCm}
+                    onChange={setPc(id, "lengthCm")}
+                    error={e[`piece-${idx}-length`]}
+                  />
+                  <Field
+                    id={`pcWidth-${idx}`}
+                    name="pcWidth"
+                    inputMode="numeric"
+                    label={<>{tr.width} <Req /></>}
+                    suffix={co.cm}
+                    value={p.widthCm}
+                    onChange={setPc(id, "widthCm")}
+                    error={e[`piece-${idx}-width`]}
+                  />
+                  <Field
+                    id={`pcThickness-${idx}`}
+                    name="pcThickness"
+                    inputMode="decimal"
+                    label={tr.thickness}
+                    suffix={co.cm}
+                    value={p.thickness}
+                    onChange={setPc(id, "thickness")}
+                    error={e[`piece-${idx}-thickness`]}
+                  />
+                  <Field
+                    id={`pcArea-${idx}`}
+                    name="pcArea"
+                    inputMode="decimal"
+                    label={co.m2}
+                    placeholder={autoText || tr.auto}
+                    value={p.area}
+                    onChange={setPc(id, "area")}
+                    error={e[`piece-${idx}-area`]}
+                  />
+                </div>
+                <div className="mt-3">
+                  <Field
+                    id={`pcSides-${idx}`}
+                    name="pcSides"
+                    inputMode="decimal"
+                    label={ck.sides}
+                    suffix={co.cm}
+                    placeholder={ck.sidesPh}
+                    value={p.sides}
+                    onChange={setPc(id, "sides")}
+                    error={e[`piece-${idx}-sides`]}
+                  />
+                </div>
+                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <WarehouseLocationSelect
+                    blocks={blocks}
+                    index={PIECE_LOC_BASE + idx}
+                    block={p.block}
+                    landmark={p.landmark}
+                    onBlockChange={setPcBlock(id)}
+                    onLandmarkChange={setPcValue(id, "landmark")}
+                    blockError={e[`piece-${idx}-block`]}
+                    landmarkError={e[`piece-${idx}-landmark`]}
+                    blockName="pcBlock"
+                    landmarkName="pcLandmark"
+                  />
+                </div>
+                <div className="mt-2 flex flex-col gap-1.5">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="self-start"
+                    aria-expanded={photoOpenP}
+                    aria-controls={`pcPhotoBox-${idx}`}
+                    onClick={() => setPcPhotoOpen((o) => ({ ...o, [id]: !photoOpenP }))}
+                  >
+                    {photoOpenP ? tr.hidePhoto : tr.addPhoto}
+                  </Button>
+                  <div id={`pcPhotoBox-${idx}`} className={photoOpenP ? "flex flex-col gap-1.5" : "hidden"}>
+                    <label htmlFor={`pcPhoto-${idx}`} className="sr-only">
+                      {ck.piecePhoto}
+                    </label>
+                    <input
+                      id={`pcPhoto-${idx}`}
+                      name="pcPhoto"
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      onChange={onPhotoChange}
+                      className={FILE_INPUT}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+          <Button
+            variant="ghost"
+            onClick={addPiece}
+            className="-mx-4 w-[calc(100%+2rem)] justify-start rounded-none border-t border-line px-4"
+          >
+            {ck.addPiece}
+          </Button>
+          <p className={TOTAL_PILL} aria-live="polite">
+            {ck.piecesTotal(pieceTotals.n, pieceTotals.area > 0 ? formatArea2(pieceTotals.area) : "")}
+          </p>
+        </div>
+        )}
+      </FormGroup>
 
       {/* ── 4 · Место (локации). U2 — одно место однородной партии = блок и
           ориентир: «плит / м² здесь» пустые = весь приход, поэтому скрыты,
           пока мест одно и в них ничего нет; со второго места — видны. ── */}
-      <FormGroup title={<><Step n={4} />{tr.place}</>}>
+      <FormGroup title={<><Step n={4} />{tr.place}</>} className={mode === "pieces" ? "hidden" : ""}>
         {e.locations && (
           <div className="mb-3">
             <CrossError msg={e.locations} />
@@ -2340,87 +2923,37 @@ export default function IntakeForm({
         </div>
       </FormGroup>
 
-      {/* ── «Дата, поставщик, фото» — U2: одна свёрнутая строка (дата =
-          сегодня). Поля всегда в DOM (скрыты) — уходят с формой. Сама
-          открывается, если в них ошибка или черновик что-то в них хранит. ── */}
-      <FormGroup blockClassName="py-1.5">
-        <button
-          type="button"
-          id="intakeDetailsToggle"
-          aria-expanded={detailsShown}
-          aria-controls="intakeDetails"
-          onClick={() => setDetailsOpen((o) => !o)}
-          className="flex min-h-11 w-full items-center justify-between gap-3 rounded-field text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold desk:min-h-9"
-        >
-          <span className="text-[17px] text-ink desk:text-[15px]">{tr.detailsRow}</span>
-          <span className="flex shrink-0 items-center gap-2 text-sm text-ink-2">
-            {!detailsShown && <span className="tnum">{isoToRuDate(values.arrivedAt)}</span>}
-            <ChevronDownIcon
-              className={`transition-transform duration-150 ${detailsShown ? "rotate-180" : ""}`}
-            />
-          </span>
-        </button>
-        <div id="intakeDetails" className={detailsShown ? "mt-2 mb-2.5 flex flex-col gap-4" : "hidden"}>
-          <Field
-            id="arrivedAt"
-            name="arrivedAt"
-            type="date"
-            value={values.arrivedAt}
-            onChange={setField("arrivedAt")}
-            label={tr.arrivedAt}
-            error={e.arrivedAt}
-          />
-          <SupplierPicker suppliers={suppliers} error={e.supplierId} />
-          <Field
-            id="supplierNote"
-            name="supplierNote"
-            label={tr.supplier}
-            placeholder={tr.supplierPlaceholder}
-            value={values.supplierNote}
-            onChange={setField("supplierNote")}
-          />
-
-          {/* ТЗ №16 B — общее фото партии. Фото узора (в подгруппах) остаётся:
-              узор — конкретный рисунок для B2C, партия — как поставка пришла
-              (паллета, контейнер, состояние). Однородная партия без узоров
-              раньше вообще не имела фото — камень был «слепой». */}
-          <div className="flex flex-col gap-1.5">
-            <label
-              htmlFor="batchPhoto"
-              className="text-[15px] font-medium text-ink-2 desk:text-[13px]"
-            >
-              {tr.batchPhoto}
-            </label>
-            <input
-              id="batchPhoto"
-              name="batchPhoto"
-              type="file"
-              accept="image/*"
-              capture="environment"
-              multiple
-              onChange={onPhotoChange}
-              className={FILE_INPUT}
-            />
-            {e.photos && (
-              <p role="alert" className="text-sm font-medium text-carnelian">
-                {e.photos}
-              </p>
-            )}
-          </div>
-        </div>
-      </FormGroup>
-
       {/* Липкая нижняя панель отправки — большой палец достаёт CTA: на
           телефоне над нижним меню, на планшете (меню нет) — у края экрана;
           с мышью (desk:) — в обычном потоке. */}
+      {/* Правка 37 — на телефоне и планшете итог и «чего не хватает» —
+          в той же липкой панели, что и кнопка (≥1280 — сводка справа). */}
       <div className={STICKY_CTA}>
+        <div className="flex min-w-0 flex-1 flex-col xl:hidden" aria-live="polite">
+          {(totalLine || stoneLabel) && (
+            <span className="tnum truncate text-[15px] font-semibold text-ink">
+              {totalLine || stoneLabel}
+            </span>
+          )}
+          {missing.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => goTo(missing[0].target)}
+              className="truncate text-left text-[13px] font-medium text-amber focus-visible:outline-none focus-visible:underline"
+            >
+              {ck.missing}: {missing.map((x) => x.label).join(", ")}
+            </button>
+          ) : (
+            <span className="text-[13px] font-medium text-malachite">{ck.ready}</span>
+          )}
+        </div>
         <Button
           type="submit"
           size="lg"
           pending={pending}
-          className="w-full"
+          className="shrink-0 px-6 xl:w-full"
         >
-          {pending ? tr.saving : tr.accept}
+          {pending ? tr.saving : mode === "pieces" ? ck.acceptPieces : tr.accept}
         </Button>
       </div>
       </div>
@@ -2443,6 +2976,15 @@ export default function IntakeForm({
                   : (stonePick?.type.name ?? "—")}
               </dd>
             </div>
+            {mode === "pieces" ? (
+              <div>
+                <dt className="text-xs font-medium text-ink-2">{ck.modePieces}</dt>
+                <dd className="tnum mt-0.5 text-ink">
+                  {ck.piecesTotal(pieceTotals.n, pieceTotals.area > 0 ? formatArea2(pieceTotals.area) : "")}
+                </dd>
+              </div>
+            ) : (
+              <>
             <div className="flex gap-6">
               <div>
                 <dt className="text-xs font-medium text-ink-2">{tr.slabsLabel}</dt>
@@ -2492,7 +3034,38 @@ export default function IntakeForm({
                 )}
               </dd>
             </div>
+              </>
+            )}
+            {isNewType && newApps.length > 0 && (
+              <div>
+                <dt className="text-xs font-medium text-ink-2">{ck.apps}</dt>
+                <dd className="mt-0.5 text-ink">{newApps.map((a) => spc.app[a] ?? a).join(", ")}</dd>
+              </div>
+            )}
           </dl>
+          {/* Правка 37 — «чего не хватает»: тап ведёт к полю. */}
+          <div className="mt-4 border-t border-line pt-3">
+            {missing.length > 0 ? (
+              <>
+                <h3 className="text-xs font-medium text-ink-2">{ck.missing}</h3>
+                <ul className="mt-1 flex flex-col">
+                  {missing.map((x) => (
+                    <li key={x.target + x.label}>
+                      <button
+                        type="button"
+                        onClick={() => goTo(x.target)}
+                        className="min-h-9 text-left font-medium text-amber hover:underline focus-visible:outline-none focus-visible:underline"
+                      >
+                        {x.label}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="font-medium text-malachite">{ck.ready}</p>
+            )}
+          </div>
         </Card>
       </aside>
     </form>

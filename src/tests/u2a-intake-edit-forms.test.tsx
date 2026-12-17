@@ -79,7 +79,7 @@ describe("U2-A — BatchEditForm: ошибка сервера не стирае�
   });
 });
 
-describe("U2-A — IntakeForm: строка «Дата, поставщик, фото»", () => {
+describe("U2-A — IntakeForm: строка «Дата, документ»", () => {
   const renderForm = () =>
     render(
       <IntakeForm
@@ -95,7 +95,7 @@ describe("U2-A — IntakeForm: строка «Дата, поставщик, фо
     const details = container.querySelector<HTMLElement>("#intakeDetails")!;
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(details.className).toContain("hidden");
-    getByText("Дата, поставщик, фото");
+    getByText("Дата, документ");
     getByText("30.11.2026");
     // Поля в DOM и при свёрнутой строке — дата уходит с формой.
     expect(container.querySelector<HTMLInputElement>("#arrivedAt")!.value).toBe("2026-11-30");
