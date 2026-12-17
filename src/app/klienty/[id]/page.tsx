@@ -37,6 +37,18 @@ import { listClientOpenTasks } from "@/lib/manager-tasks";
 import clientProfile from "@/i18n/client-profile";
 import zadachi from "@/i18n/zadachi";
 import { TaskRow } from "@/app/zadachi/TaskRows";
+import {
+  CLIENT_HISTORY_FILTERS,
+  clientHistoryFilterKind,
+  countClientHistory,
+  filterClientHistory,
+  loadClientHistoryExtras,
+  mergeClientHistory,
+  parseClientHistoryFilter,
+  type ClientHistoryEvent,
+  type ClientHistoryFilter,
+} from "@/lib/client-history";
+import type { Locale } from "@/lib/i18n/locale";
 
 
 export const dynamic = "force-dynamic";
@@ -45,9 +57,8 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: klienty[await getLocale()].cardMetaTitle };
 }
 
-// ТЗ №20 §8 — разделы карточки по вкладкам (?tab=), по умолчанию «Продажи».
-const CLIENT_TABS = ["prodazhi", "obekty", "dolgi", "broni", "obraztsy", "podborki"] as const;
-type ClientTab = (typeof CLIENT_TABS)[number];
+// Правка №39 — лента истории: первые N строк, «Показать всё» — ?more=1.
+const HISTORY_PAGE = 60;
 
 export default async function ClientCardPage({
   params,
@@ -56,6 +67,7 @@ export default async function ClientCardPage({
   params: Promise<{ id: string }>;
   searchParams?: Promise<{
     tab?: string | string[];
+    more?: string | string[];
     ok?: string | string[];
     err?: string | string[];
   }>;
@@ -145,14 +157,49 @@ export default async function ClientCardPage({
     }),
   ]);
 
-  const tab: ClientTab =
-    rawTab && (CLIENT_TABS as readonly string[]).includes(rawTab) &&
-    (rawTab !== "podborki" || caps.canManageCollections)
-      ? (rawTab as ClientTab)
-      : "prodazhi";
-  const tabHref = (t: ClientTab) =>
-    t === "prodazhi" ? `/klienty/${card.id}` : `/klienty/${card.id}?tab=${t}`;
-  const activeDebtCount = card.debts.filter((d) => d.status === "ACTIVE").length;
+  const historyFilter = parseClientHistoryFilter(rawTab);
+  const showAllHistory = (Array.isArray(sp.more) ? sp.more[0] : sp.more) === "1";
+  const extras = await loadClientHistoryExtras(db, {
+    client: {
+      id: card.id,
+      name: card.name,
+      phone: card.phone,
+      createdAt: card.createdAt,
+      comment: card.comment,
+      managerName: card.managerName,
+    },
+    canSeeLeads: caps.canSeeLeads,
+  });
+  const history = mergeClientHistory([
+    ...card.sales.map(
+      (s): ClientHistoryEvent => ({
+        kind: "sale",
+        id: s.id,
+        at: s.soldAt,
+        targetType: s.targetType,
+        stoneName: s.stoneName,
+        qtySlabs: s.qtySlabs,
+        qtyAreaM2: s.qtyAreaM2,
+        price: s.price,
+        currency: s.currency,
+        paymentMethod: s.paymentMethod,
+        siteName: s.siteName,
+        managerName: s.managerName,
+        returned: s.returnedAt != null,
+      }),
+    ),
+    ...extras,
+  ]);
+  const historyCounts = countClientHistory(history);
+  const shownHistory = filterClientHistory(history, historyFilter);
+  const visibleHistory = showAllHistory ? shownHistory : shownHistory.slice(0, HISTORY_PAGE);
+  const historyHref = (f: ClientHistoryFilter, more = false) => {
+    const q = new URLSearchParams();
+    if (f !== "all") q.set("tab", f);
+    if (more) q.set("more", "1");
+    const qs = q.toString();
+    return `/klienty/${card.id}${qs ? `?${qs}` : ""}#client-history`;
+  };
 
   const purchaseLine = formatMoneyLineLoc(card.purchaseTotals, locale);
   const debtLine = formatMoneyLineLoc(card.debtTotals, locale);
@@ -162,6 +209,9 @@ export default async function ClientCardPage({
 
   const f = office[locale];
   const activeDebts = card.debts.filter((d) => d.status === "ACTIVE");
+  const activeDebtCount = activeDebts.length;
+  const tel = `tel:${card.phone.replace(/[^\d+]/g, "")}`;
+  const cid = encodeURIComponent(card.id);
 
   return (
     <main className={FORM_MAIN}>
@@ -193,15 +243,241 @@ export default async function ClientCardPage({
         }
       />
 
-      <ListSection title={f.contacts}>
+      {/* Правка №39 — сверху: телефон, долг и главные действия. */}
+      <ListSection id="client-top" className="mb-3">
         <ListRow
-          href={`tel:${card.phone.replace(/[^\d+]/g, "")}`}
+          href={tel}
           external
           chevron={false}
           kv
           title={c.phone}
-          after={<span className="text-honey-ink">{card.phone}</span>}
+          after={<span className="tnum text-honey-ink">{card.phone}</span>}
         />
+        <ListRow
+          kv
+          title={m.kpiDebt}
+          after={debtLine ? <MoneyStack line={debtLine} danger /> : <span className="text-ink-2">{m.noDebt}</span>}
+        />
+      </ListSection>
+      <div className="mb-6 grid grid-cols-2 gap-2 md:flex md:flex-wrap">
+        <a href={tel} className={buttonClass("secondary", "md", "md:min-w-32")}>
+          {m.call}
+        </a>
+        {caps.canSell && (
+          <Link href={`/prodazha?clientId=${cid}`} className={buttonClass("primary", "md", "md:min-w-32")}>
+            {m.sell}
+          </Link>
+        )}
+        {caps.canManageCollections && (
+          <Link href={`/podborki?clientId=${cid}`} className={buttonClass("secondary", "md", "md:min-w-32")}>
+            {m.collection}
+          </Link>
+        )}
+        {caps.canReserve && (
+          <Link href={`/bron?clientId=${cid}`} className={buttonClass("secondary", "md", "md:min-w-32")}>
+            {m.reserve}
+          </Link>
+        )}
+      </div>
+
+      {/* Долги: платёж клиента (ТЗ №20 A §2.4 — одна сумма на несколько долгов). */}
+      {activeDebtCount > 0 && (
+        <>
+          {(caps.canSeeDebts || caps.canSell) && (
+            <ListSection id="client-pay">
+              {(["UZS", "USD"] as const)
+                .filter((cur) => activeDebts.some((d) => d.currency === cur))
+                .map((cur) => (
+                  <ListRow
+                    key={cur}
+                    href={`/dolzhniki/klient/${card.id}?currency=${cur}`}
+                    tone="honey"
+                    title={<span className="font-medium">{m.payDebt(cur === "UZS" ? m.sum : "$")}</span>}
+                  />
+                ))}
+            </ListSection>
+          )}
+          <ListSection title={m.debtsHeading(activeDebtCount)} id="client-debts">
+            {activeDebts.map((d) => (
+              <ListRow
+                key={d.id}
+                href={caps.canSeeDebts ? "/dolzhniki" : undefined}
+                title={
+                  <span className="tnum font-semibold text-carnelian">
+                    {formatMoneyLoc(d.amount, d.currency, locale)}
+                  </span>
+                }
+                subtitle={d.dueDate ? m.dueDate(formatTashkentDate(d.dueDate)) : undefined}
+                after={caps.canSeeDebts ? <span className="text-[15px]">{m.toDebtors}</span> : undefined}
+              />
+            ))}
+          </ListSection>
+        </>
+      )}
+
+      {/* T-11 — задачи по клиенту и «+ задача». */}
+      <ListSection
+        title={zt.clientBlock}
+        id="client-tasks"
+        titleAfter={
+          <Link
+            href={`/zadachi/new?clientId=${encodeURIComponent(card.id)}`}
+            className="inline-flex min-h-11 items-center text-honey-ink desk:min-h-8"
+          >
+            {zt.addTaskShort}
+          </Link>
+        }
+      >
+        {openTasks.length === 0 ? (
+          <ListRow title={<span className="text-ink-2">{zt.clientNoTasks}</span>} />
+        ) : (
+          openTasks.map((task) => (
+            <TaskRow
+              key={task.id}
+              task={task}
+              now={now}
+              locale={locale}
+              back={`/klienty/${card.id}`}
+              showAssignee={caps.canSeeAllClients}
+              showClient={false}
+            />
+          ))
+        )}
+      </ListSection>
+
+      <ListSection title={f.totals} id="client-totals">
+        <ListRow title={m.kpiPurchased} after={<MoneyStack line={purchaseLine} />} />
+        <ListRow title={m.kpiVolume} after={volLine ?? "—"} />
+        <ListRow title={m.kpiSales} after={card.volume.saleCount} />
+      </ListSection>
+
+      {/* Правка №39 — одна лента: продажи, оплаты, брони, отгрузки, заявки,
+          задачи, заметки — новые сверху. Вкладки — только фильтр ленты. */}
+      <section id="client-history" className="mb-6 scroll-mt-20">
+        <h2 className={sectionTitleClass}>{m.historyTitle}</h2>
+        <Tabs
+          className="mb-3"
+          label={m.historyFilterLabel}
+          items={[
+            { href: historyHref("all"), label: m.historyAll, active: historyFilter === "all" },
+            // Пустые виды не показываем (кроме выбранного — по старой ссылке).
+            ...CLIENT_HISTORY_FILTERS.filter(
+              (k) =>
+                (k !== "zayavki" || caps.canSeeLeads) &&
+                (historyCounts[clientHistoryFilterKind(k)] > 0 || historyFilter === k),
+            ).map((k) => ({
+              href: historyHref(k),
+              label: m.historyFilters[k],
+              active: historyFilter === k,
+              count: historyCounts[clientHistoryFilterKind(k)],
+            })),
+          ]}
+        />
+        {visibleHistory.length === 0 ? (
+          <EmptyState title={m.historyEmpty} />
+        ) : (
+          <ListSection className="mb-0">
+            {visibleHistory.map((e) => (
+              <HistoryRow
+                key={`${e.kind}-${e.id}`}
+                e={e}
+                locale={locale}
+                canSeeShipments={caps.canSeeShipments}
+                canSeeLeads={caps.canSeeLeads}
+                m2Fmt={m2Fmt}
+                pay={pay}
+              />
+            ))}
+          </ListSection>
+        )}
+        {!showAllHistory && shownHistory.length > HISTORY_PAGE && (
+          <div className="mt-3 flex justify-center">
+            <Link href={historyHref(historyFilter, true)} className={buttonClass("secondary", "md")}>
+              {m.historyMore} ({shownHistory.length})
+            </Link>
+          </div>
+        )}
+      </section>
+
+      {card.sites.length > 0 && (
+        <ListSection title={m.sitesHeading(card.sites.length)} id="client-sites">
+          {card.sites.map((s) => {
+            const money = formatMoneyLineLoc(s.purchaseTotals, locale);
+            const v = formatVolumeLine(s.volume, locale);
+            return (
+              <RichRow
+                key={s.id}
+                href={`/obekty/${s.id}`}
+                title={<span className="font-semibold">{s.name}</span>}
+                after={
+                  <Badge variant={s.status === "ACTIVE" ? "success" : "neutral"}>
+                    {o.siteStatus[s.status]}
+                  </Badge>
+                }
+                subtitle={
+                  <>
+                    {o.siteType[s.type]} · {v ?? m.noVolume}
+                    {money && (
+                      <>
+                        {" · "}
+                        <span className="tnum text-ink">{money}</span>
+                      </>
+                    )}
+                  </>
+                }
+              />
+            );
+          })}
+        </ListSection>
+      )}
+
+      <ListSection title={m.samplesHeading(samples.length)} id="client-samples">
+        {samples.map((s) => (
+          <RichRow
+            key={s.id}
+            title={<span className="font-semibold">{s.stoneLabel}</span>}
+            after={s.overdue ? <Badge variant="danger">{m.overdue}</Badge> : undefined}
+            subtitle={
+              <span className={s.overdue ? "text-carnelian" : ""}>
+                {m.until(formatTashkentDate(s.returnDueDate))}
+              </span>
+            }
+          />
+        ))}
+        <ListRow href="/obraztsy" tone="honey" title={m.allSamples} />
+      </ListSection>
+
+      {caps.canManageCollections && collections.length > 0 && (
+        <ListSection title={m.collectionsHeading(collections.length)} id="client-collections">
+          {collections.map((col) => (
+            <RichRow
+              key={col.id}
+              href={`/podborki/${col.id}`}
+              title={
+                <span className="font-semibold">
+                  {col.title}
+                  {col.closedAt && <span className="ml-2 font-normal text-ink-2">{m.collectionClosed}</span>}
+                </span>
+              }
+              subtitle={
+                <>
+                  {m.stonesCount} <span className="tnum">{col.items}</span> · {m.likesCount}{" "}
+                  <span className="tnum">{col.likes}</span> · {formatTashkentDate(col.createdAt)}
+                </>
+              }
+            >
+              <Link
+                href={collectionPath(col.code)}
+                className="mt-1 inline-flex min-h-11 items-center text-[15px] font-medium text-honey-ink desk:min-h-8"
+              >
+                {m.clientLink}
+              </Link>
+            </RichRow>
+          ))}
+        </ListSection>
+      )}
+
+      <ListSection title={f.contacts} id="client-contacts">
         {card.email && (
           <ListRow
             href={`mailto:${card.email}`}
@@ -235,7 +511,7 @@ export default async function ClientCardPage({
               className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2"
             >
               <input type="hidden" name="clientId" value={card.id} />
-              {tab !== "prodazhi" && <input type="hidden" name="tab" value={tab} />}
+              {historyFilter !== "all" && <input type="hidden" name="tab" value={historyFilter} />}
               <span id="client-doc-lang" className="text-[17px] text-ink desk:text-[15px]">
                 {m.docLanguage}
               </span>
@@ -287,258 +563,163 @@ export default async function ClientCardPage({
           )}
         </ListSection>
       )}
-
-      {/* T-11 — задачи по клиенту и «+ задача». */}
-      <ListSection
-        title={zt.clientBlock}
-        id="client-tasks"
-        titleAfter={
-          <Link
-            href={`/zadachi/new?clientId=${encodeURIComponent(card.id)}`}
-            className="inline-flex min-h-11 items-center text-honey-ink desk:min-h-8"
-          >
-            {zt.addTaskShort}
-          </Link>
-        }
-      >
-        {openTasks.length === 0 ? (
-          <ListRow title={<span className="text-ink-2">{zt.clientNoTasks}</span>} />
-        ) : (
-          openTasks.map((task) => (
-            <TaskRow
-              key={task.id}
-              task={task}
-              now={now}
-              locale={locale}
-              back={`/klienty/${card.id}`}
-              showAssignee={caps.canSeeAllClients}
-              showClient={false}
-            />
-          ))
-        )}
-      </ListSection>
-
-      <ListSection title={f.totals} id="client-totals">
-        <ListRow title={m.kpiPurchased} after={<MoneyStack line={purchaseLine} />} />
-        <ListRow title={m.kpiDebt} after={<MoneyStack line={debtLine} danger />} />
-        <ListRow title={m.kpiVolume} after={volLine ?? "—"} />
-        <ListRow title={m.kpiSales} after={card.volume.saleCount} />
-      </ListSection>
-
-      <Tabs
-        className="mb-5"
-        label={m.tabsLabel}
-        items={[
-          { href: tabHref("prodazhi"), label: m.tabs.prodazhi, active: tab === "prodazhi", count: card.sales.length },
-          { href: tabHref("obekty"), label: m.tabs.obekty, active: tab === "obekty", count: card.sites.length },
-          { href: tabHref("dolgi"), label: m.tabs.dolgi, active: tab === "dolgi", count: activeDebtCount },
-          { href: tabHref("broni"), label: m.tabs.broni, active: tab === "broni", count: card.reservations.length },
-          { href: tabHref("obraztsy"), label: m.tabs.obraztsy, active: tab === "obraztsy", count: samples.length },
-          ...(caps.canManageCollections
-            ? [{ href: tabHref("podborki"), label: m.tabs.podborki, active: tab === "podborki", count: collections.length }]
-            : []),
-        ]}
-      />
-
-      {tab === "obekty" &&
-        (card.sites.length === 0 ? (
-          <TabEmpty title={m.sitesHeading(card.sites.length)} text={m.noSites} />
-        ) : (
-          <ListSection title={m.sitesHeading(card.sites.length)}>
-            {card.sites.map((s) => {
-              const money = formatMoneyLineLoc(s.purchaseTotals, locale);
-              const v = formatVolumeLine(s.volume, locale);
-              return (
-                <RichRow
-                  key={s.id}
-                  href={`/obekty/${s.id}`}
-                  title={<span className="font-semibold">{s.name}</span>}
-                  after={
-                    <Badge variant={s.status === "ACTIVE" ? "success" : "neutral"}>
-                      {o.siteStatus[s.status]}
-                    </Badge>
-                  }
-                  subtitle={
-                    <>
-                      {o.siteType[s.type]} · {v ?? m.noVolume}
-                      {money && (
-                        <>
-                          {" · "}
-                          <span className="tnum text-ink">{money}</span>
-                        </>
-                      )}
-                    </>
-                  }
-                />
-              );
-            })}
-          </ListSection>
-        ))}
-
-      {tab === "prodazhi" &&
-        (card.sales.length === 0 ? (
-          <TabEmpty title={m.salesHeading(card.sales.length)} text={m.noSales} />
-        ) : (
-          <ListSection title={m.salesHeading(card.sales.length)}>
-            {card.sales.map((s) => {
-              const returned = s.returnedAt != null;
-              return (
-                <RichRow
-                  key={s.id}
-                  className={returned ? "opacity-60" : ""}
-                  title={
-                    <span className="tnum font-semibold">
-                      {formatTashkentDate(s.soldAt)}
-                      {returned && (
-                        <Badge variant="warning" className="ml-2 align-[2px]">
-                          {m.returned}
-                        </Badge>
-                      )}
-                    </span>
-                  }
-                  after={
-                    <span className="font-semibold text-ink">
-                      {s.price != null && s.currency ? formatMoneyLoc(s.price, s.currency, locale) : "—"}
-                    </span>
-                  }
-                  subtitle={
-                    <>
-                      {m.targetType[s.targetType] ?? s.targetType}
-                      {s.qtySlabs != null && s.qtySlabs > 0 && ` · ${m.slabsShort(s.qtySlabs)}`}
-                      {s.qtyAreaM2 && s.qtyAreaM2 !== "0" && ` · ${m2Fmt.format(Number(s.qtyAreaM2))} ${c.m2}`}
-                      {" · "}
-                      {pay(s.paymentMethod)}
-                      {s.siteName ? ` · ${m.siteOf(s.siteName)}` : ` · ${m.noSite}`}
-                      <span className="block text-[13px]">
-                        {c.manager}: {s.managerName}
-                      </span>
-                    </>
-                  }
-                />
-              );
-            })}
-          </ListSection>
-        ))}
-
-      {tab === "dolgi" && (
-        <>
-          {/* ТЗ №20 A §2.4 — одна сумма клиента на несколько долгов. */}
-          {(caps.canSeeDebts || caps.canSell) &&
-            (["UZS", "USD"] as const).some((cur) => activeDebts.some((d) => d.currency === cur)) && (
-              <ListSection>
-                {(["UZS", "USD"] as const)
-                  .filter((cur) => activeDebts.some((d) => d.currency === cur))
-                  .map((cur) => (
-                    <ListRow
-                      key={cur}
-                      href={`/dolzhniki/klient/${card.id}?currency=${cur}`}
-                      tone="honey"
-                      title={<span className="font-medium">{m.payDebt(cur === "UZS" ? m.sum : "$")}</span>}
-                    />
-                  ))}
-              </ListSection>
-            )}
-          {activeDebts.length === 0 ? (
-            <TabEmpty title={m.debtsHeading(activeDebtCount)} text={m.noDebts} />
-          ) : (
-            <ListSection title={m.debtsHeading(activeDebtCount)}>
-              {activeDebts.map((d) => (
-                <ListRow
-                  key={d.id}
-                  href={caps.canSeeDebts ? "/dolzhniki" : undefined}
-                  title={
-                    <span className="tnum font-semibold text-carnelian">
-                      {formatMoneyLoc(d.amount, d.currency, locale)}
-                    </span>
-                  }
-                  subtitle={d.dueDate ? m.dueDate(formatTashkentDate(d.dueDate)) : undefined}
-                  after={caps.canSeeDebts ? <span className="text-[15px]">{m.toDebtors}</span> : undefined}
-                />
-              ))}
-            </ListSection>
-          )}
-        </>
-      )}
-
-      {tab === "broni" &&
-        (card.reservations.length === 0 ? (
-          <TabEmpty title={m.reservationsHeading(card.reservations.length)} text={m.noReservations} />
-        ) : (
-          <ListSection title={m.reservationsHeading(card.reservations.length)}>
-            {card.reservations.map((r) => (
-              <ListRow
-                key={r.id}
-                title={m.targetType[r.targetType] ?? r.targetType}
-                after={<span className="text-[15px] text-amber">{m.until(formatTashkentDate(r.expiresAt))}</span>}
-              />
-            ))}
-          </ListSection>
-        ))}
-
-      {tab === "obraztsy" && (
-        <>
-          {samples.length === 0 ? (
-            <TabEmpty title={m.samplesHeading(samples.length)} text={m.noSamples} />
-          ) : (
-            <ListSection title={m.samplesHeading(samples.length)}>
-              {samples.map((s) => (
-                <RichRow
-                  key={s.id}
-                  title={<span className="font-semibold">{s.stoneLabel}</span>}
-                  after={s.overdue ? <Badge variant="danger">{m.overdue}</Badge> : undefined}
-                  subtitle={
-                    <span className={s.overdue ? "text-carnelian" : ""}>
-                      {m.until(formatTashkentDate(s.returnDueDate))}
-                    </span>
-                  }
-                />
-              ))}
-            </ListSection>
-          )}
-          <ListSection>
-            <ListRow href="/obraztsy" tone="honey" title={m.allSamples} />
-          </ListSection>
-        </>
-      )}
-
-      {caps.canManageCollections &&
-        tab === "podborki" &&
-        (collections.length === 0 ? (
-          <section className="mb-6">
-            <h2 className={sectionTitleClass}>{m.collectionsHeading(collections.length)}</h2>
-            <p className="rounded-card bg-marble px-4 py-4 text-[15px] text-ink-2">{m.noCollections}</p>
-          </section>
-        ) : (
-          <ListSection title={m.collectionsHeading(collections.length)}>
-            {collections.map((col) => (
-              <RichRow
-                key={col.id}
-                href={`/podborki/${col.id}`}
-                title={
-                  <span className="font-semibold">
-                    {col.title}
-                    {col.closedAt && <span className="ml-2 font-normal text-ink-2">{m.collectionClosed}</span>}
-                  </span>
-                }
-                subtitle={
-                  <>
-                    {m.stonesCount} <span className="tnum">{col.items}</span> · {m.likesCount}{" "}
-                    <span className="tnum">{col.likes}</span> · {formatTashkentDate(col.createdAt)}
-                  </>
-                }
-              >
-                <Link
-                  href={collectionPath(col.code)}
-                  className="mt-1 inline-flex min-h-11 items-center text-[15px] font-medium text-honey-ink desk:min-h-8"
-                >
-                  {m.clientLink}
-                </Link>
-              </RichRow>
-            ))}
-          </ListSection>
-        ))}
     </main>
   );
+}
+
+/** Строка ленты истории: дата сверху, что произошло, детали, сумма/статус справа. */
+function HistoryRow({
+  e,
+  locale,
+  canSeeShipments,
+  canSeeLeads,
+  m2Fmt,
+  pay,
+}: {
+  e: ClientHistoryEvent;
+  locale: Locale;
+  canSeeShipments: boolean;
+  canSeeLeads: boolean;
+  m2Fmt: Intl.NumberFormat;
+  pay: (method: string | null) => string;
+}) {
+  const m = klienty[locale];
+  const c = common[locale];
+  const date = <span className="tnum">{formatTashkentDate(e.at)}</span>;
+  const titleWith = (label: string, extra: string | null) => (
+    <span className="font-semibold">
+      {label}
+      {extra && <span className="font-normal text-ink-2"> · {extra}</span>}
+    </span>
+  );
+  const qty = (slabs: number | null, area: string | null) =>
+    [
+      slabs != null && slabs > 0 ? m.slabsShort(slabs) : null,
+      area && Number(area) > 0 ? `${m2Fmt.format(Number(area))} ${c.m2}` : null,
+    ].filter(Boolean);
+
+  switch (e.kind) {
+    case "sale":
+      return (
+        <RichRow
+          header={date}
+          className={e.returned ? "opacity-60" : ""}
+          title={
+            <>
+              {titleWith(m.ev.sale, e.stoneName)}
+              {e.returned && (
+                <Badge variant="warning" className="ml-2 align-[2px]">
+                  {m.returned}
+                </Badge>
+              )}
+            </>
+          }
+          after={
+            <span className="font-semibold text-ink">
+              {e.price != null && e.currency ? formatMoneyLoc(e.price, e.currency, locale) : "—"}
+            </span>
+          }
+          subtitle={
+            <>
+              {[
+                m.targetType[e.targetType] ?? e.targetType,
+                ...qty(e.qtySlabs, e.qtyAreaM2),
+                pay(e.paymentMethod),
+                e.siteName ? m.siteOf(e.siteName) : m.noSite,
+              ].join(" · ")}
+              <span className="block text-[13px]">
+                {c.manager}: {e.managerName}
+              </span>
+            </>
+          }
+        />
+      );
+    case "payment":
+      return (
+        <RichRow
+          header={date}
+          title={titleWith(e.refund ? m.ev.refund : e.toDebt ? m.ev.paymentDebt : m.ev.payment, null)}
+          after={
+            <span className={`font-semibold ${e.refund ? "text-carnelian" : "text-malachite"}`}>
+              {e.refund ? "− " : ""}
+              {formatMoneyLoc(e.amount, e.currency, locale)}
+            </span>
+          }
+          subtitle={`${pay(e.method)} · ${e.receivedByName}`}
+        />
+      );
+    case "reservation":
+      return (
+        <RichRow
+          header={date}
+          title={titleWith(m.ev.reservation, e.stoneName)}
+          after={
+            <Badge variant={e.status === "ACTIVE" ? "warning" : e.status === "COMPLETED" ? "success" : "neutral"}>
+              {m.resStatus[e.status]}
+            </Badge>
+          }
+          subtitle={[
+            m.targetType[e.targetType] ?? e.targetType,
+            e.status === "ACTIVE" ? m.until(formatTashkentDate(e.expiresAt)) : null,
+            e.managerName,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        />
+      );
+    case "shipment":
+      return (
+        <RichRow
+          header={date}
+          href={canSeeShipments ? `/otgruzki/${e.id}` : undefined}
+          title={titleWith(m.ev.shipment, null)}
+          after={
+            <Badge variant={e.state === "done" ? "success" : e.state === "open" ? "warning" : "neutral"}>
+              {m.shipState[e.state]}
+            </Badge>
+          }
+          subtitle={[
+            m.positions(e.lineCount),
+            e.state === "open" && e.plannedAt ? m.plannedFor(formatTashkentDate(e.plannedAt)) : null,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        />
+      );
+    case "lead":
+      return (
+        <RichRow
+          header={date}
+          href={canSeeLeads ? "/zayavki" : undefined}
+          title={titleWith(m.ev.lead, e.stoneName)}
+          after={
+            <Badge variant={e.status === "NEW" ? "warning" : e.status === "CONTACTED" ? "neutral" : "success"}>
+              {m.leadStatus[e.status]}
+            </Badge>
+          }
+          subtitle={
+            [e.fromName, ...qty(e.requestedSlabs, e.requestedAreaM2), e.note].filter(Boolean).join(" · ") ||
+            undefined
+          }
+        />
+      );
+    case "task":
+      return (
+        <RichRow
+          header={date}
+          title={titleWith(m.ev.taskDone, null)}
+          subtitle={`${e.title} · ${e.assigneeName}`}
+        />
+      );
+    case "note":
+      return (
+        <RichRow
+          header={date}
+          title={titleWith(e.what === "created" ? m.ev.created : m.ev.edited, e.userName)}
+          subtitle={e.text ? <span className="whitespace-pre-line">{e.text}</span> : undefined}
+        />
+      );
+  }
 }
 
 /** Деньги по валютам столбиком справа строки (сумы и доллары не складываются). */
@@ -551,15 +732,5 @@ function MoneyStack({ line, danger = false }: { line: string | null; danger?: bo
         <span key={p}>{p}</span>
       ))}
     </span>
-  );
-}
-
-/** Пустая вкладка: заголовок секции + белый блок с текстом. */
-function TabEmpty({ title, text }: { title: string; text: string }) {
-  return (
-    <section className="mb-6">
-      <h2 className={sectionTitleClass}>{title}</h2>
-      <EmptyState title={text} />
-    </section>
   );
 }

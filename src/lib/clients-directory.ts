@@ -33,6 +33,7 @@ import {
   type ClientSource,
 } from "@/lib/client-profile";
 import { countLoc, isLocale, type Locale } from "@/lib/i18n/locale";
+import { SALE_STONE_SELECT, stoneNameOf } from "@/lib/client-history";
 import common from "@/i18n/common";
 import klienty from "@/i18n/klienty";
 
@@ -515,6 +516,8 @@ export type ClientCard = {
     siteId: string | null;
     siteName: string | null;
     managerName: string;
+    /** Правка №39 — вид камня (лента истории). */
+    stoneName: string | null;
   }>;
   debts: Array<{
     id: string;
@@ -599,6 +602,7 @@ export async function getClientDirectoryCard(
           siteId: true,
           site: { select: { name: true } },
           manager: { select: { name: true } },
+          ...SALE_STONE_SELECT,
         },
       },
       debts: {
@@ -657,6 +661,8 @@ export async function getClientDirectoryCard(
       status: "ACTIVE",
       expiresAt: { gt: now },
       OR: [
+        // Правка №39 — бронь с карточки (клиент из справочника) — по clientId.
+        { clientId: row.id },
         { customerName: row.name },
         { customerContact: { contains: normalizeClientPhone(row.phone).slice(-9) || row.phone } },
       ],
@@ -665,6 +671,7 @@ export async function getClientDirectoryCard(
     take: 30,
     select: {
       id: true,
+      clientId: true,
       customerName: true,
       customerContact: true,
       expiresAt: true,
@@ -673,6 +680,7 @@ export async function getClientDirectoryCard(
   });
   const reservations = resRows.filter(
     (r) =>
+      r.clientId === row.id ||
       r.customerName === row.name ||
       (r.customerContact != null && phonesMatch(r.customerContact, row.phone)),
   );
@@ -725,6 +733,7 @@ export async function getClientDirectoryCard(
       siteId: s.siteId,
       siteName: s.site?.name ?? null,
       managerName: s.manager.name,
+      stoneName: stoneNameOf(s),
     })),
     debts: row.debts.map((d) => ({
       id: d.id,

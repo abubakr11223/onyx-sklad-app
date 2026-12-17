@@ -453,6 +453,18 @@ body:not([data-shell="ios"]) {
    безопасную зону), а NativeAppBridge переключает значки под тему. В обычном
    браузере inset = 0 — ничего не меняется. Низ — нижняя панель, липкие
    кнопки и тосты. */
+/* Правка №28 — большой заголовок страницы, уехавший под стеклянную панель,
+   не просвечивает размытым дублем рядом с маленьким заголовком панели
+   (AppNavbar ставит data-under-bar). Печать не затрагивается. */
+@media screen {
+  .onyx-shell-content h1 {
+    transition: opacity 200ms;
+  }
+  .onyx-shell-content h1[data-under-bar] {
+    opacity: 0;
+  }
+}
+
 @media screen {
   body {
     padding-top: env(safe-area-inset-top);

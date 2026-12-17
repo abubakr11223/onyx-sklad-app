@@ -31,6 +31,7 @@ import salesUi from "@/i18n/sales-ui";
 import SubmitButton from "@/components/ui/SubmitButton";
 import { cancelReservationAction, extendReservationAction } from "./actions";
 import ReserveForm from "./ReserveForm";
+import { loadClientHitById } from "@/lib/client-search";
 import {
   ACTIVE_RESERVATIONS_PAGE_SIZE,
   afterExpiresIdKeyset,
@@ -211,7 +212,7 @@ export default async function BronPage({
 
   // BATCH-B (perf): данные брони и каталог для формы — одним параллельным
   // Promise.all (мигрируем разрозненный await в общую группу, как в /kamen).
-  const [activeRaw, activeTotal, expiringTotal, history, cfg, namedType] =
+  const [activeRaw, activeTotal, expiringTotal, history, cfg, namedType, preClient] =
     await Promise.all([
       activeWhere === null
         ? Promise.resolve([])
@@ -246,6 +247,12 @@ export default async function BronPage({
             select: { id: true, name: true, rockType: true },
           })
         : Promise.resolve(null),
+      // Правка №39 — «Забронировать» с карточки клиента (?clientId=).
+      loadClientHitById(db, {
+        clientId: firstParam(params.clientId),
+        canSeeAllClients: caps.canSeeAllClients,
+        actorId: actor?.id ?? null,
+      }),
     ]);
 
   const activeCap = takeCapPlusOne(activeRaw, pageSize);
@@ -482,6 +489,7 @@ export default async function BronPage({
           defaultDays={defaultDays}
           initialPick={namedType ? { type: { ...namedType, photoId: null }, unit: null } : null}
           initialQuery={namedType ? "" : catalogQ}
+          initialClient={preClient}
         />
       </section>
 

@@ -421,6 +421,7 @@ export default function SaleForm({
   kind = "sale",
   initialStoneId = null,
   initialQuery = "",
+  initialClient = null,
 }: {
   /**
    * Уже загруженные виды (цели продажи): только те, что известны из ссылки
@@ -441,6 +442,8 @@ export default function SaleForm({
   initialStoneId?: string | null;
   /** Запрос в поиске выбора камня (?catalogQ= без точного совпадения). */
   initialQuery?: string;
+  /** Правка №39 — «Продать» с карточки клиента: клиент и его объекты уже выбраны. */
+  initialClient?: { client: ClientHit; sites: SiteHit[] } | null;
 }) {
   const locale = useLocale();
   const t = prodazhaDict[locale].f;
@@ -485,7 +488,7 @@ export default function SaleForm({
   const [batchLocationId, setBatchLocationId] = useState(boot.target?.locations?.[0]?.id ?? "");
   // TZ №10+11 §6 — клиент из справочника (не свободный текст); поиск и
   // создание — в общем ClientPicker (тот же, что в брони).
-  const [selectedClient, setSelectedClient] = useState<ClientHit | null>(null);
+  const [selectedClient, setSelectedClient] = useState<ClientHit | null>(initialClient?.client ?? null);
   // Единый выбор камня: вид выбран в StonePicker — его цели подгружаются с
   // сервера (loadSaleStone); пока идёт загрузка, шаг 1 показывает «Загрузка…».
   const [stoneLoading, setStoneLoading] = useState<string | null>(null);
@@ -494,7 +497,7 @@ export default function SaleForm({
   const [unitsShown, setUnitsShown] = useState(UNITS_PAGE);
   // Объект (необязательно)
   const [siteMode, setSiteMode] = useState<"none" | "existing" | "new">("none");
-  const [sites, setSites] = useState<SiteHit[]>([]);
+  const [sites, setSites] = useState<SiteHit[]>(initialClient?.sites ?? []);
   const [selectedSiteId, setSelectedSiteId] = useState("");
   const [showNewSite, setShowNewSite] = useState(false);
   const [newSiteName, setNewSiteName] = useState("");

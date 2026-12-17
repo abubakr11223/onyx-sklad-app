@@ -20,7 +20,19 @@ import { cleanMutationId } from "@/lib/mutation-once";
 import clientProfile from "@/i18n/client-profile";
 import type { ClientFormState } from "./client-form-state";
 
-const CARD_TABS = new Set(["obekty", "dolgi", "broni", "obraztsy", "podborki"]);
+// Фильтры ленты истории (правка №39) + прежние вкладки карточки (старые ссылки).
+const CARD_TABS = new Set([
+  "prodazhi",
+  "oplaty",
+  "broni",
+  "otgruzki",
+  "zayavki",
+  "zadachi",
+  "obekty",
+  "dolgi",
+  "obraztsy",
+  "podborki",
+]);
 
 /** Ссылка на карточку с той же вкладкой и кодом результата. */
 function cardHref(clientId: string, tab: string, key: "ok" | "err", code: string): string {
