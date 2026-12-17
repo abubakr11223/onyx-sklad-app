@@ -229,3 +229,31 @@ export async function searchClients(
 
   return [...byId.values()].slice(0, take);
 }
+
+/** Id клиента из ссылки (?clientId=) — только cuid-подобная строка. */
+const CLIENT_ID_RE = /^[a-z0-9]{10,40}$/i;
+
+/**
+ * Правка №39 — «Продать» / «Забронировать» / «Подборка» с карточки клиента:
+ * форма открывается с уже выбранным клиентом. Ссылке не верим — клиент
+ * берётся из базы и только если сотрудник видит его карточку
+ * (clientVisibleWhere, то же правило, что у /klienty/[id]); иначе null и
+ * форма открывается как обычно.
+ */
+export async function loadClientHitById(
+  db: Db,
+  args: { clientId: string | null | undefined; canSeeAllClients: boolean; actorId: string | null },
+): Promise<ClientSearchHit | null> {
+  const id = (args.clientId ?? "").trim();
+  if (!CLIENT_ID_RE.test(id)) return null;
+  const row = await db.client.findFirst({
+    where: {
+      AND: [
+        { id },
+        clientVisibleWhere({ canSeeAllClients: args.canSeeAllClients, actorId: args.actorId }),
+      ],
+    },
+    select: { id: true, name: true, phone: true, type: true },
+  });
+  return row ? { id: row.id, name: row.name, phone: row.phone, type: row.type as ClientType } : null;
+}

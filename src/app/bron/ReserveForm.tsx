@@ -58,12 +58,15 @@ export default function ReserveForm({
   defaultDays,
   initialPick = null,
   initialQuery = "",
+  initialClient = null,
 }: {
   defaultDays: number;
   /** Камень из ссылки (?catalogQ= с точным названием) — поле уже заполнено. */
   initialPick?: StonePick | null;
   /** Запрос в поиске выбора камня (?catalogQ= без точного совпадения). */
   initialQuery?: string;
+  /** Правка №39 — бронь с карточки клиента: клиент уже выбран. */
+  initialClient?: ClientHit | null;
 }) {
   const locale = useLocale();
   const t = bronDict[locale];
@@ -80,7 +83,7 @@ export default function ReserveForm({
   const stoneId = pick?.type.id ?? "";
   const target = pick?.unit?.value ?? "";
   // ТЗ №19 B2 — клиент из справочника (ТЗ №11), не свободный текст.
-  const [client, setClient] = useState<ClientHit | null>(null);
+  const [client, setClient] = useState<ClientHit | null>(initialClient);
   // W3-T1: управляемые поля — переживают отказ сервера (React 19 сбрасывает
   // только неуправляемые). Сброс делаем сами и только на успехе.
   const [values, setValues] = useState<ReserveValues>(emptyReserveValues);

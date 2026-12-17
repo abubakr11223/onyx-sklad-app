@@ -5,13 +5,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { getCapabilities, currentActorId } from "@/lib/session";
-import { type ClientType } from "@/lib/clients";
+import { type ClientType, type CurrencyMoney, type MoneyCurrency } from "@/lib/clients";
 import { CLIENT_KINDS, isClientKind } from "@/lib/client-profile";
 import clientProfile from "@/i18n/client-profile";
 import { buttonClass } from "@/components/ui/Button";
 import {
   CLIENTS_DIRECTORY_PAGE_SIZE,
   formatMoneyLineLoc,
+  formatMoneyLoc,
   listClientsDirectoryPage,
 } from "@/lib/clients-directory";
 import { getLocale } from "@/lib/i18n/server";
@@ -182,18 +183,22 @@ export default async function KlientyPage({
               <thead>
                 <tr>
                   <th className="py-2 pl-3">{c.client}</th>
-                  <th className="py-2 pl-3">{m.type}</th>
                   <th className="py-2 pl-3">{c.phone}</th>
                   <th className="py-2 pl-3 text-right">{m.colSales}</th>
-                  <th className="py-2 pl-3 text-right">{m.colPurchases}</th>
+                  {/* Правка №28 — покупки по валютам: $ и сум не смешиваются в одной ячейке. */}
+                  <th className="whitespace-nowrap py-2 pl-3 text-right">{m.colPurchasesCur("$")}</th>
+                  <th className="whitespace-nowrap py-2 pl-3 text-right">{m.colPurchasesCur(m.sum)}</th>
                   <th className="py-2 px-3 text-right">{m.colDebt}</th>
                   {caps.canSeeAllClients && <th className="py-2 px-3">{c.manager}</th>}
                 </tr>
               </thead>
               <tbody>
                 {clients.map((cl) => {
-                  const money = formatMoneyLineLoc(cl.purchaseTotals, locale);
-                  const debt = formatMoneyLineLoc(cl.activeDebtTotals, locale);
+                  const usd = moneyIn(cl.purchaseTotals, "USD", locale);
+                  const uzs = moneyIn(cl.purchaseTotals, "UZS", locale);
+                  const debts = (["USD", "UZS"] as const)
+                    .map((cur) => moneyIn(cl.activeDebtTotals, cur, locale))
+                    .filter((x): x is string => x != null);
                   return (
                     <tr key={cl.id} className="align-top">
                       <td className="py-2.5 pl-3">
@@ -203,16 +208,21 @@ export default async function KlientyPage({
                         >
                           {cl.name}
                         </Link>
-                      </td>
-                      <td className="py-2.5 pl-3">
-                        <Badge variant="neutral">{cp.kinds[cl.kind]}</Badge>
+                        <span className="block text-[13px] text-ink-2">{cp.kinds[cl.kind]}</span>
                       </td>
                       <td className="tnum whitespace-nowrap py-2.5 pl-3 text-ink-2">{cl.phone}</td>
                       <td className="tnum py-2.5 pl-3 text-right">{cl.saleCount}</td>
-                      <td className="tnum py-2.5 pl-3 text-right">{money || <span className="text-ink-2">—</span>}</td>
+                      <td className="tnum whitespace-nowrap py-2.5 pl-3 text-right">
+                        {usd ?? <span className="text-ink-2">—</span>}
+                      </td>
+                      <td className="tnum whitespace-nowrap py-2.5 pl-3 text-right">
+                        {uzs ?? <span className="text-ink-2">—</span>}
+                      </td>
                       <td className="tnum whitespace-nowrap py-2.5 px-3 text-right">
                         {cl.hasActiveDebt ? (
-                          <span className="font-medium text-carnelian">{debt || m.debtWord}</span>
+                          <span className="flex flex-col items-end font-medium text-carnelian">
+                            {debts.length > 0 ? debts.map((d) => <span key={d}>{d}</span>) : m.debtWord}
+                          </span>
                         ) : (
                           <span className="text-ink-2">—</span>
                         )}
@@ -277,6 +287,12 @@ export default async function KlientyPage({
       )}
     </main>
   );
+}
+
+/** Сумма в одной валюте (или null, если в ней нет покупок / долга). */
+function moneyIn(rows: ReadonlyArray<CurrencyMoney>, cur: MoneyCurrency, locale: Locale): string | null {
+  const r = rows.find((x) => x.currency === cur && Number(x.amount) !== 0);
+  return r ? formatMoneyLoc(r.amount, cur, locale) : null;
 }
 
 function AlertEmpty({ filtered, locale }: { filtered: boolean; locale: Locale }) {

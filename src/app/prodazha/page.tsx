@@ -5,6 +5,8 @@
 
 import { stoneSlabName } from "@/lib/slab-name";
 import { loadLeadSalePrefill } from "@/lib/partners";
+import { SITE_PICKER_TAKE, loadClientHitById } from "@/lib/client-search";
+import { siteListScope, type SiteType } from "@/lib/clients";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -541,7 +543,7 @@ export default async function ProdazhaPage({
   // страницам), весь каталог в форму больше не грузится. ?catalogQ= — точное
   // название вида (ссылки с карточки камня и из заявок) открывает сразу его,
   // иначе становится запросом в поиске выбора.
-  const [leadPrefill, namedType] = await Promise.all([
+  const [leadPrefill, namedType, preClient] = await Promise.all([
     loadLeadSalePrefill(db, first(sp.fromLead)),
     catalogQ !== ""
       ? db.stoneType.findFirst({
@@ -549,7 +551,24 @@ export default async function ProdazhaPage({
           select: { id: true },
         })
       : Promise.resolve(null),
+    // Правка №39 — «Продать» с карточки клиента (?clientId=): клиент выбран.
+    loadClientHitById(db, {
+      clientId: first(sp.clientId),
+      canSeeAllClients: caps.canSeeAllClients,
+      actorId,
+    }),
   ]);
+  const preClientSites = preClient
+    ? await db.site.findMany({
+        where: {
+          clientId: preClient.id,
+          ...siteListScope({ canSeeAllClients: caps.canSeeAllClients, actorId }),
+        },
+        orderBy: [{ status: "asc" }, { name: "asc" }],
+        take: SITE_PICKER_TAKE,
+        select: { id: true, name: true, type: true, status: true, address: true },
+      })
+    : [];
 
   const preUnit = await (
     preKind === "SLAB" && preId
@@ -817,6 +836,18 @@ export default async function ProdazhaPage({
         leadPrefill={leadPrefill}
         initialStoneId={namedType?.id ?? null}
         initialQuery={namedType ? "" : catalogQ}
+        initialClient={
+          preClient
+            ? {
+                client: preClient,
+                sites: preClientSites.map((x) => ({
+                  ...x,
+                  type: x.type as SiteType,
+                  status: x.status as "ACTIVE" | "COMPLETED",
+                })),
+              }
+            : null
+        }
       />
     </main>
   );

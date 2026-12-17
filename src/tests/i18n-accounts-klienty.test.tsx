@@ -84,6 +84,13 @@ vi.mock("@/lib/db", () => ({
       ],
     },
     client: { findMany: async () => [{ id: "cl1", name: "Ahmad" }] },
+    // Правка №39 — лента истории карточки (оплаты, брони, отгрузки …).
+    payment: { findMany: async () => [] },
+    reservation: { findMany: async () => [] },
+    shipment: { findMany: async () => [] },
+    lead: { findMany: async () => [] },
+    managerTask: { findMany: async () => [] },
+    auditLog: { findMany: async () => [] },
   },
 }));
 
@@ -281,7 +288,9 @@ describe("/klienty на узбекском", () => {
     expect(out).toContain("Hujjatlar tili saqlandi.");
     expect(out).toMatch(/aria-pressed="true"[^>]*>O‘zbekcha</);
     expect(out).toMatch(/aria-pressed="false"[^>]*>Русский</);
-    expect(out).toContain("Sotuvlar (1)");
+    // Правка №39 — одна лента «Tarix», вкладка-фильтр «Sotuvlar» со счётчиком.
+    expect(out).toContain("Tarix");
+    expect(out).toMatch(/Sotuvlar<!-- -->.*1|Sotuvlar[^<]*<[^>]*>1/);
     expect(out).toContain("Plita · 2 plita · 3,5 m² · Naqd · obyektsiz");
     // Кириллица — только название языка «Русский» в переключателе.
     expect(CYR.test(out.replace("Русский", ""))).toBe(false);

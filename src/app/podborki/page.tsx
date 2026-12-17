@@ -12,6 +12,7 @@ import { getCapabilities, currentActorId } from "@/lib/session";
 import { collectionPath, listCollections, COLLECTION_TITLE_MAX } from "@/lib/collections";
 import { formatTashkentDate } from "@/lib/datetime";
 import CollectionClientField from "./CollectionClientField";
+import { loadClientHitById } from "@/lib/client-search";
 import { createCollectionAction } from "./actions";
 import { collectionErrorText, collectionOkText } from "./messages";
 import NoAccess from "@/components/NoAccess";
@@ -36,7 +37,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function CollectionsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ ok?: string; err?: string; status?: string }>;
+  searchParams: Promise<{ ok?: string; err?: string; status?: string; clientId?: string }>;
 }) {
   const caps = await getCapabilities();
   if (!caps.canManageCollections) {
@@ -53,7 +54,15 @@ export default async function CollectionsPage({
   const actorId = await currentActorId();
   const onlyOpen = sp.status !== "all";
   const okText = sp.ok ? collectionOkText(sp.ok, locale) : null;
-  const rows = await listCollections(db, { caps, actorId, onlyOpen });
+  const [rows, preClient] = await Promise.all([
+    listCollections(db, { caps, actorId, onlyOpen }),
+    // Правка №39 — «Подборка» с карточки клиента (?clientId=): клиент выбран.
+    loadClientHitById(db, {
+      clientId: typeof sp.clientId === "string" ? sp.clientId : null,
+      canSeeAllClients: caps.canSeeAllClients,
+      actorId,
+    }),
+  ]);
 
   return (
     <main className="mx-auto w-full max-w-[1200px] p-4 pb-12 md:p-6 xl:p-8">
@@ -92,7 +101,7 @@ export default async function CollectionsPage({
             />
           </label>
         </Section>
-        <CollectionClientField inputId="collection-client" title={t.clientOptional} />
+        <CollectionClientField inputId="collection-client" title={t.clientOptional} initialClient={preClient} />
         <SubmitButton size="lg" className="mb-6 w-full md:w-auto md:px-10">
           {t.create}
         </SubmitButton>

@@ -75,6 +75,7 @@ function usePageTitle(pathname: string, barRef: React.RefObject<HTMLElement | nu
         if (h1) setTitle((h1.textContent ?? "").trim());
         return;
       }
+      current?.removeAttribute("data-under-bar");
       current = h1;
       io?.disconnect();
       io = null;
@@ -86,7 +87,13 @@ function usePageTitle(pathname: string, barRef: React.RefObject<HTMLElement | nu
       setTitle((h1.textContent ?? "").trim());
       const barH = barRef.current?.getBoundingClientRect().height ?? 60;
       io = new IntersectionObserver(
-        ([e]) => setH1Visible(e.isIntersecting),
+        ([e]) => {
+          setH1Visible(e.isIntersecting);
+          // Правка №28 — заголовок ушёл под панель: большой (размытый под
+          // стеклом) прячем, остаётся один — маленький по центру панели.
+          if (e.isIntersecting) e.target.removeAttribute("data-under-bar");
+          else e.target.setAttribute("data-under-bar", "");
+        },
         { rootMargin: `-${Math.round(barH)}px 0px 0px 0px`, threshold: 0 },
       );
       io.observe(h1);
@@ -100,6 +107,7 @@ function usePageTitle(pathname: string, barRef: React.RefObject<HTMLElement | nu
     return () => {
       mo.disconnect();
       io?.disconnect();
+      current?.removeAttribute("data-under-bar");
       if (raf) cancelAnimationFrame(raf);
     };
   }, [pathname, barRef]);
