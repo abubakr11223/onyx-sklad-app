@@ -775,3 +775,82 @@ export async function saleStoneTypeId(
     null
   );
 }
+
+// ─────────────── Правка 30: «Интерес» — история партнёра, не заявка ───────────────
+// Просмотр камня (VIEW) и скачивание текстуры (TEXTURE_DOWNLOAD) не попадают ни
+// в очередь «Заявок», ни в счётчики. Сотрудник видит их тихой строкой в карточке
+// партнёра: «Смотрел: … · скачал текстуру: …» — без статусов и кнопок.
+
+/** Сколько камней показывать в истории интереса одного партнёра. */
+export const PARTNER_INTEREST_LIMIT = 20;
+
+export interface PartnerInterestItem {
+  stone: string;
+  at: Date;
+}
+
+export interface PartnerInterestHistory {
+  viewed: PartnerInterestItem[];
+  textures: PartnerInterestItem[];
+}
+
+export interface PartnerInterestRow {
+  createdById: string | null;
+  kind: LeadKind;
+  updatedAt: Date;
+  stoneCode: string | null;
+  stoneType: { name: string } | null;
+}
+
+/**
+ * Чистая свёртка: строки уже отсортированы «свежие сверху». Повтор того же
+ * камня (тот же вид интереса) отбрасывается, на партнёра — не больше `limit`.
+ */
+export function buildPartnerInterestHistory(
+  rows: readonly PartnerInterestRow[],
+  limit: number = PARTNER_INTEREST_LIMIT,
+): Map<string, PartnerInterestHistory> {
+  const out = new Map<string, PartnerInterestHistory>();
+  const seen = new Map<string, Set<string>>();
+  for (const r of rows) {
+    if (!r.createdById) continue;
+    if (r.kind !== "VIEW" && r.kind !== "TEXTURE_DOWNLOAD") continue;
+    const stone = r.stoneType?.name ?? r.stoneCode;
+    if (!stone) continue;
+    let h = out.get(r.createdById);
+    let keys = seen.get(r.createdById);
+    if (!h || !keys) {
+      h = { viewed: [], textures: [] };
+      keys = new Set();
+      out.set(r.createdById, h);
+      seen.set(r.createdById, keys);
+    }
+    if (keys.size >= limit) continue;
+    const key = `${r.kind}:${stone}`;
+    if (keys.has(key)) continue;
+    keys.add(key);
+    (r.kind === "VIEW" ? h.viewed : h.textures).push({ stone, at: r.updatedAt });
+  }
+  return out;
+}
+
+/** История интереса для списка партнёров (один запрос, ограничен). */
+export async function loadPartnerInterestHistory(
+  db: Pick<PrismaClient, "lead">,
+  partnerIds: readonly string[],
+): Promise<Map<string, PartnerInterestHistory>> {
+  if (partnerIds.length === 0) return new Map();
+  const rows = await db.lead.findMany({
+    where: { createdById: { in: [...partnerIds] }, kind: { in: ["VIEW", "TEXTURE_DOWNLOAD"] } },
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    take: 5000,
+    select: {
+      createdById: true,
+      kind: true,
+      updatedAt: true,
+      stoneCode: true,
+      stoneType: { select: { name: true } },
+    },
+  });
+  return buildPartnerInterestHistory(rows);
+}

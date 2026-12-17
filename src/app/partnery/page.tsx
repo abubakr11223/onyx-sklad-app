@@ -9,7 +9,13 @@ import type { PartnerType } from "@prisma/client";
 import { db } from "@/lib/db";
 import { getCapabilities } from "@/lib/session";
 import { MIN_PASSWORD_LENGTH } from "@/lib/accounts";
-import { PARTNER_TYPES, isPartnerType } from "@/lib/partners";
+import {
+  PARTNER_TYPES,
+  isPartnerType,
+  loadPartnerInterestHistory,
+  type PartnerInterestItem,
+} from "@/lib/partners";
+import { formatTashkentDate } from "@/lib/datetime";
 import { partnerTypeLabel } from "@/lib/partner-labels";
 import { getLocale } from "@/lib/i18n/server";
 import partnersDict from "@/i18n/partners";
@@ -29,6 +35,7 @@ import {
   FilterChips,
   FormRow,
   FormSection,
+  RichRow,
   SelectChevrons,
   rowInputClass,
   rowInputWideClass,
@@ -92,6 +99,22 @@ export default async function PartnersPage({
     }),
   ]);
   const requests = new Map(reqCounts.map((r) => [r.createdById, r._count._all]));
+  // Правка 30 — просмотры и скачанные текстуры: тихая история, не заявки.
+  const interests = await loadPartnerInterestHistory(
+    db,
+    partners.map((p) => p.id),
+  );
+  // Свежие сверху; камни одного дня — под одной датой: «17.12.2026 — A, B; 16.12.2026 — C».
+  const interestList = (items: PartnerInterestItem[]) => {
+    const days: { day: string; stones: string[] }[] = [];
+    for (const i of items) {
+      const day = formatTashkentDate(i.at);
+      const last = days[days.length - 1];
+      if (last && last.day === day) last.stones.push(i.stone);
+      else days.push({ day, stones: [i.stone] });
+    }
+    return days.map((d) => `${d.day} — ${d.stones.join(", ")}`).join("; ");
+  };
   const managerName = new Map(managers.map((m) => [m.id, m.name]));
 
   const managerOptions = (
@@ -237,6 +260,26 @@ export default async function PartnersPage({
                       title={noColon(m.requests)}
                       after={requests.get(p.id) ?? 0}
                     />
+                    {(() => {
+                      const h = interests.get(p.id);
+                      if (!h || (h.viewed.length === 0 && h.textures.length === 0)) return null;
+                      return (
+                        <RichRow
+                          title={m.interestTitle}
+                          subtitle={
+                            <span className="tnum">
+                              {[
+                                h.viewed.length > 0 ? `${m.interestViewed} ${interestList(h.viewed)}` : null,
+                                h.textures.length > 0 ? `${m.interestTextures} ${interestList(h.textures)}` : null,
+                              ]
+                                .filter(Boolean)
+                                .join(" · ")
+                                .replace(/^./, (c) => c.toUpperCase())}
+                            </span>
+                          }
+                        />
+                      );
+                    })()}
                     <ListRow
                       title={noColon(m.manager)}
                       after={

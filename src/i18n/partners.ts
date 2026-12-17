@@ -57,6 +57,10 @@ const ru = {
   newPassword: "Новый пароль",
   passwordPlaceholder: (min: number) => `Не короче ${min}`,
   change: "Сменить",
+  // Правка 30 — тихая история интереса в карточке партнёра.
+  interestTitle: "Интерес",
+  interestViewed: "Смотрел:",
+  interestTextures: "скачал текстуру:",
 
   // Сводка по партнёрам (loadPartnerSummary): отключённый партнёр.
   disabledSuffix: "(отключён)",
@@ -115,6 +119,9 @@ const uz: typeof ru = {
   newPassword: "Yangi parol",
   passwordPlaceholder: (min: number) => `Kamida ${min}`,
   change: "O‘zgartirish",
+  interestTitle: "Qiziqish",
+  interestViewed: "Ko‘rdi:",
+  interestTextures: "teksturani yuklab oldi:",
 
   disabledSuffix: "(o‘chirilgan)",
 };

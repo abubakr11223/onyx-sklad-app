@@ -2,6 +2,7 @@
 // «Партнёры» в «Сводке». БД — mock.
 import { describe, expect, it, vi } from "vitest";
 import {
+  buildPartnerInterestHistory,
   closeLeadWithSale,
   formatPartnerLeadNotification,
   isPartnerType,
@@ -276,5 +277,37 @@ describe("«Сводка» → «Партнёры»", () => {
         amountUsd: 0,
       },
     ]);
+  });
+});
+
+describe("правка 30: история интереса партнёра", () => {
+  const row = (createdById: string | null, kind: string, day: number, stone: string | null, code: string | null = null) => ({
+    createdById,
+    kind: kind as never,
+    updatedAt: new Date(Date.UTC(2026, 11, day)),
+    stoneCode: code,
+    stoneType: stone ? { name: stone } : null,
+  });
+
+  it("свежие сверху, без повторов, текстуры отдельно, заявки не берёт", () => {
+    const h = buildPartnerInterestHistory([
+      row("p1", "VIEW", 12, "Оникс"),
+      row("p1", "TEXTURE_DOWNLOAD", 11, null, "ONX-AAAAA"),
+      row("p1", "VIEW", 10, "Оникс"),
+      row("p1", "REQUEST", 9, "Мрамор"),
+      row("p1", "VIEW", 8, "Травертин"),
+      row("p2", "VIEW", 7, "Оникс"),
+      row(null, "VIEW", 6, "Оникс"),
+    ]);
+    expect(h.get("p1")?.viewed.map((i) => i.stone)).toEqual(["Оникс", "Травертин"]);
+    expect(h.get("p1")?.viewed[0].at.getUTCDate()).toBe(12);
+    expect(h.get("p1")?.textures.map((i) => i.stone)).toEqual(["ONX-AAAAA"]);
+    expect(h.get("p2")?.viewed).toHaveLength(1);
+    expect(h.size).toBe(2);
+  });
+
+  it("не больше лимита на партнёра", () => {
+    const rows = Array.from({ length: 30 }, (_, i) => row("p1", "VIEW", 1, `Камень ${i}`));
+    expect(buildPartnerInterestHistory(rows, 20).get("p1")?.viewed).toHaveLength(20);
   });
 });
