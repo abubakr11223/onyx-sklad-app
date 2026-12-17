@@ -50,6 +50,9 @@ import ShipForm from "./ShipForm";
 import ShipLineForm from "./ShipLineForm";
 import { isPhoneRequest, pageSizeFor } from "@/lib/device";
 import ScrollToHash from "./ScrollToHash";
+import CollectSheet from "./CollectSheet";
+import { collectProgress } from "@/lib/shipment-collect";
+import otgruzkiCollect from "@/i18n/otgruzki-collect";
 
 export const dynamic = "force-dynamic";
 
@@ -125,6 +128,7 @@ export default async function OtgruzkiPage({
   const locale = await getLocale();
   const t = otgruzki[locale];
   const c = common[locale];
+  const tc = otgruzkiCollect[locale];
   const sp = await searchParams;
   const tab = first(sp.tab) === "archive" ? "archive" : "open";
   const ok = first(sp.ok);
@@ -415,6 +419,24 @@ export default async function OtgruzkiPage({
         </p>
       )}
 
+      {/* Правка №40 — «Собрать сегодня»: один лист сканирования на все
+          задачи дня; плита из чужой отгрузки — ошибка, не отметка. */}
+      {todayOn && caps.canConfirmShipment && (() => {
+        const ids = items
+          .filter((s) => s.status !== "CANCELLED" && collectProgress(s.lines).target > 0)
+          .map((s) => s.id);
+        return ids.length > 0 ? (
+          <CollectSheet
+            shipmentIds={ids}
+            label={tc.collectToday}
+            variant="primary"
+            size="lg"
+            className="mb-4 w-full desk:w-auto"
+            shipAction={confirmShipmentAction}
+          />
+        ) : null;
+      })()}
+
       {pendingReturns.rows.length > 0 && (
         <section className="mb-4">
           <h2 className={sectionTitleClass}>{t.returnsTitle}</h2>
@@ -637,6 +659,29 @@ export default async function OtgruzkiPage({
                       </CollapsibleList>
                     ) : (
                       linesList
+                    );
+                  })()}
+
+                  {/* Правка №40 — собрать сканом QR / галочкой, затем «Отгрузить». */}
+                  {canShip && (() => {
+                    const p = collectProgress(s.lines);
+                    if (p.target === 0) return null;
+                    const all = p.collected >= p.target;
+                    return (
+                      <div className="mt-3 flex flex-wrap items-center gap-3 border-t border-line pt-3">
+                        <CollectSheet
+                          shipmentIds={[s.id]}
+                          label={tc.collect}
+                          shipAction={confirmShipmentAction}
+                        />
+                        {p.collected > 0 && (
+                          <Badge variant={all ? "success" : "warning"}>
+                            <span className="tnum">
+                              {all ? tc.allCollected : tc.progress(p.collected, p.target)}
+                            </span>
+                          </Badge>
+                        )}
+                      </div>
                     );
                   })()}
 

@@ -446,6 +446,7 @@ async function confirmShipmentOnce(
             qtyOrderedAreaM2: true,
             qtyShippedSlabs: true,
             qtyShippedAreaM2: true,
+            collectedSlabs: true,
           },
         },
       },
@@ -543,6 +544,10 @@ async function confirmShipmentOnce(
       data: {
         qtyShippedSlabs: newShippedSlabs,
         qtyShippedAreaM2: newShippedArea.toFixed(3),
+        // Правка №40 — отгруженное больше не «собрано, ждёт выдачи».
+        ...(addSlabs > 0 && line.collectedSlabs > 0
+          ? { collectedSlabs: Math.max(0, line.collectedSlabs - addSlabs) }
+          : {}),
       },
     });
     if (updated.count === 0) {
@@ -661,6 +666,9 @@ export type ShipmentListLine = {
   qtyShippedSlabs: number;
   qtyShippedAreaM2: number;
   fullyShipped: boolean;
+  /** Правка №40 — для «Собрано N из M». */
+  targetType: string;
+  collectedSlabs: number;
 };
 
 /** ТЗ №15 §3.2 — тип задачи в фильтре. Пусто → все. */
@@ -898,6 +906,7 @@ const shipmentListSelect = {
       qtyOrderedAreaM2: true,
       qtyShippedSlabs: true,
       qtyShippedAreaM2: true,
+      collectedSlabs: true,
       locationSnapshot: true,
       // ТЗ №19 C1 — узор строки: описание + формат плиты.
       batchPattern: {
@@ -1068,6 +1077,8 @@ function mapShipmentListRow(
         qtyShippedSlabs: l.qtyShippedSlabs,
         qtyShippedAreaM2: lines[i].qtyShippedAreaM2,
         fullyShipped: lineIsFullyShipped(lines[i]),
+        targetType: l.targetType,
+        collectedSlabs: l.collectedSlabs ?? 0,
       };
     }),
   };
