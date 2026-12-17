@@ -100,6 +100,7 @@ import {
 import InteriorUploader from "./InteriorUploader";
 import StoneSpecsSection from "../_ui/StoneSpecsSection";
 import { OwnerStoneSpecsPanel } from "./StoneSpecsEditor";
+import StoneApplicationsForm from "./StoneApplicationsForm";
 import specsDict from "@/i18n/specs";
 import BatchPhotoForm from "../BatchPhotoForm";
 import BatchWriteOffForm from "../BatchWriteOffForm";
@@ -496,6 +497,8 @@ export default async function KamenPage({
         qrSlug: true,
         // ТЗ №20 G — постоянный код ONX-… (вид, партии, узоры, плиты, бой).
         code: true,
+        // Правка 9 — «Применение» (правят менеджер и зав. складом).
+        applications: true,
         // ТЗ №20 C — порог «Минимальный остаток».
         minStockQty: true,
         minStockUnit: true,
@@ -2252,6 +2255,12 @@ export default async function KamenPage({
             </Section>
           );
         })()}
+
+        {/* Правка 9 — «Применение» правят менеджер и зав. складом (владелец —
+            в «Характеристиках и тегах» ниже). */}
+        {!isOwner && !!me && capabilitiesForUser(me).canEditStoneApplications && (
+          <StoneApplicationsForm stoneTypeId={st.id} initial={[...st.applications]} />
+        )}
 
         {/* Тендер ТЗ T-03 — характеристики, теги и архив: ТОЛЬКО владелец. */}
         {isOwner && (

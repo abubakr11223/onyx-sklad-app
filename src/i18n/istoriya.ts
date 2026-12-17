@@ -141,6 +141,7 @@ const ru = {
   // Тендер T-03 / T-21 — что именно сделали с видом, тегом, поставщиком.
   refKind: {
     "stonetype.specs": "характеристики и теги",
+    "stonetype.applications": "применение",
     "stonetype.archive": "отправлен в архив",
     "stonetype.unarchive": "возвращён из архива",
     "tag.create": "тег добавлен",
@@ -344,6 +345,7 @@ const uz: typeof ru = {
   notSet: "belgilanmagan",
   refKind: {
     "stonetype.specs": "xususiyatlar va teglar",
+    "stonetype.applications": "qo‘llanilishi",
     "stonetype.archive": "arxivga yuborildi",
     "stonetype.unarchive": "arxivdan qaytarildi",
     "tag.create": "teg qo‘shildi",

@@ -158,6 +158,63 @@ export function intakeLocationBlocks(
 }
 
 /**
+ * Вид камня приёмки: существующий (не в архиве) или новый (имя свободно).
+ * Общая часть приёмки плит и приёмки боя (правка 43). Правка 9 — новый вид
+ * сразу получает «Применение», отмеченное при приёмке.
+ */
+export async function resolveIntakeStoneTypeInTx(
+  tx: IntakeReceiptTx,
+  stoneType: ValidIntake["stoneType"],
+  opts: {
+    canSeePrices: boolean;
+    slugify: (name: string) => string;
+    randomSuffix: () => string;
+    locale?: Locale;
+  },
+): Promise<{ stoneTypeId: string; stoneName: string }> {
+  if (stoneType.kind === "existing") {
+    const st = await tx.stoneType.findUnique({
+      where: { id: stoneType.id },
+      select: { id: true, name: true, isArchived: true },
+    });
+    if (!st || st.isArchived) {
+      throw new IntakeFieldError(
+        "stoneTypeId",
+        priemka[opts.locale ?? "ru"].receipt.stoneNotFound,
+      );
+    }
+    return { stoneTypeId: st.id, stoneName: st.name };
+  }
+  const duplicate = await tx.stoneType.findUnique({
+    where: { name: stoneType.name },
+    select: { id: true },
+  });
+  if (duplicate) {
+    throw new IntakeFieldError(
+      "newName",
+      priemka[opts.locale ?? "ru"].receipt.stoneExists,
+    );
+  }
+  const basePrice =
+    opts.canSeePrices && stoneType.basePrice !== null
+      ? stoneType.basePrice.toFixed(2)
+      : null;
+  const created = await tx.stoneType.create({
+    data: {
+      name: stoneType.name,
+      rockType: stoneType.rockType,
+      color: stoneType.color,
+      description: stoneType.description,
+      basePrice,
+      applications: stoneType.applications ?? [],
+      qrSlug: `${opts.slugify(stoneType.name)}-${opts.randomSuffix()}`,
+    },
+    select: { id: true, name: true },
+  });
+  return { stoneTypeId: created.id, stoneName: created.name };
+}
+
+/**
  * Single-transaction intake: check receipt → create domain → write receipt.
  * Concurrent second writer: receipt create P2002 → load winner → throw
  * IntakeConcurrentClaimError (rolls back this tx's Batch).
@@ -177,53 +234,13 @@ export async function createIntakeWithReceipt(
     return summaryFromReceipt(existing.entityId, existing.resultJson);
   }
 
-  let stoneTypeId: string;
-  let stoneName: string;
+  const { stoneTypeId, stoneName } = await resolveIntakeStoneTypeInTx(tx, data.stoneType, {
+    canSeePrices,
+    slugify,
+    randomSuffix,
+    locale: args.locale,
+  });
   const patternIds: string[] = [];
-
-  if (data.stoneType.kind === "existing") {
-    const st = await tx.stoneType.findUnique({
-      where: { id: data.stoneType.id },
-      select: { id: true, name: true, isArchived: true },
-    });
-    if (!st || st.isArchived) {
-      throw new IntakeFieldError(
-        "stoneTypeId",
-        priemka[args.locale ?? "ru"].receipt.stoneNotFound,
-      );
-    }
-    stoneTypeId = st.id;
-    stoneName = st.name;
-  } else {
-    const stNew = data.stoneType;
-    const duplicate = await tx.stoneType.findUnique({
-      where: { name: stNew.name },
-      select: { id: true },
-    });
-    if (duplicate) {
-      throw new IntakeFieldError(
-        "newName",
-        priemka[args.locale ?? "ru"].receipt.stoneExists,
-      );
-    }
-    const basePrice =
-      canSeePrices && stNew.basePrice !== null
-        ? stNew.basePrice.toFixed(2)
-        : null;
-    const created = await tx.stoneType.create({
-      data: {
-        name: stNew.name,
-        rockType: stNew.rockType,
-        color: stNew.color,
-        description: stNew.description,
-        basePrice,
-        qrSlug: `${slugify(stNew.name)}-${randomSuffix()}`,
-      },
-      select: { id: true, name: true },
-    });
-    stoneTypeId = created.id;
-    stoneName = created.name;
-  }
 
   // G3 — отдельные плиты: узор на 1 плиту + выделенная плита (план — в
   // intake-separate.ts). Без отдельных плит план = data (как раньше).

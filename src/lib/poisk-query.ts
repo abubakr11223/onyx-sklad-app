@@ -119,6 +119,8 @@ export interface PoiskStoneTypeRow {
   name: string;
   rockType: string;
   color: string | null;
+  /** Правка 9 — «Применение» (пусто → подсветка «нет применения»). */
+  applications?: string[];
   batches: PoiskBatchRow[];
 }
 
@@ -244,6 +246,7 @@ async function fetchTypeRows(
       name: true,
       rockType: true,
       color: true,
+      applications: true,
       batches: {
         orderBy: { arrivedAt: "asc" },
         select: {

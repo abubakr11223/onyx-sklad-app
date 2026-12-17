@@ -221,6 +221,12 @@ export interface Capabilities {
    * имени) в приёмке может любой, кто принимает партии (canManageWarehouse).
    */
   canManageSuppliers: boolean;
+  /**
+   * Правка 9 — «Применение» вида камня (пол, стены, влажные зоны…). Заполняет
+   * тот, кто заводит вид на приёмке (canManageWarehouse); править потом —
+   * владелец, менеджер и зав. складом. Обычный складчик и партнёр — нет.
+   */
+  canEditStoneApplications: boolean;
 }
 
 /**
@@ -266,6 +272,7 @@ export interface Capabilities {
  * | canImportData            | true  | false            | false     | false   |
  * | canManageTags            | true  | false            | false     | false   |
  * | canManageSuppliers       | true  | false            | LEAD only | false   |
+ * | canEditStoneApplications | true  | true             | LEAD only | false   |
  *
  * (*) OWNER.canSeePurchasePrice — `opts` dan QAT'IY NAZAR har doim true
  * (schema: User.canSeePurchasePrice OWNER uchun e'tiborga olinmaydi).
@@ -316,6 +323,7 @@ export const DENY_ALL: Capabilities = {
   canImportData: false,
   canManageTags: false,
   canManageSuppliers: false,
+  canEditStoneApplications: false,
 };
 
 export function capabilitiesFor(
@@ -365,6 +373,7 @@ export function capabilitiesFor(
         canImportData: true, // импорт из Excel — только владелец
         canManageTags: true, // T-03 — теги и архив видов
         canManageSuppliers: true, // T-21 — справочник поставщиков
+        canEditStoneApplications: true, // правка 9
       };
     case "MANAGER":
       return {
@@ -408,6 +417,7 @@ export function capabilitiesFor(
         canImportData: false,
         canManageTags: false,
         canManageSuppliers: false,
+        canEditStoneApplications: true, // правка 9 — менеджер правит «Применение»
       };
     case "WAREHOUSE":
     case "WAREHOUSE_LEAD":
@@ -458,6 +468,8 @@ export function capabilitiesFor(
         canManageTags: false,
         // T-21 — справочник поставщиков ведёт зав. складом (и владелец).
         canManageSuppliers: role === "WAREHOUSE_LEAD",
+        // Правка 9 — «Применение» потом правит зав. складом (не складчик).
+        canEditStoneApplications: role === "WAREHOUSE_LEAD",
       };
     case "PARTNER":
       return {
@@ -499,6 +511,7 @@ export function capabilitiesFor(
         canImportData: false,
         canManageTags: false,
         canManageSuppliers: false,
+        canEditStoneApplications: false,
       };
     default:
       // Union'dan tashqari qiymat (kelajakdagi 5-chi rol / noto'g'ri cast) —

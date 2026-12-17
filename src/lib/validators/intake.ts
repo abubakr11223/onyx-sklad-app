@@ -5,6 +5,7 @@
 import { normalizeBlockLetter } from "@/lib/block-letter";
 import { MAX_DECIMAL_12_3, parseBoundedDecimal } from "@/lib/decimal";
 import { parseMoneyField } from "@/lib/stone-edit";
+import { STONE_APPLICATIONS, type StoneApplicationCode } from "@/lib/stone-specs";
 import {
   computeAreaM2,
   formatArea2,
@@ -92,6 +93,11 @@ export interface IntakeInput {
   newDescription: string;
   /** Базовая цена продажи за м² (сырая); пусто = не задана. Decimal(12,2). */
   newBasePrice: string;
+  /**
+   * Правка 9 — «Применение» нового вида (коды StoneApplication, галочки
+   * подставлены по породе). Нет поля (старый клиент) — пусто.
+   */
+  newApplications?: readonly string[];
   /** Число плит, сырая строка («40»); пусто = не указано */
   slabsTotal: string;
   /** Площадь м², сырая строка («220» или «12,5»); пусто = не указано */
@@ -172,6 +178,8 @@ export interface ValidIntake {
         color: string | null;
         description: string | null;
         basePrice: number | null;
+        /** Правка 9 — применение нового вида (порядок чипов, без повторов). */
+        applications?: StoneApplicationCode[];
       };
   slabsTotal: number | null;
   areaTotalM2: number | null;
@@ -313,11 +321,27 @@ export function soleLocationPatternSlabs(
   return typeof n === "number" && Number.isInteger(n) && n > 0 ? n : null;
 }
 
-export function validateIntake(input: IntakeInput, locale: Locale = "ru"): IntakeResult {
+/**
+ * Вид камня приёмки (TZ §5.1): существующий ИЛИ новый. Ошибки — в `errors`
+ * (newName/newRockType/newBasePrice/stoneTypeId); null — вид не годится.
+ * Общая часть приёмки плит и приёмки боя (правка 43).
+ */
+export function validateIntakeStone(
+  input: Pick<
+    IntakeInput,
+    | "stoneTypeId"
+    | "newStoneType"
+    | "newName"
+    | "newRockType"
+    | "newColor"
+    | "newDescription"
+    | "newBasePrice"
+    | "newApplications"
+  >,
+  errors: IntakeErrors,
+  locale: Locale = "ru",
+): ValidIntake["stoneType"] | null {
   const v = priemka[locale].val;
-  const errors: IntakeErrors = {};
-
-  // ── Вид камня: существующий ИЛИ новый (TZ §5.1) ──
   let stoneType: ValidIntake["stoneType"] | null = null;
   if (input.newStoneType) {
     const name = input.newName.trim();
@@ -340,12 +364,41 @@ export function validateIntake(input: IntakeInput, locale: Locale = "ru"): Intak
         description: (input.newDescription ?? "").trim() || null,
         basePrice: bp.value,
       };
+      // Правка 9 — применение (неизвестные коды отбрасываются молча; пусто —
+      // поля нет, как раньше: вид без применения подсветится в списке).
+      const apps = STONE_APPLICATIONS.filter((a) => (input.newApplications ?? []).includes(a));
+      if (apps.length > 0) stoneType.applications = apps;
     }
   } else {
     const id = input.stoneTypeId.trim();
     if (!id) errors.stoneTypeId = v.stoneTypeId;
     else stoneType = { kind: "existing", id };
   }
+  return stoneType;
+}
+
+/** Дата прихода «ГГГГ-ММ-ДД»: пусто = сегодня, мусор → errors.arrivedAt. */
+export function validateIntakeDate(
+  raw: string,
+  errors: IntakeErrors,
+  locale: Locale = "ru",
+): Date {
+  const v = priemka[locale].val;
+  const rawDate = raw.trim();
+  if (rawDate === "") return new Date();
+  if (!DATE_RE.test(rawDate) || Number.isNaN(new Date(`${rawDate}T00:00:00`).getTime())) {
+    errors.arrivedAt = v.date;
+    return new Date();
+  }
+  return new Date(`${rawDate}T00:00:00`);
+}
+
+export function validateIntake(input: IntakeInput, locale: Locale = "ru"): IntakeResult {
+  const v = priemka[locale].val;
+  const errors: IntakeErrors = {};
+
+  // ── Вид камня: существующий ИЛИ новый (TZ §5.1) ──
+  const stoneType = validateIntakeStone(input, errors, locale);
 
   // ── Количество: плиты и/или площадь — минимум одно (ADR-002, CHECK в БД) ──
   // BUG-02: для приёмки 0 == пусто (parseQuantityField). Отрицательное/текст
@@ -436,16 +489,7 @@ export function validateIntake(input: IntakeInput, locale: Locale = "ru"): Intak
   }
 
   // ── Дата прихода: пусто = сегодня ──
-  let arrivedAt: Date;
-  const rawDate = input.arrivedAt.trim();
-  if (rawDate === "") {
-    arrivedAt = new Date();
-  } else if (!DATE_RE.test(rawDate) || Number.isNaN(new Date(`${rawDate}T00:00:00`).getTime())) {
-    errors.arrivedAt = v.date;
-    arrivedAt = new Date();
-  } else {
-    arrivedAt = new Date(`${rawDate}T00:00:00`);
-  }
+  const arrivedAt = validateIntakeDate(input.arrivedAt, errors, locale);
 
   // ── Узоры в партии (подгруппы) — опционально (ТЗ №3) ──
   // ТЗ №18: локации валидируются ПОСЛЕ узоров — строке локации нужен список
