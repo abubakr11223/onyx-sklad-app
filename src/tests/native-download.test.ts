@@ -7,6 +7,7 @@ describe("скачивание в приложении", () => {
   it("файлом считаются ссылки выгрузок и ссылки с download — только своего сайта", () => {
     expect(isDownloadLink("/api/report/sklad?tab=vidy", O, false)).toBe(true);
     expect(isDownloadLink("/api/texture/ONX-AB12C", O, false)).toBe(true);
+    expect(isDownloadLink("/api/3d/ONX-AB12C", O, false)).toBe(true);
     expect(isDownloadLink("/api/batch-doc/abc", O, false)).toBe(true);
     expect(isDownloadLink("/api/export/snapshot", O, false)).toBe(true);
     expect(isDownloadLink("/any/file.pdf", O, true)).toBe(true);

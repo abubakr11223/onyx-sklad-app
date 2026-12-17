@@ -31,6 +31,10 @@ const ru = {
 
   photoTaken: (date: string) => `Снято ${date}`,
   downloadTextureFile: "Скачать файл (текстура)",
+  // Правка 8 — ZIP для 3D (фото D + глянец G + размеры плит).
+  download3d: "Скачать для 3D",
+  // Правка 38 — вкладки карточки камня.
+  tabs: { label: "Разделы карточки", plity: "Плиты", prodazhi: "Продажи", nastroiki: "Настройки" },
 
   // Результаты действий (баннеры).
   photoSent: "Запрос на фото отправлен складчикам.",
@@ -390,6 +394,8 @@ const uz: typeof ru = {
 
   photoTaken: (date: string) => `Suratga olingan: ${date}`,
   downloadTextureFile: "Faylni yuklab olish (tekstura)",
+  download3d: "3D uchun yuklab olish",
+  tabs: { label: "Karta bo‘limlari", plity: "Plitalar", prodazhi: "Sotuv", nastroiki: "Sozlamalar" },
 
   photoSent: "Foto so‘rov omborchilarga yuborildi.",
   photoNoDelivery: "So‘rov saqlandi, lekin yetkazilmadi: birorta omborchida Telegram yo‘q.",

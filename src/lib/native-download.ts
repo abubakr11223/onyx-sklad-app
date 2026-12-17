@@ -5,7 +5,7 @@
 // открыть в Excel, отправить в Telegram). На Android файлы сохраняет сама
 // оболочка (MainActivity — DownloadManager). Чистые функции — под тестом.
 
-const DOWNLOAD_PREFIXES = ["/api/report/", "/api/texture/", "/api/batch-doc/", "/api/export/"];
+const DOWNLOAD_PREFIXES = ["/api/report/", "/api/texture/", "/api/3d/", "/api/batch-doc/", "/api/export/"];
 
 /** Ссылка ведёт на файл для скачивания (тот же сайт)? */
 export function isDownloadLink(href: string, origin: string, hasDownloadAttr: boolean): boolean {
