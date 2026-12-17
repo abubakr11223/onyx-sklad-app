@@ -6,7 +6,6 @@
 // русские сообщения и редирект с итогом.
 
 import { revalidatePath } from "next/cache";
-import { SLAB_NAME_SELECT, stoneSlabName } from "@/lib/slab-name";
 import { closeLeadWithSale, saleStoneTypeId } from "@/lib/partners";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
@@ -27,7 +26,8 @@ import { formatReturnQty, returnSalePartial } from "@/lib/sale-returns";
 import { isPayMethod, formatMoneyCents } from "@/lib/payments";
 import { encodeSalePaidSplit } from "./sale-paid-split";
 import { normalizeMoneyForSubmit } from "./money-input";
-import { formatSaleArea } from "./format-sale-price";
+import { saleSummary } from "./sale-summary";
+import { reserveCartCore, submitSaleCartCore, type CartFormState } from "./sale-cart-server";
 import { validateSalePayment } from "@/lib/validators/sale-payment";
 import { validateSaleClientLink } from "@/lib/validators/sale-client";
 import { parseVolumeQtyFields } from "@/lib/validators/volume-qty";
@@ -58,6 +58,24 @@ export interface SaleFormState {
    * чужая бронь, не хватает остатка, параллельное изменение).
    */
   conflict: string | null;
+  /** Правка №34 — продажа-чек: строка чека, к которой относится отказ. */
+  lineIndex?: number | null;
+}
+
+/**
+ * Правка №35 — бронь той же формой-чеком (кнопка «Забронировать»). Право —
+ * canReserve (как /bron). Без офлайн-очереди: бронь — только с интернетом.
+ */
+export async function reserveCartAction(
+  _prev: CartFormState,
+  formData: FormData,
+): Promise<CartFormState> {
+  revalidatePath("/", "layout"); // tez o'tish keshi: o'zgarishdan keyin hamma sahifa yangilansin
+  const locale = await getLocale();
+  if (!(await getCapabilities()).canReserve) {
+    return { errors: { form: prodazhaDict[locale].act.noAccess }, conflict: null };
+  }
+  return reserveCartCore(formData, locale);
 }
 
 const CONFLICT_CODES: ReadonlySet<SaleError["code"]> = new Set([
@@ -84,40 +102,6 @@ function fieldFail(errors: Record<string, string>, locale: Locale = "ru"): SaleF
   };
 }
 
-/** Итог продажи для баннера успеха — «что, сколько, кому». */
-async function saleSummary(saleId: string, locale: Locale): Promise<string> {
-  const t = prodazhaDict[locale];
-  const sl = salesLabels[locale];
-  const sale = await db.saleRecord.findUnique({
-    where: { id: saleId },
-    include: {
-      slab: { select: { ...SLAB_NAME_SELECT, stoneType: { select: { name: true } } } },
-      piece: { select: { kind: true, stoneType: { select: { name: true } } } },
-      batch: { select: { stoneType: { select: { name: true } } } },
-      batchPattern: { select: { description: true } },
-    },
-  });
-  if (!sale) return t.okTitle;
-  if (sale.slab) return stoneSlabName(sale.slab.stoneType.name, sale.slab, locale);
-  if (sale.piece) {
-    const kindRu = sl.pieceKind[sale.piece.kind] ?? sale.piece.kind;
-    return `${sale.piece.stoneType.name} — ${kindRu}`;
-  }
-  if (sale.batch) {
-    const qty = [
-      sale.qtySlabs !== null && sl.slabsShort(sale.qtySlabs),
-      sale.qtyAreaM2 !== null && formatSaleArea(Number(sale.qtyAreaM2), locale),
-    ]
-      .filter(Boolean)
-      .join(" / ");
-    const what = sale.batchPattern
-      ? t.act.summaryPattern(sale.batchPattern.description)
-      : t.volumeFromBatch;
-    return `${sale.batch.stoneType.name} — ${what}${qty ? ` (${qty})` : ""}`;
-  }
-  return t.okTitle;
-}
-
 export async function submitSale(
   _prev: SaleFormState,
   formData: FormData,
@@ -133,6 +117,10 @@ export async function submitSale(
       conflict: null,
     };
   }
+
+  // Правка №34 — продажа-чек (несколько камней): тот же action, чтобы офлайн-
+  // очередь и квитанция mutationId работали как у одиночной продажи.
+  if (formData.has("cartLines")) return submitSaleCartCore(formData, locale);
 
   const str = strOf(formData);
   const mode = str("mode") as SaleMode;

@@ -79,6 +79,7 @@ export async function settleSaleInTx(
         method: r.method,
         paidAt: args.paidAt,
         receivedById: args.receivedById,
+        comment: r.comment?.trim() || null,
       },
     });
   }

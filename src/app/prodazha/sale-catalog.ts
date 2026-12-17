@@ -109,6 +109,7 @@ export async function loadSaleCatalog(args: {
             id: true,
             arrivedAt: true,
             needsCheck: true,
+            thicknessMm: true,
             slabsTotal: true,
             areaTotalM2: true,
             slabsAdjusted: true,
@@ -172,6 +173,8 @@ export async function loadSaleCatalog(args: {
             kind: true,
             status: true,
             needsCheck: true,
+            batchId: true,
+            thicknessMm: true,
             boundingLengthMm: true,
             boundingWidthMm: true,
             areaM2: true,
@@ -354,6 +357,7 @@ export async function loadSaleCatalog(args: {
                 : null,
             place: formatLocation(s.block, s.landmark, locale),
             photoId: s.photos[0]?.id ?? null,
+            areaM2: s.areaM2 !== null ? Number(s.areaM2) : null,
             reservedBy: s.reservations[0]?.manager.name ?? null,
             defects: s._count?.defects ?? 0,
           })),
@@ -386,6 +390,11 @@ export async function loadSaleCatalog(args: {
               p.status === "RESERVED"
                 ? (p.reservations[0]?.customerName ?? null)
                 : null,
+            batchId: p.batchId,
+            areaM2: p.areaM2 !== null ? Number(p.areaM2) : null,
+            thicknessCm: p.thicknessMm !== null ? Number(p.thicknessMm) : null,
+            available: p.status === "AVAILABLE",
+            dimsText: sl.dims(p.boundingLengthMm, p.boundingWidthMm),
           })),
       );
 
@@ -489,6 +498,7 @@ export async function loadSaleCatalog(args: {
             .filter((l) => l.slabsHere === null || l.slabsHere > 0)
             .map(locationOption),
           unitAreaM2: ps.unitAreaM2 > 0 ? ps.unitAreaM2 : null,
+          thicknessCm: ps.thicknessMm ?? null,
         }));
         // Объём, ушедший МИМО узоров (legacy до ТЗ №19), — честная приписка.
         const patternsSoldSlabs = b.patterns.reduce((s, p) => s + p.slabsSold, 0);
@@ -521,6 +531,8 @@ export async function loadSaleCatalog(args: {
             .map(locationOption),
           myReservations,
           unitAreaM2: unitAreaM2 > 0 ? unitAreaM2 : null,
+          thicknessCm: b.thicknessMm !== null ? Number(b.thicknessMm) : null,
+          freeAreaM2: shown.freeAreaM2,
         };
       });
 
@@ -538,6 +550,10 @@ export async function loadSaleCatalog(args: {
         priceHint: caps.canSeePriceHint
           ? formatPriceHint(st.priceHintUzsM2, st.priceHintUsdM2, locale)
           : null,
+        priceUzsM2:
+          caps.canSeePriceHint && st.priceHintUzsM2 !== null ? Number(st.priceHintUzsM2) : null,
+        priceUsdM2:
+          caps.canSeePriceHint && st.priceHintUsdM2 !== null ? Number(st.priceHintUsdM2) : null,
       };
     })
     .filter(

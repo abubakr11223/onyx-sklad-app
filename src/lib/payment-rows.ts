@@ -22,6 +22,11 @@ export const payMethodLabel = (m: PayMethod, locale: Locale = "ru"): string =>
 export interface PaymentRowInput {
   amount: number;
   method: PayMethod;
+  /**
+   * Правка №34 — примечание к платежу («получено 1 250 000 сум по курсу
+   * 12 500»): оплата в другой валюте, пересчитанная в валюту продажи.
+   */
+  comment?: string | null;
 }
 
 /** number (сумма) → целые копейки. */

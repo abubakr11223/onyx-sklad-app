@@ -43,7 +43,14 @@ import {
 } from "./_ui/rows";
 import { CheckIcon, ClockIcon, TruckIcon } from "./_ui/icons";
 import salesUi from "@/i18n/sales-ui";
-import SaleForm, { type SaleFormInitialPick } from "./SaleForm";
+import { type SaleFormInitialPick } from "./SaleForm";
+import SaleCheckForm, { type SaleFromReservation } from "./SaleCheckForm";
+import type { ClientHit } from "./client-actions";
+import {
+  DEFAULT_RESERVATION_DAYS,
+  RESERVATION_DAYS_KEY,
+  parseReservationDaysConfig,
+} from "@/lib/reservations";
 import { confirmReturnAction, returnSaleAction } from "./actions";
 import ReturnSaleForm from "./ReturnSaleForm";
 import ConfirmSubmitButton from "@/components/ConfirmSubmitButton";
@@ -498,10 +505,63 @@ export default async function ProdazhaPage({
   const catalogQ = (first(sp.catalogQ) ?? "").trim();
   // ТЗ №20 L (§13.3) — «Оформить продажу» из заявки партнёра.
   const leadClosed = first(sp.leadClosed) === "1";
+  // Правка №35 — «Продать» из брони: ?fromRes=<id> (+ ?slab= / ?batch= …).
+  // Своя активная бронь (или любая — у кого видны все): клиент, количество и
+  // «закрыть бронь этой продажей» подставляются сами.
+  const fromResId = (first(sp.fromRes) ?? "").slice(0, 64);
+  const resRow = fromResId
+    ? await db.reservation.findFirst({
+        where: {
+          id: fromResId,
+          status: "ACTIVE",
+          ...(caps.canSeeAllReservations ? {} : { managerId: actorId ?? "—" }),
+        },
+        select: {
+          id: true,
+          slabId: true,
+          pieceId: true,
+          batchId: true,
+          batchPatternId: true,
+          qtySlabs: true,
+          qtyAreaM2: true,
+          customerName: true,
+          client: { select: { id: true, name: true, phone: true, type: true } },
+        },
+      })
+    : null;
+  const fromReservation: SaleFromReservation | null = resRow
+    ? {
+        id: resRow.id,
+        who: resRow.customerName,
+        qtySlabs: resRow.qtySlabs !== null ? String(resRow.qtySlabs) : "",
+        qtyAreaM2:
+          resRow.qtyAreaM2 !== null && resRow.qtySlabs === null
+            ? String(Number(resRow.qtyAreaM2)).replace(".", ",")
+            : "",
+      }
+    : null;
+  const resQuery = resRow
+    ? resRow.slabId
+      ? { slab: resRow.slabId }
+      : resRow.pieceId
+        ? { piece: resRow.pieceId }
+        : resRow.batchPatternId
+          ? { pattern: resRow.batchPatternId }
+          : resRow.batchId
+            ? { batch: resRow.batchId }
+            : {}
+    : {};
+  const spEff: Record<string, string | string[] | undefined> = resRow
+    ? { ...sp, slab: undefined, piece: undefined, pattern: undefined, batch: undefined, ...resQuery }
+    : sp;
+  const initialClient: ClientHit | null = resRow?.client
+    ? { id: resRow.client.id, name: resRow.client.name, phone: resRow.client.phone, type: resRow.client.type }
+    : null;
+
   // W7-B / §6.1 шаг 8: ?slab= | ?piece= deep-link. Query ishonchsiz — DB + canSell.
   const preQ = parseSalePreselectQuery({
-    slab: sp.slab,
-    piece: sp.piece,
+    slab: spEff.slab,
+    piece: spEff.piece,
   });
   // Ikkala berilsa slab ustun (kamen «Купить» faqat slab yuboradi).
   const preKind = preQ.slabId ? ("SLAB" as const) : preQ.pieceId ? ("PIECE" as const) : null;
@@ -510,7 +570,7 @@ export default async function ProdazhaPage({
 
   // G2 — QR партии / узора: ?batch= | ?pattern= (если нет ?slab=/?piece=).
   // Вид камня — фильтр каталога, чтобы он точно попал в список формы.
-  const volQ = preKind ? { batchId: null, patternId: null } : parseSaleVolumePreselectQuery(sp);
+  const volQ = preKind ? { batchId: null, patternId: null } : parseSaleVolumePreselectQuery(spEff);
   let volRow: SaleVolumePreselectRow | null = null;
   if (volQ.patternId) {
     const p = await db.batchPattern.findUnique({
@@ -541,7 +601,7 @@ export default async function ProdazhaPage({
   // страницам), весь каталог в форму больше не грузится. ?catalogQ= — точное
   // название вида (ссылки с карточки камня и из заявок) открывает сразу его,
   // иначе становится запросом в поиске выбора.
-  const [leadPrefill, namedType] = await Promise.all([
+  const [leadPrefill, namedType, resCfg] = await Promise.all([
     loadLeadSalePrefill(db, first(sp.fromLead)),
     catalogQ !== ""
       ? db.stoneType.findFirst({
@@ -549,7 +609,9 @@ export default async function ProdazhaPage({
           select: { id: true },
         })
       : Promise.resolve(null),
+    db.appConfig.findUnique({ where: { key: RESERVATION_DAYS_KEY }, select: { value: true } }),
   ]);
+  const defaultDays = resCfg ? parseReservationDaysConfig(resCfg.value) : DEFAULT_RESERVATION_DAYS;
 
   const preUnit = await (
     preKind === "SLAB" && preId
@@ -678,6 +740,8 @@ export default async function ProdazhaPage({
   // F2-B — экран «Продажа оформлена» (p3 success): галочка, крупная сумма,
   // способ оплаты и клиент, куда дальше. Параметры sum/cur/pay/debt — только
   // показ (их ставит submitSale вместе с what/customer).
+  // Правка №34 — продажа-чек: несколько строк «что» (по одной на запись).
+  const whats = Array.isArray(sp.what) ? sp.what.filter(Boolean) : what ? [what] : [];
   if (ok && what) {
     const sumNum = Number(first(sp.sum) ?? "");
     const cur = first(sp.cur);
@@ -737,7 +801,9 @@ export default async function ProdazhaPage({
         )}
 
         <ListSection title={ui.receipt}>
-          <ListRow title={what} />
+          {whats.map((w, i) => (
+            <ListRow key={`${i}-${w}`} title={w} />
+          ))}
           {customer && <ListRow header={c.client} title={customer} />}
           {paidSplit.length > 0
             ? paidSplit.map((r) => (
@@ -811,12 +877,18 @@ export default async function ProdazhaPage({
           {t.leadClosed}
         </Alert>
       )}
-      <SaleForm
+      <SaleCheckForm
         stoneTypes={catalog.stoneTypes}
         initialPick={initialPick}
         leadPrefill={leadPrefill}
         initialStoneId={namedType?.id ?? null}
         initialQuery={namedType ? "" : catalogQ}
+        initialClient={initialClient}
+        fromReservation={fromReservation}
+        intent={first(sp.intent) === "reserve" ? "reserve" : "sale"}
+        canSell={caps.canSell}
+        canReserve={caps.canReserve}
+        defaultDays={defaultDays}
       />
     </main>
   );

@@ -316,65 +316,8 @@ export async function reserveUnit(
   input: ReserveUnitInput,
 ): Promise<ReserveResult> {
   const t = T(input.locale);
-  const customerName = requireCustomerName(input.customerName, input.locale);
   try {
-    return await db.$transaction(async (tx) => {
-      const cfg = await tx.appConfig.findUnique({
-        where: { key: RESERVATION_DAYS_KEY },
-        select: { value: true },
-      });
-      const days = resolveReservationDays(input.days ?? null, cfg?.value, input.locale);
-      const expiresAt = computeExpiresAt(new Date(), days);
-
-      // Shartli o'tish AVAILABLE → RESERVED (needsCheck=true blokda, §2 taqiq).
-      const where = {
-        id: input.unitId,
-        status: "AVAILABLE" as const,
-        needsCheck: false,
-      };
-      const flipped =
-        input.targetType === "SLAB"
-          ? await tx.slab.updateMany({ where, data: { status: "RESERVED" } })
-          : await tx.piece.updateMany({ where, data: { status: "RESERVED" } });
-      if (flipped.count === 0) {
-        throw new ReservationError("UNIT_UNAVAILABLE", t.unitUnavailable);
-      }
-
-      const reservation = await tx.reservation.create({
-        data: {
-          targetType: input.targetType,
-          slabId: input.targetType === "SLAB" ? input.unitId : null,
-          pieceId: input.targetType === "PIECE" ? input.unitId : null,
-          clientId: input.clientId?.trim() || null,
-          managerId: input.managerId,
-          customerName,
-          customerContact: input.customerContact?.trim() || null,
-          expiresAt,
-          status: "ACTIVE",
-        },
-        select: { id: true },
-      });
-
-      await tx.auditLog.create({
-        data: {
-          userId: input.managerId,
-          action: "RESERVE",
-          entityType: input.targetType === "SLAB" ? "Slab" : "Piece",
-          entityId: input.unitId,
-          payload: {
-            reservationId: reservation.id,
-            targetType: input.targetType,
-            customerName,
-            customerContact: input.customerContact?.trim() || null,
-            days,
-            expiresAt: expiresAt.toISOString(),
-          },
-        },
-      });
-
-      await input.onReserved?.(tx, { reservationId: reservation.id, expiresAt });
-      return { reservationId: reservation.id, expiresAt };
-    });
+    return await db.$transaction((tx) => reserveUnitInTx(tx, input));
   } catch (e) {
     // Poyga zaxirasi: partial unique (bitta birlikka bitta faol bron, TZ §7.5).
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
@@ -382,6 +325,74 @@ export async function reserveUnit(
     }
     throw e;
   }
+}
+
+/**
+ * Тело reserveUnit внутри УЖЕ открытой транзакции (правка №35: бронь
+ * нескольких камней одной формой — одной транзакцией). P2002 (гонка за
+ * единицу) превращает в UNIT_UNAVAILABLE вызывающий.
+ */
+export async function reserveUnitInTx(
+  tx: Prisma.TransactionClient,
+  input: ReserveUnitInput,
+): Promise<ReserveResult> {
+  const t = T(input.locale);
+  const customerName = requireCustomerName(input.customerName, input.locale);
+  const cfg = await tx.appConfig.findUnique({
+    where: { key: RESERVATION_DAYS_KEY },
+    select: { value: true },
+  });
+  const days = resolveReservationDays(input.days ?? null, cfg?.value, input.locale);
+  const expiresAt = computeExpiresAt(new Date(), days);
+
+  // Shartli o'tish AVAILABLE → RESERVED (needsCheck=true blokda, §2 taqiq).
+  const where = {
+    id: input.unitId,
+    status: "AVAILABLE" as const,
+    needsCheck: false,
+  };
+  const flipped =
+    input.targetType === "SLAB"
+      ? await tx.slab.updateMany({ where, data: { status: "RESERVED" } })
+      : await tx.piece.updateMany({ where, data: { status: "RESERVED" } });
+  if (flipped.count === 0) {
+    throw new ReservationError("UNIT_UNAVAILABLE", t.unitUnavailable);
+  }
+
+  const reservation = await tx.reservation.create({
+    data: {
+      targetType: input.targetType,
+      slabId: input.targetType === "SLAB" ? input.unitId : null,
+      pieceId: input.targetType === "PIECE" ? input.unitId : null,
+      clientId: input.clientId?.trim() || null,
+      managerId: input.managerId,
+      customerName,
+      customerContact: input.customerContact?.trim() || null,
+      expiresAt,
+      status: "ACTIVE",
+    },
+    select: { id: true },
+  });
+
+  await tx.auditLog.create({
+    data: {
+      userId: input.managerId,
+      action: "RESERVE",
+      entityType: input.targetType === "SLAB" ? "Slab" : "Piece",
+      entityId: input.unitId,
+      payload: {
+        reservationId: reservation.id,
+        targetType: input.targetType,
+        customerName,
+        customerContact: input.customerContact?.trim() || null,
+        days,
+        expiresAt: expiresAt.toISOString(),
+      },
+    },
+  });
+
+  await input.onReserved?.(tx, { reservationId: reservation.id, expiresAt });
+  return { reservationId: reservation.id, expiresAt };
 }
 
 export interface ReserveBatchVolumeInput {
@@ -420,178 +431,10 @@ export async function reserveBatchVolume(
   input: ReserveBatchVolumeInput,
 ): Promise<ReserveResult> {
   const t = T(input.locale);
-  const ts = salesLabels[input.locale ?? "ru"].sale;
-  let customerName = requireCustomerName(input.customerName, input.locale);
-  let customerContact = input.customerContact?.trim() || null;
-  const qtySlabs = input.qtySlabs ?? null;
-  let qtyAreaM2 = input.qtyAreaM2 ?? null;
-  const batchPatternId = input.batchPatternId?.trim() || null;
-  const clientId = input.clientId?.trim() || null;
   try {
-    return await db.$transaction(
-      async (tx) => {
-        // S2-conc: замок на строку партии ПЕРВЫМ — сериализует объёмную бронь
-        // с продажей/выделением/прямым боем, чтобы Σ активных volume-броней не
-        // могла превысить свободный остаток из-за параллельного изменения
-        // ДРУГОГО входа формулы §3. (Serializable оставлен как есть — замок и
-        // изоляция дополняют друг друга; замок закрывает межоперационную гонку.)
-        await lockBatchForUpdate(tx, input.batchId);
-        const cfg = await tx.appConfig.findUnique({
-          where: { key: RESERVATION_DAYS_KEY },
-          select: { value: true },
-        });
-        const now = new Date();
-        const days = resolveReservationDays(input.days ?? null, cfg?.value, input.locale);
-        const expiresAt = computeExpiresAt(now, days);
-
-        const batch = await tx.batch.findUnique({
-          where: { id: input.batchId },
-          include: {
-            slabs: { select: { areaM2: true } },
-            // §3: faqat to'g'ridan-to'g'ri boy (originSlabId IS NULL) formulada.
-            pieces: {
-              where: { originSlabId: null },
-              select: { areaM2: true },
-            },
-            // A2: грузим все активные брони с expiresAt; истёкшие отсекаем ниже
-            // чистым computeBatchVolumeHolds (не режут остаток до sweep).
-            reservations: {
-              where: { status: "ACTIVE", targetType: "BATCH_VOLUME" },
-              select: { qtySlabs: true, qtyAreaM2: true, expiresAt: true },
-            },
-            // W1-T1: активные BATCH_VOLUME-образцы держат объём как брони
-            // (та же формула, что и в issueSample / охране продажи).
-            samples: {
-              where: { status: "ACTIVE", targetType: "BATCH_VOLUME" },
-              select: { qtySlabs: true, qtyAreaM2: true },
-            },
-          },
-        });
-        if (!batch) {
-          throw new ReservationError("NOT_FOUND", ts.batchNotFound);
-        }
-        if (batch.needsCheck) {
-          throw new ReservationError(
-            "UNIT_UNAVAILABLE",
-            t.batchNeedsCheck,
-          );
-        }
-
-        const free = computeFreeRemainder(
-          {
-            slabsTotal: batch.slabsTotal,
-            areaTotalM2: toNum(batch.areaTotalM2),
-            slabsAdjusted: batch.slabsAdjusted,
-            areaAdjustedM2: Number(batch.areaAdjustedM2),
-            slabsSoldDirect: batch.slabsSoldDirect,
-            areaSoldDirectM2: Number(batch.areaSoldDirectM2),
-          },
-          batch.slabs.map((s) => ({ areaM2: toNum(s.areaM2) })),
-          batch.pieces.map((p) => ({ areaM2: toNum(p.areaM2) })),
-        );
-        // W1-T1: yagona hold-formula (bronlar + obraztsy) — volume-holds.ts.
-        const holds = computeBatchVolumeHolds({
-          reservations: batch.reservations.map((r) => ({
-            qtySlabs: r.qtySlabs,
-            qtyAreaM2: toNum(r.qtyAreaM2),
-            expiresAt: r.expiresAt,
-          })),
-          samples: batch.samples.map((s) => ({
-            qtySlabs: s.qtySlabs,
-            qtyAreaM2: toNum(s.qtyAreaM2),
-          })),
-          now,
-        });
-
-        const decision = canReserveVolume(
-          {
-            slabsFree: free.slabsFree,
-            areaFreeM2: free.areaFreeM2,
-            reservedSlabs: holds.totalSlabs,
-            reservedAreaM2: holds.totalAreaM2,
-          },
-          qtySlabs,
-          qtyAreaM2,
-          input.locale,
-        );
-        if (!decision.ok) {
-          throw new ReservationError("VOLUME_EXCEEDED", decision.reason);
-        }
-
-        // ТЗ №19 B2 — смешанная партия бронируется ТОЛЬКО узором; «Сколько
-        // плит» обязательно, площадь — по формату узора (как в продаже).
-        const patterns = await tx.batchPattern.count({ where: { batchId: batch.id } });
-        if (patterns > 0 && !batchPatternId) {
-          throw new ReservationError(
-            "VALIDATION",
-            t.pickPattern,
-          );
-        }
-        if (batchPatternId) {
-          const ps = (await loadPatternStock(tx, [batch.id], now)).get(batchPatternId);
-          if (!ps) throw new ReservationError("NOT_FOUND", t.patternNotFound);
-          if (qtySlabs === null && batch.slabsTotal !== null) {
-            throw new ReservationError("VALIDATION", t.slabsHowMany);
-          }
-          if (qtySlabs !== null && qtyAreaM2 === null) {
-            qtyAreaM2 = areaForSlabs(ps, qtySlabs, ps.areaFreeM2);
-          }
-          const err = checkPatternAvailable(ps, qtySlabs, qtyAreaM2, undefined, input.locale);
-          if (err) throw new ReservationError("VOLUME_EXCEEDED", err);
-        }
-        if (clientId) {
-          const client = await tx.client.findUnique({
-            where: { id: clientId },
-            select: { name: true, phone: true },
-          });
-          if (!client) throw new ReservationError("NOT_FOUND", t.clientNotFound);
-          customerName = client.name;
-          customerContact = client.phone;
-        }
-
-        const reservation = await tx.reservation.create({
-          data: {
-            targetType: "BATCH_VOLUME",
-            batchId: batch.id,
-            batchPatternId,
-            clientId,
-            qtySlabs,
-            qtyAreaM2: qtyAreaM2 === null ? null : qtyAreaM2.toFixed(3),
-            managerId: input.managerId,
-            customerName,
-            customerContact,
-            expiresAt,
-            status: "ACTIVE",
-          },
-          select: { id: true },
-        });
-
-        await tx.auditLog.create({
-          data: {
-            userId: input.managerId,
-            action: "RESERVE",
-            entityType: "Batch",
-            entityId: batch.id,
-            payload: {
-              reservationId: reservation.id,
-              targetType: "BATCH_VOLUME",
-              batchPatternId,
-              clientId,
-              qtySlabs,
-              qtyAreaM2,
-              customerName,
-              customerContact,
-              days,
-              expiresAt: expiresAt.toISOString(),
-            },
-          },
-        });
-
-        await input.onReserved?.(tx, { reservationId: reservation.id, expiresAt });
-        return { reservationId: reservation.id, expiresAt };
-      },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
-    );
+    return await db.$transaction((tx) => reserveBatchVolumeInTx(tx, input), {
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+    });
   } catch (e) {
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2034") {
       throw new ReservationError(
@@ -601,6 +444,183 @@ export async function reserveBatchVolume(
     }
     throw e;
   }
+}
+
+/**
+ * Тело reserveBatchVolume внутри открытой транзакции (правка №35). Вызывающий
+ * открывает её с isolationLevel Serializable и переводит P2034 в CONFLICT.
+ */
+export async function reserveBatchVolumeInTx(
+  tx: Prisma.TransactionClient,
+  input: ReserveBatchVolumeInput,
+): Promise<ReserveResult> {
+  const t = T(input.locale);
+  const ts = salesLabels[input.locale ?? "ru"].sale;
+  let customerName = requireCustomerName(input.customerName, input.locale);
+  let customerContact = input.customerContact?.trim() || null;
+  const qtySlabs = input.qtySlabs ?? null;
+  let qtyAreaM2 = input.qtyAreaM2 ?? null;
+  const batchPatternId = input.batchPatternId?.trim() || null;
+  const clientId = input.clientId?.trim() || null;
+  // S2-conc: замок на строку партии ПЕРВЫМ — сериализует объёмную бронь
+  // с продажей/выделением/прямым боем, чтобы Σ активных volume-броней не
+  // могла превысить свободный остаток из-за параллельного изменения
+  // ДРУГОГО входа формулы §3. (Serializable оставлен как есть — замок и
+  // изоляция дополняют друг друга; замок закрывает межоперационную гонку.)
+  await lockBatchForUpdate(tx, input.batchId);
+  const cfg = await tx.appConfig.findUnique({
+    where: { key: RESERVATION_DAYS_KEY },
+    select: { value: true },
+  });
+  const now = new Date();
+  const days = resolveReservationDays(input.days ?? null, cfg?.value, input.locale);
+  const expiresAt = computeExpiresAt(now, days);
+
+  const batch = await tx.batch.findUnique({
+    where: { id: input.batchId },
+    include: {
+      slabs: { select: { areaM2: true } },
+      // §3: faqat to'g'ridan-to'g'ri boy (originSlabId IS NULL) formulada.
+      pieces: {
+        where: { originSlabId: null },
+        select: { areaM2: true },
+      },
+      // A2: грузим все активные брони с expiresAt; истёкшие отсекаем ниже
+      // чистым computeBatchVolumeHolds (не режут остаток до sweep).
+      reservations: {
+        where: { status: "ACTIVE", targetType: "BATCH_VOLUME" },
+        select: { qtySlabs: true, qtyAreaM2: true, expiresAt: true },
+      },
+      // W1-T1: активные BATCH_VOLUME-образцы держат объём как брони
+      // (та же формула, что и в issueSample / охране продажи).
+      samples: {
+        where: { status: "ACTIVE", targetType: "BATCH_VOLUME" },
+        select: { qtySlabs: true, qtyAreaM2: true },
+      },
+    },
+  });
+  if (!batch) {
+    throw new ReservationError("NOT_FOUND", ts.batchNotFound);
+  }
+  if (batch.needsCheck) {
+    throw new ReservationError(
+      "UNIT_UNAVAILABLE",
+      t.batchNeedsCheck,
+    );
+  }
+
+  const free = computeFreeRemainder(
+    {
+      slabsTotal: batch.slabsTotal,
+      areaTotalM2: toNum(batch.areaTotalM2),
+      slabsAdjusted: batch.slabsAdjusted,
+      areaAdjustedM2: Number(batch.areaAdjustedM2),
+      slabsSoldDirect: batch.slabsSoldDirect,
+      areaSoldDirectM2: Number(batch.areaSoldDirectM2),
+    },
+    batch.slabs.map((s) => ({ areaM2: toNum(s.areaM2) })),
+    batch.pieces.map((p) => ({ areaM2: toNum(p.areaM2) })),
+  );
+  // W1-T1: yagona hold-formula (bronlar + obraztsy) — volume-holds.ts.
+  const holds = computeBatchVolumeHolds({
+    reservations: batch.reservations.map((r) => ({
+      qtySlabs: r.qtySlabs,
+      qtyAreaM2: toNum(r.qtyAreaM2),
+      expiresAt: r.expiresAt,
+    })),
+    samples: batch.samples.map((s) => ({
+      qtySlabs: s.qtySlabs,
+      qtyAreaM2: toNum(s.qtyAreaM2),
+    })),
+    now,
+  });
+
+  const decision = canReserveVolume(
+    {
+      slabsFree: free.slabsFree,
+      areaFreeM2: free.areaFreeM2,
+      reservedSlabs: holds.totalSlabs,
+      reservedAreaM2: holds.totalAreaM2,
+    },
+    qtySlabs,
+    qtyAreaM2,
+    input.locale,
+  );
+  if (!decision.ok) {
+    throw new ReservationError("VOLUME_EXCEEDED", decision.reason);
+  }
+
+  // ТЗ №19 B2 — смешанная партия бронируется ТОЛЬКО узором; «Сколько
+  // плит» обязательно, площадь — по формату узора (как в продаже).
+  const patterns = await tx.batchPattern.count({ where: { batchId: batch.id } });
+  if (patterns > 0 && !batchPatternId) {
+    throw new ReservationError(
+      "VALIDATION",
+      t.pickPattern,
+    );
+  }
+  if (batchPatternId) {
+    const ps = (await loadPatternStock(tx, [batch.id], now)).get(batchPatternId);
+    if (!ps) throw new ReservationError("NOT_FOUND", t.patternNotFound);
+    if (qtySlabs === null && batch.slabsTotal !== null) {
+      throw new ReservationError("VALIDATION", t.slabsHowMany);
+    }
+    if (qtySlabs !== null && qtyAreaM2 === null) {
+      qtyAreaM2 = areaForSlabs(ps, qtySlabs, ps.areaFreeM2);
+    }
+    const err = checkPatternAvailable(ps, qtySlabs, qtyAreaM2, undefined, input.locale);
+    if (err) throw new ReservationError("VOLUME_EXCEEDED", err);
+  }
+  if (clientId) {
+    const client = await tx.client.findUnique({
+      where: { id: clientId },
+      select: { name: true, phone: true },
+    });
+    if (!client) throw new ReservationError("NOT_FOUND", t.clientNotFound);
+    customerName = client.name;
+    customerContact = client.phone;
+  }
+
+  const reservation = await tx.reservation.create({
+    data: {
+      targetType: "BATCH_VOLUME",
+      batchId: batch.id,
+      batchPatternId,
+      clientId,
+      qtySlabs,
+      qtyAreaM2: qtyAreaM2 === null ? null : qtyAreaM2.toFixed(3),
+      managerId: input.managerId,
+      customerName,
+      customerContact,
+      expiresAt,
+      status: "ACTIVE",
+    },
+    select: { id: true },
+  });
+
+  await tx.auditLog.create({
+    data: {
+      userId: input.managerId,
+      action: "RESERVE",
+      entityType: "Batch",
+      entityId: batch.id,
+      payload: {
+        reservationId: reservation.id,
+        targetType: "BATCH_VOLUME",
+        batchPatternId,
+        clientId,
+        qtySlabs,
+        qtyAreaM2,
+        customerName,
+        customerContact,
+        days,
+        expiresAt: expiresAt.toISOString(),
+      },
+    },
+  });
+
+  await input.onReserved?.(tx, { reservationId: reservation.id, expiresAt });
+  return { reservationId: reservation.id, expiresAt };
 }
 
 /**

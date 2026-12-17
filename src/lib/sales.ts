@@ -1617,80 +1617,90 @@ function patternCounters(ps: PatternStock): PatternForSale {
 export async function sellBatchVolume(
   input: SellBatchVolumeInput,
 ): Promise<SellVolumeOk | SaleFail> {
-  const t = T(input.locale);
   try {
-    return await db.$transaction(async (tx) => {
-      // S2-conc: пессимистический замок на строку партии ДО чтения счётчиков —
-      // сериализует все операции, меняющие свободный остаток (§3), исключая
-      // межоперационный oversell (продажа vs выделение/прямой бой).
-      await lockBatchForUpdate(tx, input.batchId);
-      const now = new Date();
-      const actor = await loadActor(tx, input.managerId, input.locale);
-      const customerName = validateCustomer(input.customerName, input.locale);
-      const price = validatePrice(input.price, input.locale);
-      const customerContact = input.customerContact?.trim() || null;
-      const payment = validateSalePayment(input, price, customerContact);
-      const batch = await loadBatchForVolume(tx, input.batchId, input.locale);
-      const rawFree = batchFreeRemainder(batch);
-      // ТЗ №19 B1 — у смешанной партии путь «объём из партии» закрыт: продажа
-      // не может обойти узор (иначе остатки узоров снова разойдутся с партией).
-      const locations = await loadBatchStockLocations(tx, batch.id);
-      if ((await tx.batchPattern.count({ where: { batchId: batch.id } })) > 0) {
-        throw new SaleLogicError({
-          code: "INVALID_INPUT",
-          message:
-            t.pickPattern,
-        });
-      }
-      const qtySlabs = input.qtySlabs ?? null;
-      const unitAreaM2 = homogeneousUnitAreaM2(batch);
-      // §2 п.4 (QA D): продажа «только м²» уносит плиты с мест (floor(м²/S)),
-      // но slabsSoldDirect не трогает — охрана считает плиты не больше
-      // floor(свободно м² / S). Раньше после «10 м²» из 4 плит по 5 м² проходила
-      // продажа всех 4 плит (площадь молча срезалась до остатка).
-      const free = physicalBatchFree(rawFree, [], unitAreaM2);
-      // ТЗ №21 А1 — продажа плитами списывает и площадь (как у узора, §2 п.4):
-      // N × площадь плиты, усечение до 3 знаков, не больше свободной площади.
-      // Раньше площадь партии при продаже плитами не уменьшалась.
-      const qtyAreaM2 =
-        input.qtyAreaM2 ??
-        (qtySlabs !== null && qtySlabs > 0
-          ? areaForHomogeneousSlabs(qtySlabs, unitAreaM2, free.areaFreeM2)
-          : null);
-      const plan = planVolumeLines({
-        batchPatternId: null,
-        patternLabel: null,
-        locations,
-        qtySlabs,
-        qtyAreaM2,
-        unitAreaM2,
-        preferredLocationId: input.batchLocationId ?? null,
-      });
-      return executeVolumeSale(tx, {
-        actor,
-        batch,
-        free,
-        qtySlabs,
-        qtyAreaM2,
-        customerName,
-        customerContact,
-        price,
-        wholeBatch: false,
-        now,
-        payment,
-        clientId: input.clientId,
-        siteId: input.siteId,
-        shipmentPlan: input.shipmentPlan ?? null,
-        consumeReservationId: input.consumeReservationId ?? null,
-        locale: input.locale,
-        shipmentLines: plan.lines,
-        locationTakes: [{ allocations: plan.allocations, unitAreaM2 }],
-      });
-    });
+    return await db.$transaction((tx) => sellBatchVolumeInTx(tx, input));
   } catch (e) {
     if (e instanceof SaleLogicError) return { ok: false, error: e.saleError };
     throw e;
   }
+}
+
+/**
+ * Тело sellBatchVolume внутри УЖЕ открытой транзакции (правка №34: несколько
+ * камней в одной продаже — все строки одной транзакцией). Ошибки —
+ * SaleLogicError (вызывающий откатывает tx).
+ */
+export async function sellBatchVolumeInTx(
+  tx: Prisma.TransactionClient,
+  input: SellBatchVolumeInput,
+): Promise<SellVolumeOk> {
+  const t = T(input.locale);
+  // S2-conc: пессимистический замок на строку партии ДО чтения счётчиков —
+  // сериализует все операции, меняющие свободный остаток (§3), исключая
+  // межоперационный oversell (продажа vs выделение/прямой бой).
+  await lockBatchForUpdate(tx, input.batchId);
+  const now = new Date();
+  const actor = await loadActor(tx, input.managerId, input.locale);
+  const customerName = validateCustomer(input.customerName, input.locale);
+  const price = validatePrice(input.price, input.locale);
+  const customerContact = input.customerContact?.trim() || null;
+  const payment = validateSalePayment(input, price, customerContact);
+  const batch = await loadBatchForVolume(tx, input.batchId, input.locale);
+  const rawFree = batchFreeRemainder(batch);
+  // ТЗ №19 B1 — у смешанной партии путь «объём из партии» закрыт: продажа
+  // не может обойти узор (иначе остатки узоров снова разойдутся с партией).
+  const locations = await loadBatchStockLocations(tx, batch.id);
+  if ((await tx.batchPattern.count({ where: { batchId: batch.id } })) > 0) {
+    throw new SaleLogicError({
+      code: "INVALID_INPUT",
+      message:
+        t.pickPattern,
+    });
+  }
+  const qtySlabs = input.qtySlabs ?? null;
+  const unitAreaM2 = homogeneousUnitAreaM2(batch);
+  // §2 п.4 (QA D): продажа «только м²» уносит плиты с мест (floor(м²/S)),
+  // но slabsSoldDirect не трогает — охрана считает плиты не больше
+  // floor(свободно м² / S). Раньше после «10 м²» из 4 плит по 5 м² проходила
+  // продажа всех 4 плит (площадь молча срезалась до остатка).
+  const free = physicalBatchFree(rawFree, [], unitAreaM2);
+  // ТЗ №21 А1 — продажа плитами списывает и площадь (как у узора, §2 п.4):
+  // N × площадь плиты, усечение до 3 знаков, не больше свободной площади.
+  // Раньше площадь партии при продаже плитами не уменьшалась.
+  const qtyAreaM2 =
+    input.qtyAreaM2 ??
+    (qtySlabs !== null && qtySlabs > 0
+      ? areaForHomogeneousSlabs(qtySlabs, unitAreaM2, free.areaFreeM2)
+      : null);
+  const plan = planVolumeLines({
+    batchPatternId: null,
+    patternLabel: null,
+    locations,
+    qtySlabs,
+    qtyAreaM2,
+    unitAreaM2,
+    preferredLocationId: input.batchLocationId ?? null,
+  });
+  return executeVolumeSale(tx, {
+    actor,
+    batch,
+    free,
+    qtySlabs,
+    qtyAreaM2,
+    customerName,
+    customerContact,
+    price,
+    wholeBatch: false,
+    now,
+    payment,
+    clientId: input.clientId,
+    siteId: input.siteId,
+    shipmentPlan: input.shipmentPlan ?? null,
+    consumeReservationId: input.consumeReservationId ?? null,
+    locale: input.locale,
+    shipmentLines: plan.lines,
+    locationTakes: [{ allocations: plan.allocations, unitAreaM2 }],
+  });
 }
 
 export interface SellPatternVolumeInput extends SalePaymentFields, SaleClientFields {
@@ -1716,97 +1726,103 @@ export interface SellPatternVolumeInput extends SalePaymentFields, SaleClientFie
 export async function sellPatternVolume(
   input: SellPatternVolumeInput,
 ): Promise<SellVolumeOk | SaleFail> {
-  const t = T(input.locale);
   try {
-    return await db.$transaction(async (tx) => {
-      // Узор грузим ПЕРВЫМ — узнаём его batchId, затем лочим партию (как batch-volume).
-      const pat = await tx.batchPattern.findUnique({
-        where: { id: input.batchPatternId },
-        select: {
-          id: true,
-          batchId: true,
-          slabsCount: true,
-          slabsSold: true,
-          areaM2: true,
-          areaSoldM2: true,
-        },
-      });
-      if (!pat) {
-        throw new SaleLogicError({
-          code: "NOT_FOUND",
-          message: t.patternNotFound,
-        });
-      }
-      await lockBatchForUpdate(tx, pat.batchId);
-      const now = new Date();
-      const actor = await loadActor(tx, input.managerId, input.locale);
-      const customerName = validateCustomer(input.customerName, input.locale);
-      const price = validatePrice(input.price, input.locale);
-      const customerContact = input.customerContact?.trim() || null;
-      const payment = validateSalePayment(input, price, customerContact);
-      const batch = await loadBatchForVolume(tx, pat.batchId, input.locale);
-      const free = batchFreeRemainder(batch);
-      // ТЗ №19 §D — единый остаток узора (продажи + выделенные плиты + бой +
-      // брони/образцы узора) — то же число, что видят карточка, бронь, разбить.
-      const ps = (await loadPatternStock(tx, [pat.batchId], now)).get(pat.id);
-      if (!ps) {
-        throw new SaleLogicError({
-          code: "NOT_FOUND",
-          message: t.patternNotFound,
-        });
-      }
-      const qtySlabs = input.qtySlabs ?? null;
-      // §2 п.4 — площадь списывается вместе с плитами: 2 пл. × 4,48 = 8,96 м².
-      const qtyAreaM2 =
-        input.qtyAreaM2 ??
-        (qtySlabs !== null && qtySlabs > 0
-          ? areaForSlabs(ps, qtySlabs, ps.areaFreeM2)
-          : null);
-      const patternErr = checkPatternAvailable(
-        ps,
-        qtySlabs !== null && qtySlabs > 0 ? qtySlabs : null,
-        qtyAreaM2 !== null && qtyAreaM2 > 0 ? qtyAreaM2 : null,
-        releasedForPattern(batch, input.consumeReservationId, ps.id),
-        input.locale,
-      );
-      if (patternErr) {
-        throw new SaleLogicError({ code: "INSUFFICIENT_REMAINDER", message: patternErr });
-      }
-      const plan = planVolumeLines({
-        batchPatternId: ps.id,
-        patternLabel: ps.description,
-        locations: ps.locations,
-        qtySlabs,
-        qtyAreaM2,
-        unitAreaM2: ps.unitAreaM2,
-        preferredLocationId: input.batchLocationId ?? null,
-      });
-      return executeVolumeSale(tx, {
-        actor,
-        batch,
-        free,
-        qtySlabs,
-        qtyAreaM2,
-        customerName,
-        customerContact,
-        price,
-        wholeBatch: false,
-        now,
-        payment,
-        clientId: input.clientId,
-        siteId: input.siteId,
-        shipmentPlan: input.shipmentPlan ?? null,
-        consumeReservationId: input.consumeReservationId ?? null,
-        locale: input.locale,
-        pattern: patternCounters(ps),
-        shipmentLines: plan.lines,
-        locationTakes: [{ allocations: plan.allocations, unitAreaM2: ps.unitAreaM2 }],
-      });
-    });
+    return await db.$transaction((tx) => sellPatternVolumeInTx(tx, input));
   } catch (e) {
     if (e instanceof SaleLogicError) return { ok: false, error: e.saleError };
     throw e;
   }
+}
+
+/** Тело sellPatternVolume внутри открытой транзакции (правка №34). */
+export async function sellPatternVolumeInTx(
+  tx: Prisma.TransactionClient,
+  input: SellPatternVolumeInput,
+): Promise<SellVolumeOk> {
+  const t = T(input.locale);
+  // Узор грузим ПЕРВЫМ — узнаём его batchId, затем лочим партию (как batch-volume).
+  const pat = await tx.batchPattern.findUnique({
+    where: { id: input.batchPatternId },
+    select: {
+      id: true,
+      batchId: true,
+      slabsCount: true,
+      slabsSold: true,
+      areaM2: true,
+      areaSoldM2: true,
+    },
+  });
+  if (!pat) {
+    throw new SaleLogicError({
+      code: "NOT_FOUND",
+      message: t.patternNotFound,
+    });
+  }
+  await lockBatchForUpdate(tx, pat.batchId);
+  const now = new Date();
+  const actor = await loadActor(tx, input.managerId, input.locale);
+  const customerName = validateCustomer(input.customerName, input.locale);
+  const price = validatePrice(input.price, input.locale);
+  const customerContact = input.customerContact?.trim() || null;
+  const payment = validateSalePayment(input, price, customerContact);
+  const batch = await loadBatchForVolume(tx, pat.batchId, input.locale);
+  const free = batchFreeRemainder(batch);
+  // ТЗ №19 §D — единый остаток узора (продажи + выделенные плиты + бой +
+  // брони/образцы узора) — то же число, что видят карточка, бронь, разбить.
+  const ps = (await loadPatternStock(tx, [pat.batchId], now)).get(pat.id);
+  if (!ps) {
+    throw new SaleLogicError({
+      code: "NOT_FOUND",
+      message: t.patternNotFound,
+    });
+  }
+  const qtySlabs = input.qtySlabs ?? null;
+  // §2 п.4 — площадь списывается вместе с плитами: 2 пл. × 4,48 = 8,96 м².
+  const qtyAreaM2 =
+    input.qtyAreaM2 ??
+    (qtySlabs !== null && qtySlabs > 0
+      ? areaForSlabs(ps, qtySlabs, ps.areaFreeM2)
+      : null);
+  const patternErr = checkPatternAvailable(
+    ps,
+    qtySlabs !== null && qtySlabs > 0 ? qtySlabs : null,
+    qtyAreaM2 !== null && qtyAreaM2 > 0 ? qtyAreaM2 : null,
+    releasedForPattern(batch, input.consumeReservationId, ps.id),
+    input.locale,
+  );
+  if (patternErr) {
+    throw new SaleLogicError({ code: "INSUFFICIENT_REMAINDER", message: patternErr });
+  }
+  const plan = planVolumeLines({
+    batchPatternId: ps.id,
+    patternLabel: ps.description,
+    locations: ps.locations,
+    qtySlabs,
+    qtyAreaM2,
+    unitAreaM2: ps.unitAreaM2,
+    preferredLocationId: input.batchLocationId ?? null,
+  });
+  return executeVolumeSale(tx, {
+    actor,
+    batch,
+    free,
+    qtySlabs,
+    qtyAreaM2,
+    customerName,
+    customerContact,
+    price,
+    wholeBatch: false,
+    now,
+    payment,
+    clientId: input.clientId,
+    siteId: input.siteId,
+    shipmentPlan: input.shipmentPlan ?? null,
+    consumeReservationId: input.consumeReservationId ?? null,
+    locale: input.locale,
+    pattern: patternCounters(ps),
+    shipmentLines: plan.lines,
+    locationTakes: [{ allocations: plan.allocations, unitAreaM2: ps.unitAreaM2 }],
+  });
 }
 
 export interface SellWholeBatchInput extends SalePaymentFields, SaleClientFields {
@@ -1828,80 +1844,86 @@ export async function sellWholeBatch(
   input: SellWholeBatchInput,
 ): Promise<SellVolumeOk | SaleFail> {
   try {
-    return await db.$transaction(async (tx) => {
-      // S2-conc: замок на строку партии ДО чтения счётчиков (см. sellBatchVolume).
-      await lockBatchForUpdate(tx, input.batchId);
-      const now = new Date();
-      const actor = await loadActor(tx, input.managerId, input.locale);
-      const customerName = validateCustomer(input.customerName, input.locale);
-      const price = validatePrice(input.price, input.locale);
-      const customerContact = input.customerContact?.trim() || null;
-      const payment = validateSalePayment(input, price, customerContact);
-      const batch = await loadBatchForVolume(tx, input.batchId, input.locale);
-      // §2 п.4 (QA D): плиты, ушедшие продажей «только м²», не продаются второй
-      // раз «целиком» — однородная партия: floor(м²/S), смешанная: минус то, что
-      // узоры уже потеряли по площади (иначе — фантом «не разнесено»).
-      const stock = patternsOfBatch(await loadPatternStock(tx, [batch.id], now), batch.id);
-      const free = physicalBatchFree(
-        batchFreeRemainder(batch),
-        stock,
-        homogeneousUnitAreaM2(batch),
-      );
-      // W1-T1: «целиком» = весь остаток БЕЗ занятого бронями/образцами.
-      // Раньше qty = весь free, а свои брони молча гасились; теперь hold'ы
-      // (кроме явно погашаемой своей) остаются в силе и в выкуп не входят.
-      const { holds } = resolveVolumeSaleHolds({
-        reservations: mapReservationRows(batch, input.locale),
-        samples: batch.samples.map((s) => ({
-          qtySlabs: s.qtySlabs,
-          qtyAreaM2: toNum(s.qtyAreaM2),
-        })),
-        actorId: actor.id,
-        consumeReservationId: input.consumeReservationId ?? null,
-        now,
-        locale: input.locale,
-      });
-      const whole = computeWholeBatchSale({
-        slabsFree:
-          free.slabsFree === null ? null : free.slabsFree - holds.totalSlabs,
-        areaFreeM2:
-          free.areaFreeM2 === null
-            ? null
-            : free.areaFreeM2 - holds.totalAreaM2,
-      }, input.locale);
-      if (!whole.ok) throw new SaleLogicError(whole.error);
-      const split = await planWholeBatchSplit(
-        tx,
-        batch,
-        stock,
-        whole,
-        input.consumeReservationId,
-        input.locale,
-      );
-      return executeVolumeSale(tx, {
-        actor,
-        batch,
-        free,
-        qtySlabs: whole.qtySlabs,
-        qtyAreaM2: whole.qtyAreaM2,
-        customerName,
-        customerContact,
-        price,
-        wholeBatch: true,
-        now,
-        payment,
-        clientId: input.clientId,
-        siteId: input.siteId,
-        shipmentPlan: input.shipmentPlan ?? null,
-        consumeReservationId: input.consumeReservationId ?? null,
-        locale: input.locale,
-        ...split,
-      });
-    });
+    return await db.$transaction((tx) => sellWholeBatchInTx(tx, input));
   } catch (e) {
     if (e instanceof SaleLogicError) return { ok: false, error: e.saleError };
     throw e;
   }
+}
+
+/** Тело sellWholeBatch внутри открытой транзакции (правка №34). */
+export async function sellWholeBatchInTx(
+  tx: Prisma.TransactionClient,
+  input: SellWholeBatchInput,
+): Promise<SellVolumeOk> {
+  // S2-conc: замок на строку партии ДО чтения счётчиков (см. sellBatchVolume).
+  await lockBatchForUpdate(tx, input.batchId);
+  const now = new Date();
+  const actor = await loadActor(tx, input.managerId, input.locale);
+  const customerName = validateCustomer(input.customerName, input.locale);
+  const price = validatePrice(input.price, input.locale);
+  const customerContact = input.customerContact?.trim() || null;
+  const payment = validateSalePayment(input, price, customerContact);
+  const batch = await loadBatchForVolume(tx, input.batchId, input.locale);
+  // §2 п.4 (QA D): плиты, ушедшие продажей «только м²», не продаются второй
+  // раз «целиком» — однородная партия: floor(м²/S), смешанная: минус то, что
+  // узоры уже потеряли по площади (иначе — фантом «не разнесено»).
+  const stock = patternsOfBatch(await loadPatternStock(tx, [batch.id], now), batch.id);
+  const free = physicalBatchFree(
+    batchFreeRemainder(batch),
+    stock,
+    homogeneousUnitAreaM2(batch),
+  );
+  // W1-T1: «целиком» = весь остаток БЕЗ занятого бронями/образцами.
+  // Раньше qty = весь free, а свои брони молча гасились; теперь hold'ы
+  // (кроме явно погашаемой своей) остаются в силе и в выкуп не входят.
+  const { holds } = resolveVolumeSaleHolds({
+    reservations: mapReservationRows(batch, input.locale),
+    samples: batch.samples.map((s) => ({
+      qtySlabs: s.qtySlabs,
+      qtyAreaM2: toNum(s.qtyAreaM2),
+    })),
+    actorId: actor.id,
+    consumeReservationId: input.consumeReservationId ?? null,
+    now,
+    locale: input.locale,
+  });
+  const whole = computeWholeBatchSale({
+    slabsFree:
+      free.slabsFree === null ? null : free.slabsFree - holds.totalSlabs,
+    areaFreeM2:
+      free.areaFreeM2 === null
+        ? null
+        : free.areaFreeM2 - holds.totalAreaM2,
+  }, input.locale);
+  if (!whole.ok) throw new SaleLogicError(whole.error);
+  const split = await planWholeBatchSplit(
+    tx,
+    batch,
+    stock,
+    whole,
+    input.consumeReservationId,
+    input.locale,
+  );
+  return executeVolumeSale(tx, {
+    actor,
+    batch,
+    free,
+    qtySlabs: whole.qtySlabs,
+    qtyAreaM2: whole.qtyAreaM2,
+    customerName,
+    customerContact,
+    price,
+    wholeBatch: true,
+    now,
+    payment,
+    clientId: input.clientId,
+    siteId: input.siteId,
+    shipmentPlan: input.shipmentPlan ?? null,
+    consumeReservationId: input.consumeReservationId ?? null,
+    locale: input.locale,
+    ...split,
+  });
 }
 
 /**
