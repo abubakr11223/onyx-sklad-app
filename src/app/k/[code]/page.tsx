@@ -50,6 +50,7 @@ import common from "@/i18n/common";
 import { sendMessage } from "@/lib/telegram";
 import { formatTashkentDate } from "@/lib/datetime";
 import { formatPriceHint } from "@/lib/price-hint";
+import { loadTypeFormats, slabSizeSpan, type SlabSizeSpan } from "@/lib/catalog";
 import LocaleSwitch from "@/components/public/LocaleSwitch";
 import CardLeadForm from "./CardLeadForm";
 import PartnerReserveForm from "./PartnerReserveForm";
@@ -122,6 +123,29 @@ function availabilityLabel(
   return view.kind === "SLAB" || view.kind === "PIECE"
     ? t.outOfStock
     : leadTimeLabel(view.leadTimeDays, locale);
+}
+
+/**
+ * Правка 6 — «от 210 × 125 до 290 × 170 см, толщина 2 см» (без слова-метки).
+ * Только размеры: количество плит дизайнеру не показываем.
+ */
+function sizeSpanText(span: SlabSizeSpan, t: PublicDict): string {
+  // Неразрывные пробелы: «290 × 170 см» и «1,8–3 см» не рвутся по строкам.
+  const nb = (x: string) => x.replace(/ /g, "\u00a0");
+  const cm = "\u00a0" + t.cm;
+  const parts: string[] = [];
+  if (span.from && span.to) {
+    parts.push(
+      span.from === span.to
+        ? nb(span.from) + cm
+        : t.sizeFromTo.replace("{min}", nb(span.from)).replace("{max}", nb(span.to)).replace(" {cm}", cm),
+    );
+  }
+  if (span.thickness) {
+    const label = parts.length ? t.thickness.toLocaleLowerCase() : t.thickness;
+    parts.push(`${label} ${span.thickness}${cm}`);
+  }
+  return parts.join(", ");
 }
 
 function kindLabel(kind: StoneCodeKind, t: PublicDict): string | null {
@@ -201,6 +225,14 @@ function Facts({ view, t }: { view: CardView; t: PublicDict }) {
   );
 }
 
+/**
+ * Правка 3/5 — от 1024px карточка в две колонки (фото слева, сведения и
+ * кнопки справа): панель действий — обычный блок в правой колонке, не липкая
+ * поверх фото и соседних блоков. Ниже 1024 — как была (липкая внизу).
+ */
+const DESKTOP_STATIC_BAR =
+  "lg:static lg:mx-0 lg:bg-transparent lg:px-0 lg:backdrop-blur-none xl:mx-0 xl:px-0";
+
 /** Кнопка роли (U2-B): href + подпись; первая — главная. */
 type RoleAction = {
   href: string;
@@ -241,7 +273,7 @@ function RoleActions({ actions, extra = [] }: { actions: RoleAction[]; extra?: R
           ))}
         </ListSection>
       )}
-      {main && <BottomActionBar className="xl:static xl:mx-0 xl:bg-transparent xl:px-0 xl:backdrop-blur-none">
+      {main && <BottomActionBar className={DESKTOP_STATIC_BAR}>
         {second && <ActionLink a={second} cls={buttonClass("secondary", "lg", "flex-1")} />}
         <ActionLink a={main} cls={buttonClass("primary", "lg", "flex-1")} />
       </BottomActionBar>}
@@ -750,6 +782,17 @@ export default async function StoneByCodePage({
   const kLabel = kindLabel(view.kind, t);
   const staffKind =
     viewer === "staff" && view.kind !== "STONE_TYPE" ? stoneCodeKindLabel(view.kind, locale) : null;
+  // Правка 6 — диапазон размеров плит вида: только дизайнеру/партнёру, те же
+  // форматы, что плитка каталога. Сбой загрузки — строки просто нет.
+  const sizeSpan =
+    view.viewer === "partner"
+      ? slabSizeSpan(
+          await loadTypeFormats(db, facts.stoneTypeId, "partner").catch((err) => {
+            console.error("[k] loadTypeFormats:", err);
+            return [];
+          }),
+        )
+      : null;
   // G2 — почему продать нельзя (продано, чужая бронь…) — одной строкой.
   const note = view.viewer === "staff" ? unitNote(view, locale) : null;
 
@@ -767,13 +810,16 @@ export default async function StoneByCodePage({
         </div>
       )}
 
-      <div className="xl:grid xl:grid-cols-2 xl:items-start xl:gap-8">
-        <div className="xl:sticky xl:top-6">
+      {/* Правка 3/5 — от 1024px: фото слева (держится при прокрутке), справа
+          название, кнопки и все сведения; ничего не накладывается. */}
+      <div className="lg:grid lg:grid-cols-2 lg:items-start lg:gap-8">
+        <div className={"lg:sticky " + (user ? "lg:top-24" : "lg:top-6")}>
           <Photos ids={view.photoIds} code={view.code} request={photoRequest} />
         </div>
 
         <div className="min-w-0">
-          <header className="mb-5 mt-3 xl:mt-0">
+        <div>
+          <header className="mb-5 mt-3 lg:mt-0">
             {viewer === "staff" && (
               <p className="text-[13px] font-medium text-ink-2">{kamen[locale].byCode.eyebrow}</p>
             )}
@@ -825,6 +871,12 @@ export default async function StoneByCodePage({
             {view.viewer === "client" && view.availability === "IN_SHOWROOM" && (
               <p className="mt-1 text-[15px] text-ink-2">{t.showroomHint}</p>
             )}
+            {/* Правка 6 — дизайнеру размер плит «от–до» (без количества). */}
+            {sizeSpan && (
+              <p className="tnum mt-2 text-[15px] text-ink-2">
+                <span className="font-medium text-ink">{t.slabSizeRange}:</span> {sizeSpanText(sizeSpan, t)}
+              </p>
+            )}
           </header>
 
           {/* Наличие: клиенту — словом (в шапке), партнёру — ещё плиты и м²,
@@ -851,8 +903,7 @@ export default async function StoneByCodePage({
             // Без входа нижней панели вкладок нет — панель у самого края.
             <BottomActionBar
               className={
-                (viewer === "partner" ? "" : "bottom-[env(safe-area-inset-bottom)] ") +
-                "xl:static xl:mx-0 xl:bg-transparent xl:px-0 xl:backdrop-blur-none"
+                (viewer === "partner" ? "" : "bottom-[env(safe-area-inset-bottom)] ") + DESKTOP_STATIC_BAR
               }
             >
               {canAskReserve ? (
@@ -876,9 +927,10 @@ export default async function StoneByCodePage({
             </BottomActionBar>
           )}
         </div>
-      </div>
 
-      <div className="mt-6 xl:columns-2 xl:gap-8 [&>*]:break-inside-avoid">
+        {/* Сведения — в правой колонке под кнопками (раньше CSS-колонки
+            раскладывали их вперемешку и «Весь каталог» налезал на форму). */}
+        <div className="mt-6">
         <Facts view={view} t={t} />
         {/* Тендер T-18 — чертёж своей формы плиты / куска (сотруднику). */}
         {view.viewer === "staff" && unitId && (facts.kind === "SLAB" || facts.kind === "PIECE") && (
@@ -1040,6 +1092,8 @@ export default async function StoneByCodePage({
             />
           </Section>
         )}
+        </div>
+        </div>
       </div>
 
       {/* ТЗ №20 I (§10.2) — до 6 похожих в наличии (во всех трёх видах). */}
