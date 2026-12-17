@@ -1003,8 +1003,11 @@ export default async function StoneByCodePage({
 
         {/* ТЗ №20 J (§11.2) — «Скачать текстуру для 3D»: партнёр и сотрудник.
             Партнёру и при отсутствии текстуры — прямо: файла пока нет. */}
-        {view.viewer !== "client" && view.textureDownloads.length === 1 && (
-          // Одна кнопка «Скачать для 3D».
+        {view.viewer !== "client" &&
+          (view.textureDownloads.length === 1 ||
+            (view.textureDownloads.length === 0 && view.photoIds.length > 0)) && (
+          // Одна кнопка «Скачать для 3D». Текстуры нет — правка 8: ZIP из фото
+          // камня (D + глянец G + размеры), /api/3d.
           <section id="texture" className="mb-6 min-w-0 scroll-mt-20">
             {textureMissing && (
               <p role="alert" className="mb-2 px-4 text-[15px] font-medium text-carnelian">
@@ -1013,7 +1016,7 @@ export default async function StoneByCodePage({
             )}
             <div className="flex min-h-11 items-center gap-1 rounded-card bg-marble pe-1">
               <a
-                href={view.textureDownloads[0].href}
+                href={view.textureDownloads[0]?.href ?? `/api/3d/${encodeURIComponent(view.code)}`}
                 className="flex min-h-11 min-w-0 flex-1 items-center gap-3 rounded-card px-4 py-3 text-[17px] text-honey-ink active:bg-ink/[0.06]"
               >
                 {pc.download3d}
@@ -1043,7 +1046,7 @@ export default async function StoneByCodePage({
             </ul>
           </Section>
         )}
-        {view.viewer === "partner" && view.textureDownloads.length === 0 && (
+        {view.viewer === "partner" && view.textureDownloads.length === 0 && view.photoIds.length === 0 && (
           <Section title={pc.download3d} id="texture">
             <p className="text-[15px] text-ink-2">{NO_TEXTURE[locale]}</p>
           </Section>

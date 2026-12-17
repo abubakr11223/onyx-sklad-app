@@ -88,6 +88,8 @@ import {
 } from "@/lib/list-summary";
 import PhotoLightbox, { type LightboxPhoto } from "./PhotoLightbox";
 import TextureUploader from "./TextureUploader";
+import StoneTabs from "./StoneTabs";
+import { STONE_TAB_KEYS, pickStoneTab, type StoneTabKey } from "./stone-tabs";
 import { saveTraitsAction } from "../traits-actions";
 import {
   STONE_PATTERNS,
@@ -902,6 +904,27 @@ export default async function KamenPage({
   const noColon = (s: string) => s.replace(/:\s*$/, "");
   const back = "/kamen/" + id;
 
+  // Правка 38 — вкладки «Плиты · Продажи · Настройки». Вкладка без разделов
+  // для роли не показывается. Какая открыта: ?tab= → вкладка формы, откуда
+  // вернулся redirect (флаг результата) → первая (склад — «Плиты»).
+  const tabVisible: Record<StoneTabKey, boolean> = {
+    plity: caps.canSeeExactRemainder || (caps.canRequestPhoto && st.batches.length > 0),
+    prodazhi: true,
+    nastroiki: caps.canSeePriceHint || st.batches.length > 0 || isOwner,
+  };
+  const tabList = STONE_TAB_KEYS.filter((k) => tabVisible[k]).map((k) => ({ key: k, label: m.tabs[k] }));
+  const initialTab = pickStoneTab(
+    firstParam(sp.tab),
+    Object.keys(sp).filter((k) => firstParam(sp[k]) !== ""),
+    tabList.map((t) => t.key),
+  );
+  // Правка 8 — «Скачать для 3D»: ZIP из фото камня (D + глянец G + размеры).
+  const can3d = caps.canDownloadTexture && (photoItems.length > 0 || textures.length > 0);
+  // Правка 38 — «Подборка» рядом с «Продать»/«Забронировать» (как на /k).
+  const collectionHref = caps.canManageCollections
+    ? `/podborki/dobavit?code=${encodeURIComponent(st.code)}`
+    : null;
+
   return (
     <main className="mx-auto w-full max-w-[1200px] px-4 pb-12 pt-0 md:p-6 xl:p-8">
       {/* 1. Галерея + заголовок + главное (цена, свободно). На десктопе —
@@ -923,6 +946,11 @@ export default async function KamenPage({
             <Link href={`/k/${st.code}/bookmatch`} className={QR_LINK_CLASS}>
               Букматч
             </Link>
+            {can3d && (
+              <a href={`/api/3d/${encodeURIComponent(st.code)}`} download className={QR_LINK_CLASS}>
+                {m.download3d}
+              </a>
+            )}
             {/* A1 (§6.8): файл-текстура вида — скачивание доступно всем. */}
             {st.textureFileUrl && (
               <a
@@ -1014,6 +1042,7 @@ export default async function KamenPage({
             {!hasStock && leadTimeAbout(st.leadTimeDays, locale) && (
               <ListRow title={toOrderLabel(locale)} after={leadTimeAbout(st.leadTimeDays, locale)} />
             )}
+            {collectionHref && <ListRow href={collectionHref} title={m.byCode.toCollection} tone="honey" />}
           </ListSection>
           {caps.canSeeExactRemainder && (remainderNegative || (slabsUnknown && !slabsKnown)) && (
             <div className="mb-2 px-4 text-[13px] text-ink-2">
@@ -1040,1303 +1069,1320 @@ export default async function KamenPage({
         </div>
       </div>
 
-      {/* Остальные разделы: одна колонка; на десктопе — две (без разрыва
-          раздела между колонками). */}
-      <div className="mt-6 xl:columns-2 xl:gap-8 [&>*]:break-inside-avoid">
-        {/* 2. Наличие: отдельные плиты и бой — как в /poisk (иначе полностью
-            разобранная партия читается как «нет в наличии»). */}
-        {caps.canSeeExactRemainder &&
-          (availableSlabCount > 0 || availablePieces.length > 0) && (
-            <Section title={m.avTitle} id="slabs" flush>
-              {availableSlabCount > 0 &&
-                (() => {
-                  const all = availableSlabs;
-                  const hidden = availableSlabCount - all.length;
-                  return (
-                    <div className="px-4 py-3">
-                      <h3 className="text-[15px] font-semibold text-ink-2">{m.separateSlabs}</h3>
-                      {/* W1-B — список плит (с фото и правкой места) — по клику. */}
+      {/* Правка 38 — остальное во вкладках «Плиты · Продажи · Настройки»
+          (StoneTabs). Разделы, формы и права — прежние, только разложены по
+          вкладкам; якоря (#locations, #photo-request, …) открывают свою. На
+          десктопе во вкладке — две колонки (без разрыва раздела). */}
+      <StoneTabs
+        label={m.tabs.label}
+        tabs={tabList}
+        initial={initialTab}
+        panels={{
+          plity: (
+          <div className="xl:columns-2 xl:gap-8 [&>*]:break-inside-avoid">
+            {/* 2. Наличие: отдельные плиты и бой — как в /poisk (иначе полностью
+                разобранная партия читается как «нет в наличии»). */}
+            {caps.canSeeExactRemainder &&
+              (availableSlabCount > 0 || availablePieces.length > 0) && (
+                <Section title={m.avTitle} id="slabs" flush>
+                  {availableSlabCount > 0 &&
+                    (() => {
+                      const all = availableSlabs;
+                      const hidden = availableSlabCount - all.length;
+                      return (
+                        <div className="px-4 py-3">
+                          <h3 className="text-[15px] font-semibold text-ink-2">{m.separateSlabs}</h3>
+                          {/* W1-B — список плит (с фото и правкой места) — по клику. */}
+                          <CollapsibleList
+                            className="text-[17px]"
+                            count={availableSlabCount}
+                            defaultOpen={firstParam(sp.sl) !== undefined}
+                            summary={[
+                              m.slabsCount(availableSlabCount),
+                              slabTotals._count.areaM2 > 0
+                                ? formatQtyParts(null, Number(slabTotals._sum.areaM2 ?? 0), locale)
+                                : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          >
+                            <ul className={ROWS + " -mx-4 border-t border-line"}>
+                              {all.map((s) => (
+                                <li key={s.id} className="px-4 py-3">
+                                  <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
+                                    <span className="text-[17px] font-semibold text-ink">{s.label}</span>
+                                    <CodeTag code={s.code} />
+                                    {s.needsCheck && <NeedsCheckBadge m={m} />}
+                                    {s._count.defects > 0 && (
+                                      <Link href={`/k/${s.code}#defects`}>
+                                        <Badge variant="danger">{slabsDict[locale].defectBadge(s._count.defects)}</Badge>
+                                      </Link>
+                                    )}
+                                    {caps.canPrintQr && <QrLink codes={[s.code]} />}
+                                  </div>
+                                  <p className="tnum mt-0.5 text-[15px] text-ink-2">
+                                    {[
+                                      s.lengthMm !== null && s.widthMm !== null
+                                        ? `${s.lengthMm}×${s.widthMm}${
+                                            s.thicknessMm !== null
+                                              ? `×${formatThickness(thicknessToNumber(s.thicknessMm))}`
+                                              : ""
+                                          } ${c.cm}`
+                                        : null,
+                                      s.areaM2 !== null
+                                        ? `${s.isAreaEstimated ? "≈" : ""}${m2Fmt.format(Number(s.areaM2))} ${c.m2}`
+                                        : null,
+                                      formatLocation(s.block, s.landmark, locale),
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" · ")}
+                                  </p>
+                                  {caps.canSeePrices && s.priceNote && (
+                                    <p className="mt-0.5 text-[15px] font-medium text-honey-ink">
+                                      {m.slabPriceNote(s.priceNote)}
+                                    </p>
+                                  )}
+                                  {/* §6.1: фото выделенной плиты (Photo.slabId); клик —
+                                      полный размер. §6.1 шаг 7: canSell — «Клиенту». */}
+                                  {s.photos.length > 0 ? (
+                                    <div className="mt-2 flex flex-wrap gap-2">
+                                      {s.photos.map((ph) => (
+                                        <div key={ph.id} className="flex w-20 flex-col gap-1">
+                                          <a
+                                            href={"/api/photo/" + ph.id}
+                                            target="_blank"
+                                            rel="noreferrer"
+                                            className="block size-20 overflow-hidden rounded-xl bg-stone-100"
+                                          >
+                                            <PhotoImg
+                                              src={"/api/photo/" + ph.id}
+                                              alt={m.photoOf(s.label)}
+                                              code={s.code}
+                                              small
+                                            />
+                                          </a>
+                                          {caps.canSell && (
+                                            <SharePhotoButton photoId={ph.id} title={`${st.name} — ${s.label}`} />
+                                          )}
+                                        </div>
+                                      ))}
+                                    </div>
+                                  ) : (
+                                    <p className="mt-0.5 text-[13px] text-ink-3">{m.noPhoto}</p>
+                                  )}
+                                  <div className="mt-2 flex flex-wrap items-center gap-2 empty:hidden">
+                                    {/* §6.1 шаг 8: плита №N → продажа с preselect. ?slab= —
+                                        /prodazha проверяет на сервере. Только canSell + !needsCheck. */}
+                                    {caps.canSell && !s.needsCheck && (
+                                      <Link
+                                        href={"/prodazha?slab=" + encodeURIComponent(s.id)}
+                                        className={buttonClass("secondary", "md")}
+                                      >
+                                        {m.buy(s.label)}
+                                      </Link>
+                                    )}
+                                    {/* SK-2: пометку «проверить» переключает только склад. */}
+                                    {caps.canManageWarehouse && (
+                                      <NeedsCheckToggle
+                                        entityType="Slab"
+                                        entityId={s.id}
+                                        needsCheck={s.needsCheck}
+                                        backTo={back}
+                                        m={m}
+                                      />
+                                    )}
+                                  </div>
+                                  {/* SK-1b (3): локацию плиты (block/landmark) правит склад. */}
+                                  {caps.canManageWarehouse && (
+                                    <SlabLocationForm
+                                      slabId={s.id}
+                                      block={s.block}
+                                      landmark={s.landmark}
+                                      backTo={back}
+                                      m={m}
+                                      c={c}
+                                    />
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+                          </CollapsibleList>
+                          {/* T-17 — список ограничен: показываем, сколько скрыто, и ведём к полному. */}
+                          {hidden > 0 && all.length < KAMEN_SLAB_MAX && (
+                            <Link
+                              href={`/kamen/${id}?sl=${Math.min(KAMEN_SLAB_MAX, all.length + KAMEN_SLAB_PAGE)}#slabs`}
+                              scroll={false}
+                              className={buttonClass("secondary", "md", "mt-3 w-full")}
+                            >
+                              {c.showMore} · {all.length} / {availableSlabCount}
+                            </Link>
+                          )}
+                          {batches
+                            .filter((x) => (x.batch._count?.slabs ?? 0) > (shownByBatch.get(x.batch.id) ?? 0))
+                            .map((x) => (
+                              <Link
+                                key={x.batch.id}
+                                href={`/priemka/plity/${x.batch.id}?st=AVAILABLE`}
+                                className="tnum mt-2 flex min-h-11 items-center text-[15px] text-honey-ink desk:min-h-8"
+                              >
+                                {x.batch.code} ·{" "}
+                                {slabsDict[locale].openListN(x.batch._count?.slabs ?? 0)}
+                              </Link>
+                            ))}
+                        </div>
+                      );
+                    })()}
+
+                  {/* Бой и остатки в наличии — как в /poisk. */}
+                  {availablePieces.length > 0 && (
+                    <div className="px-4 py-3 [&:not(:first-child)]:border-t [&:not(:first-child)]:border-line">
+                      <h3 className="text-[15px] font-semibold text-ink-2">{m.piecesTitle}</h3>
+                      {/* W1-B — список кусков (с чертежами) — по клику. */}
                       <CollapsibleList
                         className="text-[17px]"
-                        count={availableSlabCount}
-                        defaultOpen={firstParam(sp.sl) !== undefined}
+                        count={availablePieces.length}
                         summary={[
-                          m.slabsCount(availableSlabCount),
-                          slabTotals._count.areaM2 > 0
-                            ? formatQtyParts(null, Number(slabTotals._sum.areaM2 ?? 0), locale)
+                          m.pcs(availablePieces.length),
+                          availablePieces.some((p) => p.areaM2 !== null)
+                            ? formatQtyParts(
+                                null,
+                                availablePieces.reduce(
+                                  (acc, p) => acc + (p.areaM2 === null ? 0 : Number(p.areaM2)),
+                                  0,
+                                ),
+                                locale,
+                              )
                             : null,
                         ]
                           .filter(Boolean)
                           .join(" · ")}
                       >
                         <ul className={ROWS + " -mx-4 border-t border-line"}>
-                          {all.map((s) => (
-                            <li key={s.id} className="px-4 py-3">
+                          {availablePieces.map((p) => (
+                            <li key={p.id} className="px-4 py-3">
                               <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
-                                <span className="text-[17px] font-semibold text-ink">{s.label}</span>
-                                <CodeTag code={s.code} />
-                                {s.needsCheck && <NeedsCheckBadge m={m} />}
-                                {s._count.defects > 0 && (
-                                  <Link href={`/k/${s.code}#defects`}>
-                                    <Badge variant="danger">{slabsDict[locale].defectBadge(s._count.defects)}</Badge>
-                                  </Link>
-                                )}
-                                {caps.canPrintQr && <QrLink codes={[s.code]} />}
+                                <span className="text-[17px] font-semibold text-ink">
+                                  {m.pieceKind[p.kind] ?? p.kind}
+                                </span>
+                                <CodeTag code={p.code} />
+                                {p.needsCheck && <NeedsCheckBadge m={m} />}
+                                {caps.canPrintQr && <QrLink codes={[p.code]} />}
                               </div>
                               <p className="tnum mt-0.5 text-[15px] text-ink-2">
                                 {[
-                                  s.lengthMm !== null && s.widthMm !== null
-                                    ? `${s.lengthMm}×${s.widthMm}${
-                                        s.thicknessMm !== null
-                                          ? `×${formatThickness(thicknessToNumber(s.thicknessMm))}`
-                                          : ""
-                                      } ${c.cm}`
+                                  `${m.gabarit} ${p.boundingLengthMm}×${p.boundingWidthMm} ${c.cm}`,
+                                  p.thicknessMm !== null
+                                    ? `${m.thicknessWord} ${formatThickness(thicknessToNumber(p.thicknessMm))} ${c.cm}`
                                     : null,
-                                  s.areaM2 !== null
-                                    ? `${s.isAreaEstimated ? "≈" : ""}${m2Fmt.format(Number(s.areaM2))} ${c.m2}`
-                                    : null,
-                                  formatLocation(s.block, s.landmark, locale),
+                                  p.areaM2 !== null ? `≈${m2Fmt.format(Number(p.areaM2))} ${c.m2}` : null,
+                                  formatLocation(p.block, p.landmark, locale),
                                 ]
                                   .filter(Boolean)
                                   .join(" · ")}
                               </p>
-                              {caps.canSeePrices && s.priceNote && (
-                                <p className="mt-0.5 text-[15px] font-medium text-honey-ink">
-                                  {m.slabPriceNote(s.priceNote)}
-                                </p>
-                              )}
-                              {/* §6.1: фото выделенной плиты (Photo.slabId); клик —
-                                  полный размер. §6.1 шаг 7: canSell — «Клиенту». */}
-                              {s.photos.length > 0 ? (
-                                <div className="mt-2 flex flex-wrap gap-2">
-                                  {s.photos.map((ph) => (
-                                    <div key={ph.id} className="flex w-20 flex-col gap-1">
-                                      <a
-                                        href={"/api/photo/" + ph.id}
-                                        target="_blank"
-                                        rel="noreferrer"
-                                        className="block size-20 overflow-hidden rounded-xl bg-stone-100"
-                                      >
-                                        <PhotoImg
-                                          src={"/api/photo/" + ph.id}
-                                          alt={m.photoOf(s.label)}
-                                          code={s.code}
-                                          small
-                                        />
-                                      </a>
-                                      {caps.canSell && (
-                                        <SharePhotoButton photoId={ph.id} title={`${st.name} — ${s.label}`} />
-                                      )}
-                                    </div>
-                                  ))}
-                                </div>
-                              ) : (
-                                <p className="mt-0.5 text-[13px] text-ink-3">{m.noPhoto}</p>
-                              )}
-                              <div className="mt-2 flex flex-wrap items-center gap-2 empty:hidden">
-                                {/* §6.1 шаг 8: плита №N → продажа с preselect. ?slab= —
-                                    /prodazha проверяет на сервере. Только canSell + !needsCheck. */}
-                                {caps.canSell && !s.needsCheck && (
-                                  <Link
-                                    href={"/prodazha?slab=" + encodeURIComponent(s.id)}
-                                    className={buttonClass("secondary", "md")}
-                                  >
-                                    {m.buy(s.label)}
-                                  </Link>
-                                )}
-                                {/* SK-2: пометку «проверить» переключает только склад. */}
-                                {caps.canManageWarehouse && (
+                              {/* SK-2: пометку «проверить» переключает только склад. */}
+                              {caps.canManageWarehouse && (
+                                <div className="mt-2">
                                   <NeedsCheckToggle
-                                    entityType="Slab"
-                                    entityId={s.id}
-                                    needsCheck={s.needsCheck}
+                                    entityType="Piece"
+                                    entityId={p.id}
+                                    needsCheck={p.needsCheck}
                                     backTo={back}
                                     m={m}
                                   />
-                                )}
-                              </div>
-                              {/* SK-1b (3): локацию плиты (block/landmark) правит склад. */}
-                              {caps.canManageWarehouse && (
-                                <SlabLocationForm
-                                  slabId={s.id}
-                                  block={s.block}
-                                  landmark={s.landmark}
-                                  backTo={back}
-                                  m={m}
-                                  c={c}
+                                </div>
+                              )}
+                              {/* AI-чертёж (§5.5): data:image/svg+xml URI. */}
+                              {p.drawingUrl && (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={p.drawingUrl}
+                                  alt={m.drawingAlt}
+                                  className="mt-2 max-h-40 rounded-xl bg-stone-100 p-1"
                                 />
                               )}
                             </li>
                           ))}
                         </ul>
                       </CollapsibleList>
-                      {/* T-17 — список ограничен: показываем, сколько скрыто, и ведём к полному. */}
-                      {hidden > 0 && all.length < KAMEN_SLAB_MAX && (
-                        <Link
-                          href={`/kamen/${id}?sl=${Math.min(KAMEN_SLAB_MAX, all.length + KAMEN_SLAB_PAGE)}#slabs`}
-                          scroll={false}
-                          className={buttonClass("secondary", "md", "mt-3 w-full")}
-                        >
-                          {c.showMore} · {all.length} / {availableSlabCount}
-                        </Link>
-                      )}
-                      {batches
-                        .filter((x) => (x.batch._count?.slabs ?? 0) > (shownByBatch.get(x.batch.id) ?? 0))
-                        .map((x) => (
-                          <Link
-                            key={x.batch.id}
-                            href={`/priemka/plity/${x.batch.id}?st=AVAILABLE`}
-                            className="tnum mt-2 flex min-h-11 items-center text-[15px] text-honey-ink desk:min-h-8"
-                          >
-                            {x.batch.code} ·{" "}
-                            {slabsDict[locale].openListN(x.batch._count?.slabs ?? 0)}
-                          </Link>
-                        ))}
                     </div>
-                  );
-                })()}
+                  )}
+                </Section>
+              )}
 
-              {/* Бой и остатки в наличии — как в /poisk. */}
-              {availablePieces.length > 0 && (
-                <div className="px-4 py-3 [&:not(:first-child)]:border-t [&:not(:first-child)]:border-line">
-                  <h3 className="text-[15px] font-semibold text-ink-2">{m.piecesTitle}</h3>
-                  {/* W1-B — список кусков (с чертежами) — по клику. */}
-                  <CollapsibleList
-                    className="text-[17px]"
-                    count={availablePieces.length}
-                    summary={[
-                      m.pcs(availablePieces.length),
-                      availablePieces.some((p) => p.areaM2 !== null)
-                        ? formatQtyParts(
-                            null,
-                            availablePieces.reduce(
-                              (acc, p) => acc + (p.areaM2 === null ? 0 : Number(p.areaM2)),
-                              0,
-                            ),
-                            locale,
-                          )
-                        : null,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  >
-                    <ul className={ROWS + " -mx-4 border-t border-line"}>
-                      {availablePieces.map((p) => (
-                        <li key={p.id} className="px-4 py-3">
-                          <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
-                            <span className="text-[17px] font-semibold text-ink">
-                              {m.pieceKind[p.kind] ?? p.kind}
-                            </span>
-                            <CodeTag code={p.code} />
-                            {p.needsCheck && <NeedsCheckBadge m={m} />}
-                            {caps.canPrintQr && <QrLink codes={[p.code]} />}
+            {/* 5. Партии и места. §6.7: физические локации (блок/ориентир) —
+                складская информация; скрыта от партнёра/клиента. */}
+            {caps.canSeeExactRemainder && (
+              <Section title={m.locTitle} id="locations" flush>
+                {st.batches.length === 0 ? (
+                  <p className="px-4 py-3 text-[15px] text-ink-2">{m.noBatches}</p>
+                ) : (
+                  <ul className={ROWS}>
+                    {st.batches.map((b) => (
+                      <li key={b.id} id={`batch-${b.id}`} className="scroll-mt-24 px-4 py-3 text-[15px]">
+                        <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
+                          <span className="text-[17px] font-semibold text-ink">
+                            {m.batchFromCap(formatTashkentDate(b.arrivedAt))}
+                          </span>
+                          <CodeTag code={b.code} />
+                          {b.needsCheck && <NeedsCheckBadge m={m} />}
+                          {caps.canPrintQr && <QrLink codes={[b.code]} />}
+                          {b.trackSlabs && <Badge variant="info">{slabsDict[locale].trackedBadge}</Badge>}
+                        </div>
+                        {/* T-17 — плиты партии (массовая правка) / перевод в поштучный учёт. */}
+                        {(b.trackSlabs ? caps.canManageWarehouse || caps.canEditBatchQuantity : caps.canEditBatchQuantity) && (
+                          <Link
+                            href={`/priemka/plity/${b.id}`}
+                            className="mt-1 inline-flex min-h-11 items-center text-[15px] text-honey-ink desk:min-h-8"
+                          >
+                            {b.trackSlabs ? slabsDict[locale].openList : slabsDict[locale].convertButton}
+                          </Link>
+                        )}
+                        {(b.supplier || b.supplierNote) && (
+                          <p className="mt-0.5 text-ink-2">
+                            {specsDict[locale].picker.label}: {[b.supplier?.name, b.supplierNote].filter(Boolean).join(" · ")}
+                          </p>
+                        )}
+                        {b._count.documents > 0 && (
+                          <p className="mt-0.5">
+                            {caps.canManageWarehouse ? (
+                              <Link href={`/priemka/edit/${b.id}#docs`} className="font-medium text-honey-ink">
+                                {specsDict[locale].docs.count(b._count.documents)}
+                              </Link>
+                            ) : (
+                              <span className="text-ink-2">{specsDict[locale].docs.count(b._count.documents)}</span>
+                            )}
+                          </p>
+                        )}
+                        {b.lengthMm != null && b.widthMm != null && (
+                          <p className="tnum mt-0.5 text-ink-2">
+                            {m.slabColon} {b.lengthMm}×{b.widthMm}
+                            {b.thicknessMm != null ? `×${formatThickness(thicknessToNumber(b.thicknessMm))}` : ""}{" "}
+                            {c.cm}
+                          </p>
+                        )}
+                        {/* SK-2: пометку «проверить» переключает только склад. */}
+                        {caps.canManageWarehouse && (
+                          <div className="mt-2">
+                            <NeedsCheckToggle
+                              entityType="Batch"
+                              entityId={b.id}
+                              needsCheck={b.needsCheck}
+                              backTo={back}
+                              m={m}
+                            />
                           </div>
-                          <p className="tnum mt-0.5 text-[15px] text-ink-2">
+                        )}
+                        {/* ТЗ №19 A3 — толщина — ключевой параметр продажи и цены. */}
+                        {(b.patterns.length === 0
+                          ? b.thicknessMm == null
+                          : b.patterns.some((p) => p.thicknessMm == null)) && (
+                          <p className="mt-1 font-medium text-amber">{m.thicknessMissingFix}</p>
+                        )}
+                        {b.locations.length === 0 ? (
+                          // ТЗ №19 E3 — партия без места: складчик не найдёт её по карте.
+                          <p className="mt-1 font-medium text-amber">{m.locMissing}</p>
+                        ) : (
+                          // W1-B — несколько мест: строка-сводка, список — по клику.
+                          <CollapsibleList
+                            className="mt-1 text-ink-2"
+                            count={b.locations.length}
+                            summary={locationsSummaryLine(
+                              b.locations.map((l) => ({
+                                block: l.block,
+                                slabs: l.slabsHere,
+                                areaM2: toNum(l.areaHereM2),
+                              })),
+                              locale,
+                            )}
+                          >
+                            <ul className="space-y-3 text-ink-2">
+                              {b.locations.map((loc) => (
+                                <li key={loc.id}>
+                                  {/* R2/SK-1: склад правит локацию инлайн-формой;
+                                      менеджер/партнёр видят read-only. */}
+                                  {caps.canManageWarehouse ? (
+                                    <form data-offline-kind="loc" data-offline-label={st.name} action={updateLocation} className="flex flex-wrap items-center gap-2">
+                                      <input type="hidden" name="locationId" value={loc.id} />
+                                      <input type="hidden" name="next" value={back} />
+                                      <label className="flex items-center gap-1.5 text-ink-2">
+                                        {c.locBlock}
+                                        <input name="block" defaultValue={loc.block} className={inlineInput + " w-16"} />
+                                      </label>
+                                      <label className="flex items-center gap-1.5 text-ink-2">
+                                        {c.locLandmark}
+                                        <input
+                                          name="landmark"
+                                          defaultValue={loc.landmark}
+                                          className={inlineInput + " w-20"}
+                                        />
+                                      </label>
+                                      <input
+                                        name="note"
+                                        defaultValue={loc.note ?? ""}
+                                        placeholder={m.notePh}
+                                        aria-label={m.notePh}
+                                        className={inlineInput + " w-36"}
+                                      />
+                                      {loc.slabsHere !== null && (
+                                        <span className="tnum text-ink-2">~{m.slabsCount(loc.slabsHere)}</span>
+                                      )}
+                                      {loc.areaHereM2 !== null && (
+                                        <span className="tnum text-ink-2">
+                                          ≈{m2Fmt.format(Number(loc.areaHereM2))} {c.m2}
+                                        </span>
+                                      )}
+                                      <SubmitButton variant="secondary" size="md">
+                                        {c.save}
+                                      </SubmitButton>
+                                    </form>
+                                  ) : (
+                                    <span className="tnum">
+                                      {formatLocation(loc.block, loc.landmark, locale)}
+                                      {loc.slabsHere !== null && <> · ~{m.slabsCount(loc.slabsHere)}</>}
+                                      {loc.areaHereM2 !== null && (
+                                        <> · ≈{m2Fmt.format(Number(loc.areaHereM2))} {c.m2}</>
+                                      )}
+                                      {loc.note && <span className="text-ink-2"> ({loc.note})</span>}
+                                    </span>
+                                  )}
+                                  {/* SK-1b (2): перенос A→B — только когда есть куда (≥2 мест). */}
+                                  {caps.canManageWarehouse && b.locations.length >= 2 && (
+                                    <MoveQtyForm
+                                      sourceId={loc.id}
+                                      others={b.locations
+                                        .filter((o) => o.id !== loc.id)
+                                        .map((o) => ({ id: o.id, block: o.block, landmark: o.landmark }))}
+                                      backTo={back}
+                                      m={m}
+                                      c={c}
+                                      locale={locale}
+                                    />
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+                          </CollapsibleList>
+                        )}
+                        {/* SK-1b (1): добавить новую локацию к партии — только склад. */}
+                        {caps.canManageWarehouse && <AddLocationForm batchId={b.id} backTo={back} m={m} c={c} />}
+
+                        {/* ТЗ №16 B — общее фото партии (как пришла). Снаружи узоров:
+                            однородная партия без узоров иначе «слепая». Персонал
+                            (canEditBatchPhotos) добавляет и убирает фото прямо здесь. */}
+                        {(b.photos.length > 0 || caps.canEditBatchPhotos) && (
+                          <div className="mt-3">
+                            <p className="mb-2 text-[13px] font-semibold text-ink-2">{m.batchPhotos}</p>
+                            {bphTarget === b.id && bph === "ok" && (
+                              <Alert variant="success" className="mb-2">{m.batchPhotoAdded(bphN)}</Alert>
+                            )}
+                            {bphTarget === b.id && bph === "del" && (
+                              <Alert variant="success" className="mb-2">{m.batchPhotoDeleted}</Alert>
+                            )}
+                            {bphTarget === b.id && bphErr && (
+                              <Alert variant="danger" className="mb-2">
+                                {bphErr === "limit"
+                                  ? m.batchPhotoErr.limit(MAX_BATCH_PHOTOS, MAX_BATCH_PHOTOS_TOTAL)
+                                  : (m.batchPhotoErr[bphErr as Exclude<keyof typeof m.batchPhotoErr, "limit">] ??
+                                    m.batchPhotoErr.failed)}
+                              </Alert>
+                            )}
+                            {b.photos.length > 0 ? (
+                              <ul className="grid grid-cols-3 gap-2 md:grid-cols-6 xl:grid-cols-4">
+                                {b.photos.map((ph) => (
+                                  <li key={ph.id} className="relative">
+                                    <a
+                                      href={"/api/photo/" + ph.id}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="block aspect-square overflow-hidden rounded-xl bg-stone-100"
+                                    >
+                                      <PhotoImg src={"/api/photo/" + ph.id} alt={m.batchPhotos} code={b.code} small />
+                                    </a>
+                                    <p className="tnum mt-1 text-[11px] text-ink-2">{formatTashkentDate(ph.takenAt)}</p>
+                                    {caps.canEditBatchPhotos && (
+                                      <form data-offline-kind="batchPhotoDel" data-offline-label={st.name} action={deleteBatchPhoto} className="absolute right-1 top-1">
+                                        <input type="hidden" name="stoneTypeId" value={st.id} />
+                                        <input type="hidden" name="batchId" value={b.id} />
+                                        <input type="hidden" name="photoId" value={ph.id} />
+                                        <input type="hidden" name="confirm" value="yes" />
+                                        <ConfirmSubmitButton
+                                          message={m.batchPhotoDeleteConfirm(b.code)}
+                                          size="md"
+                                          className="h-11 w-11 min-w-0 bg-marble p-0"
+                                          title={m.batchPhotoDelete}
+                                        >
+                                          <span aria-hidden="true">✕</span>
+                                          <span className="sr-only">{m.batchPhotoDelete}</span>
+                                        </ConfirmSubmitButton>
+                                      </form>
+                                    )}
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : (
+                              <p className="text-[15px] text-ink-2">{m.batchNoPhotos}</p>
+                            )}
+                            {caps.canEditBatchPhotos && (
+                              <BatchPhotoForm
+                                stoneTypeId={st.id}
+                                batchId={b.id}
+                                remaining={MAX_BATCH_PHOTOS_TOTAL - b.photos.length}
+                                action={uploadBatchPhotos}
+                              />
+                            )}
+                          </div>
+                        )}
+
+                        {/* ТЗ №3 — узоры партии с фото (B2C: предложить клиенту узор). */}
+                        {b.patterns.length > 0 &&
+                          (() => {
+                            // Аудит ТЗ №7 #20 — clamp узор-остатка по свободному остатку партии.
+                            const batchFree = batchFreeMap.get(b.id) ?? { slabsFree: null, areaFreeM2: null };
+                            // ТЗ №19 §D — партия = Σ узоров. Расхождение показываем честно.
+                            const pats = patternsOfBatch(patternStock, b.id);
+                            const sumFree = pats.reduce((acc, p) => acc + p.slabsFree, 0);
+                            const unassigned = batchFree.slabsFree === null ? 0 : batchFree.slabsFree - sumFree;
+                            // ТЗ №19 §D — «свободно» узора; один расчёт для сводки и строки.
+                            const clampedById = new Map(
+                              b.patterns.map((pat) => {
+                                const ps = patternStock.get(pat.id);
+                                return [
+                                  pat.id,
+                                  clampPatternRemainder(
+                                    {
+                                      slabsCount: pat.slabsCount,
+                                      slabsSold: ps ? pat.slabsCount - ps.availableSlabs : pat.slabsSold,
+                                      areaM2: Number(pat.areaM2),
+                                      areaSoldM2: ps ? Number(pat.areaM2) - ps.availableAreaM2 : Number(pat.areaSoldM2),
+                                    },
+                                    batchFree,
+                                  ),
+                                ] as const;
+                              }),
+                            );
+                            const patternsSummary = patternSummaryLine(
+                              b.patterns.map((pat) => ({
+                                thicknessCm: thicknessToNumber(pat.thicknessMm),
+                                slabs: clampedById.get(pat.id)?.slabsRemaining ?? null,
+                                areaM2: clampedById.get(pat.id)?.areaRemainingM2 ?? null,
+                              })),
+                              { qtyPrefix: m.freeLower },
+                              locale,
+                            );
+                            return (
+                              <div className="mt-3">
+                                <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                                  <p className="text-[13px] font-semibold text-ink-2">{m.patternsInBatch}</p>
+                                  {/* ТЗ №20 G — пакетная печать: этикетка на каждый узор. */}
+                                  {caps.canPrintQr && (
+                                    <Link
+                                      href={qrPrintHref(b.patterns.map((x) => x.code), "a4")}
+                                      target="_blank"
+                                      className={buttonClass("ghost", "md", "-me-2")}
+                                    >
+                                      {m.qrAllPatterns}
+                                    </Link>
+                                  )}
+                                </div>
+                                {unassigned !== 0 && (
+                                  <p className="mb-2 text-amber">{m.patternsMismatch(Math.abs(unassigned))}</p>
+                                )}
+                                {/* W1-B — узоры свёрнуты в строку-сводку; список — по клику. */}
+                                <CollapsibleList summary={patternsSummary} count={b.patterns.length} className="text-ink">
+                                  <ul className="-mx-4 divide-y divide-line border-y border-line">
+                                    {b.patterns.map((pat) => {
+                                      // ТЗ №19 — статус по ЕДИНОМУ остатку узора.
+                                      const ps = patternStock.get(pat.id);
+                                      const status = patternStatus({
+                                        slabsCount: pat.slabsCount,
+                                        slabsSold: ps ? pat.slabsCount - ps.slabsFree : pat.slabsSold,
+                                        areaM2: Number(pat.areaM2),
+                                        areaSoldM2: ps ? Number(pat.areaM2) - ps.areaFreeM2 : Number(pat.areaSoldM2),
+                                      });
+                                      const variant =
+                                        status === "AVAILABLE" ? "success" : status === "PARTIAL" ? "warning" : "neutral";
+                                      const clamped = clampedById.get(pat.id)!;
+                                      const photo = pat.photos[0] ?? null;
+                                      return (
+                                        <li key={pat.id} className="flex gap-3 px-4 py-3">
+                                          {photo ? (
+                                            <a
+                                              href={"/api/photo/" + photo.id}
+                                              target="_blank"
+                                              rel="noreferrer"
+                                              className="block size-16 shrink-0 overflow-hidden rounded-xl bg-stone-100"
+                                            >
+                                              <PhotoImg
+                                                src={"/api/photo/" + photo.id}
+                                                alt={m.patternAlt(pat.description)}
+                                                code={pat.code}
+                                                small
+                                              />
+                                            </a>
+                                          ) : (
+                                            <span
+                                              className="block size-16 shrink-0 overflow-hidden rounded-xl"
+                                              title={m.photoExpected}
+                                            >
+                                              <PhotoPlaceholder small label={m.photoExpected} />
+                                            </span>
+                                          )}
+                                          <div className="min-w-0 flex-1">
+                                            <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
+                                              <span className="text-[17px] font-semibold text-ink">{pat.description}</span>
+                                              <CodeTag code={pat.code} />
+                                              {caps.canPrintQr && <QrLink codes={[pat.code]} />}
+                                              {/* ТЗ №3 §2 — статус подгруппы (из остатка). */}
+                                              <Badge variant={variant}>{m.patternStatus[status]}</Badge>
+                                            </div>
+                                            {pat.lengthMm != null && pat.widthMm != null && (
+                                              <p className="tnum text-[15px] text-ink-2">
+                                                {/* W11-A — плиты разных размеров. */}
+                                                {formatPatternGabarit(
+                                                  pat.lengthMm,
+                                                  pat.widthMm,
+                                                  thicknessToNumber(pat.thicknessMm),
+                                                  slabSizesFromJson(pat.slabSizes),
+                                                  locale,
+                                                )}
+                                                {/* ТЗ №22 B4 — узор приняли без толщины. */}
+                                                {pat.thicknessMm == null ? ` · ${m.thicknessNotSet}` : ""}
+                                              </p>
+                                            )}
+                                            <p className="tnum text-[15px] text-ink">
+                                              {pat.thicknessMm !== null ? (
+                                                <>
+                                                  {formatThickness(thicknessToNumber(pat.thicknessMm))} {c.cm} ·{" "}
+                                                </>
+                                              ) : (
+                                                <>{m.thicknessNotSet} · </>
+                                              )}
+                                              {m.freeSlabs(clamped.slabsRemaining)} · {m2Fmt.format(clamped.areaRemainingM2)}{" "}
+                                              {c.m2}
+                                            </p>
+                                            {ps && (
+                                              <p className="text-[15px] text-ink-2">
+                                                {formatLocationsShort(ps.locations, locale)}
+                                              </p>
+                                            )}
+                                            {pat.slabsSold > 0 && (
+                                              <p className="tnum text-[13px] text-ink-2">
+                                                {m.soldOf(pat.slabsSold, pat.slabsCount)}
+                                              </p>
+                                            )}
+                                            {/* TZ §5.3 — дата съёмки узора + «свежесть». */}
+                                            {photo && (
+                                              <p className="text-[13px] text-ink-2">
+                                                {m.photoTaken(formatTashkentDate(photo.takenAt))}
+                                                {isPhotoStale(photo.takenAt, now, photoStaleMonths) && (
+                                                  <span className="font-medium text-honey-ink"> · {m.maybeRetake}</span>
+                                                )}
+                                              </p>
+                                            )}
+                                          </div>
+                                        </li>
+                                      );
+                                    })}
+                                  </ul>
+                                </CollapsibleList>
+                              </div>
+                            );
+                          })()}
+
+                        {/* «Списать» — уменьшить остаток партии/узора с причиной. Поштучная
+                            партия списывается плитой на её карточке; «проверить» — после выяснения. */}
+                        {caps.canWriteOffStock && !b.trackSlabs && !b.needsCheck && (
+                          <BatchWriteOffForm
+                            stoneTypeId={st.id}
+                            batchId={b.id}
+                            patterns={b.patterns.map((pat) => ({
+                              id: pat.id,
+                              label: pat.description || pat.code,
+                              freeSlabs: patternStock.get(pat.id)?.availableSlabs ?? 0,
+                            }))}
+                          />
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Section>
+            )}
+
+            {/* 7. Запросить фото — по каждой локации, либо по партии целиком.
+                R2: только роли с canRequestPhoto (OWNER/MANAGER). */}
+            {caps.canRequestPhoto && st.batches.length > 0 && (
+              <Section title={m.requestPhoto} id="photo-request" flush>
+                <ul className={ROWS}>
+                  {st.batches.map((b) => (
+                    <li key={b.id} className="px-4 py-3">
+                      <div className="text-[15px] text-ink-2">{m.batchFromCap(formatTashkentDate(b.arrivedAt))}</div>
+                      {b.locations.length === 0 ? (
+                        <form data-offline-kind="photoRequest" data-offline-label={st.name} action={requestPhoto} className="mt-2">
+                          <input type="hidden" name="batchId" value={b.id} />
+                          <input type="hidden" name="next" value={back} />
+                          <SubmitButton variant="secondary" size="md">
+                            <CameraIcon width={18} height={18} />
+                            {m.requestPhoto}
+                          </SubmitButton>
+                        </form>
+                      ) : (
+                        <ul className="mt-1 space-y-1">
+                          {b.locations.map((loc) => (
+                            <li key={loc.id}>
+                              <form data-offline-kind="photoRequest" data-offline-label={st.name} action={requestPhoto} className="flex flex-wrap items-center justify-between gap-2">
+                                <input type="hidden" name="batchId" value={b.id} />
+                                <input type="hidden" name="batchLocationId" value={loc.id} />
+                                <input type="hidden" name="next" value={back} />
+                                <span className="text-[17px] text-ink">
+                                  {formatLocation(loc.block, loc.landmark, locale)}
+                                </span>
+                                <SubmitButton variant="secondary" size="md">
+                                  <CameraIcon width={18} height={18} />
+                                  {m.requestPhoto}
+                                </SubmitButton>
+                              </form>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </Section>
+            )}
+
+            {/* ТЗ №20 C — «Минимальный остаток»: видят сотрудники с точными
+                остатками; менять — владелец и зав. складом. */}
+            {caps.canSeeExactRemainder && (
+              <Section
+                title={m.minTitle}
+                titleAfter={minLow ? <Badge variant="warning">{m.runningLow}</Badge> : undefined}
+                flush
+              >
+                <div className={"px-4 py-3 text-[17px] text-ink" + (!minThreshold && canSetMin ? " hidden" : "")}>
+                  {minThreshold ? (
+                    <>
+                      {m.thresholdColon}{" "}
+                      <span className="tnum font-semibold">
+                        {formatThreshold(minThreshold, locale)}
+                        {minThreshold.unit === "SLABS" ? m.slabsAbbr : ""}
+                      </span>
+                      {minLevel && (
+                        <>
+                          {" "}
+                          · {m.freeLower}{" "}
+                          <span className={"tnum font-semibold " + (minLow ? "text-amber" : "text-ink")}>
+                            {formatStockQty(freeInUnit(minLevel, minThreshold.unit), minThreshold.unit, locale)}
+                          </span>
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <span className="text-ink-2">{m.notSet}</span>
+                  )}
+                </div>
+                {(minOk || minErr) && (
+                  <div className="px-4 pb-3">
+                    {minOk && <Alert variant="success">{m.minOk}</Alert>}
+                    {minErr && (
+                      <Alert variant="danger">{m.minErr[minErr as keyof typeof m.minErr] ?? m.minErr.failed}</Alert>
+                    )}
+                  </div>
+                )}
+                {canSetMin && (
+                  <form data-offline-kind="minStock" data-offline-label={st.name} action={setMinStock} className={minThreshold ? "border-t border-line" : ""}>
+                    <input type="hidden" name="stoneTypeId" value={st.id} />
+                    <input type="hidden" name="next" value={back} />
+                    <div className={ROWS}>
+                      <label htmlFor="minStockQty" className={FORM_ROW}>
+                        <span>{m.threshold}</span>
+                        <input
+                          id="minStockQty"
+                          name="minStockQty"
+                          inputMode="decimal"
+                          defaultValue={minThreshold ? String(minThreshold.qty) : ""}
+                          placeholder={m.notSetPh}
+                          className={ROW_INPUT + " tnum"}
+                        />
+                      </label>
+                      <label htmlFor="minStockUnit" className={FORM_ROW}>
+                        <span>{m.unit}</span>
+                        <select
+                          id="minStockUnit"
+                          name="minStockUnit"
+                          defaultValue={minThreshold?.unit ?? "SLABS"}
+                          className={ROW_SELECT}
+                        >
+                          <option value="SLABS">{m.unitSlabs}</option>
+                          <option value="AREA_M2">{c.m2}</option>
+                        </select>
+                      </label>
+                    </div>
+                    <div className="border-t border-line p-4">
+                      <SubmitButton variant="secondary" className="w-full sm:w-auto">
+                        {m.saveThreshold}
+                      </SubmitButton>
+                    </div>
+                  </form>
+                )}
+              </Section>
+            )}
+          </div>
+          ),
+          prodazhi: (
+          <div className="xl:columns-2 xl:gap-8 [&>*]:break-inside-avoid">
+            {/* 4. Свойства + описание */}
+            {(propRows.length > 0 || st.description) && (
+              <Section title={m.propsTitle} flush>
+                {propRows.length > 0 && (
+                  <dl className={ROWS}>
+                    {propRows.map(([k, v]) => (
+                      <div key={k} className="flex min-h-11 items-start justify-between gap-3 px-4 py-3">
+                        <dt className="text-[17px] text-ink">{k}</dt>
+                        <dd className="min-w-0 text-right text-[17px] text-ink-2 [overflow-wrap:anywhere]">{v}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )}
+                {st.description && (
+                  <p
+                    className={
+                      "whitespace-pre-line px-4 py-3 text-[17px] leading-snug text-ink" +
+                      (propRows.length > 0 ? " border-t border-line" : "")
+                    }
+                  >
+                    {st.description}
+                  </p>
+                )}
+              </Section>
+            )}
+
+            {/* Тендер ТЗ T-03 — характеристики, применение, теги. */}
+            <StoneSpecsSection stoneTypeId={st.id} locale={locale} />
+
+            {/* 6. Фото — вечное хранение + дата съёмки и «свежесть» (TZ §5.3).
+                Клик по миниатюре — фото во весь экран. */}
+            <Section title={m.photosTitle} id="photos">
+              {photoItems.length === 0 ? (
+                <p className="text-[15px] text-ink-2">{m.noPhotos}</p>
+              ) : (
+                <PhotoLightbox photos={photoItems} code={st.code} />
+              )}
+            </Section>
+
+            {/* 8. Запросить объём (A1, TZ §6.8) — партнёрский флоу (PARTNER,
+                requestsRouteToManager). Каждый запрос → Lead(NEW) для менеджера. */}
+            {caps.requestsRouteToManager && (
+              <Section title={m.reqVolTitle} flush>
+                <form data-offline-kind="leadRequest" data-offline-label={st.name} action={requestLead}>
+                  <input type="hidden" name="stoneTypeId" value={st.id} />
+                  <input type="hidden" name="next" value={back} />
+                  <div className={ROWS}>
+                    <label className={FORM_ROW}>
+                      <span>{m.slabsLabel}</span>
+                      <input name="requestedSlabs" inputMode="numeric" placeholder={m.egSlabs} className={ROW_INPUT + " tnum"} />
+                    </label>
+                    <label className={FORM_ROW}>
+                      <span>{c.m2}</span>
+                      <input
+                        name="requestedAreaM2"
+                        inputMode="decimal"
+                        placeholder={m.egArea}
+                        className={ROW_INPUT + " tnum"}
+                      />
+                    </label>
+                    <input name="contact" placeholder={m.contactPh} aria-label={m.contactPh} className={BLOCK_INPUT} />
+                    <textarea name="note" placeholder={m.reqNotePh} aria-label={m.reqNotePh} rows={2} className={BLOCK_INPUT} />
+                  </div>
+                  <div className="border-t border-line p-4">
+                    <SubmitButton size="lg" className="w-full">
+                      {m.sendRequest}
+                    </SubmitButton>
+                  </div>
+                </form>
+              </Section>
+            )}
+
+            {/* §6.7 — публичная QR-ссылка для шоу-рума (страница за login-gate —
+                видят все сотрудники). */}
+            <Section title={m.qrTitle} flush>
+              <Link
+                href={`/q/${st.qrSlug}`}
+                target="_blank"
+                className="flex min-h-11 items-center justify-between gap-3 px-4 py-3 text-[17px] text-honey-ink active:bg-ink/[0.06] focus-visible:outline-none focus-visible:bg-ink/[0.06]"
+              >
+                <span className="break-all">/q/{st.qrSlug}</span>
+                <RowChevronIcon className="text-ink-3" />
+              </Link>
+            </Section>
+
+            {/* §6.7 «B» — AI-интерьеры камня (генерирует OWNER/MANAGER по фото). */}
+            <Section title={m.aiTitle}>
+              {aiOk && <Alert variant="success" className="mb-3">{m.aiCreated(aiOk)}</Alert>}
+              {aiErr && (
+                <Alert variant="danger" className="mb-3">
+                  {aiErr === "nophoto"
+                    ? m.aiErrNoPhoto
+                    : aiErr === "denied"
+                      ? m.aiErrDenied
+                      : aiErr.startsWith("failed:")
+                        ? m.aiErrFailedWith(aiErr.slice(7))
+                        : aiErr === "failed"
+                          ? m.aiErrFailed
+                          : m.aiErrOther}
+                </Alert>
+              )}
+              {interiors.length > 0 ? (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                  {interiors.map((p) => (
+                    <a
+                      key={p.id}
+                      href={`/api/photo/${p.id}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="block aspect-square overflow-hidden rounded-2xl bg-stone-100"
+                    >
+                      <PhotoImg src={`/api/photo/${p.id}`} alt={m.interiorAlt} code={st.code} />
+                    </a>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[15px] text-ink-2">{m.noInteriors}</p>
+              )}
+              {canGenAI && (
+                <form action={generateInteriors} className="mt-3">
+                  <input type="hidden" name="stoneTypeId" value={st.id} />
+                  <SubmitButton variant="secondary" className="w-full sm:w-auto">
+                    {interiors.length > 0 ? m.regenerate : m.generate}
+                  </SubmitButton>
+                </form>
+              )}
+            </Section>
+
+            {/* ТЗ №20 J (§11.1) — «В интерьере»: фото/рендеры готовых работ. */}
+            <Section title={m.inInterior} id="interior">
+              {intDel && <Alert variant="success" className="mb-3">{m.photoDeleted}</Alert>}
+              {intErr && (
+                <Alert variant="danger" className="mb-3">
+                  {intErr === "denied" ? m.intErrDenied : m.intErrFailed}
+                </Alert>
+              )}
+              {ownInteriors.length > 0 ? (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                  {ownInteriors.map((p) => (
+                    <div key={p.id} className="relative">
+                      <a
+                        href={`/api/photo/${p.id}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="block aspect-square overflow-hidden rounded-2xl bg-stone-100"
+                      >
+                        <PhotoImg src={`/api/photo/${p.id}`} alt={m.inInterior} code={st.code} />
+                      </a>
+                      {caps.canUploadInterior && (
+                        <form action={deleteInteriorPhoto} className="absolute right-1 top-1">
+                          <input type="hidden" name="stoneTypeId" value={st.id} />
+                          <input type="hidden" name="photoId" value={p.id} />
+                          <SubmitButton size="md" variant="danger" aria-label={m.deletePhoto} className="bg-marble">
+                            ✕
+                          </SubmitButton>
+                        </form>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[15px] text-ink-2">{m.noOwnInteriors}</p>
+              )}
+              {caps.canUploadInterior && (
+                <InteriorUploader stoneTypeId={st.id} remaining={INTERIOR_MAX - ownInteriors.length} />
+              )}
+            </Section>
+
+            {/* ТЗ №20 J (§11.2–11.3) — «Текстура для 3D» по узорам / партиям. */}
+            {(() => {
+              const byPattern = new Map(textures.filter((t) => t.batchPatternId).map((t) => [t.batchPatternId!, t]));
+              const byBatch = new Map(textures.filter((t) => t.batchId).map((t) => [t.batchId!, t]));
+              const rows = st.batches.flatMap((b) =>
+                b.patterns.length > 0
+                  ? b.patterns.map((p) => ({
+                      key: p.id,
+                      code: p.code,
+                      label: m.patternLabel(p.description),
+                      sub: m.batchFrom(formatTashkentDate(b.arrivedAt)),
+                      lengthCm: p.lengthMm ?? b.lengthMm,
+                      widthCm: p.widthMm ?? b.widthMm,
+                      tex: byPattern.get(p.id) ?? null,
+                    }))
+                  : [
+                      {
+                        key: b.id,
+                        code: b.code,
+                        label: m.batchFromCap(formatTashkentDate(b.arrivedAt)),
+                        sub: null as string | null,
+                        lengthCm: b.lengthMm,
+                        widthCm: b.widthMm,
+                        tex: byBatch.get(b.id) ?? null,
+                      },
+                    ],
+              );
+              const any = rows.some((r) => r.tex);
+              const mode = resolveDriver() === "vercel-blob" ? "direct" : "form";
+              return (
+                <Section
+                  title={m.texTitle}
+                  id="texture"
+                  titleAfter={
+                    any ? (
+                      <Link href={`/k/${st.code}/3d`} target="_blank" className={buttonClass("ghost", "md", "-me-2")}>
+                        {m.showInInterior}
+                      </Link>
+                    ) : undefined
+                  }
+                  flush
+                >
+                  {rows.length === 0 ? (
+                    <p className="px-4 py-3 text-[15px] text-ink-2">{m.texNoBatches}</p>
+                  ) : (
+                    <ul className={ROWS}>
+                      {rows.map((r) => (
+                        <li key={r.key} className="px-4 py-3">
+                          <p className="text-[17px] text-ink">{r.label}</p>
+                          <p className="tnum text-[15px] text-ink-2">
                             {[
-                              `${m.gabarit} ${p.boundingLengthMm}×${p.boundingWidthMm} ${c.cm}`,
-                              p.thicknessMm !== null
-                                ? `${m.thicknessWord} ${formatThickness(thicknessToNumber(p.thicknessMm))} ${c.cm}`
-                                : null,
-                              p.areaM2 !== null ? `≈${m2Fmt.format(Number(p.areaM2))} ${c.m2}` : null,
-                              formatLocation(p.block, p.landmark, locale),
+                              r.sub,
+                              r.lengthCm && r.widthCm ? m.texSlabSize(r.lengthCm, r.widthCm) : m.texSlabSizeUnknown,
+                              r.code,
                             ]
                               .filter(Boolean)
                               .join(" · ")}
                           </p>
-                          {/* SK-2: пометку «проверить» переключает только склад. */}
-                          {caps.canManageWarehouse && (
-                            <div className="mt-2">
-                              <NeedsCheckToggle
-                                entityType="Piece"
-                                entityId={p.id}
-                                needsCheck={p.needsCheck}
-                                backTo={back}
-                                m={m}
-                              />
-                            </div>
+                          {r.tex ? (
+                            <p className="mt-0.5 flex flex-wrap items-center gap-2 text-[13px] text-ink-2">
+                              <span className="tnum">
+                                {r.tex.widthPx} × {r.tex.heightPx} px · {formatTashkentDate(r.tex.updatedAt)}
+                              </span>
+                              {r.tex.aspectMismatch && <Badge variant="warning">{m.texAspect}</Badge>}
+                            </p>
+                          ) : (
+                            <p className="mt-0.5 text-[13px] text-ink-2">{m.texNone}</p>
                           )}
-                          {/* AI-чертёж (§5.5): data:image/svg+xml URI. */}
-                          {p.drawingUrl && (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              src={p.drawingUrl}
-                              alt={m.drawingAlt}
-                              className="mt-2 max-h-40 rounded-xl bg-stone-100 p-1"
-                            />
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                  </CollapsibleList>
-                </div>
-              )}
-            </Section>
-          )}
-
-        {/* 5. Партии и места. §6.7: физические локации (блок/ориентир) —
-            складская информация; скрыта от партнёра/клиента. */}
-        {caps.canSeeExactRemainder && (
-          <Section title={m.locTitle} id="locations" flush>
-            {st.batches.length === 0 ? (
-              <p className="px-4 py-3 text-[15px] text-ink-2">{m.noBatches}</p>
-            ) : (
-              <ul className={ROWS}>
-                {st.batches.map((b) => (
-                  <li key={b.id} id={`batch-${b.id}`} className="scroll-mt-24 px-4 py-3 text-[15px]">
-                    <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
-                      <span className="text-[17px] font-semibold text-ink">
-                        {m.batchFromCap(formatTashkentDate(b.arrivedAt))}
-                      </span>
-                      <CodeTag code={b.code} />
-                      {b.needsCheck && <NeedsCheckBadge m={m} />}
-                      {caps.canPrintQr && <QrLink codes={[b.code]} />}
-                      {b.trackSlabs && <Badge variant="info">{slabsDict[locale].trackedBadge}</Badge>}
-                    </div>
-                    {/* T-17 — плиты партии (массовая правка) / перевод в поштучный учёт. */}
-                    {(b.trackSlabs ? caps.canManageWarehouse || caps.canEditBatchQuantity : caps.canEditBatchQuantity) && (
-                      <Link
-                        href={`/priemka/plity/${b.id}`}
-                        className="mt-1 inline-flex min-h-11 items-center text-[15px] text-honey-ink desk:min-h-8"
-                      >
-                        {b.trackSlabs ? slabsDict[locale].openList : slabsDict[locale].convertButton}
-                      </Link>
-                    )}
-                    {(b.supplier || b.supplierNote) && (
-                      <p className="mt-0.5 text-ink-2">
-                        {specsDict[locale].picker.label}: {[b.supplier?.name, b.supplierNote].filter(Boolean).join(" · ")}
-                      </p>
-                    )}
-                    {b._count.documents > 0 && (
-                      <p className="mt-0.5">
-                        {caps.canManageWarehouse ? (
-                          <Link href={`/priemka/edit/${b.id}#docs`} className="font-medium text-honey-ink">
-                            {specsDict[locale].docs.count(b._count.documents)}
-                          </Link>
-                        ) : (
-                          <span className="text-ink-2">{specsDict[locale].docs.count(b._count.documents)}</span>
-                        )}
-                      </p>
-                    )}
-                    {b.lengthMm != null && b.widthMm != null && (
-                      <p className="tnum mt-0.5 text-ink-2">
-                        {m.slabColon} {b.lengthMm}×{b.widthMm}
-                        {b.thicknessMm != null ? `×${formatThickness(thicknessToNumber(b.thicknessMm))}` : ""}{" "}
-                        {c.cm}
-                      </p>
-                    )}
-                    {/* SK-2: пометку «проверить» переключает только склад. */}
-                    {caps.canManageWarehouse && (
-                      <div className="mt-2">
-                        <NeedsCheckToggle
-                          entityType="Batch"
-                          entityId={b.id}
-                          needsCheck={b.needsCheck}
-                          backTo={back}
-                          m={m}
-                        />
-                      </div>
-                    )}
-                    {/* ТЗ №19 A3 — толщина — ключевой параметр продажи и цены. */}
-                    {(b.patterns.length === 0
-                      ? b.thicknessMm == null
-                      : b.patterns.some((p) => p.thicknessMm == null)) && (
-                      <p className="mt-1 font-medium text-amber">{m.thicknessMissingFix}</p>
-                    )}
-                    {b.locations.length === 0 ? (
-                      // ТЗ №19 E3 — партия без места: складчик не найдёт её по карте.
-                      <p className="mt-1 font-medium text-amber">{m.locMissing}</p>
-                    ) : (
-                      // W1-B — несколько мест: строка-сводка, список — по клику.
-                      <CollapsibleList
-                        className="mt-1 text-ink-2"
-                        count={b.locations.length}
-                        summary={locationsSummaryLine(
-                          b.locations.map((l) => ({
-                            block: l.block,
-                            slabs: l.slabsHere,
-                            areaM2: toNum(l.areaHereM2),
-                          })),
-                          locale,
-                        )}
-                      >
-                        <ul className="space-y-3 text-ink-2">
-                          {b.locations.map((loc) => (
-                            <li key={loc.id}>
-                              {/* R2/SK-1: склад правит локацию инлайн-формой;
-                                  менеджер/партнёр видят read-only. */}
-                              {caps.canManageWarehouse ? (
-                                <form data-offline-kind="loc" data-offline-label={st.name} action={updateLocation} className="flex flex-wrap items-center gap-2">
-                                  <input type="hidden" name="locationId" value={loc.id} />
-                                  <input type="hidden" name="next" value={back} />
-                                  <label className="flex items-center gap-1.5 text-ink-2">
-                                    {c.locBlock}
-                                    <input name="block" defaultValue={loc.block} className={inlineInput + " w-16"} />
-                                  </label>
-                                  <label className="flex items-center gap-1.5 text-ink-2">
-                                    {c.locLandmark}
-                                    <input
-                                      name="landmark"
-                                      defaultValue={loc.landmark}
-                                      className={inlineInput + " w-20"}
-                                    />
-                                  </label>
-                                  <input
-                                    name="note"
-                                    defaultValue={loc.note ?? ""}
-                                    placeholder={m.notePh}
-                                    aria-label={m.notePh}
-                                    className={inlineInput + " w-36"}
-                                  />
-                                  {loc.slabsHere !== null && (
-                                    <span className="tnum text-ink-2">~{m.slabsCount(loc.slabsHere)}</span>
-                                  )}
-                                  {loc.areaHereM2 !== null && (
-                                    <span className="tnum text-ink-2">
-                                      ≈{m2Fmt.format(Number(loc.areaHereM2))} {c.m2}
-                                    </span>
-                                  )}
-                                  <SubmitButton variant="secondary" size="md">
-                                    {c.save}
-                                  </SubmitButton>
-                                </form>
-                              ) : (
-                                <span className="tnum">
-                                  {formatLocation(loc.block, loc.landmark, locale)}
-                                  {loc.slabsHere !== null && <> · ~{m.slabsCount(loc.slabsHere)}</>}
-                                  {loc.areaHereM2 !== null && (
-                                    <> · ≈{m2Fmt.format(Number(loc.areaHereM2))} {c.m2}</>
-                                  )}
-                                  {loc.note && <span className="text-ink-2"> ({loc.note})</span>}
-                                </span>
-                              )}
-                              {/* SK-1b (2): перенос A→B — только когда есть куда (≥2 мест). */}
-                              {caps.canManageWarehouse && b.locations.length >= 2 && (
-                                <MoveQtyForm
-                                  sourceId={loc.id}
-                                  others={b.locations
-                                    .filter((o) => o.id !== loc.id)
-                                    .map((o) => ({ id: o.id, block: o.block, landmark: o.landmark }))}
-                                  backTo={back}
-                                  m={m}
-                                  c={c}
-                                  locale={locale}
-                                />
-                              )}
-                            </li>
-                          ))}
-                        </ul>
-                      </CollapsibleList>
-                    )}
-                    {/* SK-1b (1): добавить новую локацию к партии — только склад. */}
-                    {caps.canManageWarehouse && <AddLocationForm batchId={b.id} backTo={back} m={m} c={c} />}
-
-                    {/* ТЗ №16 B — общее фото партии (как пришла). Снаружи узоров:
-                        однородная партия без узоров иначе «слепая». Персонал
-                        (canEditBatchPhotos) добавляет и убирает фото прямо здесь. */}
-                    {(b.photos.length > 0 || caps.canEditBatchPhotos) && (
-                      <div className="mt-3">
-                        <p className="mb-2 text-[13px] font-semibold text-ink-2">{m.batchPhotos}</p>
-                        {bphTarget === b.id && bph === "ok" && (
-                          <Alert variant="success" className="mb-2">{m.batchPhotoAdded(bphN)}</Alert>
-                        )}
-                        {bphTarget === b.id && bph === "del" && (
-                          <Alert variant="success" className="mb-2">{m.batchPhotoDeleted}</Alert>
-                        )}
-                        {bphTarget === b.id && bphErr && (
-                          <Alert variant="danger" className="mb-2">
-                            {bphErr === "limit"
-                              ? m.batchPhotoErr.limit(MAX_BATCH_PHOTOS, MAX_BATCH_PHOTOS_TOTAL)
-                              : (m.batchPhotoErr[bphErr as Exclude<keyof typeof m.batchPhotoErr, "limit">] ??
-                                m.batchPhotoErr.failed)}
-                          </Alert>
-                        )}
-                        {b.photos.length > 0 ? (
-                          <ul className="grid grid-cols-3 gap-2 md:grid-cols-6 xl:grid-cols-4">
-                            {b.photos.map((ph) => (
-                              <li key={ph.id} className="relative">
-                                <a
-                                  href={"/api/photo/" + ph.id}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="block aspect-square overflow-hidden rounded-xl bg-stone-100"
-                                >
-                                  <PhotoImg src={"/api/photo/" + ph.id} alt={m.batchPhotos} code={b.code} small />
-                                </a>
-                                <p className="tnum mt-1 text-[11px] text-ink-2">{formatTashkentDate(ph.takenAt)}</p>
-                                {caps.canEditBatchPhotos && (
-                                  <form data-offline-kind="batchPhotoDel" data-offline-label={st.name} action={deleteBatchPhoto} className="absolute right-1 top-1">
-                                    <input type="hidden" name="stoneTypeId" value={st.id} />
-                                    <input type="hidden" name="batchId" value={b.id} />
-                                    <input type="hidden" name="photoId" value={ph.id} />
-                                    <input type="hidden" name="confirm" value="yes" />
-                                    <ConfirmSubmitButton
-                                      message={m.batchPhotoDeleteConfirm(b.code)}
-                                      size="md"
-                                      className="h-11 w-11 min-w-0 bg-marble p-0"
-                                      title={m.batchPhotoDelete}
-                                    >
-                                      <span aria-hidden="true">✕</span>
-                                      <span className="sr-only">{m.batchPhotoDelete}</span>
-                                    </ConfirmSubmitButton>
-                                  </form>
-                                )}
-                              </li>
-                            ))}
-                          </ul>
-                        ) : (
-                          <p className="text-[15px] text-ink-2">{m.batchNoPhotos}</p>
-                        )}
-                        {caps.canEditBatchPhotos && (
-                          <BatchPhotoForm
-                            stoneTypeId={st.id}
-                            batchId={b.id}
-                            remaining={MAX_BATCH_PHOTOS_TOTAL - b.photos.length}
-                            action={uploadBatchPhotos}
-                          />
-                        )}
-                      </div>
-                    )}
-
-                    {/* ТЗ №3 — узоры партии с фото (B2C: предложить клиенту узор). */}
-                    {b.patterns.length > 0 &&
-                      (() => {
-                        // Аудит ТЗ №7 #20 — clamp узор-остатка по свободному остатку партии.
-                        const batchFree = batchFreeMap.get(b.id) ?? { slabsFree: null, areaFreeM2: null };
-                        // ТЗ №19 §D — партия = Σ узоров. Расхождение показываем честно.
-                        const pats = patternsOfBatch(patternStock, b.id);
-                        const sumFree = pats.reduce((acc, p) => acc + p.slabsFree, 0);
-                        const unassigned = batchFree.slabsFree === null ? 0 : batchFree.slabsFree - sumFree;
-                        // ТЗ №19 §D — «свободно» узора; один расчёт для сводки и строки.
-                        const clampedById = new Map(
-                          b.patterns.map((pat) => {
-                            const ps = patternStock.get(pat.id);
-                            return [
-                              pat.id,
-                              clampPatternRemainder(
-                                {
-                                  slabsCount: pat.slabsCount,
-                                  slabsSold: ps ? pat.slabsCount - ps.availableSlabs : pat.slabsSold,
-                                  areaM2: Number(pat.areaM2),
-                                  areaSoldM2: ps ? Number(pat.areaM2) - ps.availableAreaM2 : Number(pat.areaSoldM2),
-                                },
-                                batchFree,
-                              ),
-                            ] as const;
-                          }),
-                        );
-                        const patternsSummary = patternSummaryLine(
-                          b.patterns.map((pat) => ({
-                            thicknessCm: thicknessToNumber(pat.thicknessMm),
-                            slabs: clampedById.get(pat.id)?.slabsRemaining ?? null,
-                            areaM2: clampedById.get(pat.id)?.areaRemainingM2 ?? null,
-                          })),
-                          { qtyPrefix: m.freeLower },
-                          locale,
-                        );
-                        return (
-                          <div className="mt-3">
-                            <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-                              <p className="text-[13px] font-semibold text-ink-2">{m.patternsInBatch}</p>
-                              {/* ТЗ №20 G — пакетная печать: этикетка на каждый узор. */}
-                              {caps.canPrintQr && (
-                                <Link
-                                  href={qrPrintHref(b.patterns.map((x) => x.code), "a4")}
-                                  target="_blank"
-                                  className={buttonClass("ghost", "md", "-me-2")}
-                                >
-                                  {m.qrAllPatterns}
-                                </Link>
-                              )}
-                            </div>
-                            {unassigned !== 0 && (
-                              <p className="mb-2 text-amber">{m.patternsMismatch(Math.abs(unassigned))}</p>
+                          <div className="mt-2 flex flex-wrap items-start gap-2 empty:hidden">
+                            {r.tex && caps.canDownloadTexture && (
+                              <a href={`/api/texture/${r.code}`} className={buttonClass("ghost", "md", "-ms-2")}>
+                                {m.downloadZip}
+                              </a>
                             )}
-                            {/* W1-B — узоры свёрнуты в строку-сводку; список — по клику. */}
-                            <CollapsibleList summary={patternsSummary} count={b.patterns.length} className="text-ink">
-                              <ul className="-mx-4 divide-y divide-line border-y border-line">
-                                {b.patterns.map((pat) => {
-                                  // ТЗ №19 — статус по ЕДИНОМУ остатку узора.
-                                  const ps = patternStock.get(pat.id);
-                                  const status = patternStatus({
-                                    slabsCount: pat.slabsCount,
-                                    slabsSold: ps ? pat.slabsCount - ps.slabsFree : pat.slabsSold,
-                                    areaM2: Number(pat.areaM2),
-                                    areaSoldM2: ps ? Number(pat.areaM2) - ps.areaFreeM2 : Number(pat.areaSoldM2),
-                                  });
-                                  const variant =
-                                    status === "AVAILABLE" ? "success" : status === "PARTIAL" ? "warning" : "neutral";
-                                  const clamped = clampedById.get(pat.id)!;
-                                  const photo = pat.photos[0] ?? null;
-                                  return (
-                                    <li key={pat.id} className="flex gap-3 px-4 py-3">
-                                      {photo ? (
-                                        <a
-                                          href={"/api/photo/" + photo.id}
-                                          target="_blank"
-                                          rel="noreferrer"
-                                          className="block size-16 shrink-0 overflow-hidden rounded-xl bg-stone-100"
-                                        >
-                                          <PhotoImg
-                                            src={"/api/photo/" + photo.id}
-                                            alt={m.patternAlt(pat.description)}
-                                            code={pat.code}
-                                            small
-                                          />
-                                        </a>
-                                      ) : (
-                                        <span
-                                          className="block size-16 shrink-0 overflow-hidden rounded-xl"
-                                          title={m.photoExpected}
-                                        >
-                                          <PhotoPlaceholder small label={m.photoExpected} />
-                                        </span>
-                                      )}
-                                      <div className="min-w-0 flex-1">
-                                        <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
-                                          <span className="text-[17px] font-semibold text-ink">{pat.description}</span>
-                                          <CodeTag code={pat.code} />
-                                          {caps.canPrintQr && <QrLink codes={[pat.code]} />}
-                                          {/* ТЗ №3 §2 — статус подгруппы (из остатка). */}
-                                          <Badge variant={variant}>{m.patternStatus[status]}</Badge>
-                                        </div>
-                                        {pat.lengthMm != null && pat.widthMm != null && (
-                                          <p className="tnum text-[15px] text-ink-2">
-                                            {/* W11-A — плиты разных размеров. */}
-                                            {formatPatternGabarit(
-                                              pat.lengthMm,
-                                              pat.widthMm,
-                                              thicknessToNumber(pat.thicknessMm),
-                                              slabSizesFromJson(pat.slabSizes),
-                                              locale,
-                                            )}
-                                            {/* ТЗ №22 B4 — узор приняли без толщины. */}
-                                            {pat.thicknessMm == null ? ` · ${m.thicknessNotSet}` : ""}
-                                          </p>
-                                        )}
-                                        <p className="tnum text-[15px] text-ink">
-                                          {pat.thicknessMm !== null ? (
-                                            <>
-                                              {formatThickness(thicknessToNumber(pat.thicknessMm))} {c.cm} ·{" "}
-                                            </>
-                                          ) : (
-                                            <>{m.thicknessNotSet} · </>
-                                          )}
-                                          {m.freeSlabs(clamped.slabsRemaining)} · {m2Fmt.format(clamped.areaRemainingM2)}{" "}
-                                          {c.m2}
-                                        </p>
-                                        {ps && (
-                                          <p className="text-[15px] text-ink-2">
-                                            {formatLocationsShort(ps.locations, locale)}
-                                          </p>
-                                        )}
-                                        {pat.slabsSold > 0 && (
-                                          <p className="tnum text-[13px] text-ink-2">
-                                            {m.soldOf(pat.slabsSold, pat.slabsCount)}
-                                          </p>
-                                        )}
-                                        {/* TZ §5.3 — дата съёмки узора + «свежесть». */}
-                                        {photo && (
-                                          <p className="text-[13px] text-ink-2">
-                                            {m.photoTaken(formatTashkentDate(photo.takenAt))}
-                                            {isPhotoStale(photo.takenAt, now, photoStaleMonths) && (
-                                              <span className="font-medium text-honey-ink"> · {m.maybeRetake}</span>
-                                            )}
-                                          </p>
-                                        )}
-                                      </div>
-                                    </li>
-                                  );
-                                })}
-                              </ul>
-                            </CollapsibleList>
+                            {caps.canUploadTexture && <TextureUploader code={r.code} mode={mode} hasTexture={!!r.tex} />}
                           </div>
-                        );
-                      })()}
-
-                    {/* «Списать» — уменьшить остаток партии/узора с причиной. Поштучная
-                        партия списывается плитой на её карточке; «проверить» — после выяснения. */}
-                    {caps.canWriteOffStock && !b.trackSlabs && !b.needsCheck && (
-                      <BatchWriteOffForm
-                        stoneTypeId={st.id}
-                        batchId={b.id}
-                        patterns={b.patterns.map((pat) => ({
-                          id: pat.id,
-                          label: pat.description || pat.code,
-                          freeSlabs: patternStock.get(pat.id)?.availableSlabs ?? 0,
-                        }))}
-                      />
-                    )}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Section>
-        )}
-
-        {/* 4. Свойства + описание */}
-        {(propRows.length > 0 || st.description) && (
-          <Section title={m.propsTitle} flush>
-            {propRows.length > 0 && (
-              <dl className={ROWS}>
-                {propRows.map(([k, v]) => (
-                  <div key={k} className="flex min-h-11 items-start justify-between gap-3 px-4 py-3">
-                    <dt className="text-[17px] text-ink">{k}</dt>
-                    <dd className="min-w-0 text-right text-[17px] text-ink-2 [overflow-wrap:anywhere]">{v}</dd>
-                  </div>
-                ))}
-              </dl>
-            )}
-            {st.description && (
-              <p
-                className={
-                  "whitespace-pre-line px-4 py-3 text-[17px] leading-snug text-ink" +
-                  (propRows.length > 0 ? " border-t border-line" : "")
-                }
-              >
-                {st.description}
-              </p>
-            )}
-          </Section>
-        )}
-
-        {/* Тендер ТЗ T-03 — характеристики, применение, теги. */}
-        <StoneSpecsSection stoneTypeId={st.id} locale={locale} />
-
-        {/* 6. Фото — вечное хранение + дата съёмки и «свежесть» (TZ §5.3).
-            Клик по миниатюре — фото во весь экран. */}
-        <Section title={m.photosTitle} id="photos">
-          {photoItems.length === 0 ? (
-            <p className="text-[15px] text-ink-2">{m.noPhotos}</p>
-          ) : (
-            <PhotoLightbox photos={photoItems} code={st.code} />
-          )}
-        </Section>
-
-        {/* 7. Запросить фото — по каждой локации, либо по партии целиком.
-            R2: только роли с canRequestPhoto (OWNER/MANAGER). */}
-        {caps.canRequestPhoto && st.batches.length > 0 && (
-          <Section title={m.requestPhoto} id="photo-request" flush>
-            <ul className={ROWS}>
-              {st.batches.map((b) => (
-                <li key={b.id} className="px-4 py-3">
-                  <div className="text-[15px] text-ink-2">{m.batchFromCap(formatTashkentDate(b.arrivedAt))}</div>
-                  {b.locations.length === 0 ? (
-                    <form data-offline-kind="photoRequest" data-offline-label={st.name} action={requestPhoto} className="mt-2">
-                      <input type="hidden" name="batchId" value={b.id} />
-                      <input type="hidden" name="next" value={back} />
-                      <SubmitButton variant="secondary" size="md">
-                        <CameraIcon width={18} height={18} />
-                        {m.requestPhoto}
-                      </SubmitButton>
-                    </form>
-                  ) : (
-                    <ul className="mt-1 space-y-1">
-                      {b.locations.map((loc) => (
-                        <li key={loc.id}>
-                          <form data-offline-kind="photoRequest" data-offline-label={st.name} action={requestPhoto} className="flex flex-wrap items-center justify-between gap-2">
-                            <input type="hidden" name="batchId" value={b.id} />
-                            <input type="hidden" name="batchLocationId" value={loc.id} />
-                            <input type="hidden" name="next" value={back} />
-                            <span className="text-[17px] text-ink">
-                              {formatLocation(loc.block, loc.landmark, locale)}
-                            </span>
-                            <SubmitButton variant="secondary" size="md">
-                              <CameraIcon width={18} height={18} />
-                              {m.requestPhoto}
-                            </SubmitButton>
-                          </form>
                         </li>
                       ))}
                     </ul>
                   )}
-                </li>
-              ))}
-            </ul>
-          </Section>
-        )}
-
-        {/* 8. Запросить объём (A1, TZ §6.8) — партнёрский флоу (PARTNER,
-            requestsRouteToManager). Каждый запрос → Lead(NEW) для менеджера. */}
-        {caps.requestsRouteToManager && (
-          <Section title={m.reqVolTitle} flush>
-            <form data-offline-kind="leadRequest" data-offline-label={st.name} action={requestLead}>
-              <input type="hidden" name="stoneTypeId" value={st.id} />
-              <input type="hidden" name="next" value={back} />
-              <div className={ROWS}>
-                <label className={FORM_ROW}>
-                  <span>{m.slabsLabel}</span>
-                  <input name="requestedSlabs" inputMode="numeric" placeholder={m.egSlabs} className={ROW_INPUT + " tnum"} />
-                </label>
-                <label className={FORM_ROW}>
-                  <span>{c.m2}</span>
-                  <input
-                    name="requestedAreaM2"
-                    inputMode="decimal"
-                    placeholder={m.egArea}
-                    className={ROW_INPUT + " tnum"}
-                  />
-                </label>
-                <input name="contact" placeholder={m.contactPh} aria-label={m.contactPh} className={BLOCK_INPUT} />
-                <textarea name="note" placeholder={m.reqNotePh} aria-label={m.reqNotePh} rows={2} className={BLOCK_INPUT} />
-              </div>
-              <div className="border-t border-line p-4">
-                <SubmitButton size="lg" className="w-full">
-                  {m.sendRequest}
-                </SubmitButton>
-              </div>
-            </form>
-          </Section>
-        )}
-
-        {/* ТЗ №20 C — «Минимальный остаток»: видят сотрудники с точными
-            остатками; менять — владелец и зав. складом. */}
-        {caps.canSeeExactRemainder && (
-          <Section
-            title={m.minTitle}
-            titleAfter={minLow ? <Badge variant="warning">{m.runningLow}</Badge> : undefined}
-            flush
-          >
-            <div className={"px-4 py-3 text-[17px] text-ink" + (!minThreshold && canSetMin ? " hidden" : "")}>
-              {minThreshold ? (
-                <>
-                  {m.thresholdColon}{" "}
-                  <span className="tnum font-semibold">
-                    {formatThreshold(minThreshold, locale)}
-                    {minThreshold.unit === "SLABS" ? m.slabsAbbr : ""}
-                  </span>
-                  {minLevel && (
-                    <>
-                      {" "}
-                      · {m.freeLower}{" "}
-                      <span className={"tnum font-semibold " + (minLow ? "text-amber" : "text-ink")}>
-                        {formatStockQty(freeInUnit(minLevel, minThreshold.unit), minThreshold.unit, locale)}
-                      </span>
-                    </>
-                  )}
-                </>
-              ) : (
-                <span className="text-ink-2">{m.notSet}</span>
-              )}
-            </div>
-            {(minOk || minErr) && (
-              <div className="px-4 pb-3">
-                {minOk && <Alert variant="success">{m.minOk}</Alert>}
-                {minErr && (
-                  <Alert variant="danger">{m.minErr[minErr as keyof typeof m.minErr] ?? m.minErr.failed}</Alert>
-                )}
-              </div>
-            )}
-            {canSetMin && (
-              <form data-offline-kind="minStock" data-offline-label={st.name} action={setMinStock} className={minThreshold ? "border-t border-line" : ""}>
-                <input type="hidden" name="stoneTypeId" value={st.id} />
-                <input type="hidden" name="next" value={back} />
-                <div className={ROWS}>
-                  <label htmlFor="minStockQty" className={FORM_ROW}>
-                    <span>{m.threshold}</span>
-                    <input
-                      id="minStockQty"
-                      name="minStockQty"
-                      inputMode="decimal"
-                      defaultValue={minThreshold ? String(minThreshold.qty) : ""}
-                      placeholder={m.notSetPh}
-                      className={ROW_INPUT + " tnum"}
-                    />
-                  </label>
-                  <label htmlFor="minStockUnit" className={FORM_ROW}>
-                    <span>{m.unit}</span>
-                    <select
-                      id="minStockUnit"
-                      name="minStockUnit"
-                      defaultValue={minThreshold?.unit ?? "SLABS"}
-                      className={ROW_SELECT}
-                    >
-                      <option value="SLABS">{m.unitSlabs}</option>
-                      <option value="AREA_M2">{c.m2}</option>
-                    </select>
-                  </label>
-                </div>
-                <div className="border-t border-line p-4">
-                  <SubmitButton variant="secondary" className="w-full sm:w-auto">
-                    {m.saveThreshold}
-                  </SubmitButton>
-                </div>
-              </form>
-            )}
-          </Section>
-        )}
-
-        {/* ТЗ №20 H — «Ориентир цены»: подсказка для продажи, не цена. Значение —
-            в блоке сверху; здесь — правка (только владелец). */}
-        {caps.canSeePriceHint && (canSetHint || hintOk || hintErr) && (
-          <Section title={m.hintTitle} flush>
-            {(hintOk || hintErr) && (
-              <div className="p-4 pb-0">
-                {hintOk && <Alert variant="success">{m.hintOk}</Alert>}
-                {hintErr && (
-                  <Alert variant="danger">{m.hintErr[hintErr as keyof typeof m.hintErr] ?? m.hintErr.failed}</Alert>
-                )}
-              </div>
-            )}
-            {!hintText && !canSetHint && <p className="px-4 py-3 text-[15px] text-ink-2">{m.notSet}</p>}
-            {canSetHint && (
-              <form data-offline-kind="priceHint" data-offline-label={st.name} action={setPriceHint}>
-                <input type="hidden" name="stoneTypeId" value={st.id} />
-                <input type="hidden" name="next" value={back} />
-                <div className={ROWS}>
-                  <label htmlFor="priceHintUzsM2" className={FORM_ROW}>
-                    <span>{m.uzsPerM2}</span>
-                    <input
-                      id="priceHintUzsM2"
-                      name="priceHintUzsM2"
-                      inputMode="decimal"
-                      defaultValue={moneyInputValue(st.priceHintUzsM2)}
-                      placeholder={m.notSetPh}
-                      className={ROW_INPUT + " tnum"}
-                    />
-                  </label>
-                  <label htmlFor="priceHintUsdM2" className={FORM_ROW}>
-                    <span>{m.usdPerM2}</span>
-                    <input
-                      id="priceHintUsdM2"
-                      name="priceHintUsdM2"
-                      inputMode="decimal"
-                      defaultValue={moneyInputValue(st.priceHintUsdM2)}
-                      placeholder={m.notSetPh}
-                      className={ROW_INPUT + " tnum"}
-                    />
-                  </label>
-                </div>
-                <div className="border-t border-line p-4">
-                  <SubmitButton variant="secondary" className="w-full sm:w-auto">
-                    {m.saveHint}
-                  </SubmitButton>
-                </div>
-              </form>
-            )}
-          </Section>
-        )}
-
-        {/* ТЗ №20 I (§10.1) — «Показывать в каталоге». Видят сотрудники,
-            переключает только владелец. Без фото вид в каталог не попадёт. */}
-        {caps.canSeePriceHint && (
-          <Section
-            title={m.catTitle}
-            titleAfter={
-              <Badge variant={st.showInCatalog ? "success" : "neutral"}>
-                {st.showInCatalog ? m.catShown : m.catHidden}
-              </Badge>
-            }
-            className={canToggleCat || catOk || catErr ? "" : "[&>div:nth-child(2)]:hidden"}
-          >
-            {catOk && <Alert variant="success" className="mb-3">{m.catOk}</Alert>}
-            {catErr && (
-              <Alert variant="danger" className="mb-3">
-                {catErr === "denied" ? m.catDenied : m.catFailed}
-              </Alert>
-            )}
-            {canToggleCat && (
-              <form action={setShowInCatalog}>
-                <input type="hidden" name="stoneTypeId" value={st.id} />
-                <input type="hidden" name="next" value={back} />
-                <input type="hidden" name="show" value={st.showInCatalog ? "0" : "1"} />
-                <SubmitButton variant="secondary" className="w-full sm:w-auto">
-                  {st.showInCatalog ? m.catHide : m.catShow}
-                </SubmitButton>
-              </form>
-            )}
-          </Section>
-        )}
-
-        {/* §6.7 — публичная QR-ссылка для шоу-рума (страница за login-gate —
-            видят все сотрудники). */}
-        <Section title={m.qrTitle} flush>
-          <Link
-            href={`/q/${st.qrSlug}`}
-            target="_blank"
-            className="flex min-h-11 items-center justify-between gap-3 px-4 py-3 text-[17px] text-honey-ink active:bg-ink/[0.06] focus-visible:outline-none focus-visible:bg-ink/[0.06]"
-          >
-            <span className="break-all">/q/{st.qrSlug}</span>
-            <RowChevronIcon className="text-ink-3" />
-          </Link>
-        </Section>
-
-        {/* §6.7 «B» — AI-интерьеры камня (генерирует OWNER/MANAGER по фото). */}
-        <Section title={m.aiTitle}>
-          {aiOk && <Alert variant="success" className="mb-3">{m.aiCreated(aiOk)}</Alert>}
-          {aiErr && (
-            <Alert variant="danger" className="mb-3">
-              {aiErr === "nophoto"
-                ? m.aiErrNoPhoto
-                : aiErr === "denied"
-                  ? m.aiErrDenied
-                  : aiErr.startsWith("failed:")
-                    ? m.aiErrFailedWith(aiErr.slice(7))
-                    : aiErr === "failed"
-                      ? m.aiErrFailed
-                      : m.aiErrOther}
-            </Alert>
-          )}
-          {interiors.length > 0 ? (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              {interiors.map((p) => (
-                <a
-                  key={p.id}
-                  href={`/api/photo/${p.id}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="block aspect-square overflow-hidden rounded-2xl bg-stone-100"
-                >
-                  <PhotoImg src={`/api/photo/${p.id}`} alt={m.interiorAlt} code={st.code} />
-                </a>
-              ))}
-            </div>
-          ) : (
-            <p className="text-[15px] text-ink-2">{m.noInteriors}</p>
-          )}
-          {canGenAI && (
-            <form action={generateInteriors} className="mt-3">
-              <input type="hidden" name="stoneTypeId" value={st.id} />
-              <SubmitButton variant="secondary" className="w-full sm:w-auto">
-                {interiors.length > 0 ? m.regenerate : m.generate}
-              </SubmitButton>
-            </form>
-          )}
-        </Section>
-
-        {/* ТЗ №20 J (§11.1) — «В интерьере»: фото/рендеры готовых работ. */}
-        <Section title={m.inInterior} id="interior">
-          {intDel && <Alert variant="success" className="mb-3">{m.photoDeleted}</Alert>}
-          {intErr && (
-            <Alert variant="danger" className="mb-3">
-              {intErr === "denied" ? m.intErrDenied : m.intErrFailed}
-            </Alert>
-          )}
-          {ownInteriors.length > 0 ? (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              {ownInteriors.map((p) => (
-                <div key={p.id} className="relative">
-                  <a
-                    href={`/api/photo/${p.id}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="block aspect-square overflow-hidden rounded-2xl bg-stone-100"
-                  >
-                    <PhotoImg src={`/api/photo/${p.id}`} alt={m.inInterior} code={st.code} />
-                  </a>
-                  {caps.canUploadInterior && (
-                    <form action={deleteInteriorPhoto} className="absolute right-1 top-1">
-                      <input type="hidden" name="stoneTypeId" value={st.id} />
-                      <input type="hidden" name="photoId" value={p.id} />
-                      <SubmitButton size="md" variant="danger" aria-label={m.deletePhoto} className="bg-marble">
-                        ✕
-                      </SubmitButton>
-                    </form>
-                  )}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-[15px] text-ink-2">{m.noOwnInteriors}</p>
-          )}
-          {caps.canUploadInterior && (
-            <InteriorUploader stoneTypeId={st.id} remaining={INTERIOR_MAX - ownInteriors.length} />
-          )}
-        </Section>
-
-        {/* ТЗ №20 J (§11.2–11.3) — «Текстура для 3D» по узорам / партиям. */}
-        {(() => {
-          const byPattern = new Map(textures.filter((t) => t.batchPatternId).map((t) => [t.batchPatternId!, t]));
-          const byBatch = new Map(textures.filter((t) => t.batchId).map((t) => [t.batchId!, t]));
-          const rows = st.batches.flatMap((b) =>
-            b.patterns.length > 0
-              ? b.patterns.map((p) => ({
-                  key: p.id,
-                  code: p.code,
-                  label: m.patternLabel(p.description),
-                  sub: m.batchFrom(formatTashkentDate(b.arrivedAt)),
-                  lengthCm: p.lengthMm ?? b.lengthMm,
-                  widthCm: p.widthMm ?? b.widthMm,
-                  tex: byPattern.get(p.id) ?? null,
-                }))
-              : [
-                  {
-                    key: b.id,
-                    code: b.code,
-                    label: m.batchFromCap(formatTashkentDate(b.arrivedAt)),
-                    sub: null as string | null,
-                    lengthCm: b.lengthMm,
-                    widthCm: b.widthMm,
-                    tex: byBatch.get(b.id) ?? null,
-                  },
-                ],
-          );
-          const any = rows.some((r) => r.tex);
-          const mode = resolveDriver() === "vercel-blob" ? "direct" : "form";
-          return (
-            <Section
-              title={m.texTitle}
-              id="texture"
-              titleAfter={
-                any ? (
-                  <Link href={`/k/${st.code}/3d`} target="_blank" className={buttonClass("ghost", "md", "-me-2")}>
-                    {m.showInInterior}
-                  </Link>
-                ) : undefined
-              }
-              flush
-            >
-              {rows.length === 0 ? (
-                <p className="px-4 py-3 text-[15px] text-ink-2">{m.texNoBatches}</p>
-              ) : (
-                <ul className={ROWS}>
-                  {rows.map((r) => (
-                    <li key={r.key} className="px-4 py-3">
-                      <p className="text-[17px] text-ink">{r.label}</p>
-                      <p className="tnum text-[15px] text-ink-2">
-                        {[
-                          r.sub,
-                          r.lengthCm && r.widthCm ? m.texSlabSize(r.lengthCm, r.widthCm) : m.texSlabSizeUnknown,
-                          r.code,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </p>
-                      {r.tex ? (
-                        <p className="mt-0.5 flex flex-wrap items-center gap-2 text-[13px] text-ink-2">
-                          <span className="tnum">
-                            {r.tex.widthPx} × {r.tex.heightPx} px · {formatTashkentDate(r.tex.updatedAt)}
-                          </span>
-                          {r.tex.aspectMismatch && <Badge variant="warning">{m.texAspect}</Badge>}
-                        </p>
-                      ) : (
-                        <p className="mt-0.5 text-[13px] text-ink-2">{m.texNone}</p>
-                      )}
-                      <div className="mt-2 flex flex-wrap items-start gap-2 empty:hidden">
-                        {r.tex && caps.canDownloadTexture && (
-                          <a href={`/api/texture/${r.code}`} className={buttonClass("ghost", "md", "-ms-2")}>
-                            {m.downloadZip}
-                          </a>
-                        )}
-                        {caps.canUploadTexture && <TextureUploader code={r.code} mode={mode} hasTexture={!!r.tex} />}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Section>
-          );
-        })()}
-
-        {/* ТЗ №20 K (§12.1) — признаки для ИИ-поиска: ИИ ставит по фото узора,
-            сотрудник может поправить (ручную правку ИИ не перезаписывает). */}
-        {(() => {
-          const trByPattern = new Map(traitRows.filter((r) => r.batchPatternId).map((r) => [r.batchPatternId!, r]));
-          const trByBatch = new Map(traitRows.filter((r) => r.batchId).map((r) => [r.batchId!, r]));
-          const rows = st.batches.flatMap((b) =>
-            b.patterns.length > 0
-              ? b.patterns.map((p) => ({
-                  key: p.id,
-                  label: m.patternLabel(p.description),
-                  batchId: "",
-                  batchPatternId: p.id,
-                  tr: trByPattern.get(p.id) ?? null,
-                }))
-              : [
-                  {
-                    key: b.id,
-                    label: m.batchFromCap(formatTashkentDate(b.arrivedAt)),
-                    batchId: b.id,
-                    batchPatternId: "",
-                    tr: trByBatch.get(b.id) ?? null,
-                  },
-                ],
-          );
-          if (rows.length === 0) return null;
-          const trOk = firstParam(sp.trOk) === "1";
-          const trErr = firstParam(sp.trErr);
-          return (
-            <Section title={m.trTitle} id="traits" flush>
-              {(trOk || trErr) && (
-                <div className="p-4 pb-1">
-                  {trOk && <Alert variant="success">{m.trOk}</Alert>}
-                  {trErr && <Alert variant="danger">{trErr === "denied" ? m.trDenied : m.trFailed}</Alert>}
-                </div>
-              )}
-              <ul className={ROWS}>
-                {rows.map((r) => (
-                  <li key={r.key}>
-                    <p className="flex flex-wrap items-center justify-between gap-2 px-4 pb-1 pt-3 text-[17px] font-semibold text-ink">
-                      {r.label}
-                      {r.tr ? (
-                        <Badge variant={r.tr.source === "MANUAL" ? "success" : "neutral"}>
-                          {r.tr.source === "MANUAL" ? m.trManual : m.trAi}
-                        </Badge>
-                      ) : (
-                        <Badge variant="warning">{m.trPending}</Badge>
-                      )}
-                    </p>
-                    {caps.canUploadTexture ? (
-                      <form data-offline-kind="traits" data-offline-label={st.name} action={saveTraitsAction} className="pb-3">
-                        <input type="hidden" name="stoneTypeId" value={st.id} />
-                        <input type="hidden" name="batchId" value={r.batchId} />
-                        <input type="hidden" name="batchPatternId" value={r.batchPatternId} />
-                        <div className="grid grid-cols-1 sm:grid-cols-2">
-                          <label className={FORM_ROW}>
-                            <span className="text-ink-2">{m.trColor}</span>
-                            <select name="color" defaultValue={r.tr?.color ?? ""} className={ROW_SELECT}>
-                              <option value="">—</option>
-                              {TRAIT_COLORS.map((col) => (
-                                <option key={col} value={col}>
-                                  {traitColorLabel(col, locale)}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                          <label className={FORM_ROW}>
-                            <span className="text-ink-2">{m.trTone}</span>
-                            <select name="tone" defaultValue={r.tr?.tone ?? ""} className={ROW_SELECT}>
-                              <option value="">—</option>
-                              {STONE_TONES.map((x) => (
-                                <option key={x} value={x}>
-                                  {toneLabel(x, locale)}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                          <label className={FORM_ROW}>
-                            <span className="text-ink-2">{m.trPattern}</span>
-                            <select name="pattern" defaultValue={r.tr?.pattern ?? ""} className={ROW_SELECT}>
-                              <option value="">—</option>
-                              {STONE_PATTERNS.map((x) => (
-                                <option key={x} value={x}>
-                                  {patternLabel(x, locale)}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                          <label className={FORM_ROW}>
-                            <span className="text-ink-2">{m.trVeins}</span>
-                            <select name="veinColor" defaultValue={r.tr?.veinColor ?? ""} className={ROW_SELECT}>
-                              <option value="">—</option>
-                              {TRAIT_COLORS.map((col) => (
-                                <option key={col} value={col}>
-                                  {traitColorLabel(col, locale)}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                        </div>
-                        <div className="px-4 pt-1">
-                          <SubmitButton variant="secondary" size="md" className="w-full sm:w-auto">
-                            {c.save}
-                          </SubmitButton>
-                        </div>
-                      </form>
-                    ) : (
-                      <p className="px-4 pb-3 text-[15px] text-ink-2">
-                        {r.tr
-                          ? [
-                              r.tr.color ? traitColorLabel(r.tr.color, locale) : null,
-                              r.tr.tone ? toneLabel(r.tr.tone, locale) : null,
-                              r.tr.pattern ? patternLabel(r.tr.pattern, locale) : null,
-                              r.tr.veinColor ? m.trVeinsWith(traitColorLabel(r.tr.veinColor, locale)) : null,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")
-                          : null}
-                      </p>
+                </Section>
+              );
+            })()}
+          </div>
+          ),
+          nastroiki: (
+          <div className="xl:columns-2 xl:gap-8 [&>*]:break-inside-avoid">
+            {/* ТЗ №20 H — «Ориентир цены»: подсказка для продажи, не цена. Значение —
+                в блоке сверху; здесь — правка (только владелец). */}
+            {caps.canSeePriceHint && (canSetHint || hintOk || hintErr) && (
+              <Section title={m.hintTitle} flush>
+                {(hintOk || hintErr) && (
+                  <div className="p-4 pb-0">
+                    {hintOk && <Alert variant="success">{m.hintOk}</Alert>}
+                    {hintErr && (
+                      <Alert variant="danger">{m.hintErr[hintErr as keyof typeof m.hintErr] ?? m.hintErr.failed}</Alert>
                     )}
-                  </li>
-                ))}
-              </ul>
-            </Section>
-          );
-        })()}
+                  </div>
+                )}
+                {!hintText && !canSetHint && <p className="px-4 py-3 text-[15px] text-ink-2">{m.notSet}</p>}
+                {canSetHint && (
+                  <form data-offline-kind="priceHint" data-offline-label={st.name} action={setPriceHint}>
+                    <input type="hidden" name="stoneTypeId" value={st.id} />
+                    <input type="hidden" name="next" value={back} />
+                    <div className={ROWS}>
+                      <label htmlFor="priceHintUzsM2" className={FORM_ROW}>
+                        <span>{m.uzsPerM2}</span>
+                        <input
+                          id="priceHintUzsM2"
+                          name="priceHintUzsM2"
+                          inputMode="decimal"
+                          defaultValue={moneyInputValue(st.priceHintUzsM2)}
+                          placeholder={m.notSetPh}
+                          className={ROW_INPUT + " tnum"}
+                        />
+                      </label>
+                      <label htmlFor="priceHintUsdM2" className={FORM_ROW}>
+                        <span>{m.usdPerM2}</span>
+                        <input
+                          id="priceHintUsdM2"
+                          name="priceHintUsdM2"
+                          inputMode="decimal"
+                          defaultValue={moneyInputValue(st.priceHintUsdM2)}
+                          placeholder={m.notSetPh}
+                          className={ROW_INPUT + " tnum"}
+                        />
+                      </label>
+                    </div>
+                    <div className="border-t border-line p-4">
+                      <SubmitButton variant="secondary" className="w-full sm:w-auto">
+                        {m.saveHint}
+                      </SubmitButton>
+                    </div>
+                  </form>
+                )}
+              </Section>
+            )}
 
-        {/* Тендер ТЗ T-03 — характеристики, теги и архив: ТОЛЬКО владелец. */}
-        {isOwner && (
-          <OwnerStoneSpecsPanel
-            stoneTypeId={st.id}
-            back={back}
-            locale={locale}
-            archOk={archOk}
-            archErr={archErr}
-          />
-        )}
+            {/* ТЗ №20 I (§10.1) — «Показывать в каталоге». Видят сотрудники,
+                переключает только владелец. Без фото вид в каталог не попадёт. */}
+            {caps.canSeePriceHint && (
+              <Section
+                title={m.catTitle}
+                titleAfter={
+                  <Badge variant={st.showInCatalog ? "success" : "neutral"}>
+                    {st.showInCatalog ? m.catShown : m.catHidden}
+                  </Badge>
+                }
+                className={canToggleCat || catOk || catErr ? "" : "[&>div:nth-child(2)]:hidden"}
+              >
+                {catOk && <Alert variant="success" className="mb-3">{m.catOk}</Alert>}
+                {catErr && (
+                  <Alert variant="danger" className="mb-3">
+                    {catErr === "denied" ? m.catDenied : m.catFailed}
+                  </Alert>
+                )}
+                {canToggleCat && (
+                  <form action={setShowInCatalog}>
+                    <input type="hidden" name="stoneTypeId" value={st.id} />
+                    <input type="hidden" name="next" value={back} />
+                    <input type="hidden" name="show" value={st.showInCatalog ? "0" : "1"} />
+                    <SubmitButton variant="secondary" className="w-full sm:w-auto">
+                      {st.showInCatalog ? m.catHide : m.catShow}
+                    </SubmitButton>
+                  </form>
+                )}
+              </Section>
+            )}
 
-        {/* OWN-02 (ТЗ №2) — редактирование карточки: ТОЛЬКО владелец.
-            Свёрнуто, чтобы не мешать обычному просмотру. */}
-        {isOwner && (
-          <section className="mb-6">
-            <details className="rounded-card bg-marble" open={Boolean(cardErr) || undefined}>
-              <summary className={`${summaryClass} min-h-11 justify-between px-4 py-3 text-[17px] text-honey-ink`}>
-                {m.editCard}
-                <DisclosureChevron />
-              </summary>
-              <form action={editStoneType} className="border-t border-line">
-                <input type="hidden" name="stoneTypeId" value={st.id} />
-                <input type="hidden" name="next" value={back} />
-                <div className={ROWS}>
-                  <label className={FORM_ROW}>
-                    <span className="shrink-0">{m.fName}</span>
-                    <input name="name" defaultValue={st.name} required className={ROW_INPUT} />
-                  </label>
-                  <label className={FORM_ROW}>
-                    <span className="shrink-0">{m.fRockType}</span>
-                    <input name="rockType" defaultValue={st.rockType} required className={ROW_INPUT} />
-                  </label>
-                  <label className={FORM_ROW}>
-                    <span className="shrink-0">{m.fColor}</span>
-                    <input name="color" defaultValue={st.color ?? ""} className={ROW_INPUT} />
-                  </label>
-                  <label className={FORM_ROW}>
-                    <span>{m.fBasePrice}</span>
-                    <input
-                      name="basePrice"
-                      inputMode="decimal"
-                      defaultValue={moneyInputValue(basePrice)}
-                      placeholder="95"
-                      className={ROW_INPUT + " tnum"}
-                    />
-                  </label>
-                  <label className={FORM_ROW}>
-                    <span>{m.fPurchasePrice}</span>
-                    <input
-                      name="purchasePrice"
-                      inputMode="decimal"
-                      defaultValue={moneyInputValue(purchasePrice)}
-                      placeholder="60"
-                      className={ROW_INPUT + " tnum"}
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="block px-4 pt-3 text-[15px] text-ink-2">{m.fDescription}</span>
-                    <textarea
-                      name="description"
-                      defaultValue={st.description ?? ""}
-                      rows={2}
-                      className={BLOCK_INPUT + " pt-1"}
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="block px-4 pt-3 text-[15px] text-ink-2">{m.fProperties}</span>
-                    <textarea
-                      name="properties"
-                      defaultValue={propRows.map(([k, v]) => `${k}: ${v}`).join("\n")}
-                      rows={3}
-                      placeholder={m.propertiesPh}
-                      className={BLOCK_INPUT + " pt-1"}
-                    />
-                  </label>
-                </div>
-                <div className="border-t border-line p-4">
-                  <SubmitButton className="w-full sm:w-auto">{m.saveCard}</SubmitButton>
-                </div>
-              </form>
-            </details>
-          </section>
-        )}
-      </div>
+            {/* ТЗ №20 K (§12.1) — признаки для ИИ-поиска: ИИ ставит по фото узора,
+                сотрудник может поправить (ручную правку ИИ не перезаписывает). */}
+            {(() => {
+              const trByPattern = new Map(traitRows.filter((r) => r.batchPatternId).map((r) => [r.batchPatternId!, r]));
+              const trByBatch = new Map(traitRows.filter((r) => r.batchId).map((r) => [r.batchId!, r]));
+              const rows = st.batches.flatMap((b) =>
+                b.patterns.length > 0
+                  ? b.patterns.map((p) => ({
+                      key: p.id,
+                      label: m.patternLabel(p.description),
+                      batchId: "",
+                      batchPatternId: p.id,
+                      tr: trByPattern.get(p.id) ?? null,
+                    }))
+                  : [
+                      {
+                        key: b.id,
+                        label: m.batchFromCap(formatTashkentDate(b.arrivedAt)),
+                        batchId: b.id,
+                        batchPatternId: "",
+                        tr: trByBatch.get(b.id) ?? null,
+                      },
+                    ],
+              );
+              if (rows.length === 0) return null;
+              const trOk = firstParam(sp.trOk) === "1";
+              const trErr = firstParam(sp.trErr);
+              return (
+                <Section title={m.trTitle} id="traits" flush>
+                  {(trOk || trErr) && (
+                    <div className="p-4 pb-1">
+                      {trOk && <Alert variant="success">{m.trOk}</Alert>}
+                      {trErr && <Alert variant="danger">{trErr === "denied" ? m.trDenied : m.trFailed}</Alert>}
+                    </div>
+                  )}
+                  <ul className={ROWS}>
+                    {rows.map((r) => (
+                      <li key={r.key}>
+                        <p className="flex flex-wrap items-center justify-between gap-2 px-4 pb-1 pt-3 text-[17px] font-semibold text-ink">
+                          {r.label}
+                          {r.tr ? (
+                            <Badge variant={r.tr.source === "MANUAL" ? "success" : "neutral"}>
+                              {r.tr.source === "MANUAL" ? m.trManual : m.trAi}
+                            </Badge>
+                          ) : (
+                            <Badge variant="warning">{m.trPending}</Badge>
+                          )}
+                        </p>
+                        {caps.canUploadTexture ? (
+                          <form data-offline-kind="traits" data-offline-label={st.name} action={saveTraitsAction} className="pb-3">
+                            <input type="hidden" name="stoneTypeId" value={st.id} />
+                            <input type="hidden" name="batchId" value={r.batchId} />
+                            <input type="hidden" name="batchPatternId" value={r.batchPatternId} />
+                            <div className="grid grid-cols-1 sm:grid-cols-2">
+                              <label className={FORM_ROW}>
+                                <span className="text-ink-2">{m.trColor}</span>
+                                <select name="color" defaultValue={r.tr?.color ?? ""} className={ROW_SELECT}>
+                                  <option value="">—</option>
+                                  {TRAIT_COLORS.map((col) => (
+                                    <option key={col} value={col}>
+                                      {traitColorLabel(col, locale)}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                              <label className={FORM_ROW}>
+                                <span className="text-ink-2">{m.trTone}</span>
+                                <select name="tone" defaultValue={r.tr?.tone ?? ""} className={ROW_SELECT}>
+                                  <option value="">—</option>
+                                  {STONE_TONES.map((x) => (
+                                    <option key={x} value={x}>
+                                      {toneLabel(x, locale)}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                              <label className={FORM_ROW}>
+                                <span className="text-ink-2">{m.trPattern}</span>
+                                <select name="pattern" defaultValue={r.tr?.pattern ?? ""} className={ROW_SELECT}>
+                                  <option value="">—</option>
+                                  {STONE_PATTERNS.map((x) => (
+                                    <option key={x} value={x}>
+                                      {patternLabel(x, locale)}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                              <label className={FORM_ROW}>
+                                <span className="text-ink-2">{m.trVeins}</span>
+                                <select name="veinColor" defaultValue={r.tr?.veinColor ?? ""} className={ROW_SELECT}>
+                                  <option value="">—</option>
+                                  {TRAIT_COLORS.map((col) => (
+                                    <option key={col} value={col}>
+                                      {traitColorLabel(col, locale)}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                            </div>
+                            <div className="px-4 pt-1">
+                              <SubmitButton variant="secondary" size="md" className="w-full sm:w-auto">
+                                {c.save}
+                              </SubmitButton>
+                            </div>
+                          </form>
+                        ) : (
+                          <p className="px-4 pb-3 text-[15px] text-ink-2">
+                            {r.tr
+                              ? [
+                                  r.tr.color ? traitColorLabel(r.tr.color, locale) : null,
+                                  r.tr.tone ? toneLabel(r.tr.tone, locale) : null,
+                                  r.tr.pattern ? patternLabel(r.tr.pattern, locale) : null,
+                                  r.tr.veinColor ? m.trVeinsWith(traitColorLabel(r.tr.veinColor, locale)) : null,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")
+                              : null}
+                          </p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </Section>
+              );
+            })()}
+
+            {/* Тендер ТЗ T-03 — характеристики, теги и архив: ТОЛЬКО владелец. */}
+            {isOwner && (
+              <OwnerStoneSpecsPanel
+                stoneTypeId={st.id}
+                back={back}
+                locale={locale}
+                archOk={archOk}
+                archErr={archErr}
+              />
+            )}
+
+            {/* OWN-02 (ТЗ №2) — редактирование карточки: ТОЛЬКО владелец.
+                Свёрнуто, чтобы не мешать обычному просмотру. */}
+            {isOwner && (
+              <section className="mb-6">
+                <details className="rounded-card bg-marble" open={Boolean(cardErr) || undefined}>
+                  <summary className={`${summaryClass} min-h-11 justify-between px-4 py-3 text-[17px] text-honey-ink`}>
+                    {m.editCard}
+                    <DisclosureChevron />
+                  </summary>
+                  <form action={editStoneType} className="border-t border-line">
+                    <input type="hidden" name="stoneTypeId" value={st.id} />
+                    <input type="hidden" name="next" value={back} />
+                    <div className={ROWS}>
+                      <label className={FORM_ROW}>
+                        <span className="shrink-0">{m.fName}</span>
+                        <input name="name" defaultValue={st.name} required className={ROW_INPUT} />
+                      </label>
+                      <label className={FORM_ROW}>
+                        <span className="shrink-0">{m.fRockType}</span>
+                        <input name="rockType" defaultValue={st.rockType} required className={ROW_INPUT} />
+                      </label>
+                      <label className={FORM_ROW}>
+                        <span className="shrink-0">{m.fColor}</span>
+                        <input name="color" defaultValue={st.color ?? ""} className={ROW_INPUT} />
+                      </label>
+                      <label className={FORM_ROW}>
+                        <span>{m.fBasePrice}</span>
+                        <input
+                          name="basePrice"
+                          inputMode="decimal"
+                          defaultValue={moneyInputValue(basePrice)}
+                          placeholder="95"
+                          className={ROW_INPUT + " tnum"}
+                        />
+                      </label>
+                      <label className={FORM_ROW}>
+                        <span>{m.fPurchasePrice}</span>
+                        <input
+                          name="purchasePrice"
+                          inputMode="decimal"
+                          defaultValue={moneyInputValue(purchasePrice)}
+                          placeholder="60"
+                          className={ROW_INPUT + " tnum"}
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="block px-4 pt-3 text-[15px] text-ink-2">{m.fDescription}</span>
+                        <textarea
+                          name="description"
+                          defaultValue={st.description ?? ""}
+                          rows={2}
+                          className={BLOCK_INPUT + " pt-1"}
+                        />
+                      </label>
+                      <label className="block">
+                        <span className="block px-4 pt-3 text-[15px] text-ink-2">{m.fProperties}</span>
+                        <textarea
+                          name="properties"
+                          defaultValue={propRows.map(([k, v]) => `${k}: ${v}`).join("\n")}
+                          rows={3}
+                          placeholder={m.propertiesPh}
+                          className={BLOCK_INPUT + " pt-1"}
+                        />
+                      </label>
+                    </div>
+                    <div className="border-t border-line p-4">
+                      <SubmitButton className="w-full sm:w-auto">{m.saveCard}</SubmitButton>
+                    </div>
+                  </form>
+                </details>
+              </section>
+            )}
+          </div>
+          ),
+        }}
+      />
     </main>
   );
 }
