@@ -65,6 +65,7 @@ import { siteTypeLabel, type SiteType } from "@/lib/clients";
 import { useLocale } from "@/lib/i18n/client";
 import prodazhaDict from "@/i18n/prodazha";
 import slabsDict from "@/i18n/slabs";
+import { editLinkedQty, relinkQty, submittedQty, type LinkedQty } from "@/lib/slab-qty";
 import common from "@/i18n/common";
 import salesLabels from "@/i18n/sales-labels";
 import salesUi from "@/i18n/sales-ui";
@@ -160,6 +161,8 @@ export interface PatternOption {
   hasFree: boolean;
   /** ТЗ №19 B1 — места узора; больше одного → спрашиваем, откуда брать. */
   locations: SourceLocationOption[];
+  /** Правка №32 — м² одной плиты узора (плиты ⇄ м²); null — неизвестно. */
+  unitAreaM2?: number | null;
 }
 
 export interface BatchOption {
@@ -180,6 +183,8 @@ export interface BatchOption {
   locations: SourceLocationOption[];
   /** W1-T1: мои активные volume-брони на эту партию (для явного погашения). */
   myReservations: MyVolumeReservation[];
+  /** Правка №32 — м² одной плиты однородной партии (плиты ⇄ м²). */
+  unitAreaM2?: number | null;
 }
 
 export interface StoneTypeGroup {
@@ -210,6 +215,8 @@ interface Target {
   locations?: SourceLocationOption[];
   /** F2-B — миниатюра в строке камня. */
   photoId?: string | null;
+  /** Правка №32 — м² одной плиты (объёмные режимы): плиты ⇄ м². */
+  unitAreaM2?: number | null;
 }
 
 /** ТЗ №20 A — строка «Оплата сейчас» (auto — сумма = цена, пока не правили). */
@@ -323,6 +330,7 @@ export function initialStoneAndTarget(
           myReservations: b.myReservations,
           locations: pat.locations,
           photoId: st.photoId ?? null,
+          unitAreaM2: pat.unitAreaM2 ?? null,
         },
       };
     }
@@ -337,6 +345,7 @@ export function initialStoneAndTarget(
           myReservations: b.myReservations,
           locations: b.locations,
           photoId: st.photoId ?? null,
+          unitAreaM2: b.unitAreaM2 ?? null,
         },
       };
     }
@@ -527,8 +536,15 @@ export default function SaleForm({
   const [plannedTime, setPlannedTime] = useState("");
   const [deliveryMode, setDeliveryMode] = useState<"" | "PICKUP" | "DELIVERY">("");
   const [debtComment, setDebtComment] = useState("");
-  const [qtySlabs, setQtySlabs] = useState(leadPrefill?.qtySlabs ?? "");
-  const [qtyAreaM2, setQtyAreaM2] = useState(leadPrefill?.qtyAreaM2 ?? "");
+  // Правка №32 — плиты ⇄ м²: правишь одно поле — второе считается
+  // (м² → плиты всегда вверх). source — какое поле набрано последним.
+  const [qty, setQty] = useState<LinkedQty>(() =>
+    relinkQty(
+      { qtySlabs: leadPrefill?.qtySlabs ?? "", qtyAreaM2: leadPrefill?.qtyAreaM2 ?? "", source: null },
+      boot.target?.unitAreaM2,
+    ),
+  );
+  const { qtySlabs, qtyAreaM2 } = qty;
 
   // ТЗ №20 L — плашка «продажа по заявке партнёра» (шаги 2–4).
   const leadBanner = leadPrefill ? (
@@ -722,6 +738,8 @@ export default function SaleForm({
 
   const pickTarget = (t: Target) => {
     setTarget(t);
+    // Правка №32 — другая партия / узор: вычисленное поле — по её плите.
+    setQty((q) => relinkQty(q, t.unitAreaM2));
     setConfirming(false);
     // W1-T1: согласие на закрытие брони относится к КОНКРЕТНОЙ партии —
     // при смене цели сбрасывается (снова «как у клиента»).
@@ -1077,6 +1095,7 @@ export default function SaleForm({
                               myReservations: b.myReservations,
                               locations: b.locations,
                               photoId: stone.photoId ?? null,
+                              unitAreaM2: b.unitAreaM2 ?? null,
                             })
                     }
                     chevron={!off}
@@ -1105,6 +1124,7 @@ export default function SaleForm({
                                 myReservations: b.myReservations,
                                 locations: pat.locations,
                                 photoId: stone.photoId ?? null,
+                                unitAreaM2: pat.unitAreaM2 ?? null,
                               })
                       }
                       chevron={!pOff}
@@ -1296,7 +1316,9 @@ export default function SaleForm({
                 inputMode="numeric"
                 placeholder="0"
                 value={qtySlabs}
-                onChange={(ev) => setQtySlabs(ev.target.value)}
+                onChange={(ev) =>
+                  setQty((q) => editLinkedQty(q, "slabs", ev.target.value, target.unitAreaM2))
+                }
                 aria-invalid={qtyErr ? true : undefined}
                 className={`${rowInputClass} max-w-20`}
               />
@@ -1304,7 +1326,9 @@ export default function SaleForm({
                 label={ui.slabsRow}
                 value={slabsNum}
                 min={0}
-                onChange={(v) => setQtySlabs(v > 0 ? String(v) : "")}
+                onChange={(v) =>
+                  setQty((q) => editLinkedQty(q, "slabs", v > 0 ? String(v) : "", target.unitAreaM2))
+                }
                 format={() => null}
                 className="[&>span:first-child]:hidden"
               />
@@ -1315,7 +1339,9 @@ export default function SaleForm({
                 inputMode="decimal"
                 placeholder={sl.eg("12,5")}
                 value={qtyAreaM2}
-                onChange={(ev) => setQtyAreaM2(ev.target.value)}
+                onChange={(ev) =>
+                  setQty((q) => editLinkedQty(q, "area", ev.target.value, target.unitAreaM2))
+                }
                 aria-invalid={e.qtyAreaM2 ? true : undefined}
                 className={rowInputClass}
               />
@@ -2065,7 +2091,7 @@ export default function SaleForm({
           </>
         )}
         {isVolume && <input type="hidden" name="qtySlabs" value={qtySlabs} />}
-        {isVolume && <input type="hidden" name="qtyAreaM2" value={qtyAreaM2} />}
+        {isVolume && <input type="hidden" name="qtyAreaM2" value={submittedQty(qty).qtyAreaM2} />}
       </form>
 
       <BottomActionBar>

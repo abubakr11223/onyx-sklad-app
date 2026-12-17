@@ -9,11 +9,13 @@
 
 import { submitKeeping } from "@/lib/submit-keeping";
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import {
+  stoneSlabAreaM2,
   submitVolumeRequest,
   type VolumeRequestState,
 } from "@/app/kamen/[id]/lead-actions";
+import { editLinkedQty, relinkQty, type LinkedQty } from "@/lib/slab-qty";
 import Alert from "@/components/ui/Alert";
 import Button from "@/components/ui/Button";
 import Field, { inputClass } from "@/components/ui/Field";
@@ -71,6 +73,31 @@ export default function PartnerRequestForm({
   const badField = state.error ? ERROR_FIELD[state.error] : undefined;
   const invalid = (f: keyof typeof v) => (badField === f || (state.error === "volume" && f === "requestedAreaM2") ? true : undefined);
 
+  // Правка №32 — плиты ⇄ м² по средней плите вида (м² → плиты всегда вверх).
+  // Площадь плиты — отдельным запросом; нет её — поля независимы, как раньше.
+  const [unitAreaM2, setUnitAreaM2] = useState<number | null>(null);
+  const [qty, setQty] = useState<LinkedQty>({ qtySlabs: v.requestedSlabs, qtyAreaM2: v.requestedAreaM2, source: null });
+  useEffect(() => {
+    let alive = true;
+    stoneSlabAreaM2(stoneTypeId)
+      .then((u) => {
+        if (!alive) return;
+        setUnitAreaM2(u);
+        // Успели набрать до ответа — связываем по пришедшей площади.
+        setQty((q) => relinkQty(q, u));
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [stoneTypeId]);
+  const [seenState, setSeenState] = useState(state);
+  if (seenState !== state) {
+    // Отказ — набранное остаётся; заявка принята — поля пустые.
+    setSeenState(state);
+    if (state.status === "ok") setQty({ qtySlabs: "", qtyAreaM2: "", source: null });
+  }
+
   return (
     <form onSubmit={submitKeeping(action)} className="flex flex-col gap-3" noValidate>
       <input type="hidden" name="stoneTypeId" value={stoneTypeId} />
@@ -97,18 +124,21 @@ export default function PartnerRequestForm({
           inputMode="numeric"
           placeholder="10"
           autoComplete="off"
-          defaultValue={v.requestedSlabs}
+          value={qty.qtySlabs}
+          onChange={(ev) => setQty((q) => editLinkedQty(q, "slabs", ev.target.value, unitAreaM2))}
           aria-invalid={invalid("requestedSlabs")}
           className="tnum"
         />
         <Field
           id="pr-area"
-          name="requestedAreaM2"
+          // Вычисленные по плитам м² не отправляем — как раньше, только набранное.
+          name={qty.source === "slabs" ? undefined : "requestedAreaM2"}
           label={t.m2}
           inputMode="decimal"
           placeholder="12,5"
           autoComplete="off"
-          defaultValue={v.requestedAreaM2}
+          value={qty.qtyAreaM2}
+          onChange={(ev) => setQty((q) => editLinkedQty(q, "area", ev.target.value, unitAreaM2))}
           aria-invalid={invalid("requestedAreaM2")}
           className="tnum"
         />

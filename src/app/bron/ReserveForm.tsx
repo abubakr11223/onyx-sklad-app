@@ -19,6 +19,7 @@ import {
   emptyReserveValues,
   missingReserveFields,
   nextReserveValues,
+  reserveFailed,
   type ReserveMissing,
   type ReserveValues,
 } from "./reserve-form-values";
@@ -38,6 +39,7 @@ import bronDict from "@/i18n/bron";
 import common from "@/i18n/common";
 import salesLabels from "@/i18n/sales-labels";
 import type { ClientHit } from "@/app/prodazha/client-actions";
+import { editLinkedQty, relinkQty, type QtySource } from "@/lib/slab-qty";
 
 const initialState: ReserveFormState = { errors: {}, alternatives: [] };
 
@@ -82,12 +84,15 @@ export default function ReserveForm({
   // W3-T1: управляемые поля — переживают отказ сервера (React 19 сбрасывает
   // только неуправляемые). Сброс делаем сами и только на успехе.
   const [values, setValues] = useState<ReserveValues>(emptyReserveValues);
+  // Правка №32 — плиты ⇄ м²: какое из двух полей набрано последним.
+  const [qtySource, setQtySource] = useState<QtySource>(null);
   const [seenState, setSeenState] = useState(state);
   if (seenState !== state) {
     // Правка состояния во время рендера (штатный приём React), а не эффект:
     // ответ сервера уже пришёл, лишнего кадра со «старыми» полями не будет.
     setSeenState(state);
     setValues((prev) => nextReserveValues(prev, state));
+    if (!reserveFailed(state)) setQtySource(null);
   }
   const setValue = (key: keyof ReserveValues) => (v: string) =>
     setValues((prev) => ({ ...prev, [key]: v }));
@@ -146,6 +151,20 @@ export default function ReserveForm({
     startTransition(() => formAction(fd));
   };
   const batchOption = isBatch ? (pick?.unit ?? null) : null;
+  const linked = { qtySlabs: values.qtySlabs, qtyAreaM2: values.qtyAreaM2, source: qtySource };
+  const applyQty = (next: typeof linked) => {
+    setValues((prev) => ({ ...prev, qtySlabs: next.qtySlabs, qtyAreaM2: next.qtyAreaM2 }));
+    setQtySource(next.source);
+  };
+  const editQty = (field: "slabs" | "area", raw: string) =>
+    applyQty(editLinkedQty(linked, field, raw, batchOption?.unitAreaM2));
+  // Другая партия / узор — вычисленное поле пересчитываем по её плите.
+  const choosePick = (p: StonePick | null) => {
+    setPick(p);
+    const v = p?.unit?.value ?? "";
+    const batch = v.startsWith("BATCH:") || v.startsWith("PATTERN:");
+    if (batch) applyQty(relinkQty(linked, p?.unit?.unitAreaM2));
+  };
 
   const freeParts: string[] = [];
   if (batchOption?.freeSlabs != null)
@@ -205,7 +224,7 @@ export default function ReserveForm({
                     void fetchPickerUnit("reserve", a.target)
                       .then((u) => {
                         if (!u) return;
-                        setPick({
+                        choosePick({
                           type: { id: u.stoneTypeId, name: u.stoneName, rockType: "", photoId: null },
                           unit: u,
                         });
@@ -240,7 +259,7 @@ export default function ReserveForm({
             id="bron-stone"
             variant="plain"
             value={pick}
-            onChange={setPick}
+            onChange={choosePick}
             invalid={Boolean(e.stone ?? e.target)}
             describedBy={(e.stone ?? e.target) ? "bron-stone-error" : undefined}
             initialQuery={initialQuery}
@@ -271,7 +290,7 @@ export default function ReserveForm({
               inputMode="numeric"
               placeholder={sl.eg("10")}
               value={values.qtySlabs}
-              onChange={(ev) => setValue("qtySlabs")(ev.target.value)}
+              onChange={(ev) => editQty("slabs", ev.target.value)}
               aria-invalid={e.qtySlabs ? true : undefined}
               aria-describedby={e.qtySlabs ? "bron-qty-slabs-error" : undefined}
               className={rowInputClass}
@@ -280,11 +299,12 @@ export default function ReserveForm({
           <FormRow label={sl.m2} htmlFor="bron-qty-area" error={e.qtyAreaM2} errorId="bron-qty-area-error">
             <input
               id="bron-qty-area"
-              name="qtyAreaM2"
+              // Вычисленные по плитам м² не отправляем — сервер считает сам.
+              name={qtySource === "slabs" ? undefined : "qtyAreaM2"}
               inputMode="decimal"
               placeholder={sl.eg("12,5")}
               value={values.qtyAreaM2}
-              onChange={(ev) => setValue("qtyAreaM2")(ev.target.value)}
+              onChange={(ev) => editQty("area", ev.target.value)}
               aria-invalid={e.qtyAreaM2 ? true : undefined}
               aria-describedby={e.qtyAreaM2 ? "bron-qty-area-error" : undefined}
               className={rowInputClass}

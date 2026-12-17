@@ -25,6 +25,8 @@ import {
 import { normalizeStoneCode } from "@/lib/stone-code";
 import { sendMessage } from "@/lib/telegram";
 import { safeLocalPath } from "@/lib/safe-path";
+import { averageSlabAreaM2, slabsForAreaM2 } from "@/lib/slab-qty";
+import { MAX_INT_FIELD } from "@/lib/validators/intake";
 
 /**
  * Куда вернуться. По умолчанию /poisk. Защита от open-redirect — общий
@@ -81,7 +83,7 @@ export async function requestLead(formData: FormData): Promise<void> {
   if (!parsed.ok) {
     redirect(`${next}?leadErr=${parsed.error}#zayavka`);
   }
-  const v = parsed.value;
+  const v = await withSlabsFromArea(parsed.value, stoneTypeId);
   const contact = String(formData.get("contact") ?? "").trim().slice(0, 200) || null;
   // Код с карточки (/k/ONX-…) — только формат кода, иначе не сохраняем.
   const stoneCode = normalizeStoneCode(String(formData.get("stoneCode") ?? "")) ?? null;
@@ -163,6 +165,7 @@ export async function submitVolumeRequest(
   const now = new Date();
   const parsed = parseVolumeRequest(values, now);
   if (!parsed.ok) return fail(parsed.error);
+  const request = await withSlabsFromArea(parsed.value, stoneTypeId);
   const stoneCode = normalizeStoneCode(String(formData.get("stoneCode") ?? "")) ?? null;
 
   let lead: { id: string; created: boolean };
@@ -171,7 +174,7 @@ export async function submitVolumeRequest(
     lead = await db.$transaction((tx) =>
       createVolumeRequest(
         tx,
-        { partnerId: me.id, stoneTypeId, stoneCode, contact: null, value: parsed.value },
+        { partnerId: me.id, stoneTypeId, stoneCode, contact: null, value: request },
         now,
       ),
     );
@@ -194,4 +197,51 @@ export async function submitVolumeRequest(
     availability: null,
     values: EMPTY_VALUES,
   };
+}
+
+/**
+ * Правка №32 — средняя площадь одной плиты вида (Σ м² приёмки / Σ плит) для
+ * связи «плиты ⇄ м²» в заявке дизайнера. Только размер плиты — ни остатка,
+ * ни наличия (дизайнер их не видит). Тот же гейт, что у самой заявки.
+ */
+export async function stoneSlabAreaM2(stoneTypeId: string): Promise<number | null> {
+  if (typeof stoneTypeId !== "string" || stoneTypeId.length === 0 || stoneTypeId.length > 64) {
+    return null;
+  }
+  const me = await getCurrentUser();
+  if (!me || !capabilitiesForUser(me).requestsRouteToManager) return null;
+  return loadStoneSlabAreaM2(stoneTypeId);
+}
+
+/**
+ * Правка №32 — заявка только в м²: плиты по средней плите вида, всегда вверх
+ * (51 м² при 3,09 м²/пл. → 17). Площадь плиты неизвестна — как раньше.
+ */
+async function withSlabsFromArea<T extends { requestedSlabs: number | null; requestedAreaM2: number | null }>(
+  value: T,
+  stoneTypeId: string | null,
+): Promise<T> {
+  if (!stoneTypeId || value.requestedSlabs !== null || value.requestedAreaM2 === null) return value;
+  const unit = await loadStoneSlabAreaM2(stoneTypeId);
+  const slabs = unit === null ? null : slabsForAreaM2(value.requestedAreaM2, unit);
+  return slabs !== null && slabs <= MAX_INT_FIELD ? { ...value, requestedSlabs: slabs } : value;
+}
+
+async function loadStoneSlabAreaM2(stoneTypeId: string): Promise<number | null> {
+  try {
+    const batches = await db.batch.findMany({
+      where: { stoneTypeId, slabsTotal: { gt: 0 }, areaTotalM2: { gt: 0 } },
+      select: { slabsTotal: true, areaTotalM2: true },
+      take: 500,
+    });
+    return averageSlabAreaM2(
+      batches.map((b) => ({
+        slabsTotal: b.slabsTotal,
+        areaTotalM2: b.areaTotalM2 === null ? null : Number(b.areaTotalM2),
+      })),
+    );
+  } catch (e) {
+    console.error("[lead] stoneSlabAreaM2:", e);
+    return null;
+  }
 }
