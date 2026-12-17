@@ -9,7 +9,7 @@
 // Состояние — с сервера (collect-actions.ts); закрыли лист — список отгрузок
 // перечитывается (router.refresh), карточки показывают «Собрано N из M».
 
-import { useEffect, useId, useRef, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Modal from "@/components/ui/Modal";
 import Button from "@/components/ui/Button";
@@ -105,7 +105,7 @@ function CollectBody({
   const t = dict[locale];
   const inputId = useId();
   const [state, setState] = useState<CollectState | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [pending, setPending] = useState(false);
   const [camera, setCamera] = useState(true);
   const [code, setCode] = useState("");
   const busyRef = useRef(false);
@@ -125,7 +125,8 @@ function CollectBody({
 
   const run = (job: () => Promise<CollectState>) => {
     busyRef.current = true;
-    startTransition(async () => {
+    setPending(true);
+    void (async () => {
       try {
         const next = await job();
         setState(next);
@@ -135,8 +136,9 @@ function CollectBody({
         setState((prev) => ({ shipments: prev?.shipments ?? [], message: { ok: false, text: t.fail.failed } }));
       } finally {
         busyRef.current = false;
+        setPending(false);
       }
-    });
+    })();
   };
 
   const scan = (raw: string): boolean => {
