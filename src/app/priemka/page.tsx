@@ -22,6 +22,7 @@ import priemka from "@/i18n/priemka";
 import common from "@/i18n/common";
 import { sortBlockOptions, sortLandmarks } from "@/lib/warehouse-grid";
 import { loadPlaceHints } from "@/lib/location-suggest";
+import { rockTypeOptions } from "@/lib/stone-applications";
 
 export const dynamic = "force-dynamic";
 
@@ -59,7 +60,7 @@ export default async function PriemkaPage({
   const LIST_STEP = 80;
   const listTake = Math.min(2000, Math.max(LIST_STEP, Number(first(sp.show)) || LIST_STEP));
 
-  const [gridBlocks, batchRows, suppliers, placeHints] = await Promise.all([
+  const [gridBlocks, batchRows, suppliers, placeHints, rockRows] = await Promise.all([
     // ТЗ №6 §5.4 — единый справочник: блоки/ориентиры из сетки склада
     db.warehouseBlock.findMany({
       orderBy: { sortOrder: "asc" },
@@ -118,6 +119,14 @@ export default async function PriemkaPage({
           select: { id: true, name: true },
         }),
     listView ? Promise.resolve(undefined) : loadPlaceHints(db),
+    // Правка 37 — порода из справочника: + породы, уже записанные в базе.
+    listView
+      ? Promise.resolve([])
+      : db.stoneType.findMany({
+          distinct: ["rockType"],
+          select: { rockType: true },
+          take: 200,
+        }),
   ]);
 
   // ТЗ №17 §6 — ориентиры в селекте по возрастанию номера: строковая сортировка
@@ -147,6 +156,9 @@ export default async function PriemkaPage({
   const changeN = first(sp.n);
   // G3 — сколько плит заведено отдельно (в баннере успеха).
   const sepN = Number.parseInt(first(sp.sep) ?? "", 10);
+  // Правка 43 — принят бой: сколько кусков и вид (для «Открыть камень»).
+  const piecesN = Number.parseInt(first(sp.pieces) ?? "", 10);
+  const piecesStone = first(sp.st);
 
   // W7-A — после приёмки: «Открыть камень» (/kamen/[вид]) и «Печать QR»
   // (/qr/print — этикетка партии, а у партии с узорами — по этикетке на узор).
@@ -248,7 +260,23 @@ export default async function PriemkaPage({
         }
       />
 
-      {ok && stone && (
+      {ok && stone && Number.isFinite(piecesN) && (
+        <Alert variant="success" title={m.chk.acceptedPieces} className="mb-6">
+          <span className="font-medium text-ink">{stone}</span>
+          <Badge variant="neutral" className="ml-2 align-middle">
+            {m.chk.piecesShort(piecesN)}
+          </Badge>
+          {piecesStone && (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Link href={`/kamen/${piecesStone}`} className={buttonClass("secondary", "sm")}>
+                {m.openStone}
+              </Link>
+            </div>
+          )}
+        </Alert>
+      )}
+
+      {ok && stone && !Number.isFinite(piecesN) && (
         <Alert variant="success" title={m.accepted} className="mb-6">
           <span className="font-medium text-ink">{stone}</span>
           {qty && (
@@ -294,6 +322,7 @@ export default async function PriemkaPage({
         canSeePrices={caps.canSeePrices}
         suppliers={suppliers}
         placeHints={placeHints}
+        rockTypes={rockTypeOptions(rockRows.map((r) => r.rockType))}
       />
     </main>
   );

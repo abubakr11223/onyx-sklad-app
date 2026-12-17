@@ -51,6 +51,7 @@ const GROUPS: { key: Exclude<CapabilityGroupKey, "other">; caps: CapabilityKey[]
       "canSeeShipments",
       "canConfirmShipment",
       "canManageSuppliers",
+      "canEditStoneApplications",
     ],
   },
   {

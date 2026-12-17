@@ -54,6 +54,18 @@ const ru = {
       failed: "Не удалось сохранить. Попробуйте ещё раз.",
     } as Record<string, string>,
   },
+  // ── Правка 9 — «Применение» правят менеджер и зав. складом ──
+  apps: {
+    title: "Применение",
+    empty: "Не заполнено",
+    save: "Сохранить применение",
+    ok: "Применение сохранено",
+    err: {
+      denied: "Менять применение могут владелец, менеджер и зав. складом.",
+      notfound: "Вид камня не найден.",
+      failed: "Не удалось сохранить. Попробуйте ещё раз.",
+    } as Record<string, string>,
+  },
   // ── Архив вида ──
   archive: {
     title: "Архив",
@@ -243,6 +255,17 @@ const uz: typeof ru = {
       water: "Suv shimishi — 0 dan 100 gacha son (%).",
       frost: "Sovuqqa chidamlilik — butun sikl soni, 2000 dan oshmasin.",
       leadTime: "Buyurtma muddati — 1 dan 365 gacha butun kun soni yoki bo‘sh.",
+      failed: "Saqlab bo‘lmadi. Qayta urinib ko‘ring.",
+    } as Record<string, string>,
+  },
+  apps: {
+    title: "Qo‘llanilishi",
+    empty: "To‘ldirilmagan",
+    save: "Qo‘llanilishini saqlash",
+    ok: "Qo‘llanilishi saqlandi",
+    err: {
+      denied: "Qo‘llanilishini egasi, menejer va ombor mudiri o‘zgartira oladi.",
+      notfound: "Tosh turi topilmadi.",
       failed: "Saqlab bo‘lmadi. Qayta urinib ko‘ring.",
     } as Record<string, string>,
   },

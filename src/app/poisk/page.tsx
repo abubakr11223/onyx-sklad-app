@@ -1339,6 +1339,9 @@ export default async function PoiskPage({
                             {t.st.code}
                           </span>
                         )}
+                        {t.st.applications && t.st.applications.length === 0 && (
+                          <Badge variant="warning">{m.noApps}</Badge>
+                        )}
                         {lowStockById.has(t.st.id) && (
                           <Badge
                             variant="warning"

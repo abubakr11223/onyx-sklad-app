@@ -1,38 +1,54 @@
 "use client";
 
-// T-17 — «Учёт поштучно» на приёмке. Отдельный компонент: в IntakeForm
-// вставлен одной строкой. Состояние своё (useState) — после ответа сервера
-// (React 19 сбрасывает неконтролируемые поля) тумблер не теряется; в форму
-// уходит скрытым полем trackSlabs = "1" / "".
-import { useState } from "react";
-import { FormGroup, SwitchRow } from "@/app/_components/ios-form";
+// T-17 — «Учёт поштучно» на приёмке; правка 44 — «Есть плиты со сломанными
+// углами». Состояние держит IntakeForm (контролируемые значения переживают ответ
+// сервера и живут в черновике); в форму уходят скрытые поля trackSlabs и
+// brokenCorners = "1" / "". Сломанные углы отмечаются у каждой плиты — значит,
+// партия поштучно: второй тумблер включает первый (сервер делает то же).
+import { SwitchRow } from "@/app/_components/ios-form";
 import { useLocale } from "@/lib/i18n/client";
 import slabsDict from "@/i18n/slabs";
+import priemka from "@/i18n/priemka";
 
-export default function TrackSlabsToggle({ error }: { error?: string }) {
-  const t = slabsDict[useLocale()];
-  const [on, setOn] = useState(false);
+export default function TrackSlabsToggle({
+  on,
+  onChange,
+  corners,
+  onCornersChange,
+  error,
+}: {
+  on: boolean;
+  onChange: (on: boolean) => void;
+  corners: boolean;
+  onCornersChange: (on: boolean) => void;
+  error?: string;
+}) {
+  const locale = useLocale();
+  const t = slabsDict[locale];
+  const c = priemka[locale].chk;
   return (
-    <FormGroup>
+    <div className="-mx-4 mt-3 border-t border-line px-4 pt-2">
+      <SwitchRow
+        id="brokenCorners"
+        label={c.brokenCorners}
+        checked={corners}
+        onChange={(ev) => onCornersChange(ev.target.checked)}
+      />
       <SwitchRow
         id="trackSlabs"
         label={t.trackToggle}
-        checked={on}
-        onChange={(ev) => setOn(ev.target.checked)}
+        checked={on || corners}
+        disabled={corners}
+        onChange={(ev) => onChange(ev.target.checked)}
         aria-describedby={error ? "trackSlabs-error" : undefined}
       />
-      <input type="hidden" name="trackSlabs" value={on ? "1" : ""} />
-      {/* Правка 44 — сломанные углы отмечаются у каждой плиты, значит — поштучно. */}
-      <p className="px-4 pb-3 text-[13px] text-ink-2">
-        {useLocale() === "uz"
-          ? "Singan burchaklar bormi? Yoqing — saqlagandan so‘ng har bir plitada «Singan burchaklar» bo‘ladi."
-          : "Есть сломанные углы? Включите — после сохранения у каждой плиты будет «Сломанные углы»."}
-      </p>
+      <input type="hidden" name="trackSlabs" value={on || corners ? "1" : ""} />
+      <input type="hidden" name="brokenCorners" value={corners ? "1" : ""} />
       {error && (
         <p id="trackSlabs-error" role="alert" className="mt-1.5 text-[13px] text-carnelian">
           {error}
         </p>
       )}
-    </FormGroup>
+    </div>
   );
 }

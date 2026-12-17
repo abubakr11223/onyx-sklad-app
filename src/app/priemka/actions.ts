@@ -20,9 +20,17 @@ import {
 } from "@/lib/photo-requests";
 import {
   validateIntake,
+  validateIntakeDate,
+  validateIntakeStone,
   type IntakeErrors,
   type IntakeInput,
 } from "@/lib/validators/intake";
+import {
+  createIntakePiecesWithReceipt,
+  parseIntakePieces,
+  type IntakePiecesSummary,
+} from "@/lib/intake-pieces";
+import { BreakError } from "@/lib/breaking";
 import { strOf, allOf } from "@/lib/form";
 import { decodeSlabSizesField } from "@/lib/slab-sizes";
 import { validateLocationsAgainstGrid } from "@/lib/warehouse-grid";
@@ -106,6 +114,8 @@ function readInput(formData: FormData): IntakeInput {
     newColor: str("newColor"),
     newDescription: str("newDescription"),
     newBasePrice: str("newBasePrice"),
+    // Правка 9 — «Применение» нового вида (чипы, подставлены по породе).
+    newApplications: all("newApplications"),
     slabsTotal: str("slabsTotal"),
     areaTotalM2: str("areaTotalM2"),
     // Нет поля (старый клиент) → ручная: сервер не перезапишет введённое.
@@ -155,6 +165,12 @@ export async function submitIntake(
     return { errors: { form: m.actDenied } };
   }
 
+  // Правка 43 — пришёл бой (куски), а не плиты: отдельный путь, партия не
+  // заводится и не уменьшается.
+  if (formData.get("intakeMode") === "pieces") {
+    return submitPiecesIntake(formData, caps.canSeePrices, locale);
+  }
+
   const result = validateIntake(readInput(formData), locale);
   if (!result.ok) {
     return { errors: ensureFormError({ ...result.errors }, undefined, locale) };
@@ -162,7 +178,10 @@ export async function submitIntake(
   const data = result.data;
 
   // T-17 — «Учёт поштучно»: нужна каждая плита, значит — число плит партии.
-  const trackSlabs = formData.get("trackSlabs") === "1";
+  // Правка 44 — «есть плиты со сломанными углами»: углы отмечаются у каждой
+  // плиты, значит партия сразу поштучно (после записи — список плит).
+  const trackSlabs =
+    formData.get("trackSlabs") === "1" || formData.get("brokenCorners") === "1";
   if (trackSlabs && planIntakeStorage(data).slabsTotal === null) {
     const msg = slabsDict[locale].trackNeedsCount;
     return { errors: ensureFormError({ slabsTotal: msg, trackSlabs: msg }, undefined, locale) };
@@ -413,6 +432,7 @@ export async function submitIntake(
   // формой заменяем итогом.
   purgeRouterCache("/priemka");
   if (summary.trackedSlabs !== null) {
+    // Правка 44 — там же у каждой плиты «Сломанные углы».
     redirect(`/priemka/plity/${summary.batchId}?new=${summary.trackedSlabs}`, RedirectType.replace);
   }
 
@@ -427,5 +447,138 @@ export async function submitIntake(
   if (totals.slabsTotal !== null) params.set("slabs", String(totals.slabsTotal));
   if (totals.areaTotalM2 !== null) params.set("area", String(totals.areaTotalM2));
   if (totals.separate.length > 0) params.set("sep", String(totals.separate.length));
+  redirect(`/priemka?${params.toString()}`, RedirectType.replace);
+}
+
+/**
+ * Правка 43 — приёмка боя: вид (существующий / новый) + куски без партии.
+ * Те же гейты, что у партии: роль (проверена выше), квитанция mutationId,
+ * места только из карты склада, поставщик из справочника.
+ */
+async function submitPiecesIntake(
+  formData: FormData,
+  canSeePrices: boolean,
+  locale: Awaited<ReturnType<typeof getLocale>>,
+): Promise<IntakeFormState> {
+  const m = priemka[locale];
+  const input = readInput(formData);
+  const errors: IntakeErrors = {};
+  const stoneType = validateIntakeStone(input, errors, locale);
+  const arrivedAt = validateIntakeDate(input.arrivedAt, errors, locale);
+  const all = allOf(formData);
+  const lens = all("pcLength");
+  const wids = all("pcWidth");
+  const sides = all("pcSides");
+  const thick = all("pcThickness");
+  const areas = all("pcArea");
+  const blocks = all("pcBlock");
+  const marks = all("pcLandmark");
+  const parsed = parseIntakePieces(
+    lens.map((lengthCm, i) => ({
+      lengthCm,
+      widthCm: wids[i] ?? "",
+      sides: sides[i] ?? "",
+      thickness: thick[i] ?? "",
+      area: areas[i] ?? "",
+      block: blocks[i] ?? "",
+      landmark: marks[i] ?? "",
+    })),
+    locale,
+  );
+  if (!parsed.ok) Object.assign(errors, parsed.errors);
+  if (Object.keys(errors).length > 0 || !stoneType || !parsed.ok) {
+    return { errors: ensureFormError(errors, undefined, locale) };
+  }
+
+  const supplierChoice = parseSupplierChoice(
+    String(formData.get("supplierId") ?? ""),
+    String(formData.get("newSupplierName") ?? ""),
+  );
+  if (!supplierChoice.ok) {
+    return {
+      errors: ensureFormError({ supplierId: specsDict[locale].picker.newErr }, undefined, locale),
+    };
+  }
+  // Место куска — только из карты склада (как у партии); ключи loc-i → piece-i.
+  const gridErrors = await validateLocationsAgainstGrid(
+    parsed.pieces.map((p) => ({ block: p.block, landmark: p.landmark })),
+    locale,
+  );
+  if (Object.keys(gridErrors).length > 0) {
+    const mapped: IntakeErrors = {};
+    for (const [k, msg] of Object.entries(gridErrors)) {
+      mapped[k.replace(/^loc-/, "piece-")] = msg;
+    }
+    return { errors: ensureFormError(mapped, undefined, locale) };
+  }
+  const mutationId = parseMutationId(formData.get("mutationId"));
+  if (!mutationId) return { errors: { form: m.actStale } };
+  const actorId = await currentActorId();
+
+  let summary: IntakePiecesSummary;
+  try {
+    summary = await db.$transaction(async (tx) =>
+      createIntakePiecesWithReceipt(tx, {
+        mutationId,
+        actorId,
+        stoneType,
+        pieces: parsed.pieces,
+        arrivedAt,
+        supplierNote: input.supplierNote.trim() || null,
+        supplier: supplierChoice.value,
+        canSeePrices,
+        slugify,
+        randomSuffix,
+        locale,
+      }),
+    );
+  } catch (e) {
+    if (e instanceof IntakeConcurrentClaimError) {
+      summary = { stoneName: e.winner.stoneName, stoneTypeId: null, pieceIds: [], replay: true };
+    } else if (e instanceof IntakeFieldError) {
+      return { errors: ensureFormError({ [e.field]: e.message }, undefined, locale) };
+    } else if (e instanceof BreakError) {
+      return { errors: ensureFormError({ pieces: e.message }, undefined, locale) };
+    } else if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
+      return { errors: { form: m.actSaveFailed } };
+    } else {
+      throw e;
+    }
+  }
+
+  // Фото кусков (необязательно) — вне транзакции, как фото партии: сбой
+  // загрузки не откатывает приёмку, повтор формы (replay) фото не дублирует.
+  if (!summary.replay) {
+    const files = formData.getAll("pcPhoto");
+    const { storePhotoBlob } = await import("@/lib/photo-blob");
+    const now = new Date();
+    for (let i = 0; i < summary.pieceIds.length; i++) {
+      const file = files[i];
+      if (!(file instanceof File) || file.size === 0) continue;
+      if (!file.type.startsWith("image/") || file.size > MAX_PATTERN_PHOTO_BYTES) continue;
+      try {
+        await storePhotoBlob({
+          pathPrefix: `pieces/${summary.pieceIds[i]}-${now.getTime()}`,
+          bytes: Buffer.from(await file.arrayBuffer()),
+          mediaType: file.type,
+          kind: "PIECE",
+          takenAt: now,
+          takenById: actorId,
+          stoneTypeId: summary.stoneTypeId,
+          pieceId: summary.pieceIds[i],
+        });
+      } catch (err) {
+        console.error("[priemka] фото куска загрузка упала:", err);
+      }
+    }
+  }
+
+  purgeRouterCache("/priemka");
+  const params = new URLSearchParams({
+    ok: "1",
+    stone: summary.stoneName,
+    pieces: String(summary.pieceIds.length || 1),
+  });
+  if (summary.stoneTypeId) params.set("st", summary.stoneTypeId);
   redirect(`/priemka?${params.toString()}`, RedirectType.replace);
 }

@@ -26,6 +26,8 @@ export function intakeDraftHasData(d: unknown, defaultDate: string): boolean {
     patternsEnabled?: boolean;
     pats?: unknown;
     seps?: unknown;
+    mode?: unknown;
+    pcs?: unknown;
   };
   const v = draft.values ?? {};
   for (const [k, x] of Object.entries(v)) {
@@ -39,5 +41,7 @@ export function intakeDraftHasData(d: unknown, defaultDate: string): boolean {
   if (anyFilled(draft.locs)) return true;
   if (draft.patternsEnabled && anyFilled(draft.pats)) return true;
   if (anyFilled(draft.seps)) return true;
+  // Правка 43 — куски боя (размер, место).
+  if (draft.mode === "pieces" && anyFilled(draft.pcs)) return true;
   return false;
 }
