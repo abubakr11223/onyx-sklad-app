@@ -102,13 +102,15 @@ describe("карты материала", () => {
     const n = normalFromHeight(bumpFromDetail(flat, flat), 4, 4);
     expect([n[0], n[1], n[2]]).toEqual([128, 128, 255]);
   });
-  it("тёмная жила матовее и ниже; светлая — шероховатость не поднимает", () => {
-    const blurred = new Uint8Array([100, 100, 100]);
-    const gray = new Uint8Array([60, 100, 140]);
+  it("п.25 — глянец ровный: жилы не матовые; матовые только поры/трещины; светлое не поднимает", () => {
+    const blurred = new Uint8Array([100, 100, 100, 100]);
+    const gray = new Uint8Array([60, 100, 140, 75]); // пора (−40+), фон, светлая жила, тёмная жила (−25)
     const r = roughnessFromDetail(gray, blurred);
-    expect(r[0]).toBeGreaterThan(r[1]);
+    expect(r[3]).toBe(r[1]); // тёмная жила — та же полировка
     expect(r[2]).toBe(r[1]);
-    expect(r[0]).toBeLessThanOrEqual(Math.round(0.4 * 255));
+    const pore = roughnessFromDetail(new Uint8Array([20]), new Uint8Array([100]));
+    expect(pore[0]).toBeGreaterThan(r[1]);
+    expect(pore[0]).toBeLessThanOrEqual(Math.round(0.4 * 255));
     const b = bumpFromDetail(gray, blurred);
     expect(b[0]).toBeLessThan(128);
     expect(b[2]).toBeGreaterThan(128);

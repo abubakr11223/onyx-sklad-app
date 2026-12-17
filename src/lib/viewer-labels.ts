@@ -1,18 +1,14 @@
-// ТЗ №20 J — подписи 3D-просмотра из публичного словаря (ru / uz).
+// Подписи сцен ИИ-интерьеров из публичного словаря (ru / uz). п.26: three.js-3D
+// заменён ИИ-интерьерами; uniqueByTexture остался для списков текстур.
 import type { PublicDict } from "./public-i18n";
-import type { ViewerLabels } from "@/components/three/StoneViewer3D";
+import type { InteriorSceneKey } from "./ai-interiors";
 
-export function viewerLabels(t: PublicDict): ViewerLabels {
+export function interiorSceneLabels(t: PublicDict): Record<InteriorSceneKey, string> {
   return {
-    kitchen: t.scene3dKitchen,
-    bath: t.scene3dBath,
-    hall: t.scene3dHall,
-    loading: t.scene3dLoading,
-    noWebgl: t.scene3dNoWebgl,
-    stones: t.scene3dStones,
-    slab: t.scene3dSlab,
-    fullscreen: t.fullscreen,
-    cm: t.cm,
+    kitchen: t.sceneKitchen,
+    bathroom: t.sceneBathroom,
+    living: t.sceneLiving,
+    reception: t.sceneReception,
   };
 }
 

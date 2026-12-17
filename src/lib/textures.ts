@@ -186,7 +186,7 @@ export function textureInfoTxt(i: TextureInfo, seamless?: SeamlessInfo | null): 
     lines.push(
       "Материал для 3D (3ds Max, Blender, SketchUp, ArchiCAD):",
       `texture_seamless_2048.jpg — цвет (Base Color / Diffuse), бесшовная плитка ${seamless.widthPx} × ${seamless.heightPx} px`,
-      "roughness.jpg — шероховатость (Roughness): полировка, жилы чуть матовее",
+      "roughness.jpg — шероховатость (Roughness): ровная полировка, матовые только поры и трещины (глянец = 1 − roughness)",
       "bump.jpg — рельеф (Bump / Height), слабый: 1–2 мм достаточно",
       "normal.jpg — нормали (Normal, OpenGL: Y+). Для DirectX (3ds Max, Unreal) включите Flip Green",
       tile
@@ -200,7 +200,7 @@ export function textureInfoTxt(i: TextureInfo, seamless?: SeamlessInfo | null): 
 }
 
 /** Версия состава архива: меняется набор файлов → старые архивы пересобираются. */
-export const TEXTURE_ZIP_VERSION = "v2-maps";
+export const TEXTURE_ZIP_VERSION = "v3-gloss";
 
 /** Подпись содержимого ZIP: поменялись данные или файлы → архив пересобирается. */
 export function textureZipSignature(parts: {
