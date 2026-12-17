@@ -84,6 +84,10 @@ const RU = {
   color: "Цвет",
   slabSize: "Размер плиты",
   thickness: "Толщина",
+  /** Правка 6 — дизайнеру диапазон размеров плит вида (без количества). */
+  slabSizeRange: "Размер плит",
+  /** «от 210 × 125 до 290 × 170 см» (min–max по плитам вида). */
+  sizeFromTo: "от {min} до {max} {cm}",
   code: "Код",
   availability: "Наличие",
   inStock: "В наличии",
@@ -228,6 +232,8 @@ const UZ: PublicDict = {
   color: "Rangi",
   slabSize: "Plita o‘lchami",
   thickness: "Qalinligi",
+  slabSizeRange: "Plitalar o‘lchami",
+  sizeFromTo: "{min} dan {max} gacha {cm}",
   code: "Kod",
   availability: "Mavjudligi",
   inStock: "Mavjud",

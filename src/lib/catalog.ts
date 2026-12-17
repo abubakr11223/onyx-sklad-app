@@ -190,6 +190,58 @@ export function formatThicknesses(formats: readonly TypeFormatEntry[]): string[]
   return nums.map(formatThickness);
 }
 
+/** Диапазон размеров плит вида: самая малая и самая большая L×W, толщины. */
+export interface SlabSizeSpan {
+  /** «210 × 125» — наименьшие длина и ширина (null — размеров нет). */
+  from: string | null;
+  /** «290 × 170» — наибольшие длина и ширина. */
+  to: string | null;
+  /** «2» или «1,8–3» (см); null — толщина неизвестна. */
+  thickness: string | null;
+}
+
+/**
+ * Правка 6 — дизайнеру «Размер плит: от L×W до L×W см, толщина T см» по
+ * тем же форматам, что плитка каталога (formatSizes / formatThicknesses).
+ * Только размеры — количество плит сюда не попадает. Ничего не известно — null.
+ */
+export function slabSizeSpan(formats: readonly TypeFormatEntry[]): SlabSizeSpan | null {
+  const sized = formats.filter(
+    (e): e is TypeFormatEntry & { lengthMm: number; widthMm: number } =>
+      e.lengthMm !== null && e.widthMm !== null,
+  );
+  const thick = formats
+    .map((e) => e.thicknessMm)
+    .filter((t): t is number => t !== null && Number.isFinite(t) && t > 0);
+  if (sized.length === 0 && thick.length === 0) return null;
+  const dims = (pick: (xs: number[]) => number) =>
+    sized.length === 0
+      ? null
+      : `${formatDim(pick(sized.map((e) => e.lengthMm)))} × ${formatDim(pick(sized.map((e) => e.widthMm)))}`;
+  const minT = thick.length ? formatThickness(Math.min(...thick)) : null;
+  const maxT = thick.length ? formatThickness(Math.max(...thick)) : null;
+  return {
+    from: dims((xs) => Math.min(...xs)),
+    to: dims((xs) => Math.max(...xs)),
+    thickness: minT === null ? null : minT === maxT ? minT : `${minT}–${maxT}`,
+  };
+}
+
+/**
+ * Форматы плит одного вида — ровно как у его плитки в каталоге
+ * (loadCatalogFacts: свободные по узорам / партиям, нет — все известные).
+ */
+export async function loadTypeFormats(
+  db: PrismaClient,
+  stoneTypeId: string,
+  viewer: CatalogViewer = "client",
+): Promise<TypeFormatEntry[]> {
+  const row = await db.stoneType.findUnique({ where: { id: stoneTypeId }, select: CATALOG_TYPE_SELECT });
+  if (!row) return [];
+  const [facts] = await loadCatalogFacts(db, [row], new Date(), viewer);
+  return facts?.formats ?? [];
+}
+
 // ───────────────────────── Вид для разметки (по ролям) ─────────────────────────
 
 interface CatalogItemBase {

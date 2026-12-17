@@ -14,6 +14,7 @@
 // или фото не загрузилось — нейтральная заглушка с кодом камня.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Badge from "@/components/ui/Badge";
 import { PhotoImg, PhotoPlaceholder } from "@/components/ui/PhotoGrid";
 import { AlertTriangleIcon } from "@/components/ui/Icons";
@@ -27,6 +28,30 @@ export interface LightboxPhoto {
   caption: string;
   /** TZ §5.3 — фото старше N месяцев: «возможно, переснять». */
   stale: boolean;
+}
+
+// Стрелка галереи hero: 44px (палец), 40px с мышью; светлый круг с тенью —
+// видна на любом фото.
+const HERO_ARROW =
+  "absolute top-1/2 z-[1] grid size-11 -translate-y-1/2 place-items-center rounded-full bg-marble/90 text-ink shadow-pop " +
+  "active:opacity-70 hover:bg-marble focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-honey desk:size-10";
+
+function ChevronSvg({ d }: { d: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={22}
+      height={22}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2.2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={d} />
+    </svg>
+  );
 }
 
 export default function PhotoLightbox({
@@ -184,6 +209,28 @@ export default function PhotoLightbox({
             {slide + 1} / {photos.length}
           </span>
         )}
+        {/* Правка 3 — листание стрелками (мышью ленту не прокрутить):
+            светлые круглые кнопки поверх фото, внутри рамки — не обрезаются. */}
+        {photos.length > 1 && slide > 0 && (
+          <button
+            type="button"
+            onClick={() => goSlide(slide - 1)}
+            aria-label={m.lbPrev}
+            className={HERO_ARROW + " left-3"}
+          >
+            <ChevronSvg d="m15 18-6-6 6-6" />
+          </button>
+        )}
+        {photos.length > 1 && slide < photos.length - 1 && (
+          <button
+            type="button"
+            onClick={() => goSlide(slide + 1)}
+            aria-label={m.lbNext}
+            className={HERO_ARROW + " right-3"}
+          >
+            <ChevronSvg d="m9 18 6-6-6-6" />
+          </button>
+        )}
       </div>
       {photos.length > 1 && (
         <div className="flex justify-center">
@@ -235,14 +282,17 @@ export default function PhotoLightbox({
       </div>
       )}
 
-      {open && (
+      {/* Правка 3/5 — оверлей выносится в <body> (портал): внутри липкой
+          колонки фото (sticky = свой слой) он оказывался ПОД правой колонкой
+          и боковой панелью — кнопки и «Свободно» лежали поверх фото. */}
+      {open && createPortal(
         <div
           ref={dialogRef}
           role="dialog"
           aria-modal="true"
           aria-label={m.lbDialog}
           onClick={close}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-travertine p-4"
+          className="onyx-modal-layer fixed inset-0 z-[60] flex items-center justify-center bg-travertine p-4"
         >
           <button
             ref={closeButtonRef}
@@ -281,8 +331,8 @@ export default function PhotoLightbox({
               }}
               aria-label={m.lbPrev}
               className="absolute left-4 top-1/2 flex h-11 min-h-11 w-11 -translate-y-1/2
-                         items-center justify-center rounded-field bg-ink/15 text-ink
-                         transition-colors duration-150 hover:bg-ink/25 hover:text-gold
+                         items-center justify-center rounded-full bg-marble text-ink shadow-pop
+                         transition-colors duration-150 hover:text-honey-ink
                          focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
             >
               <svg
@@ -309,8 +359,8 @@ export default function PhotoLightbox({
               }}
               aria-label={m.lbNext}
               className="absolute right-4 top-1/2 flex h-11 min-h-11 w-11 -translate-y-1/2
-                         items-center justify-center rounded-field bg-ink/15 text-ink
-                         transition-colors duration-150 hover:bg-ink/25 hover:text-gold
+                         items-center justify-center rounded-full bg-marble text-ink shadow-pop
+                         transition-colors duration-150 hover:text-honey-ink
                          focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold"
             >
               <svg
@@ -359,7 +409,8 @@ export default function PhotoLightbox({
               )}
             </figcaption>
           </figure>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

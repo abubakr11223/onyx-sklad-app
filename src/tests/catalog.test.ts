@@ -34,6 +34,7 @@ import {
   similarTier,
   sortCatalog,
   SIMILAR_MAX,
+  slabSizeSpan,
   type CatalogFacts,
 } from "@/lib/catalog";
 import {
@@ -675,5 +676,42 @@ describe("фото партии (паллета) — только сотрудн
     const staff = JSON.stringify(typePhotoWhere(["t1"], { includeBatch: true }));
     expect(pub).not.toContain("BATCH");
     expect(staff).toContain("BATCH");
+  });
+});
+
+describe("slabSizeSpan — правка 6: размер плит «от–до» для дизайнера", () => {
+  const e = (L: number | null, W: number | null, T: number | null, slabs = 3) => ({
+    lengthMm: L,
+    widthMm: W,
+    thicknessMm: T,
+    slabs,
+  });
+
+  it("наименьшая и наибольшая L×W и диапазон толщин", () => {
+    expect(slabSizeSpan([e(280, 160, 2), e(310, 190, 1.8), e(210, 120, 3)])).toEqual({
+      from: "210 × 120",
+      to: "310 × 190",
+      thickness: "1,8–3",
+    });
+  });
+
+  it("один формат — одинаковые от и до, одна толщина", () => {
+    expect(slabSizeSpan([e(280, 160, 2), e(280, 160, 2, 7)])).toEqual({
+      from: "280 × 160",
+      to: "280 × 160",
+      thickness: "2",
+    });
+  });
+
+  it("без размеров и толщины — null; без толщины — только размеры", () => {
+    expect(slabSizeSpan([])).toBeNull();
+    expect(slabSizeSpan([e(null, null, null)])).toBeNull();
+    expect(slabSizeSpan([e(250, 150, null)])).toEqual({ from: "250 × 150", to: "250 × 150", thickness: null });
+    expect(slabSizeSpan([e(null, 150, 2)])).toEqual({ from: null, to: null, thickness: "2" });
+  });
+
+  it("количество плит в результат не попадает", () => {
+    const span = slabSizeSpan([e(280, 160, 2, 27)]);
+    expect(JSON.stringify(span)).not.toContain("27");
   });
 });
