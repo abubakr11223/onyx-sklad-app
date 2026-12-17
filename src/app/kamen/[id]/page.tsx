@@ -223,7 +223,7 @@ function NeedsCheckToggle({
   m: KamenMessages;
 }) {
   return (
-    <form data-offline-kind="check" action={setNeedsCheck} className="inline">
+    <form data-offline-kind="check" data-keep-scroll="" action={setNeedsCheck} className="inline">
       <input type="hidden" name="entityType" value={entityType} />
       <input type="hidden" name="entityId" value={entityId} />
       {/* value = ПРОТИВОПОЛОЖНОЕ текущему → toggle */}
@@ -257,7 +257,7 @@ function SlabLocationForm({
   c: CommonMessages;
 }) {
   return (
-    <form data-offline-kind="slabLoc"
+    <form data-offline-kind="slabLoc" data-keep-scroll=""
       action={updateSlabLocation}
       className="mt-2 flex flex-wrap items-center gap-2 text-[15px]"
     >
@@ -301,7 +301,7 @@ function MoveQtyForm({
   locale: Locale;
 }) {
   return (
-    <form data-offline-kind="move" action={moveQty} className="mt-2 flex flex-wrap items-center gap-2">
+    <form data-offline-kind="move" data-keep-scroll="" action={moveQty} className="mt-2 flex flex-wrap items-center gap-2">
       <input type="hidden" name="sourceLocationId" value={sourceId} />
       <input type="hidden" name="next" value={backTo} />
       <span className="text-ink-2">{m.moveTo}</span>
@@ -357,7 +357,7 @@ function AddLocationForm({
   c: CommonMessages;
 }) {
   return (
-    <form data-offline-kind="locAdd" action={addLocation} className="mt-3 flex flex-wrap items-center gap-2">
+    <form data-offline-kind="locAdd" data-keep-scroll="" action={addLocation} className="mt-3 flex flex-wrap items-center gap-2">
       <input type="hidden" name="batchId" value={batchId} />
       <input type="hidden" name="next" value={backTo} />
       <label className="flex items-center gap-1.5 text-ink-2">
@@ -1405,7 +1405,7 @@ export default async function KamenPage({
                                   {/* R2/SK-1: склад правит локацию инлайн-формой;
                                       менеджер/партнёр видят read-only. */}
                                   {caps.canManageWarehouse ? (
-                                    <form data-offline-kind="loc" data-offline-label={st.name} action={updateLocation} className="flex flex-wrap items-center gap-2">
+                                    <form data-offline-kind="loc" data-keep-scroll="" data-offline-label={st.name} action={updateLocation} className="flex flex-wrap items-center gap-2">
                                       <input type="hidden" name="locationId" value={loc.id} />
                                       <input type="hidden" name="next" value={back} />
                                       <label className="flex items-center gap-1.5 text-ink-2">
@@ -1795,7 +1795,7 @@ export default async function KamenPage({
                   </div>
                 )}
                 {canSetMin && (
-                  <form data-offline-kind="minStock" data-offline-label={st.name} action={setMinStock} className={minThreshold ? "border-t border-line" : ""}>
+                  <form data-offline-kind="minStock" data-keep-scroll="" data-offline-label={st.name} action={setMinStock} className={minThreshold ? "border-t border-line" : ""}>
                     <input type="hidden" name="stoneTypeId" value={st.id} />
                     <input type="hidden" name="next" value={back} />
                     <div className={ROWS}>
@@ -2099,7 +2099,7 @@ export default async function KamenPage({
                 )}
                 {!hintText && !canSetHint && <p className="px-4 py-3 text-[15px] text-ink-2">{m.notSet}</p>}
                 {canSetHint && (
-                  <form data-offline-kind="priceHint" data-offline-label={st.name} action={setPriceHint}>
+                  <form data-offline-kind="priceHint" data-keep-scroll="" data-offline-label={st.name} action={setPriceHint}>
                     <input type="hidden" name="stoneTypeId" value={st.id} />
                     <input type="hidden" name="next" value={back} />
                     <div className={ROWS}>

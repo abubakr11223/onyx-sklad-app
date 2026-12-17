@@ -188,3 +188,82 @@ describe("VersionWatcher", () => {
     expect(assign).not.toHaveBeenCalled();
   });
 });
+
+// Правка 31 d — мягкое обновление после деплоя.
+describe("VersionWatcher — мягкое обновление (правка 31 d)", () => {
+  let reload: ReturnType<typeof vi.fn>;
+  let assign: ReturnType<typeof vi.fn>;
+  const toastMock = vi.fn();
+
+  beforeEach(() => {
+    vi.resetModules();
+    toastMock.mockReset();
+    vi.doMock("@/components/ui/toast", () => ({ toast: toastMock }));
+    vi.stubEnv("NEXT_PUBLIC_BUILD_ID", "old");
+    reload = vi.fn();
+    assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, origin: window.location.origin, reload, assign });
+  });
+  afterEach(() => {
+    vi.doUnmock("@/components/ui/toast");
+  });
+
+  async function mount(serverId: string) {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ id: serverId }))));
+    const { default: VersionWatcher } = await import("@/components/VersionWatcher");
+    render(<VersionWatcher />);
+    await act(async () => {});
+  }
+
+  function clickLink() {
+    const a = document.createElement("a");
+    a.href = "/prodazha";
+    const bubble = vi.fn((e: Event) => e.preventDefault());
+    a.addEventListener("click", bubble);
+    document.body.appendChild(a);
+    a.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+    return bubble;
+  }
+
+  it("новая версия, пока человек работает — не перезагружает, а предлагает «Обновить» (один раз)", async () => {
+    await mount("new");
+    expect(reload).not.toHaveBeenCalled();
+    await waitFor(() => expect(toastMock).toHaveBeenCalledTimes(1));
+    const [msg, , opts] = toastMock.mock.calls[0];
+    expect(msg).toBe("Onyx обновился");
+    expect(opts.action.label).toBe("Обновить");
+    // Нажал «Обновить» — перезагрузка после догрузки страницы.
+    opts.action.onClick();
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+  });
+
+  it("без Skew Protection: флаг для мягких переходов ставится, ссылки — полной загрузкой", async () => {
+    await mount("new");
+    const { needsHardNavigation } = await import("@/lib/app-version");
+    await waitFor(() => expect(needsHardNavigation()).toBe(true));
+    const bubble = clickLink();
+    expect(bubble).not.toHaveBeenCalled();
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("/prodazha"));
+  });
+
+  it("со Skew Protection: ссылки остаются переходами Next.js (без перезагрузки)", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SKEW_PROTECTION", "1");
+    await mount("new");
+    await waitFor(() => expect(toastMock).toHaveBeenCalled());
+    const { needsHardNavigation } = await import("@/lib/app-version");
+    expect(needsHardNavigation()).toBe(false);
+    const bubble = clickLink();
+    expect(bubble).toHaveBeenCalledTimes(1);
+    await new Promise((r) => setTimeout(r, 250));
+    expect(assign).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("актуальная версия — ни предложения, ни флага", async () => {
+    await mount("old");
+    await new Promise((r) => setTimeout(r, 50));
+    expect(toastMock).not.toHaveBeenCalled();
+    const { needsHardNavigation } = await import("@/lib/app-version");
+    expect(needsHardNavigation()).toBe(false);
+  });
+});

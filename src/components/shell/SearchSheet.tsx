@@ -196,6 +196,7 @@ function SearchBody({ onClose }: { onClose: () => void }) {
       {/* Qidiruv maydoni — doim tepada; ro'yxat uning ostida aylanadi. */}
       <form
         role="search"
+        data-own-search=""
         className="shrink-0 px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2 md:px-5 md:pt-5"
         onSubmit={(e) => {
           e.preventDefault();

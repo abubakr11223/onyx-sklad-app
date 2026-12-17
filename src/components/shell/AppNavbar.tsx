@@ -55,6 +55,14 @@ function subscribeWide(cb: () => void) {
   return () => m.removeEventListener?.("change", cb);
 }
 const readWide = () => window.matchMedia(WIDE).matches;
+// Десктоп (≥1280px): места хватает — маленький заголовок по центру.
+const XL = "(min-width: 1280px)";
+function subscribeXl(cb: () => void) {
+  const m = window.matchMedia(XL);
+  m.addEventListener?.("change", cb);
+  return () => m.removeEventListener?.("change", cb);
+}
+const readXl = () => window.matchMedia(XL).matches;
 
 /** Заголовок страницы для маленькой панели: текст h1 и «виден ли он». */
 function usePageTitle(pathname: string, barRef: React.RefObject<HTMLElement | null>) {
@@ -143,6 +151,7 @@ export default function AppNavbar({
   useInAppDepth(pathname);
   const { title, showTitle } = usePageTitle(pathname, barRef);
   const wide = useSyncExternalStore(subscribeWide, readWide, () => false);
+  const xl = useSyncExternalStore(subscribeXl, readXl, () => false);
   const inSidebar = wide && placement.some((h) => h.sections.includes(pathname));
   const root = inSidebar || isRootPath(pathname, placement);
   const parent = root ? null : parentHref(pathname, placement);
@@ -154,7 +163,17 @@ export default function AppNavbar({
     <Navbar
       ref={barRef}
       className="onyx-shell-chrome onyx-navbar"
-      titleClassName="max-w-[calc(100%-8rem)] overflow-hidden text-ellipsis"
+      // Правка 31 f — справа «пилюля» из 3–4 кнопок. На телефоне и планшете
+      // маленький заголовок по центру уходил под неё: там он встаёт между
+      // «Назад» и пилюлей и обрезается «…». На десктопе — по центру, но не
+      // шире места между пилюлями.
+      centerTitle={xl}
+      titleClassName={
+        xl
+          ? "max-w-[calc(100%-26rem)] overflow-hidden text-ellipsis"
+          : "min-w-0 flex-1 overflow-hidden text-ellipsis pe-2"
+      }
+      rightClassName="shrink-0"
       title={
         <span
           aria-hidden={!showTitle}

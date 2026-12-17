@@ -20,6 +20,7 @@ import { acceptSaleReturn } from "@/lib/sale-returns";
 import { checkMinStockSafe } from "@/lib/min-stock-hook";
 import { getLocale } from "@/lib/i18n/server";
 import otgruzki, { otgruzkiMessage } from "@/i18n/otgruzki";
+import { returnTo } from "@/lib/return-to";
 
 /** ТЗ №15 §3.3/§8.1 — фото факта отгрузки. Тот же предел, что у фото узора. */
 const MAX_FACT_PHOTO_BYTES = 15 * 1024 * 1024;
@@ -141,7 +142,7 @@ export async function confirmShipmentAction(formData: FormData): Promise<void> {
       e instanceof ShipmentError
         ? otgruzkiMessage(e.message, locale)
         : t.errors.confirmFailed;
-    redirect("/otgruzki?err=" + encodeURIComponent(msg));
+    redirect(await returnTo("/otgruzki", { err: msg }));
   }
 
   // Фото цепляем ПОСЛЕ подтверждения и никогда не роняем им отгрузку: камень
@@ -161,9 +162,8 @@ export async function confirmShipmentAction(formData: FormData): Promise<void> {
 
   revalidatePath("/otgruzki");
   revalidatePath("/prodazha");
-  const q = new URLSearchParams({ ok: "shipped" });
-  if (photoWarn) q.set("warn", photoWarn);
-  const successUrl = `/otgruzki?${q.toString()}`;
+  // Правка 31 c — тот же список (фильтр), не голый /otgruzki.
+  const successUrl = await returnTo("/otgruzki", photoWarn ? { ok: "shipped", warn: photoWarn } : { ok: "shipped" });
   if (mutationId) await completeMutation(db, { mutationId, entityId: shipmentId, successUrl });
   redirect(successUrl);
 }
@@ -200,11 +200,11 @@ export async function toggleShipmentUrgentAction(
     : { id: shipmentId, managerId: actorId };
   const res = await db.shipment.updateMany({ where, data: { isUrgent: next } });
   if (res.count === 0) {
-    redirect("/otgruzki?err=" + encodeURIComponent(t.errors.notFound));
+    redirect(await returnTo("/otgruzki", { err: t.errors.notFound }));
   }
 
   revalidatePath("/otgruzki");
-  redirect("/otgruzki?ok=urgent");
+  redirect(await returnTo("/otgruzki", { ok: "urgent" }));
 }
 
 /**
@@ -225,7 +225,7 @@ export async function updateShipmentPlanAction(formData: FormData): Promise<void
   let plannedAt: Date | null = null;
   if (date) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || (time && !/^\d{2}:\d{2}$/.test(time))) {
-      redirect("/otgruzki?err=" + encodeURIComponent(t.errors.badDate));
+      redirect(await returnTo("/otgruzki", { err: t.errors.badDate }));
     }
     plannedAt = new Date(`${date}T${time || "00:00"}:00+05:00`);
   }
@@ -238,7 +238,7 @@ export async function updateShipmentPlanAction(formData: FormData): Promise<void
     select: { id: true, plannedAt: true, plannedHasTime: true, deliveryMode: true },
   });
   if (!before) {
-    redirect("/otgruzki?err=" + encodeURIComponent(t.errors.notFound));
+    redirect(await returnTo("/otgruzki", { err: t.errors.notFound }));
   }
   // Форма показывает текущую дату (defaultValue), так что пустое поле — это
   // «снять дату». Если поля даты в запросе нет вовсе — дату не трогаем.
@@ -269,7 +269,7 @@ export async function updateShipmentPlanAction(formData: FormData): Promise<void
     }),
   ]);
   revalidatePath("/otgruzki");
-  redirect("/otgruzki?ok=plan");
+  redirect(await returnTo("/otgruzki", { ok: "plan" }));
 }
 
 /**
@@ -294,11 +294,11 @@ export async function acceptSaleReturnAction(formData: FormData): Promise<void> 
   }
   const res = await acceptSaleReturn({ saleReturnId, actorId: actorId! });
   if (!res.ok) {
-    redirect("/otgruzki?err=" + encodeURIComponent(otgruzkiMessage(res.error.message, locale)));
+    redirect(await returnTo("/otgruzki", { err: otgruzkiMessage(res.error.message, locale) }));
   }
   // ТЗ №20 C — камень снова в наличии: пересчитать порог вида.
   await checkMinStockSafe({ saleRecordIds: [res.ok ? res.saleId : null] });
   revalidatePath("/otgruzki");
   revalidatePath("/prodazha");
-  redirect("/otgruzki?ok=return");
+  redirect(await returnTo("/otgruzki", { ok: "return" }));
 }

@@ -15,10 +15,12 @@ import { formatTashkentDate, formatTashkentDateTime } from "@/lib/datetime";
 import { leadTimeAbout } from "@/lib/lead-time";
 import { DECLINE_OCCUPIED } from "@/lib/partner-reserve";
 import {
+  LEAD_LIST_LIMIT,
   LEAD_STATUS_FLOW,
   LEADS_PAGE_SIZE,
   canAnswerLead,
   leadAnswerText,
+  leadsPageWhere,
   isLeadStatus,
   leadKindLabel,
   leadSourceLabel,
@@ -51,6 +53,7 @@ import EmptyState from "@/components/ui/EmptyState";
 import { LIST_BLOCK } from "@/components/ui/ios";
 import { FORM_MAIN, MoreLink, RichRow } from "@/app/_ui-office/ios";
 import FilterSelect from "@/app/_ui-office/FilterSelect";
+import { isPhoneRequest } from "@/lib/device";
 
 export const dynamic = "force-dynamic";
 
@@ -77,6 +80,15 @@ const KIND_VARIANT: Record<LeadKind, "neutral" | "warning"> = {
   LEAD_TIME: "warning",
 };
 
+/** Телефон: заявка — высокая карточка, первые 15, дальше «Показать ещё». */
+const PHONE_PAGE = 15;
+
+/**
+ * Ссылка внутри текста строки: сама ссылка остаётся строчной (вёрстка та же),
+ * а зона нажатия — ≥44 px по высоте (правка 31 h: были 19–20 px).
+ */
+const TAP = "relative after:absolute after:-inset-x-1 after:-inset-y-3 after:content-['']";
+
 /** Заявка с объёмом по виду: рядом показываем «Свободно сейчас». */
 const hasVolumeCheck = (l: { kind: LeadKind; requestedSlabs: number | null; requestedAreaM2: unknown }) =>
   l.kind === "REQUEST" ||
@@ -95,6 +107,7 @@ export default async function ZayavkiPage({
     type?: string;
     partner?: string;
     mine?: string;
+    n?: string;
   }>;
 }) {
   const [caps, me, locale] = await Promise.all([getCapabilities(), getCurrentUser(), getLocale()]);
@@ -129,16 +142,30 @@ export default async function ZayavkiPage({
   const defaultMine = leadsDefaultMine(caps);
   const mine = !!me && (sp.mine === "1" ? true : sp.mine === "0" ? false : defaultMine);
 
-  const page = await listLeadsPage(db, {
+  // Правка 31 h — «Показать ещё» дорисовывает следующие заявки НА МЕСТЕ
+  // (?n= — сколько показано; прокрутка не сбрасывается). Ссылки со старым
+  // курсором ?after= работают как раньше (страница после курсора).
+  const step = (await isPhoneRequest()) ? PHONE_PAGE : LEADS_PAGE_SIZE;
+  const shownRaw = Number.parseInt(sp.n ?? "", 10);
+  const shown = after
+    ? step
+    : Math.min(LEAD_LIST_LIMIT, Math.max(step, Number.isFinite(shownRaw) ? shownRaw : step));
+  const filter = {
     status,
-    cursor: after,
-    pageSize: LEADS_PAGE_SIZE,
     partnerType,
     partnerId,
     mineScopeManagerId: mine ? me!.id : undefined,
     awaiting,
-  });
+  };
+  const [page, total] = await Promise.all([
+    listLeadsPage(db, { ...filter, cursor: after, pageSize: shown }),
+    // Сколько всего по фильтру — «Показать ещё · N» считает весь список.
+    after ? Promise.resolve(null) : db.lead.count({ where: leadsPageWhere({ ...filter, cursor: null }) }),
+  ]);
   const leads = page.items;
+  const rest = total === null ? 0 : Math.max(0, total - leads.length);
+  // До LEAD_LIST_LIMIT — дорисовка на месте, дальше — курсор (следующая страница).
+  const moreInPlace = !after && page.nextCursor !== null && shown < LEAD_LIST_LIMIT;
 
   // §6.8 шаг 3 — свободно сейчас по виду у открытых заявок на объём (общий
   // расчёт остатка min-stock.ts; один запрос на страницу).
@@ -152,7 +179,7 @@ export default async function ZayavkiPage({
 
   // Ссылка «Показать ещё» несёт фильтр, но НЕ несёт ok/error: флеш-сообщение
   // о прошлом действии не должно всплывать заново на второй странице.
-  const buildHref = (over: { after?: string }) => {
+  const buildHref = (over: { after?: string; n?: number }) => {
     const p = new URLSearchParams();
     if (status) p.set("status", status);
     else if (awaiting) p.set("status", "WAIT");
@@ -160,6 +187,7 @@ export default async function ZayavkiPage({
     if (partnerId) p.set("partner", partnerId);
     if (mine !== defaultMine) p.set("mine", mine ? "1" : "0");
     if (over.after) p.set("after", over.after);
+    if (over.n) p.set("n", String(over.n));
     const s = p.toString();
     return "/zayavki" + (s ? `?${s}` : "");
   };
@@ -301,7 +329,7 @@ export default async function ZayavkiPage({
                           <>
                             {" "}
                             (
-                            <Link href={"/klienty/" + l.client.id} className="text-honey-ink hover:underline">
+                            <Link href={"/klienty/" + l.client.id} className={`${TAP} text-honey-ink hover:underline`}>
                               {m.inClients} {l.client.name}
                             </Link>
                             )
@@ -401,7 +429,7 @@ export default async function ZayavkiPage({
                       {formatTashkentDateTime(l.saleRecord.soldAt)} ·{" "}
                       <Link
                         href={`/prodazha?view=history&q=${encodeURIComponent(l.saleRecord.customerName ?? "")}`}
-                        className="underline"
+                        className={`${TAP} underline`}
                       >
                         {m.inSalesHistory}
                       </Link>
@@ -421,7 +449,7 @@ export default async function ZayavkiPage({
                       {l.reservation.status === "ACTIVE" && caps.canReserve && (
                         <>
                           {" · "}
-                          <Link href="/bron" className="underline">
+                          <Link href="/bron" className={`${TAP} underline`}>
                             {m.inReservations}
                           </Link>
                         </>
@@ -437,7 +465,7 @@ export default async function ZayavkiPage({
                   {l.stoneCode && (
                     <p>
                       <span className="text-ink-2">{m.codeFromCard}</span>{" "}
-                      <Link href={"/k/" + l.stoneCode} className="font-mono text-honey-ink hover:underline">
+                      <Link href={"/k/" + l.stoneCode} className={`${TAP} font-mono text-honey-ink hover:underline`}>
                         {l.stoneCode}
                       </Link>
                     </p>
@@ -509,7 +537,7 @@ export default async function ZayavkiPage({
                     )}
                     {/* Запрос брони закрывают отказом с причиной — партнёр её увидит. */}
                     {(openReserve ? nextStatuses.filter((to) => to !== "CLOSED") : nextStatuses).map((to) => (
-                      <form data-offline-kind="leadAdvance" key={to} action={advanceLead}>
+                      <form data-offline-kind="leadAdvance" data-keep-scroll="" key={to} action={advanceLead}>
                         <input type="hidden" name="id" value={l.id} />
                         <input type="hidden" name="status" value={to} />
                         <SubmitButton variant="secondary" size="md">
@@ -531,7 +559,14 @@ export default async function ZayavkiPage({
       )}
 
       {/* Инвариант /poisk: ссылка есть ровно тогда, когда есть следующая строка. */}
-      {page.nextCursor && <MoreLink href={buildHref({ after: page.nextCursor })}>{m.showMore}</MoreLink>}
+      {moreInPlace ? (
+        <MoreLink href={buildHref({ n: Math.min(LEAD_LIST_LIMIT, shown + step) })} scroll={false}>
+          {c.showMore}
+          {rest > 0 && <span className="tnum text-ink-2">&nbsp;· {rest}</span>}
+        </MoreLink>
+      ) : (
+        page.nextCursor && <MoreLink href={buildHref({ after: page.nextCursor })}>{m.showMore}</MoreLink>
+      )}
     </main>
   );
 }

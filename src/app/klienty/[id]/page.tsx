@@ -508,6 +508,7 @@ export default async function ClientCardPage({
           <li>
             <form
               action={setClientLocaleAction}
+              data-keep-scroll=""
               className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-2"
             >
               <input type="hidden" name="clientId" value={card.id} />

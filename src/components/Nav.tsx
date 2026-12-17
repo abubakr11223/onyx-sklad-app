@@ -14,6 +14,7 @@
 // Capabilities приходят пропом с СЕРВЕРА (layout): первый рендер уже верный.
 
 import Link from "next/link";
+import { useLayoutEffect, useRef } from "react";
 import { ListRow, ListSection } from "@/components/ui/List";
 import { merge } from "@/components/ui/ios";
 import { HUB_ICONS } from "@/components/shell/hub-icons";
@@ -51,9 +52,11 @@ export default function Nav({
   const allSections = hubs.flatMap((x) => x.sections.map((s) => s.href));
   const current = sectionOf(pathname, allSections);
   const today = hubs.find((x) => x.key === "today");
+  const asideRef = useSidebarScrollMemory();
 
   return (
     <aside
+      ref={asideRef}
       className={merge(
         "onyx-shell-chrome fixed inset-y-0 left-0 z-30 hidden w-[var(--onyx-sidebar-w)] flex-col",
         "overflow-y-auto overscroll-contain border-r border-line/70 bg-travertine pb-[max(1.5rem,env(safe-area-inset-bottom))] md:flex",
@@ -133,6 +136,46 @@ export default function Nav({
       </nav>
     </aside>
   );
+}
+
+/** Прокрутка меню переживает и полную загрузку страницы (вкладка браузера). */
+const SIDEBAR_SCROLL_KEY = "onyx-sidebar-scroll";
+
+/**
+ * Правка 31 — меню не прыгает наверх. Переходы внутри приложения его не
+ * пересоздают; а после полной загрузки (новая версия сайта, ссылка из
+ * Telegram в той же вкладке) прокрутка возвращается из sessionStorage.
+ */
+function useSidebarScrollMemory() {
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    try {
+      const saved = Number(sessionStorage.getItem(SIDEBAR_SCROLL_KEY));
+      if (saved > 0) el.scrollTop = saved;
+    } catch {
+      /* приватный режим — без памяти */
+    }
+    let raf = 0;
+    const onScroll = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        try {
+          sessionStorage.setItem(SIDEBAR_SCROLL_KEY, String(Math.round(el.scrollTop)));
+        } catch {
+          /* ignore */
+        }
+      });
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      el.removeEventListener("scroll", onScroll);
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, []);
+  return ref;
 }
 
 function SidebarRow({

@@ -10,6 +10,7 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { getCurrentUser, requireCapabilityOrRedirect } from "@/lib/session";
 import { LeadError, updateLeadStatus } from "@/lib/leads";
+import { returnTo } from "@/lib/return-to";
 
 /**
  * Гейт заявок + id действующего менеджера. canSeeLeads (OWNER/MANAGER) — иначе
@@ -31,15 +32,16 @@ export async function advanceLead(formData: FormData): Promise<void> {
   const managerId = await requireLeadsAccess();
   const id = String(formData.get("id") ?? "").trim();
   const status = String(formData.get("status") ?? "").trim();
-  if (!id) redirect("/zayavki?error=notfound");
+  if (!id) redirect(await returnTo("/zayavki", { error: "notfound" }));
 
   try {
     await updateLeadStatus(db, { id, status, managerId });
   } catch (e) {
-    if (e instanceof LeadError) redirect(`/zayavki?error=${e.code}`);
+    if (e instanceof LeadError) redirect(await returnTo("/zayavki", { error: e.code }));
     throw e;
   }
 
   revalidatePath("/zayavki");
-  redirect("/zayavki?ok=updated");
+  // Правка 31 c — тот же список (фильтр, страница), не голый /zayavki.
+  redirect(await returnTo("/zayavki", { ok: "updated" }));
 }

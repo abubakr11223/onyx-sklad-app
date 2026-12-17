@@ -569,3 +569,43 @@ html.onyx-intro-out .onyx-intro__shade { transform: scale(1.15); transition: tra
 @media (prefers-reduced-motion: reduce) {
   html.onyx-intro-live #onyx-intro * { animation: none !important; }
 }
+
+/* Правка 31 — переход без перезагрузки (фильтр, поиск, вкладка меню): тонкая
+   полоска мёда сверху, только если сервер отвечает дольше 150 мс — на быстрых
+   переходах ничего не мигает. Старый экран при этом остаётся на месте. */
+.onyx-soft-progress {
+  position: fixed;
+  inset-inline: 0;
+  top: 0;
+  z-index: 60;
+  height: 2px;
+  pointer-events: none;
+  background: var(--color-honey);
+  transform-origin: left;
+  transform: scaleX(0);
+  opacity: 0;
+}
+html[data-soft-pending] .onyx-soft-progress {
+  opacity: 1;
+  animation: onyx-soft-progress 8s cubic-bezier(.1, .7, .2, 1) 150ms both;
+}
+@keyframes onyx-soft-progress {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(.92); }
+}
+@media print { .onyx-soft-progress { display: none; } }
+
+/* Правка 31 f — шапка (Navbar) липкая и прозрачная, справа «пилюля» кнопок.
+   Липкие колонки страниц («Итого» продажи, фото камня, сводки) стояли на
+   top-6 — и уезжали ПОД пилюлю. В оболочке они встают ниже шапки. */
+:root {
+  --onyx-navbar-h: calc(max(16px, env(safe-area-inset-top)) + 44px);
+}
+.onyx-shell-content .sticky.top-6 {
+  top: calc(var(--onyx-navbar-h) + 0.75rem);
+}
+@media (min-width: 1280px) {
+  .onyx-shell-content .xl\:sticky.xl\:top-6 {
+    top: calc(var(--onyx-navbar-h) + 0.75rem);
+  }
+}

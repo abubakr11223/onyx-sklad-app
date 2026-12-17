@@ -5,7 +5,8 @@
 // параметров прежние (rock, color, t, l, w), остальные параметры адреса
 // (q, stock, признаки ИИ) едут скрытыми полями — фильтр их не теряет.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { SOFT_SUBMIT_EVENT } from "@/lib/soft-nav";
 import Modal from "@/components/ui/Modal";
 import Button, { buttonClass } from "@/components/ui/Button";
 import { chipClass } from "@/components/ui/Badge";
@@ -75,6 +76,14 @@ export default function CatalogFilterSheet({
   defaultOpen?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen);
+  // Фильтр применяется переходом без перезагрузки (SoftNavigation) — лист
+  // закрываем сами, как его раньше закрывала новая страница.
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    window.addEventListener(SOFT_SUBMIT_EVENT, close);
+    return () => window.removeEventListener(SOFT_SUBMIT_EVENT, close);
+  }, [open]);
   return (
     <>
       <button
@@ -93,8 +102,9 @@ export default function CatalogFilterSheet({
       </button>
       <Modal open={open} onClose={() => setOpen(false)} title={t.filters} labelledById="katalog-filters-title">
         {/* Не закрывать лист в onSubmit: React снимет форму из DOM раньше,
-            чем браузер отправит GET, и переход не случится. Лист закроет
-            сама навигация. */}
+            чем браузер отправит GET, и переход не случится. Лист закрывает
+            событие SOFT_SUBMIT_EVENT (переход без перезагрузки) или сама
+            навигация (без сети — обычная отправка). */}
         <form method="get" action="/katalog" className="flex flex-col gap-4">
           {Object.entries(hidden).map(([k, v]) => (
             <input key={k} type="hidden" name={k} value={v} />

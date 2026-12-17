@@ -17,6 +17,26 @@
 /** Id сборки, вшитый в клиентский бандл (next.config.ts → env). */
 export const CLIENT_BUILD_ID: string = process.env.NEXT_PUBLIC_BUILD_ID || "dev";
 
+/**
+ * Сборка под Vercel Skew Protection (next.config.ts): старая вкладка ходит в
+ * свою сборку, переходы Next.js после деплоя не ломаются — полная загрузка не
+ * нужна, обновляемся только в безопасный момент.
+ */
+export const SKEW_PROTECTED: boolean = process.env.NEXT_PUBLIC_SKEW_PROTECTION === "1";
+
+/**
+ * Клиент устарел и защиты нет: следующий переход Next.js всё равно станет
+ * полной загрузкой. Общий флаг (VersionWatcher ставит, SoftNavigation читает:
+ * тогда фильтры уходят обычной отправкой формы — как раньше).
+ */
+let staleClient = false;
+export function markClientStale(): void {
+  staleClient = true;
+}
+export function needsHardNavigation(): boolean {
+  return staleClient && !SKEW_PROTECTED;
+}
+
 export const VERSION_URL = "/api/version";
 export const RELOADED_KEY = "onyx-reloaded-for";
 

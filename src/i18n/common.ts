@@ -83,6 +83,9 @@ const ru = {
 
   // Тосты после перехода (FlashToaster).
   flashPhotoSent: "Запрос на фото отправлен складчикам",
+  // Новая версия сайта (VersionWatcher): мягкое предложение обновить.
+  appUpdated: "Onyx обновился",
+  appUpdate: "Обновить",
   flashPhotoNoDelivery: "Запрос создан, но не доставлен: ни у одного складчика нет Telegram.",
   flashLeadSent: "Запрос отправлен менеджеру",
   flashLeadStone: "Камень не найден.",
@@ -189,6 +192,8 @@ const uz: typeof ru = {
   offline: "Aloqa yo‘q. Qabul qoralama sifatida saqlanadi, sotuv va bron ishlamaydi.",
 
   flashPhotoSent: "Foto so‘rov omborchilarga yuborildi",
+  appUpdated: "Onyx yangilandi",
+  appUpdate: "Yangilash",
   flashPhotoNoDelivery: "So‘rov yaratildi, lekin yetkazilmadi: birorta omborchida Telegram yo‘q.",
   flashLeadSent: "So‘rov menejerga yuborildi",
   flashLeadStone: "Tosh topilmadi.",

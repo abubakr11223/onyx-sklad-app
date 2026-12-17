@@ -23,7 +23,12 @@ import { useShellCounts } from "@/components/shell/useShellCounts";
 import PushRegistrar from "@/components/PushRegistrar";
 import { QR_ROLES } from "@/lib/hubs";
 import Loading from "@/app/loading";
-import { INSTANT_NAV_ATTR, INSTANT_NAV_TIMEOUT_MS, instantNavTarget } from "@/lib/instant-nav";
+import {
+  INSTANT_NAV_ATTR,
+  INSTANT_NAV_PLACEHOLDER_DELAY_MS,
+  INSTANT_NAV_TIMEOUT_MS,
+  instantNavTarget,
+} from "@/lib/instant-nav";
 import type { Capabilities } from "@/lib/permissions";
 
 export default function AppShell({
@@ -44,6 +49,9 @@ export default function AppShell({
   const staff = QR_ROLES.includes(user.role);
   // Мгновенный отклик меню: куда нажали, пока сервер готовит экран.
   const [pendingPath, setPendingPath] = useState<string | null>(null);
+  // Заготовка экрана — только если сервер думает дольше ~150 мс (правка 31 e):
+  // на быстрых переходах ничего не мигает.
+  const [placeholder, setPlaceholder] = useState(false);
   // Колокольчик и бейджи меню — с сервера после загрузки (страницы их не ждут).
   const counts = useShellCounts(pathname);
 
@@ -51,6 +59,7 @@ export default function AppShell({
   if (openedAt !== pathname) {
     setOpenedAt(pathname);
     if (pendingPath) setPendingPath(null);
+    if (placeholder) setPlaceholder(false);
     if (profileOpen) setProfileOpen(false);
     if (qrOpen) setQrOpen(false);
     if (searchOpen) setSearchOpen(false);
@@ -80,8 +89,15 @@ export default function AppShell({
   // Переход не случился (нет сети, ошибка) — вернуть прежний экран.
   useEffect(() => {
     if (!pendingPath) return;
-    const t = setTimeout(() => setPendingPath(null), INSTANT_NAV_TIMEOUT_MS);
-    return () => clearTimeout(t);
+    const show = setTimeout(() => setPlaceholder(true), INSTANT_NAV_PLACEHOLDER_DELAY_MS);
+    const t = setTimeout(() => {
+      setPendingPath(null);
+      setPlaceholder(false);
+    }, INSTANT_NAV_TIMEOUT_MS);
+    return () => {
+      clearTimeout(show);
+      clearTimeout(t);
+    };
   }, [pendingPath]);
 
   // Qidiruv: «Сегодня»dagi qator (hodisa), ⌘K / Ctrl+K va «/» (klaviatura bilan).
@@ -121,13 +137,20 @@ export default function AppShell({
           onOpenQr={() => setQrOpen(true)}
           onOpenSearch={() => setSearchOpen(true)}
         />
-        {/* Старый экран прячется (не размонтируется), пока сервер готовит новый. */}
-        {pendingPath && (
-          <div className="mx-auto w-full max-w-[1200px] flex-1" data-nav-pending>
-            <Loading />
+        {/* Сервер готовит новый экран дольше 150 мс — заготовка ПОВЕРХ старого
+            экрана (под шапкой и меню). Старый экран не прячется: его высота и
+            прокрутка не сбрасываются, а если переход не случится — он на месте. */}
+        {pendingPath && placeholder && (
+          <div
+            className="fixed inset-x-0 bottom-0 top-[var(--onyx-navbar-h)] z-[15] overflow-hidden bg-travertine md:left-[var(--onyx-sidebar-w)]"
+            data-nav-pending
+          >
+            <div className="mx-auto w-full max-w-[1200px]">
+              <Loading />
+            </div>
           </div>
         )}
-        <div className={pendingPath ? "hidden" : "mx-auto w-full max-w-[1200px] flex-1"}>{children}</div>
+        <div className="mx-auto w-full max-w-[1200px] flex-1">{children}</div>
       </div>
       <BottomTabBar caps={caps} user={user} counts={counts} pendingPath={pendingPath} />
       <ProfileSheet
