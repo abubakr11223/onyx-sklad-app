@@ -726,7 +726,7 @@ export default async function OtgruzkiPage({
                         </Link>
                         {/* ТЗ №15 §8.5 — срочность ставит тот, кто говорит с клиентом. */}
                         {canUrgent && (
-                          <form data-offline-kind="shipUrgent" action={toggleShipmentUrgentAction}>
+                          <form data-offline-kind="shipUrgent" data-keep-scroll="" action={toggleShipmentUrgentAction}>
                             <input type="hidden" name="shipmentId" value={s.id} />
                             <input type="hidden" name="urgent" value={s.isUrgent ? "0" : "1"} />
                             <PendingSubmit className={buttonClass("secondary", "md")}>
@@ -738,7 +738,7 @@ export default async function OtgruzkiPage({
 
                       {/* ТЗ №20 B — менеджер может перенести дату отгрузки. */}
                       {canPlan && (
-                        <form data-offline-kind="shipPlan" action={updateShipmentPlanAction} className="mt-1 flex flex-col gap-2">
+                        <form data-offline-kind="shipPlan" data-keep-scroll="" action={updateShipmentPlanAction} className="mt-1 flex flex-col gap-2">
                           <p className="text-sm font-medium text-ink">
                             {s.plannedAt ? t.changeDate : t.setDate}
                           </p>

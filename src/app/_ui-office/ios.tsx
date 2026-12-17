@@ -347,11 +347,21 @@ export function Avatar({ name, size = 40 }: { name: string; size?: number }) {
 }
 
 /** Вторичная ссылка-строка «Показать ещё» под списком (на всю ширину блока). */
-export function MoreLink({ href, children }: { href: string; children: ReactNode }) {
+export function MoreLink({
+  href,
+  children,
+  scroll,
+}: {
+  href: string;
+  children: ReactNode;
+  /** false — дорисовка на месте: прокрутка не прыгает наверх. */
+  scroll?: boolean;
+}) {
   return (
     <div className="-mt-3 mb-6">
       <Link
         href={href}
+        scroll={scroll}
         className="flex min-h-11 items-center justify-center rounded-card bg-marble text-[17px] font-medium text-honey-ink active:bg-ink/[0.06] focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-honey/40 desk:min-h-9 desk:text-[15px]"
       >
         {children}

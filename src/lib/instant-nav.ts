@@ -5,6 +5,8 @@
 export const INSTANT_NAV_ATTR = "data-instant-nav";
 /** Сервер не ответил за это время — вернуть прежний экран (переход не случился). */
 export const INSTANT_NAV_TIMEOUT_MS = 12_000;
+/** Заготовку экрана показываем, только если сервер думает дольше этого. */
+export const INSTANT_NAV_PLACEHOLDER_DELAY_MS = 150;
 
 export type ClickInfo = {
   button: number;

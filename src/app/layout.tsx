@@ -15,6 +15,7 @@ import OfflineSubmitGuard from "@/components/OfflineSubmitGuard";
 import OutboxIndicator from "@/components/OutboxIndicator";
 import NativeAppBridge from "@/components/NativeAppBridge";
 import VersionWatcher from "@/components/VersionWatcher";
+import SoftNavigation from "@/components/SoftNavigation";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/session";
@@ -178,6 +179,10 @@ export default async function RootLayout({
           <Toaster />
           <Suspense fallback={null}>
             <FlashToaster />
+          </Suspense>
+          {/* Правка 31 — фильтры/поиск без перезагрузки, прокрутка на месте. */}
+          <Suspense fallback={null}>
+            <SoftNavigation />
           </Suspense>
 
           {/* §5.9 — Telegram Mini App SDK (нужен для BackButton и др.). Вне

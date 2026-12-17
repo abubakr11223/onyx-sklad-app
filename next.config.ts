@@ -13,8 +13,18 @@ const SHARP_LINUX_FILES = [
 const BUILD_ID =
   process.env.VERCEL_DEPLOYMENT_ID || process.env.VERCEL_GIT_COMMIT_SHA || "dev";
 
+/**
+ * Правка 31 d — Vercel Skew Protection. Когда она включена в настройках
+ * проекта (Settings → Advanced → Skew Protection), Vercel сам передаёт сборке
+ * NEXT_DEPLOYMENT_ID, Next.js подписывает им запросы страницы, и старая
+ * вкладка после деплоя продолжает ходить в СВОЮ сборку — переходы остаются
+ * мягкими, без полной перезагрузки. Клиенту сообщаем, что защита есть
+ * (VersionWatcher тогда не перехватывает ссылки).
+ */
+const SKEW_PROTECTION = process.env.VERCEL_SKEW_PROTECTION_ENABLED === "1" ? "1" : "";
+
 const nextConfig: NextConfig = {
-  env: { NEXT_PUBLIC_BUILD_ID: BUILD_ID },
+  env: { NEXT_PUBLIC_BUILD_ID: BUILD_ID, NEXT_PUBLIC_SKEW_PROTECTION: SKEW_PROTECTION },
   // Prod uchun kichik runtime image: `.next/standalone/server.js` yaratadi.
   output: "standalone",
   // Sirlar va zaxira tarballari build artefaktiga (.next/standalone) tushmasin.
