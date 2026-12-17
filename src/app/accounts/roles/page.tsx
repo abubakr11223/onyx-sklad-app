@@ -59,6 +59,8 @@ export default async function RolesPage({
   const limit = Math.min(MAX, Math.max(PAGE, Number.parseInt(sp.limit ?? "", 10) || PAGE));
   const where = {
     isArchived: archived,
+    // Правка №41 — личные роли сотрудников («Тонкая настройка») здесь не списком.
+    personalUserId: null,
     ...(q ? { name: { contains: q, mode: "insensitive" as const } } : {}),
   };
   const [roles, total, activeCount, archivedCount] = await Promise.all([
@@ -69,8 +71,8 @@ export default async function RolesPage({
       select: { id: true, name: true, baseRole: true, _count: { select: { users: true } } },
     }),
     db.roleDefinition.count({ where }),
-    db.roleDefinition.count({ where: { isArchived: false } }),
-    db.roleDefinition.count({ where: { isArchived: true } }),
+    db.roleDefinition.count({ where: { isArchived: false, personalUserId: null } }),
+    db.roleDefinition.count({ where: { isArchived: true, personalUserId: null } }),
   ]);
   const base = (b: string) => t.basedOn(isCustomBaseRole(b) ? roleLabel(b, locale) : b);
   const href = (p: { archived?: boolean; limit?: number }) => {

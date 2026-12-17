@@ -36,6 +36,7 @@ vi.mock("@/app/accounts/actions", () => ({
   deleteAccount: vi.fn(),
   reactivateAccount: vi.fn(),
   changeRole: vi.fn(),
+  saveEmployeeAccess: vi.fn(),
   resetPassword: vi.fn(),
   changePhone: vi.fn(),
   changeEmail: vi.fn(),
@@ -248,7 +249,9 @@ describe("/accounts на узбекском", () => {
       }),
     );
     expect(out).toContain("Bobur");
-    expect(out).toContain("Rolni almashtirish");
+    // Правка №41 — «Роль» и «Своя роль» — одна форма «Rol va huquqlarni saqlash».
+    expect(out).toContain("Rol va huquqlarni saqlash");
+    expect(out).toContain("Nozik sozlash");
     expect(out).toContain("Parol o‘rnatish");
     expect(out).toContain("Telefonni saqlash");
     expect(out).toContain("Telegram ID ni saqlash");

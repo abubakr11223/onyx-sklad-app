@@ -52,8 +52,9 @@ export default async function RoleEditorPage({
   const isNew = id === "new";
   const role = isNew
     ? null
-    : await db.roleDefinition.findUnique({
-        where: { id },
+    : await db.roleDefinition.findFirst({
+        // Правка №41 — личная роль правится в карточке сотрудника.
+        where: { id, personalUserId: null },
         select: { id: true, name: true, baseRole: true, overrides: true, isArchived: true },
       });
   if (!isNew && !role) notFound();

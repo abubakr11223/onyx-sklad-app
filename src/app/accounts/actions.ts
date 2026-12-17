@@ -25,6 +25,8 @@ import { LANG_PICKER_TEXT, languageKeyboard, tgText } from "@/lib/telegram-i18n"
 import { roleLabel } from "@/lib/role-labels";
 import type { Role } from "@/lib/permissions";
 import { formError, type ActionFormState } from "@/lib/action-form-state";
+import { isCustomBaseRole } from "@/lib/permissions";
+import { TEMPLATE_DEF_PREFIX, applyEmployeeAccess } from "@/lib/role-editor";
 import {
   canonicalPhone,
   isCreatableRole,
@@ -106,15 +108,38 @@ export async function createAccountState(
   redirect("/accounts?ok=created");
 }
 
+/** Правка №41 — галочки «Тонкой настройки» из формы (null — блок не прислан). */
+function tunedCaps(formData: FormData): string[] | null {
+  return formData.get("tune") === "1" ? formData.getAll("cap").map(String) : null;
+}
+
+class AccessRollback extends Error {
+  constructor(public code: string) {
+    super(code);
+  }
+}
+
 /** Создаёт аккаунт; возвращает код ошибки формы или null (создан). */
 async function createAccountCore(formData: FormData): Promise<string | null> {
   const actorId = await requireOwner();
+
+  // Правка №41 — «Роль»: базовая роль или своя роль-шаблон («def:<id>»).
+  const template = String(formData.get("template") ?? formData.get("role") ?? "");
+  let roleRaw = template;
+  if (template.startsWith(TEMPLATE_DEF_PREFIX)) {
+    const def = await db.roleDefinition.findFirst({
+      where: { id: template.slice(TEMPLATE_DEF_PREFIX.length), isArchived: false, personalUserId: null },
+      select: { baseRole: true },
+    });
+    if (!def) return "role";
+    roleRaw = def.baseRole;
+  }
 
   const parsed = validateNewAccount({
     name: String(formData.get("name") ?? ""),
     email: String(formData.get("email") ?? ""),
     password: String(formData.get("password") ?? ""),
-    role: String(formData.get("role") ?? ""),
+    role: roleRaw,
     phone: String(formData.get("phone") ?? ""),
   });
   if (!parsed.ok) return parsed.error;
@@ -145,8 +170,20 @@ async function createAccountCore(formData: FormData): Promise<string | null> {
         role,
         phone,
       });
+      // Правка №41 — шаблон + «Тонкая настройка» (партнёру — нет).
+      if (isCustomBaseRole(role) && (template !== role || tunedCaps(formData) !== null)) {
+        const res = await applyEmployeeAccess(tx, {
+          actorId,
+          userId: created.id,
+          userName: name,
+          template,
+          caps: tunedCaps(formData),
+        });
+        if (!res.ok) throw new AccessRollback("role");
+      }
     });
   } catch (e) {
+    if (e instanceof AccessRollback) return e.code;
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
       // email va phone — ikkalasi ham @unique; qaysi biri to'qnashganini ajratamiz.
       const target = e.meta?.target;
@@ -261,6 +298,44 @@ export async function changeRole(formData: FormData): Promise<void> {
   });
 
   revalidatePath("/accounts");
+  redirect(`${back}?ok=role`);
+}
+
+/**
+ * Правка №41 — карточка сотрудника: роль-шаблон + «Тонкая настройка» одной
+ * формой (заменяет на экране «Роль» и «Своя роль»; changeRole/assignRole
+ * остаются). Только менеджер / склад / зав. складом, только владелец.
+ */
+export async function saveEmployeeAccess(formData: FormData): Promise<void> {
+  const back = backTo(formData);
+  const actorId = await requireOwner();
+  const userId = String(formData.get("userId") ?? "");
+  if (!userId) redirect(`${back}?error=notfound`);
+  const target = await db.user.findUnique({
+    where: { id: userId },
+    select: { id: true, name: true, role: true, isActive: true },
+  });
+  if (!target) redirect(`${back}?error=notfound`);
+  if (!isToggleableRole(target.role)) redirect(`${back}?error=owner_protected`);
+  let error: string | null = null;
+  try {
+    await db.$transaction(async (tx) => {
+      const res = await applyEmployeeAccess(tx, {
+        actorId,
+        userId,
+        userName: target.name,
+        template: String(formData.get("template") ?? ""),
+        caps: tunedCaps(formData),
+      });
+      if (!res.ok) throw new AccessRollback(res.error === "role" ? "role" : `customrole_${res.error}`);
+    });
+  } catch (e) {
+    if (!(e instanceof AccessRollback)) throw e;
+    error = e.code;
+  }
+  if (error) redirect(`${back}?error=${error}`);
+  revalidatePath("/accounts");
+  revalidatePath("/accounts/roles");
   redirect(`${back}?ok=role`);
 }
 

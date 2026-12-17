@@ -51,7 +51,7 @@ export default async function ProfilePage({
         role: true,
         telegramId: true,
         twoFactorEnabled: true,
-        roleDefinition: { select: { baseRole: true, overrides: true, isArchived: true, name: true } },
+        roleDefinition: { select: { baseRole: true, overrides: true, isArchived: true, name: true, personalUserId: true } },
       },
     }),
     readTwoFactorPolicy(),

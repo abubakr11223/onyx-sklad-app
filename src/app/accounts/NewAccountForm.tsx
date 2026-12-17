@@ -14,32 +14,37 @@ import Button from "@/components/ui/Button";
 import {
   FormRow,
   FormSection,
-  SelectChevrons,
   rowInputClass,
   rowInputWideClass,
-  rowSelectClass,
 } from "@/app/_ui-office/ios";
 import { EMPTY_FORM_STATE } from "@/lib/action-form-state";
-import { CREATABLE_ROLES, MIN_PASSWORD_LENGTH } from "@/lib/accounts";
+import { MIN_PASSWORD_LENGTH } from "@/lib/accounts";
 import { useLocale } from "@/lib/i18n/client";
-import type { Role } from "@/lib/permissions";
-import { roleLabel } from "@/lib/role-labels";
+import type { AccessTemplate } from "@/lib/role-editor";
 import accountsDict from "@/i18n/accounts";
 import common from "@/i18n/common";
 import { createAccountState } from "./actions";
+import EmployeeAccessFields from "./EmployeeAccessFields";
 
-type Values = { name: string; email: string; password: string; role: string; phone: string };
-const EMPTY: Values = { name: "", email: "", password: "", role: "MANAGER", phone: "" };
+type Values = { name: string; email: string; password: string; phone: string };
+const EMPTY: Values = { name: "", email: "", password: "", phone: "" };
 
 /** Код ошибки → поле формы; остальное (denied, …) — общий баннер. */
-function errorField(code: string | null): keyof Values | null {
+function errorField(code: string | null): keyof Values | "role" | null {
   if (code === "name" || code === "role" || code === "password") return code;
   if (code === "email" || code === "email_taken") return "email";
   if (code === "phone" || code === "phone_taken") return "phone";
   return null;
 }
 
-export default function NewAccountForm() {
+export default function NewAccountForm({
+  templates,
+  groups,
+}: {
+  /** Правка №41 — роли-шаблоны и группы галочек «Тонкой настройки». */
+  templates: AccessTemplate[];
+  groups: { key: "sales" | "warehouse" | "media" | "other"; caps: string[] }[];
+}) {
   const locale = useLocale();
   const m = accountsDict[locale];
   const c = common[locale];
@@ -52,7 +57,7 @@ export default function NewAccountForm() {
   const errors: Record<string, string> = { ...m.errors, password: m.errorPassword(MIN_PASSWORD_LENGTH) };
   const errText = state.error ? (errors[state.error] ?? m.errorFallback) : undefined;
   const field = errorField(state.error);
-  const at = (k: keyof Values) => (field === k ? errText : undefined);
+  const at = (k: keyof Values | "role") => (field === k ? errText : undefined);
 
   const handleSubmit = (ev: FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
@@ -112,16 +117,6 @@ export default function NewAccountForm() {
             className={rowInputWideClass}
           />
         </FormRow>
-        <FormRow label={m.roleLabel} htmlFor="new-role" error={at("role")}>
-          <select id="new-role" name="role" value={v.role} onChange={set("role")} className={rowSelectClass}>
-            {CREATABLE_ROLES.map((r) => (
-              <option key={r} value={r}>
-                {roleLabel(r as Role, locale)}
-              </option>
-            ))}
-          </select>
-          <SelectChevrons />
-        </FormRow>
         <FormRow label={c.phone} htmlFor="new-phone" error={at("phone")}>
           <input
             id="new-phone"
@@ -137,6 +132,15 @@ export default function NewAccountForm() {
           />
         </FormRow>
       </FormSection>
+      <EmployeeAccessFields
+        templates={templates}
+        groups={groups}
+        initialTemplate="MANAGER"
+        initialCaps={templates.find((x) => x.value === "MANAGER")?.caps ?? []}
+        allowPartner
+        error={at("role")}
+        selectId="new-role"
+      />
       <Button type="submit" size="lg" pending={pending} className="-mt-2 w-full">
         {m.createAccount}
       </Button>
