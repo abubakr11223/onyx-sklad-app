@@ -93,7 +93,8 @@ describe("homeRoleOf / homeTaskKeys", () => {
 
   it("2–4 плитки на роль, без «Партий» и дублей меню", () => {
     expect(homeTaskKeys("warehouse")).toEqual(["shipToday", "photos", "needsCheck"]);
-    expect(homeTaskKeys("manager")).toEqual(["newLeads", "tasksOverdue", "reservationsExpiring"]);
+    // Правка 29 — менеджер начинает с «Новые заявки» и «Ждут ответа».
+    expect(homeTaskKeys("manager")).toEqual(["newLeads", "leadsAwaiting", "tasksOverdue", "reservationsExpiring"]);
     expect(homeTaskKeys("owner")).toEqual([
       "debts",
       "salesToday",
@@ -110,6 +111,7 @@ describe("homeTaskHref — ссылка на отфильтрованный сп
     expect(homeTaskHref("photos", TODAY)).toBe("/fotozapros");
     expect(homeTaskHref("needsCheck", TODAY)).toBe("/poisk?check=1");
     expect(homeTaskHref("newLeads", TODAY)).toBe("/zayavki?status=NEW");
+    expect(homeTaskHref("leadsAwaiting", TODAY)).toBe("/zayavki?status=WAIT");
     expect(homeTaskHref("debts", TODAY)).toBe("/dolzhniki");
     expect(homeTaskHref("salesToday", TODAY)).toBe(
       "/prodazha?view=history&from=2026-12-05&to=2026-12-05",
@@ -163,6 +165,7 @@ describe("loadHomeTasks — менеджер", () => {
 
     expect(tasks.map((t) => [t.key, t.count, t.href])).toEqual([
       ["newLeads", 5, "/zayavki?status=NEW"],
+      ["leadsAwaiting", 5, "/zayavki?status=WAIT"],
       ["tasksOverdue", 2, "/zadachi?tab=overdue"],
       ["reservationsExpiring", 3, "/bron?expiring=1"],
     ]);
@@ -171,7 +174,13 @@ describe("loadHomeTasks — менеджер", () => {
       managerId: "u-m",
       expiresAt: { gt: NOW, lte: new Date("2026-12-06T23:59:59.999+05:00") },
     });
-    expect(whereOf(calls, "lead")).toEqual(leadsPageWhere({ status: "NEW", cursor: null }));
+    // Правка 29 — счётчики = строки вида «Заявок» по умолчанию («Мои партнёры»
+    // + не закреплённые): тот же where, что у списка.
+    const leadWheres = calls.filter((c) => c.model === "lead").map((c) => (c.args as { where: unknown }).where);
+    expect(leadWheres).toEqual([
+      leadsPageWhere({ status: "NEW", cursor: null, mineScopeManagerId: "u-m" }),
+      leadsPageWhere({ awaiting: true, cursor: null, mineScopeManagerId: "u-m" }),
+    ]);
     // T-11 — просроченные задачи: тот же where, что вкладка «Просрочено» (свои).
     expect(whereOf(calls, "managerTask")).toEqual(
       overdueTasksWhere({ canSeeAllClients: false, actorId: "u-m" }, NOW),
@@ -184,7 +193,7 @@ describe("loadHomeTasks — менеджер", () => {
   it("без actorId брони не считаются (не показываем чужие)", async () => {
     const { db, calls } = fakeDb();
     const tasks = await loadHomeTasks(db, { caps: caps("MANAGER"), actorId: null, now: NOW });
-    expect(tasks.map((t) => t.key)).toEqual(["newLeads"]);
+    expect(tasks.map((t) => t.key)).toEqual(["newLeads", "leadsAwaiting"]);
     expect(calls.some((x) => x.model === "reservation")).toBe(false);
   });
 });

@@ -94,7 +94,13 @@ export default async function ReserveLeadPage({
       {t.back}
     </Link>
   );
-  if (!lead || lead.kind !== "RESERVE" || !lead.stoneType || lead.createdBy?.role !== "PARTNER") {
+  // Правка 36 — и заявка на объём («Есть — забронировать»), не только запрос брони.
+  if (
+    !lead ||
+    (lead.kind !== "RESERVE" && lead.kind !== "REQUEST") ||
+    !lead.stoneType ||
+    lead.createdBy?.role !== "PARTNER"
+  ) {
     return (
       <main className={FORM_MAIN}>
         <EmptyState title={t.gone} action={backLink} />
@@ -180,6 +186,9 @@ export default async function ReserveLeadPage({
         : null;
   const firstOption = options.find((o) => o.value === preferred) ?? options[0];
   const partner = lead.createdBy;
+  // Отклонить с причиной — только запрос брони; на заявку объёма отвечают
+  // «Нет — предложить похожий» в карточке заявки.
+  const canDecline = lead.kind === "RESERVE";
 
   return (
     <main className={FORM_MAIN}>
@@ -255,16 +264,21 @@ export default async function ReserveLeadPage({
           <Alert variant="warning" className="mb-4">
             {busyNote?.text ?? t.notFree}
           </Alert>
-          <form data-offline-kind="leadDecline" action={declineLeadAction} className="mb-6">
-            <input type="hidden" name="leadId" value={lead.id} />
-            <input type="hidden" name="reason" value={DECLINE_OCCUPIED} />
-            <SubmitButton size="lg" className="w-full">
-              {t.declineOccupied}
-            </SubmitButton>
-          </form>
+          {canDecline ? (
+            <form data-offline-kind="leadDecline" action={declineLeadAction} className="mb-6">
+              <input type="hidden" name="leadId" value={lead.id} />
+              <input type="hidden" name="reason" value={DECLINE_OCCUPIED} />
+              <SubmitButton size="lg" className="w-full">
+                {t.declineOccupied}
+              </SubmitButton>
+            </form>
+          ) : (
+            <div className="mb-6">{backLink}</div>
+          )}
         </>
       )}
 
+      {canDecline && (
       <Section title={t.declineTitle} id="otkaz">
         <form data-offline-kind="leadDecline" action={declineLeadAction} className="flex flex-col gap-3">
           <input type="hidden" name="leadId" value={lead.id} />
@@ -287,6 +301,7 @@ export default async function ReserveLeadPage({
           </SubmitButton>
         </form>
       </Section>
+      )}
     </main>
   );
 }

@@ -8,8 +8,11 @@ import type { PrismaClient } from "@prisma/client";
 import type { Capabilities } from "@/lib/permissions";
 import type { Locale } from "@/lib/i18n/locale";
 import {
+  awaitingLeadsWhere,
   expiringReservationsWhere,
   homeTaskHref,
+  leadsScopeId,
+  newLeadsWhere,
   type HomeTask,
   type HomeTaskKey,
 } from "@/lib/home-tasks";
@@ -22,7 +25,6 @@ import {
 import { todayTashkentISO } from "@/lib/datetime";
 import { listShipments } from "@/lib/shipments";
 import { photoTasksListWhere } from "@/lib/photo-requests";
-import { leadsPageWhere } from "@/lib/leads";
 import { listDebts } from "@/lib/debts";
 import { overdueTasksWhere } from "@/lib/manager-tasks";
 import { formatDebtMoney } from "@/lib/debts-ui";
@@ -209,10 +211,14 @@ export async function loadHomePreviews(
           })) ?? null,
         ];
       }
-      case "newLeads": {
+      case "newLeads":
+      case "leadsAwaiting": {
+        // Правка 29 — каждая строка — кнопка прямо в заявку (якорь в списке).
+        const scope = leadsScopeId(caps, actorId);
+        const awaiting = t.key === "leadsAwaiting";
         const rows = await guard(
           db.lead.findMany({
-            where: leadsPageWhere({ status: "NEW", cursor: null }),
+            where: awaiting ? awaitingLeadsWhere(scope) : newLeadsWhere(scope),
             orderBy: [{ createdAt: "desc" }, { id: "desc" }],
             take,
             select: {
@@ -234,7 +240,7 @@ export async function loadHomePreviews(
             subtitle: join(r.stoneType?.name, r.createdBy?.name),
             after: shortDay(r.createdAt, locale),
             afterTone: "muted" as const,
-            href: "/zayavki?status=NEW",
+            href: `${t.href}#lead-${r.id}`,
           })) ?? null,
         ];
       }

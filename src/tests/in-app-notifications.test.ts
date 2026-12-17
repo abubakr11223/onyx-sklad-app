@@ -106,6 +106,7 @@ describe("renderNotification — ru и uz", () => {
     LOW_STOCK: { stone: "Оникс", qty: 4, unit: "SLABS", threshold: 10 },
     LEAD_NEW: { stone: "Оникс", client: "Тимур", leadTime: false },
     PARTNER_LEAD: { partner: "Студия", stone: "Оникс", leadKind: "SAMPLE" },
+    LEAD_ANSWER: { stone: "Оникс", answer: "LEAD_TIME", days: 14, alt: null },
     STOCK_IN: { stone: "Оникс", slabs: 12, area: 45.5 },
     SALE: { stone: "Оникс", customer: "Тимур", cents: 150000, currency: "USD", manager: "Алишер" },
     BACKUP_STALE: { lastOkAt: "2026-12-08T09:00:00Z", at: "2026-12-11T09:00:00Z" },

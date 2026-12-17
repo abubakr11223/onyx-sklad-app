@@ -48,6 +48,11 @@ function stateBadge(
       return { text: m.myState[s.how], variant: "neutral" };
     case "declined":
       return { text: m.myState.declined, variant: "danger" };
+    case "answered":
+      return {
+        text: m.myAnswer[s.answer],
+        variant: s.answer === "AVAILABLE" ? "success" : s.answer === "ALTERNATIVE" ? "warning" : "neutral",
+      };
     default:
       return { text: m.myState.closed, variant: "neutral" };
   }
@@ -100,7 +105,8 @@ export default async function MyLeadsPage() {
         <ListSection>
           {leads.map((l) => {
             const badge = stateBadge(l, m);
-            const about = leadTimeAbout(l.leadTimeDays, locale);
+            // Ответ менеджера про срок важнее срока из карточки вида.
+            const about = l.state.kind === "answered" ? null : leadTimeAbout(l.leadTimeDays, locale);
             return (
             <RichRow
               key={l.id}
@@ -115,6 +121,25 @@ export default async function MyLeadsPage() {
               }
             >
               <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-[15px] empty:hidden">
+                {l.answerText && (
+                  <>
+                    <dt className="text-ink-2">{m.dAnswer}</dt>
+                    <dd className="font-semibold text-ink">{l.answerText}</dd>
+                  </>
+                )}
+                {l.similar && (
+                  <>
+                    <dt className="text-ink-2">{m.dSimilar}</dt>
+                    <dd>
+                      <Link
+                        href={`/k/${l.similar.code}`}
+                        className="relative z-10 font-semibold text-honey-ink underline-offset-4 hover:underline"
+                      >
+                        {l.similar.name}
+                      </Link>
+                    </dd>
+                  </>
+                )}
                 {l.volume && (
                   <>
                     <dt className="text-ink-2">{m.dVolume}</dt>

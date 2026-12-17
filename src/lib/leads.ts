@@ -14,13 +14,15 @@ import type {
   LeadStatus,
   LeadKind,
   LeadSource,
+  LeadAnswer,
   PartnerType,
 } from "@prisma/client";
 
 import type { Locale } from "@/lib/i18n/locale";
 import leadsDict from "@/i18n/leads";
+import { leadTimeAbout } from "@/lib/lead-time";
 
-export type { LeadStatus, LeadKind, LeadSource };
+export type { LeadStatus, LeadKind, LeadSource, LeadAnswer };
 
 /** Минимальный контракт клиента БД (реальный PrismaClient или tx). */
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -304,6 +306,11 @@ export interface LeadListItem {
   // Запрос брони партнёра: поставленная бронь или причина отказа.
   closeReason: string | null;
   reservation: { id: string; status: string; expiresAt: Date } | null;
+  // Правка 36 — ответ менеджера дизайнеру.
+  answer: LeadAnswer | null;
+  answerDays: number | null;
+  answeredAt: Date | null;
+  answerStoneType: { id: string; name: string; code: string } | null;
 }
 
 /** Hard cap for manager queue — avoids unbounded scan. */
@@ -344,6 +351,10 @@ const leadListSelect = {
   saleRecord: { select: { customerName: true, soldAt: true } },
   closeReason: true,
   reservation: { select: { id: true, status: true, expiresAt: true } },
+  answer: true,
+  answerDays: true,
+  answeredAt: true,
+  answerStoneType: { select: { id: true, name: true, code: true } },
 } satisfies Prisma.LeadSelect;
 
 /**
@@ -448,10 +459,34 @@ export function leadsKeysetWhere(
     : sameStatus;
 }
 
-/** Полный where страницы: фильтр по статусу + keyset (отдельной веткой AND). */
 /** Пассивные отметки интереса — история партнёра, а не заявки в очередь. */
 export const PASSIVE_LEAD_KINDS = ["VIEW", "TEXTURE_DOWNLOAD"] as const satisfies readonly LeadKind[];
 
+/**
+ * Правка 29 — «Мои партнёры» с запасом: скрыть только заявки партнёров,
+ * закреплённых за ДРУГИМ действующим менеджером/владельцем. Без менеджера,
+ * с отключённым менеджером и заявки без партнёра (QR) — видны всем.
+ */
+export function mineScopeWhere(managerId: string): Prisma.LeadWhereInput {
+  return {
+    NOT: {
+      createdBy: {
+        role: "PARTNER",
+        partnerManagerId: { not: managerId },
+        partnerManager: { isActive: true, role: { in: ["MANAGER", "OWNER"] } },
+      },
+    },
+  };
+}
+
+/** «Ждут ответа»: заявка партнёра в работе (связался), ответа ещё нет. */
+export const AWAITING_ANSWER_WHERE: Prisma.LeadWhereInput = {
+  status: "CONTACTED",
+  answeredAt: null,
+  createdBy: { role: "PARTNER" },
+};
+
+/** Полный where страницы: фильтры + keyset (отдельной веткой AND). */
 export function leadsPageWhere(args: {
   status?: LeadStatus;
   cursor: LeadsListCursor | null;
@@ -464,6 +499,15 @@ export function leadsPageWhere(args: {
    * (partnerManagerId) — те же, что приходят ему в Telegram.
    */
   partnerManagerId?: string;
+  /**
+   * Правка 29 — вид менеджера по умолчанию «Мои партнёры»: заявки его
+   * партнёров ПЛЮС всё, что не закреплено ни за кем из действующих менеджеров
+   * (партнёр без менеджера, менеджер отключён, заявка клиента по QR) — чтобы
+   * ничего не потерялось. Чужие партнёры (с действующим менеджером) — скрыты.
+   */
+  mineScopeManagerId?: string;
+  /** Правка 29 — «Ждут ответа»: менеджер связался, ответа дизайнеру ещё нет. */
+  awaiting?: boolean;
 }): Prisma.LeadWhereInput | undefined {
   // Правка 30: просмотр камня и скачивание текстуры — не заявки (звонить не нужно).
   // В очереди, счётчике и на «Сегодня» — только то, что партнёр отправил сам.
@@ -474,6 +518,8 @@ export function leadsPageWhere(args: {
     parts.push({ createdBy: { role: "PARTNER", partnerManagerId: args.partnerManagerId } });
   }
   if (args.partnerType) parts.push({ createdBy: { role: "PARTNER", partnerType: args.partnerType } });
+  if (args.mineScopeManagerId) parts.push(mineScopeWhere(args.mineScopeManagerId));
+  if (args.awaiting) parts.push(AWAITING_ANSWER_WHERE);
   const base: Prisma.LeadWhereInput | undefined =
     parts.length === 0 ? undefined : parts.length === 1 ? parts[0] : { AND: parts };
   if (!args.cursor) return base;
@@ -494,6 +540,8 @@ export async function listLeadsPage(
     partnerType?: PartnerType;
     partnerId?: string;
     partnerManagerId?: string;
+    mineScopeManagerId?: string;
+    awaiting?: boolean;
   } = {},
 ): Promise<{ items: LeadListItem[]; nextCursor: string | null }> {
   const pageSize = Math.min(
@@ -516,6 +564,8 @@ export async function listLeadsPage(
       partnerType: opts.partnerType,
       partnerId: opts.partnerId,
       partnerManagerId: opts.partnerManagerId,
+      mineScopeManagerId: opts.mineScopeManagerId,
+      awaiting: opts.awaiting,
     }),
     orderBy: LEADS_ORDER_BY,
     take: pageSize + 1,
@@ -585,4 +635,171 @@ export async function updateLeadStatus(
     });
     return updated;
   });
+}
+
+// ───────────── Правка 36: ответ дизайнеру одним нажатием ─────────────
+// «Есть — забронировать» / «Нет — предложить похожий» / «Срок…». Ответ
+// пишется в заявку, заявка уходит в работу (NEW → CONTACTED) за этим
+// менеджером. Партнёр видит ТОЛЬКО ответ — без остатков и количеств.
+
+export const LEAD_ANSWERS: readonly LeadAnswer[] = ["AVAILABLE", "ALTERNATIVE", "LEAD_TIME"] as const;
+
+/** Заявки, на которые отвечают дизайнеру (интересы — нет, их не отправляли). */
+export const ANSWERABLE_LEAD_KINDS: readonly LeadKind[] = ["REQUEST", "RESERVE", "LEAD_TIME"] as const;
+
+export function isLeadAnswer(v: string): v is LeadAnswer {
+  return (LEAD_ANSWERS as readonly string[]).includes(v);
+}
+
+/** Быстрые сроки для «Срок…» (дни). */
+export const LEAD_ANSWER_DAY_PRESETS = [7, 14, 30, 60] as const;
+
+/** Ответ можно дать: заявка партнёра нужного вида и ещё не закрыта. */
+export function canAnswerLead(l: {
+  kind: LeadKind;
+  status: LeadStatus;
+  createdBy: { role: string } | null;
+}): boolean {
+  return l.createdBy?.role === "PARTNER" && ANSWERABLE_LEAD_KINDS.includes(l.kind) && l.status !== "CLOSED";
+}
+
+export type LeadAnswerErrorCode = "notfound" | "closed" | "answer" | "days" | "stone";
+
+export class LeadAnswerError extends Error {
+  constructor(public code: LeadAnswerErrorCode) {
+    super(code);
+    this.name = "LeadAnswerError";
+  }
+}
+
+export interface LeadAnswerInput {
+  answer: LeadAnswer;
+  /** ALTERNATIVE: предложенный вид (может быть null — «просто нет»). */
+  stoneTypeId: string | null;
+  /** LEAD_TIME: срок в днях 1–365. */
+  days: number | null;
+}
+
+/**
+ * Разбор формы ответа (чисто): ответ, срок (целое 1–365), похожий камень.
+ * Лишние поля для другого ответа отбрасываются.
+ */
+export function parseLeadAnswer(raw: {
+  answer?: unknown;
+  days?: unknown;
+  stoneTypeId?: unknown;
+}): { ok: true; value: LeadAnswerInput } | { ok: false; error: LeadAnswerErrorCode } {
+  const answer = String(raw.answer ?? "").trim();
+  if (!isLeadAnswer(answer)) return { ok: false, error: "answer" };
+  if (answer === "LEAD_TIME") {
+    const s = String(raw.days ?? "").trim();
+    if (!/^\d{1,3}$/.test(s)) return { ok: false, error: "days" };
+    const n = Number(s);
+    if (n < 1 || n > 365) return { ok: false, error: "days" };
+    return { ok: true, value: { answer, days: n, stoneTypeId: null } };
+  }
+  if (answer === "ALTERNATIVE") {
+    const id = String(raw.stoneTypeId ?? "").trim();
+    if (id && !/^[A-Za-z0-9_-]{1,60}$/.test(id)) return { ok: false, error: "stone" };
+    return { ok: true, value: { answer, days: null, stoneTypeId: id || null } };
+  }
+  return { ok: true, value: { answer, days: null, stoneTypeId: null } };
+}
+
+/**
+ * Записать ответ менеджера. `changed: false` — тот же ответ уже стоит (двойной
+ * тап / вторая вкладка): ничего не пишем и партнёра второй раз не уведомляем.
+ * Условный UPDATE (status ≠ CLOSED) — закрытая параллельно заявка не оживает.
+ */
+export async function answerLead(
+  db: PrismaClient,
+  params: { id: string; managerId: string; input: LeadAnswerInput; now?: Date },
+): Promise<{ id: string; partnerId: string; changed: boolean }> {
+  const { input } = params;
+  return db.$transaction(async (tx) => {
+    const lead = await tx.lead.findUnique({
+      where: { id: params.id },
+      select: {
+        id: true,
+        kind: true,
+        status: true,
+        stoneTypeId: true,
+        createdById: true,
+        answer: true,
+        answerDays: true,
+        answerStoneTypeId: true,
+        createdBy: { select: { role: true } },
+      },
+    });
+    if (!lead || !lead.createdById || lead.createdBy?.role !== "PARTNER" || !ANSWERABLE_LEAD_KINDS.includes(lead.kind)) {
+      throw new LeadAnswerError("notfound");
+    }
+    if (lead.status === "CLOSED") throw new LeadAnswerError("closed");
+    if (input.stoneTypeId) {
+      if (input.stoneTypeId === lead.stoneTypeId) throw new LeadAnswerError("stone");
+      const alt = await tx.stoneType.findUnique({
+        where: { id: input.stoneTypeId },
+        select: { id: true, isArchived: true },
+      });
+      if (!alt || alt.isArchived) throw new LeadAnswerError("stone");
+    }
+    if (
+      lead.answer === input.answer &&
+      (lead.answerDays ?? null) === input.days &&
+      (lead.answerStoneTypeId ?? null) === input.stoneTypeId
+    ) {
+      return { id: lead.id, partnerId: lead.createdById, changed: false };
+    }
+    const res = await tx.lead.updateMany({
+      where: { id: lead.id, status: { not: "CLOSED" } },
+      data: {
+        answer: input.answer,
+        answerDays: input.days,
+        answerStoneTypeId: input.stoneTypeId,
+        answeredAt: params.now ?? new Date(),
+        assignedManagerId: params.managerId,
+        ...(lead.status === "NEW" ? { status: "CONTACTED" as const } : {}),
+      },
+    });
+    if (res.count !== 1) throw new LeadAnswerError("closed");
+    await tx.auditLog.create({
+      data: {
+        userId: params.managerId,
+        action: "STATUS_CHANGE",
+        entityType: "Lead",
+        entityId: lead.id,
+        payload: {
+          kind: "lead.answer",
+          answer: input.answer,
+          days: input.days,
+          stoneTypeId: input.stoneTypeId,
+          from: lead.status,
+          to: lead.status === "NEW" ? "CONTACTED" : lead.status,
+        } as Prisma.InputJsonValue,
+      },
+    });
+    return { id: lead.id, partnerId: lead.createdById, changed: true };
+  });
+}
+
+/**
+ * Текст ответа для дизайнера (Мои заявки, уведомление, Telegram): только
+ * слова менеджера — «есть» / «нет, похожий: …» / «срок около N дней».
+ * Никаких количеств на складе.
+ */
+export function leadAnswerText(
+  a: { answer: LeadAnswer; days?: number | null; altName?: string | null },
+  locale: Locale = "ru",
+): string {
+  const t = (leadsDict[locale] ?? leadsDict.ru).answerText;
+  switch (a.answer) {
+    case "AVAILABLE":
+      return t.available;
+    case "ALTERNATIVE":
+      return a.altName ? t.alternative(a.altName) : t.notAvailable;
+    case "LEAD_TIME": {
+      const about = leadTimeAbout(a.days ?? null, locale);
+      return about ? t.leadTime(about) : t.leadTimeUnknown;
+    }
+  }
 }

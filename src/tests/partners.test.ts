@@ -11,6 +11,7 @@ import {
   notifyPartnerLeadSafe,
   parseVolumeRequest,
   partnerLeadRecipients,
+  partnerLeadRecipientChats,
   PARTNER_TYPE_RU,
   tashkentToday,
   volumeText,
@@ -104,8 +105,25 @@ describe("Telegram: текст и получатели", () => {
     expect(await partnerLeadRecipients(db as never, "p1")).toEqual(["555"]);
     expect(db.user.findMany).not.toHaveBeenCalled();
   });
-  it("менеджер не задан / отключён / без Telegram — все менеджеры и владелец", async () => {
-    for (const m of [null, { telegramId: "555", isActive: false, role: "MANAGER" }, { telegramId: null, isActive: true, role: "MANAGER" }]) {
+  it("правка 29: менеджер закреплён, но без Telegram — в Telegram только владельцу, с пометкой", async () => {
+    const db = {
+      user: {
+        findUnique: vi.fn(async () => ({
+          partnerManager: { name: "Алишер", telegramId: null, isActive: true, role: "MANAGER" },
+        })),
+        findMany: vi.fn(async () => [{ telegramId: "900", locale: "ru" }]),
+      },
+    };
+    expect(await partnerLeadRecipientChats(db as never, "p1")).toEqual([
+      { telegramId: "900", locale: "ru", managerNoTelegram: "Алишер" },
+    ]);
+    // Только владельцы — не все менеджеры.
+    expect(db.user.findMany.mock.calls[0]).toEqual([
+      expect.objectContaining({ where: { isActive: true, role: "OWNER", telegramId: { not: null } } }),
+    ]);
+  });
+  it("менеджер не задан / отключён — все менеджеры и владелец", async () => {
+    for (const m of [null, { telegramId: "555", isActive: false, role: "MANAGER" }]) {
       const db = {
         user: {
           findUnique: vi.fn(async () => ({ partnerManager: m })),

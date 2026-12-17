@@ -28,6 +28,8 @@ import { userLocale } from "./i18n/locale";
 import { partnerTypeLabel } from "./partner-labels";
 import { tgMessages } from "./telegram-i18n";
 import { notifyLeadSafe } from "./notify-events";
+import { notifyUsers, type NotificationWriter } from "./notifications";
+import { isLeadAnswer, leadAnswerText } from "./leads";
 
 // Коды и тексты ошибок «Заявки на объём» — в чистом модуле (их показывает
 // и FlashToaster в браузере).
@@ -321,8 +323,11 @@ export function formatPartnerLeadNotification(
 type RecipientDb = Pick<PrismaClient, "user">;
 
 /**
- * Кому слать: закреплённый менеджер партнёра, если он активен и с Telegram;
- * иначе всем активным менеджерам и владельцу с Telegram (как §9.2).
+ * Кому слать: закреплённый менеджер партнёра, если он активен и с Telegram.
+ * Правка 29: закреплённый активный менеджер БЕЗ Telegram получает заявку в
+ * приложении (notify-events), а в Telegram — только владельцу с пометкой
+ * «у менеджера не привязан Telegram» (не всем менеджерам). Менеджер не задан
+ * или отключён — всем активным менеджерам и владельцу с Telegram (как §9.2).
  */
 export async function partnerLeadRecipients(
   db: RecipientDb,
@@ -335,18 +340,27 @@ export async function partnerLeadRecipients(
 export async function partnerLeadRecipientChats(
   db: RecipientDb,
   partnerId: string,
-): Promise<{ telegramId: string; locale: Locale }[]> {
+): Promise<{ telegramId: string; locale: Locale; managerNoTelegram?: string }[]> {
   const partner = await db.user.findUnique({
     where: { id: partnerId },
     select: {
       partnerManager: {
-        select: { telegramId: true, isActive: true, role: true, locale: true },
+        select: { name: true, telegramId: true, isActive: true, role: true, locale: true },
       },
     },
   });
   const m = partner?.partnerManager;
-  if (m && m.isActive && m.telegramId && (m.role === "MANAGER" || m.role === "OWNER")) {
-    return [{ telegramId: m.telegramId, locale: userLocale(m) }];
+  if (m && m.isActive && (m.role === "MANAGER" || m.role === "OWNER")) {
+    if (m.telegramId) return [{ telegramId: m.telegramId, locale: userLocale(m) }];
+    const owners = await db.user.findMany({
+      where: { isActive: true, role: "OWNER", telegramId: { not: null } },
+      select: { telegramId: true, locale: true },
+    });
+    return owners.map((u) => ({
+      telegramId: u.telegramId!,
+      locale: userLocale(u),
+      managerNoTelegram: m.name,
+    }));
   }
   const all = await db.user.findMany({
     where: { isActive: true, role: { in: ["OWNER", "MANAGER"] }, telegramId: { not: null } },
@@ -412,7 +426,9 @@ export async function notifyPartnerLeadSafe(
       to.map((r) =>
         send(
           r.telegramId,
-          formatPartnerLeadNotification(facts, r.locale),
+          r.managerNoTelegram
+            ? `${formatPartnerLeadNotification(facts, r.locale)}\n\n${tgMessages(r.locale).managerNoTelegram(r.managerNoTelegram)}`
+            : formatPartnerLeadNotification(facts, r.locale),
           lead.kind === "REQUEST" || lead.kind === "RESERVE" || lead.kind === "LEAD_TIME"
             ? { reply_markup: leadClaimKeyboard(lead.id, r.locale) }
             : undefined,
@@ -423,6 +439,66 @@ export async function notifyPartnerLeadSafe(
   } catch (e) {
     console.warn("[partners] уведомление не отправлено:", e);
     return 0;
+  }
+}
+
+/**
+ * Правка 36 — ответ менеджера ушёл дизайнеру: в приложение (колокольчик +
+ * push через notifyUsers) и в Telegram, если партнёр привязал бота. Только
+ * слова ответа — без остатков. Звать после коммита; не бросает. Ключ
+ * повтора — ответ целиком: тот же ответ второй раз не уведомляет.
+ */
+export async function notifyLeadAnswerSafe(
+  db: Pick<PrismaClient, "lead"> & NotificationWriter,
+  send: SendFn | null,
+  leadId: string,
+): Promise<{ inApp: number; telegram: boolean }> {
+  try {
+    const lead = await db.lead.findUnique({
+      where: { id: leadId },
+      select: {
+        id: true,
+        answer: true,
+        answerDays: true,
+        answeredAt: true,
+        stoneCode: true,
+        stoneType: { select: { name: true, code: true } },
+        answerStoneType: { select: { name: true } },
+        createdById: true,
+        createdBy: { select: { role: true, isActive: true, telegramId: true, locale: true } },
+      },
+    });
+    if (!lead?.answer || !isLeadAnswer(lead.answer) || !lead.createdById) return { inApp: 0, telegram: false };
+    const partner = lead.createdBy;
+    if (!partner || partner.role !== "PARTNER" || !partner.isActive) return { inApp: 0, telegram: false };
+    const stone = lead.stoneType?.name ?? lead.stoneCode ?? lead.stoneType?.code ?? null;
+    const alt = lead.answer === "ALTERNATIVE" ? (lead.answerStoneType?.name ?? null) : null;
+    const days = lead.answer === "LEAD_TIME" ? lead.answerDays : null;
+    const created = await notifyUsers(db, [lead.createdById], {
+      kind: "LEAD_ANSWER",
+      params: { stone, answer: lead.answer, days, alt },
+      href: "/moi-zayavki",
+      dedupeKey: `lead-answer:${lead.id}:${lead.answer}:${days ?? ""}:${alt ?? ""}`,
+    });
+    let telegram = false;
+    // Telegram — только если это новый ответ (повтор ключа = уже уведомили).
+    if (send && created.length > 0 && partner.telegramId) {
+      const loc = userLocale(partner);
+      const m = tgMessages(loc);
+      const text = [
+        m.leadAnswer(
+          stone ?? leadsDict[loc].stoneUnknown,
+          leadAnswerText({ answer: lead.answer, days, altName: alt }, loc),
+        ),
+        m.leadAnswerFooter,
+      ].join("\n");
+      const r = await send(partner.telegramId, text).catch(() => ({ ok: false }) as SendResult);
+      telegram = r.ok;
+    }
+    return { inApp: created.length, telegram };
+  } catch (e) {
+    console.warn("[partners] ответ дизайнеру не уведомлён:", e);
+    return { inApp: 0, telegram: false };
   }
 }
 
@@ -449,6 +525,9 @@ export interface MyLeadRow {
   due: string | null;
   note: string | null;
   managerName: string | null;
+  /** Правка 36 — ответ менеджера словами (без остатков) и предложенный похожий. */
+  answerText: string | null;
+  similar: { name: string; code: string } | null;
 }
 
 export const MY_LEADS_LIMIT = 100;
@@ -503,6 +582,9 @@ export async function loadMyLeads(
       reservation: { select: { status: true, expiresAt: true, slab: { select: { label: true, code: true } } } },
       stoneType: { select: { name: true, code: true, leadTimeDays: true } },
       assignedManager: { select: { name: true } },
+      answer: true,
+      answerDays: true,
+      answerStoneType: { select: { name: true, code: true } },
     },
   });
   // Открытый запрос брони на конкретную плиту / кусок: свободна ли она ещё
@@ -534,6 +616,8 @@ export async function loadMyLeads(
       closeReason: r.closeReason,
       reservation: r.reservation,
       unitFree: r.stoneCode ? (unitFree.get(r.stoneCode) ?? null) : null,
+      answer: r.answer,
+      answerDays: r.answerDays,
     }),
     clientText: r.kind === "RESERVE" ? r.contact : null,
     reservedUnit:
@@ -557,6 +641,17 @@ export async function loadMyLeads(
     due: formatDueDate(r.dueDate),
     note: r.note,
     managerName: r.assignedManager?.name ?? null,
+    answerText: r.answer
+      ? leadAnswerText(
+          {
+            answer: r.answer,
+            days: r.answer === "LEAD_TIME" ? r.answerDays : null,
+            altName: r.answer === "ALTERNATIVE" ? (r.answerStoneType?.name ?? null) : null,
+          },
+          locale,
+        )
+      : null,
+    similar: r.answer === "ALTERNATIVE" && r.answerStoneType ? r.answerStoneType : null,
   }));
 }
 

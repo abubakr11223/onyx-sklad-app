@@ -7,6 +7,8 @@
 //   • «Фотозапросы»       → photoTasksListWhere             = /fotozapros
 //   • «Требует проверки»  → NEEDS_CHECK_WHERE               = /poisk?check=1
 //   • «Новые заявки»      → leadsPageWhere(status NEW)      = /zayavki?status=NEW
+//     (менеджер — «Мои партнёры» + не закреплённые, как вид «Заявок» по умолчанию)
+//   • «Ждут ответа»       → leadsPageWhere(awaiting)        = /zayavki?status=WAIT
 //   • «Продажи сегодня»   → saleHistoryWhere(сегодня)       = /prodazha?view=history&from=…&to=…
 //   • «Долги»             → debtSummary                     = /dolzhniki (итоги там же)
 //   • «Задачи просрочены» → overdueTasksWhere (менеджер — свои) = /zadachi?tab=overdue
@@ -42,6 +44,7 @@ export type HomeTaskKey =
   | "reservationsExpiring"
   | "tasksOverdue"
   | "newLeads"
+  | "leadsAwaiting"
   | "debts"
   | "salesToday";
 
@@ -67,8 +70,8 @@ export function homeTaskKeys(role: HomeRole | null): HomeTaskKey[] {
     case "warehouse":
       return ["shipToday", "photos", "needsCheck"];
     case "manager":
-      // Правка 29: менеджер начинает день с новых заявок.
-      return ["newLeads", "tasksOverdue", "reservationsExpiring"];
+      // Правка 29: менеджер начинает день с новых заявок и тех, что ждут ответа.
+      return ["newLeads", "leadsAwaiting", "tasksOverdue", "reservationsExpiring"];
     case "owner":
       return ["debts", "salesToday", "needsCheck", "reservationsExpiring"];
     default:
@@ -91,6 +94,8 @@ export function homeTaskHref(key: HomeTaskKey, todayIso: string): string {
       return "/zadachi?tab=overdue";
     case "newLeads":
       return "/zayavki?status=NEW";
+    case "leadsAwaiting":
+      return "/zayavki?status=WAIT";
     case "debts":
       return "/dolzhniki";
     case "salesToday":
@@ -140,9 +145,27 @@ export function pendingPhotosWhere(
   return caps.canRequestPhoto ? { ...scope, status: "PENDING" as const } : scope;
 }
 
-/** «Новые заявки» = /zayavki?status=NEW. */
-export function newLeadsWhere() {
-  return leadsPageWhere({ status: "NEW", cursor: null });
+/**
+ * Правка 29 — менеджеру «Заявки» по умолчанию открываются видом «Мои
+ * партнёры» (+ не закреплённые и QR). Владельцу — «Все».
+ */
+export function leadsDefaultMine(caps: Capabilities): boolean {
+  return homeRoleOf(caps) === "manager";
+}
+
+/** Чей вид «Заявок» по умолчанию: id менеджера или undefined («Все»). */
+export function leadsScopeId(caps: Capabilities, actorId: string | null): string | undefined {
+  return actorId && leadsDefaultMine(caps) ? actorId : undefined;
+}
+
+/** «Новые заявки» = /zayavki?status=NEW (в виде по умолчанию этого пользователя). */
+export function newLeadsWhere(mineScopeManagerId?: string) {
+  return leadsPageWhere({ status: "NEW", cursor: null, mineScopeManagerId });
+}
+
+/** «Ждут ответа» = /zayavki?status=WAIT (в виде по умолчанию этого пользователя). */
+export function awaitingLeadsWhere(mineScopeManagerId?: string) {
+  return leadsPageWhere({ awaiting: true, cursor: null, mineScopeManagerId });
 }
 
 /** Просроченные задачи (менеджер — свои) = /zadachi?tab=overdue. */
@@ -204,7 +227,12 @@ export async function loadHomeTasks(
       }
       case "newLeads": {
         if (!caps.canSeeLeads) return Promise.resolve(null);
-        const where = newLeadsWhere();
+        const where = newLeadsWhere(leadsScopeId(caps, actorId));
+        return guard(db.lead.count({ where }).then((n) => task(n)), key);
+      }
+      case "leadsAwaiting": {
+        if (!caps.canSeeLeads) return Promise.resolve(null);
+        const where = awaitingLeadsWhere(leadsScopeId(caps, actorId));
         return guard(db.lead.count({ where }).then((n) => task(n)), key);
       }
       case "debts": {

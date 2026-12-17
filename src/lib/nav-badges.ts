@@ -8,6 +8,7 @@
 import type { PrismaClient } from "@prisma/client";
 import type { Capabilities } from "@/lib/permissions";
 import {
+  leadsScopeId,
   newLeadsWhere,
   overdueTasksCountWhere,
   pendingPhotosWhere,
@@ -38,7 +39,7 @@ export async function loadShellCounts(
     caps.canSeeShipments
       ? db.shipment.count({ where: shipTodayWhere(caps, actorId) }).catch(zero("shipments"))
       : none,
-    caps.canSeeLeads ? db.lead.count({ where: newLeadsWhere() }).catch(zero("leads")) : none,
+    caps.canSeeLeads ? db.lead.count({ where: newLeadsWhere(leadsScopeId(caps, actorId)) }).catch(zero("leads")) : none,
     caps.canSeeClients
       ? db.managerTask.count({ where: overdueTasksCountWhere(caps, actorId, now) }).catch(zero("tasks"))
       : none,
