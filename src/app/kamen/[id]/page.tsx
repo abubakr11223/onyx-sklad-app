@@ -161,15 +161,21 @@ function CodeTag({ code }: { code: string }) {
 }
 
 // ТЗ №20 G (§8.3) — кнопка «QR»: открывает печать этикетки в новой вкладке.
+// Правка 45 — рядом «PNG»: обычная картинка QR (без этикетки), скачать.
+const QR_LINK_CLASS =
+  "inline-flex min-h-11 items-center rounded-full px-2 align-middle text-[15px] font-semibold text-honey-ink active:bg-honey/15 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-honey/40 desk:min-h-8";
 function QrLink({ codes, label = "QR" }: { codes: string[]; label?: string }) {
   return (
-    <Link
-      href={qrPrintHref(codes)}
-      target="_blank"
-      className="inline-flex min-h-11 items-center rounded-full px-2 align-middle text-[15px] font-semibold text-honey-ink active:bg-honey/15 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-honey/40 desk:min-h-8"
-    >
-      {label}
-    </Link>
+    <>
+      <Link href={qrPrintHref(codes)} target="_blank" className={QR_LINK_CLASS}>
+        {label}
+      </Link>
+      {codes.length === 1 && (
+        <a href={`/api/qr/${encodeURIComponent(codes[0]!)}`} download className={QR_LINK_CLASS} aria-label={`QR ${codes[0]} — PNG`}>
+          PNG
+        </a>
+      )}
+    </>
   );
 }
 
@@ -913,6 +919,10 @@ export default async function KamenPage({
           <div className="mb-5 flex flex-wrap items-center gap-x-1 gap-y-1">
             <CodeTag code={st.code} />
             {caps.canPrintQr && <QrLink codes={[st.code]} />}
+            {/* Правка 47 — букматч (раскладки из фото). */}
+            <Link href={`/k/${st.code}/bookmatch`} className={QR_LINK_CLASS}>
+              Букматч
+            </Link>
             {/* A1 (§6.8): файл-текстура вида — скачивание доступно всем. */}
             {st.textureFileUrl && (
               <a

@@ -451,17 +451,6 @@ const TEXTURE_FILE_MISSING: Record<PublicLocale, string> = {
   ru: "Файл сейчас недоступен — попросите текстуру в заявке, менеджер пришлёт.",
   uz: "Fayl hozir mavjud emas — arizada so‘rang, menejer yuboradi.",
 };
-const REQUEST_OK: Record<PublicLocale, { enough: string; short: string }> = {
-  ru: {
-    enough: "Есть в наличии. Заявка у менеджера — он свяжется с вами.",
-    short: "Столько сейчас нет. Заявка принята — менеджер свяжется и предложит варианты.",
-  },
-  uz: {
-    enough: "Omborda bor. Ariza menejerda — u siz bilan bog‘lanadi.",
-    short: "Hozir buncha yo‘q. Ariza qabul qilindi — menejer bog‘lanib, variant taklif qiladi.",
-  },
-};
-
 function partnerRequestTexts(t: PublicDict, locale: PublicLocale): PartnerRequestTexts {
   const fieldErrors = Object.fromEntries(
     (["volume", "slabs", "area", "due", "site", "note"] as const).map((k) => [
@@ -480,8 +469,9 @@ function partnerRequestTexts(t: PublicDict, locale: PublicLocale): PartnerReques
     submit: t.submit,
     sending: t.sending,
     myLeads: t.myLeads,
-    okEnough: REQUEST_OK[locale].enough,
-    okShort: REQUEST_OK[locale].short,
+    // Правка 48: без слов о наличии — всегда «заявка принята».
+    okEnough: t.leadOk,
+    okShort: t.leadOk,
     okPlain: t.leadOk,
     errors: {
       ...fieldErrors,
@@ -617,7 +607,9 @@ export default async function StoneByCodePage({
   const isUnitCode = facts.kind === "SLAB" || facts.kind === "PIECE";
   // «Под заказ», срок не указан → «Узнать срок» (клиенту — форма заявки с этим
   // вопросом, партнёру — один тап).
-  const askTime = view.availability === "OUT_OF_STOCK" && !isUnitCode && view.leadTimeDays === null;
+  // Правка 48: партнёру наличие и сроки не показываем — только заявка.
+  const askTime =
+    viewer !== "partner" && view.availability === "OUT_OF_STOCK" && !isUnitCode && view.leadTimeDays === null;
   // Партнёр: открытые запрос брони на этот код и вопрос о сроке по виду.
   const [openReserve, openAsk] =
     viewer === "partner" && user
@@ -634,7 +626,8 @@ export default async function StoneByCodePage({
             : null,
         ])
       : [null, null];
-  const canAskReserve = view.viewer === "partner" && view.availability === "IN_STOCK";
+  // Правка 48: дизайнер/партнёр может только отправить заявку (бронь — через менеджера).
+  const canAskReserve = false;
   // Плита занята бронью по запросу ЭТОГО партнёра — так и сказать, а не «нет в наличии».
   const myReserve =
     viewer === "partner" && user && isUnitCode && view.availability === "OUT_OF_STOCK"
@@ -790,6 +783,7 @@ export default async function StoneByCodePage({
                 {[staffKind ?? kLabel, view.detail].filter(Boolean).join(" · ")}
               </p>
             )}
+            {(viewer !== "partner" || myReserve?.reservation) && (
             <p
               className={
                 "mt-1 text-[17px] font-semibold " +
@@ -804,6 +798,7 @@ export default async function StoneByCodePage({
                 ? pc.myReserveUntil.replace("{date}", formatTashkentDate(myReserve.reservation.expiresAt))
                 : availabilityLabel(view, t, locale)}
             </p>
+            )}
             {note && (
               <p
                 role={note.tone === "danger" ? "status" : undefined}
@@ -827,7 +822,7 @@ export default async function StoneByCodePage({
                 />
               </div>
             )}
-            {view.viewer !== "staff" && view.availability === "IN_SHOWROOM" && (
+            {view.viewer === "client" && view.availability === "IN_SHOWROOM" && (
               <p className="mt-1 text-[15px] text-ink-2">{t.showroomHint}</p>
             )}
           </header>
@@ -837,9 +832,13 @@ export default async function StoneByCodePage({
           {/* Партнёру количество на складе не показываем (конкуренты): только «в наличии» в шапке и заявка. */}
 
           {/* ТЗ №20 J (§11.3) — «Показать в интерьере» (есть текстура для 3D). */}
-          {view.has3d && (
+          {(view.has3d || view.photoIds.length > 0) && (
             <ListSection>
-              <ListRow href={`/k/${view.code}/3d`} title={t.show3d} tone="honey" />
+              {view.has3d && <ListRow href={`/k/${view.code}/3d`} title={t.show3d} tone="honey" />}
+              {/* Правка 47 — раскладки букматча из фото камня. */}
+              {view.photoIds.length > 0 && (
+                <ListRow href={`/k/${view.code}/bookmatch`} title={locale === "uz" ? "Bukmatch" : "Букматч"} tone="honey" />
+              )}
             </ListSection>
           )}
 

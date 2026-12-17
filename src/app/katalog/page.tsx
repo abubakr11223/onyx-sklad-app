@@ -139,7 +139,8 @@ export default async function CatalogPage({
   const halfSize = (filters.lengthCm === null) !== (filters.widthCm === null);
   // F2-A — «В наличии» (чип): фильтр по наличию словом той же функцией, что у
   // плиток (catalogAvailability) — без новых формул; итоги — по отобранному.
-  const stockOnly = isStockOnly(sp);
+  // Дизайнеру/партнёру наличие не показываем (правка 48) — и фильтра «В наличии» нет.
+  const stockOnly = viewer !== "partner" && isStockOnly(sp);
   const stock = stockChips(sp);
   const items = stockOnly ? result.items.filter((i) => i.availability !== "OUT_OF_STOCK") : result.items;
   // Сотни видов не рисуем одной простынёй: «Показать ещё» = тот же адрес с
@@ -265,20 +266,24 @@ export default async function CatalogPage({
           resetHref="/katalog"
           defaultOpen={halfSize}
         />
-        <Link
-          href={stock.inStock.href}
-          aria-current={stock.inStock.active ? "true" : undefined}
-          className={chip(stock.inStock.active)}
-        >
-          {t.inStock}
-        </Link>
-        <Link
-          href={stock.all.href}
-          aria-current={stock.all.active ? "true" : undefined}
-          className={chip(stock.all.active)}
-        >
-          {t.filterAny}
-        </Link>
+        {viewer !== "partner" && (
+          <>
+            <Link
+              href={stock.inStock.href}
+              aria-current={stock.inStock.active ? "true" : undefined}
+              className={chip(stock.inStock.active)}
+            >
+              {t.inStock}
+            </Link>
+            <Link
+              href={stock.all.href}
+              aria-current={stock.all.active ? "true" : undefined}
+              className={chip(stock.all.active)}
+            >
+              {t.filterAny}
+            </Link>
+          </>
+        )}
         {rocksRow.map((r) => {
           const on = sameRock(r, filters.rock);
           return (
@@ -365,7 +370,7 @@ export default async function CatalogPage({
         <span className="tnum">
           {t.stonesCount}: {stockOnly ? items.length : result.total}
         </span>
-        {!stockOnly && inStockCount > 0 && inStockCount < result.items.length && (
+        {viewer !== "partner" && !stockOnly && inStockCount > 0 && inStockCount < result.items.length && (
           <span className="tnum">
             {" "}
             · {t.inStock.toLowerCase()}: {inStockCount}
@@ -404,7 +409,7 @@ export default async function CatalogPage({
                   <p className="text-[13px] font-semibold text-honey-ink">{t.aiMatch}</p>
                 )}
                 {/* Нет в наличии → «Оставить заявку» (форма H на карточке). */}
-                {viewer !== "staff" && item.availability === "OUT_OF_STOCK" && (
+                {viewer !== "staff" && (viewer === "partner" || item.availability === "OUT_OF_STOCK") && (
                   <Link href={`/k/${item.code}#zayavka`} className={buttonClass("secondary", "md", "w-full")}>
                     {viewer === "partner" ? t.volumeRequest : t.leaveRequest}
                   </Link>

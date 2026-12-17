@@ -92,13 +92,16 @@ export default function StoneTile({
           )}
         </p>
       )}
-      <p
-        className={
-          "text-[15px] font-medium leading-snug " + (available ? "text-malachite" : "text-ink-2")
-        }
-      >
-        {availability}
-      </p>
+      {/* Дизайнеру/партнёру наличие не показываем (правка 48). */}
+      {item.viewer !== "partner" && (
+        <p
+          className={
+            "text-[15px] font-medium leading-snug " + (available ? "text-malachite" : "text-ink-2")
+          }
+        >
+          {availability}
+        </p>
+      )}
       {!compact && item.sizes.length > 0 && (
         <p className="tnum text-[13px] leading-snug text-ink-2">
           <span>{t.slabSizes}: </span>
