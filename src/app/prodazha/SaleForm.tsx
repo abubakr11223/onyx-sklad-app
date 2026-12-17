@@ -115,6 +115,8 @@ export interface SlabOption {
   photoId?: string | null;
   /** T-17 — сколько дефектов отмечено (бейдж «Дефект»). */
   defects?: number;
+  /** Правка №34 — площадь плиты числом (сумма строки чека); null — не измерена. */
+  areaM2?: number | null;
 }
 
 export interface PieceOption {
@@ -131,6 +133,13 @@ export interface PieceOption {
    * (или все — для владельца); чужие RESERVED-куски сервер в список не кладёт.
    */
   reservedFor?: string | null;
+  /** Правка №32 (этап 2) — подбор обломка: партия, площадь, толщина, свободен ли. */
+  batchId?: string | null;
+  areaM2?: number | null;
+  thicknessCm?: number | null;
+  available?: boolean;
+  /** «160×90 см» — габарит для предложения обломка. */
+  dimsText?: string;
 }
 
 /** W1-T1: своя активная volume-бронь на партию — для чекбокса «закрыть бронь». */
@@ -163,6 +172,8 @@ export interface PatternOption {
   locations: SourceLocationOption[];
   /** Правка №32 — м² одной плиты узора (плиты ⇄ м²); null — неизвестно. */
   unitAreaM2?: number | null;
+  /** Правка №32 (этап 2) — толщина плиты узора, см (подбор обломка). */
+  thicknessCm?: number | null;
 }
 
 export interface BatchOption {
@@ -185,6 +196,10 @@ export interface BatchOption {
   myReservations: MyVolumeReservation[];
   /** Правка №32 — м² одной плиты однородной партии (плиты ⇄ м²). */
   unitAreaM2?: number | null;
+  /** Правка №32 (этап 2) — толщина плит партии, см (подбор обломка). */
+  thicknessCm?: number | null;
+  /** Правка №34 — свободная площадь числом («целиком» в чеке). */
+  freeAreaM2?: number | null;
 }
 
 export interface StoneTypeGroup {
@@ -200,6 +215,9 @@ export interface StoneTypeGroup {
   priceHint?: string | null;
   /** F2-B — миниатюра вида (фото одной из плит); null — заглушка. */
   photoId?: string | null;
+  /** Правка №34 — ориентир числом (цена строки чека); только с canSeePriceHint. */
+  priceUzsM2?: number | null;
+  priceUsdM2?: number | null;
 }
 
 interface Target {

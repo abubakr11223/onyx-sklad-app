@@ -5,6 +5,7 @@
 import { SLAB_NAME_SELECT, stoneSlabName } from "@/lib/slab-name";
 import type { Metadata } from "next";
 import { db } from "@/lib/db";
+import { redirect } from "next/navigation";
 import {
   DEFAULT_RESERVATION_DAYS,
   RESERVATION_DAYS_KEY,
@@ -209,6 +210,18 @@ export default async function BronPage({
   // вида (ссылка с карточки камня) заполняет поле этим видом, иначе
   // становится запросом в поиске выбора.
   const catalogQ = firstParam(params.catalogQ);
+  // Правка №35 — бронь оформляется той же формой-чеком, что продажа
+  // (/prodazha, кнопка «Забронировать»). Ссылки «Забронировать» с карточки
+  // камня и из поиска (?catalogQ=) ведут туда. Роль без продажи (canSell=false,
+  // своя настройка прав) — прежняя форма брони здесь.
+  const reserveInCheck = caps.canSell;
+  const preClientId = firstParam(params.clientId);
+  if (reserveInCheck && (catalogQ || preClientId)) {
+    const q = new URLSearchParams({ intent: "reserve" });
+    if (catalogQ) q.set("catalogQ", catalogQ);
+    if (preClientId) q.set("clientId", preClientId);
+    redirect(`/prodazha?${q.toString()}`);
+  }
 
   // BATCH-B (perf): данные брони и каталог для формы — одним параллельным
   // Promise.all (мигрируем разрозненный await в общую группу, как в /kamen).
@@ -398,7 +411,7 @@ export default async function BronPage({
                       : null;
               const saleHref =
                 caps.canSell && saleTarget && (r.managerId === actor?.id || caps.canSeeAllReservations)
-                  ? `/prodazha?${saleTarget}`
+                  ? `/prodazha?${saleTarget}&fromRes=${encodeURIComponent(r.id)}`
                   : null;
               return (
                 <SheetRow
@@ -485,12 +498,18 @@ export default async function BronPage({
       {/* ── Yangi bron ── */}
       <section aria-labelledby="bron-new-title" className="mb-2 xl:col-start-1 xl:row-span-2 xl:row-start-1">
         <h2 id="bron-new-title" className="sr-only">{t.newTitle}</h2>
-        <ReserveForm
-          defaultDays={defaultDays}
-          initialPick={namedType ? { type: { ...namedType, photoId: null }, unit: null } : null}
-          initialQuery={namedType ? "" : catalogQ}
-          initialClient={preClient}
-        />
+        {reserveInCheck ? (
+          <Link href="/prodazha?intent=reserve" className={buttonClass("primary", "lg", "w-full")}>
+            {t.newTitle}
+          </Link>
+        ) : (
+          <ReserveForm
+            defaultDays={defaultDays}
+            initialPick={namedType ? { type: { ...namedType, photoId: null }, unit: null } : null}
+            initialQuery={namedType ? "" : catalogQ}
+            initialClient={preClient}
+          />
+        )}
       </section>
 
       {/* ── Tarix ── */}
