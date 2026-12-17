@@ -33,6 +33,15 @@ export function scheduleReservationSweep(): void {
       } catch (err) {
         console.error("[instrumentation] sweep cron callback error:", err);
       }
+      // Бот директора: неподтверждённые за 2 часа запросы на изменение → истёк.
+      try {
+        const { expireDueChanges } = await import("@/lib/bot-changes");
+        const { telegramOutbox } = await import("@/lib/director-bot");
+        const { db } = await import("@/lib/db");
+        await expireDueChanges({ db, outbox: telegramOutbox() });
+      } catch (err) {
+        console.error("[instrumentation] bot-changes expiry error:", err);
+      }
     })();
   });
 

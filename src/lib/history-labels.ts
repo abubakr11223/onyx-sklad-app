@@ -626,6 +626,15 @@ function describeStatusChange(
   L: Locale,
 ): HistoryDescription {
   const t = istoriya[L];
+  if (str(p.kind) === "botchange.apply") {
+    // Бот директора: что изменили и кто подтвердил (сама правка — отдельной записью рядом).
+    const lines = Array.isArray(p.lines) ? p.lines.filter((x): x is string => typeof x === "string") : [];
+    const by = Array.isArray(p.confirmedBy) ? p.confirmedBy.filter((x): x is string => typeof x === "string") : [];
+    return {
+      summary: str(p.title) ?? "",
+      changes: [`Через бота директора. Запросил(а): ${str(p.requestedBy) ?? "—"}; подтвердили: ${by.join(", ") || "—"}`, ...lines],
+    };
+  }
   const { stoneName, unitLabel } = resolveUnit(row, p, lk, L);
   const nc = asRec(p.needsCheck);
   if (nc) {
