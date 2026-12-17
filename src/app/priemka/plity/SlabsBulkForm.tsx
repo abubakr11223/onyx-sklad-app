@@ -63,7 +63,9 @@ export default function SlabsBulkForm({
   rows: BulkSlabRow[];
   canEdit: boolean;
 }) {
-  const t = slabsDict[useLocale()];
+  const locale = useLocale();
+  const t = slabsDict[locale];
+  const cornersLabel = locale === "uz" ? "Singan burchaklar" : "Сломанные углы";
   const [state, action, pending] = useActionState(saveTrackedSlabs, INITIAL);
   const [values, setValues] = useState<Record<string, RowValues>>(() => valuesOf(rows));
   // Сервер прислал строку с другими значениями (сохранили: блок «b» → «B»,
@@ -211,6 +213,15 @@ export default function SlabsBulkForm({
                 </span>
               )}
               {r.areaText && <span className="tnum text-[13px] text-ink-2">{r.areaText}</span>}
+              {/* Правка 44 — сломанные углы этой плиты. */}
+              {canEdit && r.editable && (
+                <Link
+                  href={`/razbit/forma?slab=${encodeURIComponent(r.id)}&mode=ugly`}
+                  className="text-[15px] font-medium text-honey-ink desk:text-[13px]"
+                >
+                  {cornersLabel}
+                </Link>
+              )}
               {sendIndex.has(r.id) && <input type="hidden" name="slabId" value={r.id} />}
             </div>
             {input(r, "lengthMm", "length", t.colLength, "numeric")}

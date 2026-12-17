@@ -15,6 +15,7 @@ import ShapeSvg from "@/components/shape/ShapeSvg";
 import { draftFromShape } from "@/components/shape/shape-draft";
 import { formatLocation } from "@/lib/locations";
 import { polygonArea } from "@/lib/geometry";
+import { cutsFromPolygon } from "@/lib/broken-corners";
 import shapeDict from "@/i18n/shape";
 import common from "@/i18n/common";
 import kamen from "@/i18n/kamen";
@@ -67,6 +68,13 @@ export default async function FormaPage({
   const kindLabel = unit.pieceKind ? kamen[locale].pieceKind[unit.pieceKind] ?? "" : "";
   const title = unit.label ? t.forma.slab(unit.label) : `${t.forma.piece} ${kindLabel}`.trim();
   const poly = unit.polygon;
+  // Правка 44 — «Сломанные углы» у плиты с размером: открыт сразу, если формы нет
+  // или форма — прямоугольник со сломанными углами (иначе — «Стороны и углы»).
+  const cuts = poly && unit.length && unit.width ? cutsFromPolygon(poly, unit.length, unit.width) : null;
+  const cornerProps =
+    ref.type === "SLAB" && unit.length && unit.width
+      ? { length: unit.length, width: unit.width, cuts, open: !poly || cuts !== null || sp.mode === "ugly" }
+      : null;
 
   return (
     <main className="max-w-[760px] p-4 pb-32 md:p-6 xl:p-8">
@@ -111,6 +119,7 @@ export default async function FormaPage({
         unitType={ref.type}
         unitId={ref.id}
         initialDraft={draftFromShape(unit.shape, unit.length, unit.width)}
+        corners={cornerProps}
       />
     </main>
   );
