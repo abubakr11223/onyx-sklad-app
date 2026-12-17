@@ -23,7 +23,7 @@ import { tgLocation, tgMessages } from "@/lib/telegram-i18n";
 import { pluralDays } from "@/lib/debt-reminders";
 import { formatStockQty, formatThreshold, type MinStockUnit } from "@/lib/min-stock";
 import { taskWhen } from "@/lib/task-reminders";
-import { leadKindLabel } from "@/lib/leads";
+import { isLeadAnswer, leadAnswerText, leadKindLabel } from "@/lib/leads";
 import { safeLocalPath } from "@/lib/safe-path";
 import { staleBackupMessage } from "@/lib/backup-status";
 import type { PushDb } from "@/lib/push";
@@ -43,6 +43,7 @@ export const NOTIFICATION_KINDS = [
   "LOW_STOCK",
   "LEAD_NEW",
   "PARTNER_LEAD",
+  "LEAD_ANSWER",
   "STOCK_IN",
   "SALE",
   "BACKUP_STALE",
@@ -264,6 +265,15 @@ export function renderNotification(
         str(p, "partner"),
         stone,
       );
+    case "LEAD_ANSWER": {
+      // Правка 36 — дизайнеру: только слова менеджера, без остатков.
+      const answer = str(p, "answer");
+      if (!isLeadAnswer(answer)) return t.title;
+      return t.leadAnswer(
+        stone,
+        leadAnswerText({ answer, days: num(p, "days"), altName: str(p, "alt") || null }, locale),
+      );
+    }
     case "STOCK_IN": {
       const qty: string[] = [];
       const slabs = num(p, "slabs");

@@ -318,6 +318,13 @@ enum Locale {
 }
 
 /// TZ §6.8.5 — explicit request vs passive interest (looked, no order).
+/// Правка 36 — ответ менеджера на заявку партнёра.
+enum LeadAnswer {
+  AVAILABLE // есть — бронируем
+  ALTERNATIVE // нет — предлагаем похожий
+  LEAD_TIME // срок поставки
+}
+
 enum LeadKind {
   REQUEST // «Запросить объём» form submit
   VIEW // PARTNER opened stone card (no order)
@@ -377,6 +384,8 @@ model StoneType {
   pieces          Piece[]
   photos          Photo[]
   leads           Lead[]
+  /// Правка 36 — заявки, где этот камень предложен как похожий.
+  answeredLeads   Lead[]      @relation("LeadAnswerStone")
   scans           StoneCodeScan[]
   collectionItems CollectionItem[]
   textures        StoneTexture[]
@@ -1333,12 +1342,21 @@ model Lead {
   reservationId     String?    @unique
   /// Почему закрыта без брони/продажи: код («occupied») или короткий текст менеджера.
   closeReason       String?
+  /// Правка 36 — ответ менеджера дизайнеру одним нажатием: «Есть» / «Нет —
+  /// похожий» / «Срок». Партнёр видит только этот ответ, без остатков.
+  answer            LeadAnswer?
+  /// Похожий камень, предложенный вместо (answer = ALTERNATIVE).
+  answerStoneTypeId String?
+  /// Срок поставки в днях (answer = LEAD_TIME).
+  answerDays        Int?
+  answeredAt        DateTime?
   createdAt         DateTime   @default(now())
   updatedAt         DateTime   @updatedAt
 
   createdBy       User?       @relation("LeadCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   reservation     Reservation? @relation(fields: [reservationId], references: [id], onDelete: SetNull)
   stoneType       StoneType?  @relation(fields: [stoneTypeId], references: [id], onDelete: Restrict)
+  answerStoneType StoneType?  @relation("LeadAnswerStone", fields: [answerStoneTypeId], references: [id], onDelete: SetNull)
   assignedManager User?       @relation("LeadAssignedManager", fields: [assignedManagerId], references: [id], onDelete: Restrict)
   client          Client?     @relation(fields: [clientId], references: [id], onDelete: SetNull)
   saleRecord      SaleRecord? @relation(fields: [saleRecordId], references: [id], onDelete: SetNull)

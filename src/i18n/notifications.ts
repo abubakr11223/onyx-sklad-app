@@ -31,6 +31,7 @@ const ru = {
   leadAsksTime: (stone: string, client: string) => `Вопрос о сроке: ${stone} — ${client}`,
   partnerLead: (kind: string, partner: string, stone: string) =>
     `Заявка партнёра (${kind}): ${partner} — ${stone}`,
+  leadAnswer: (stone: string, answer: string) => `Ответ по заявке — ${stone}: ${answer}`,
   stockIn: (stone: string) => `Приёмка: ${stone}`,
   stockInQty: (stone: string, qty: string) => `Приёмка: ${stone} — ${qty}`,
   sale: (stone: string, customer: string, sum: string) => `Продажа: ${stone} — ${customer} · ${sum}`,
@@ -65,6 +66,7 @@ const uz: typeof ru = {
   leadAsksTime: (stone: string, client: string) => `Muddat so‘raldi: ${stone} — ${client}`,
   partnerLead: (kind: string, partner: string, stone: string) =>
     `Hamkor arizasi (${kind}): ${partner} — ${stone}`,
+  leadAnswer: (stone: string, answer: string) => `Ariza bo‘yicha javob — ${stone}: ${answer}`,
   stockIn: (stone: string) => `Qabul: ${stone}`,
   stockInQty: (stone: string, qty: string) => `Qabul: ${stone} — ${qty}`,
   sale: (stone: string, customer: string, sum: string) => `Sotuv: ${stone} — ${customer} · ${sum}`,

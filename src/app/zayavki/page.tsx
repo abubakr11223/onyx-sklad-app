@@ -17,6 +17,8 @@ import { DECLINE_OCCUPIED } from "@/lib/partner-reserve";
 import {
   LEAD_STATUS_FLOW,
   LEADS_PAGE_SIZE,
+  canAnswerLead,
+  leadAnswerText,
   isLeadStatus,
   leadKindLabel,
   leadSourceLabel,
@@ -26,6 +28,8 @@ import {
   listLeadsPage,
 } from "@/lib/leads";
 import { advanceLead } from "./actions";
+import LeadAnswer from "./LeadAnswer";
+import { leadsDefaultMine } from "@/lib/home-tasks";
 import {
   PARTNER_TYPES,
   formatDueDate,
@@ -111,15 +115,19 @@ export default async function ZayavkiPage({
 
   const statusRaw = (sp.status ?? "").trim();
   const status = isLeadStatus(statusRaw) ? statusRaw : undefined;
+  // Правка 29 — «Ждут ответа»: менеджер связался, дизайнеру ещё не ответили.
+  const awaiting = statusRaw === "WAIT";
   // W3-T5 — keyset-курсор (status+createdAt+id). Раньше очередь обрывалась на
   // 200-й заявке молча: следующей ссылки не было вовсе.
   const after = (sp.after ?? "").trim() || null;
   // ТЗ №20 L — фильтр по типу партнёра и по конкретному партнёру.
   const partnerType = isPartnerType(sp.type) ? sp.type : undefined;
   const partnerId = /^[a-z0-9]{10,40}$/i.test(sp.partner ?? "") ? sp.partner : undefined;
-  // «Мои партнёры» — заявки партнёров, закреплённых за мной (partnerManagerId):
-  // те же, что приходят мне в Telegram.
-  const mine = sp.mine === "1" && !!me;
+  // Правка 29 — «Мои партнёры» (по умолчанию у менеджера): заявки моих
+  // партнёров + не закреплённые ни за кем (партнёр без менеджера, QR) —
+  // ничего не теряется. «Все» — mine=0; владельцу по умолчанию «Все».
+  const defaultMine = leadsDefaultMine(caps);
+  const mine = !!me && (sp.mine === "1" ? true : sp.mine === "0" ? false : defaultMine);
 
   const page = await listLeadsPage(db, {
     status,
@@ -127,7 +135,8 @@ export default async function ZayavkiPage({
     pageSize: LEADS_PAGE_SIZE,
     partnerType,
     partnerId,
-    partnerManagerId: mine ? me!.id : undefined,
+    mineScopeManagerId: mine ? me!.id : undefined,
+    awaiting,
   });
   const leads = page.items;
 
@@ -146,9 +155,10 @@ export default async function ZayavkiPage({
   const buildHref = (over: { after?: string }) => {
     const p = new URLSearchParams();
     if (status) p.set("status", status);
+    else if (awaiting) p.set("status", "WAIT");
     if (partnerType) p.set("type", partnerType);
     if (partnerId) p.set("partner", partnerId);
-    if (mine) p.set("mine", "1");
+    if (mine !== defaultMine) p.set("mine", mine ? "1" : "0");
     if (over.after) p.set("after", over.after);
     const s = p.toString();
     return "/zayavki" + (s ? `?${s}` : "");
@@ -173,9 +183,15 @@ export default async function ZayavkiPage({
           отправляет форму и сбрасывает курсор — новый фильтр всегда с
           первой страницы. */}
       <form method="get" className="-mx-4 mb-5 flex gap-2 overflow-x-auto px-4 py-1 [scrollbar-width:none] md:mx-0 md:flex-wrap md:px-0">
-        <FilterSelect name="status" label={m.fStatus} defaultValue={status ?? ""} active={Boolean(status)}>
+        <FilterSelect
+          name="status"
+          label={m.fStatus}
+          defaultValue={awaiting ? "WAIT" : (status ?? "")}
+          active={Boolean(status) || awaiting}
+        >
           <option value="">{c.all}</option>
           <option value="NEW">{leadStatusLabel("NEW", locale)}</option>
+          <option value="WAIT">{m.fWait}</option>
           <option value="CONTACTED">{leadStatusLabel("CONTACTED", locale)}</option>
           <option value="CLOSED">{leadStatusLabel("CLOSED", locale)}</option>
         </FilterSelect>
@@ -187,9 +203,9 @@ export default async function ZayavkiPage({
             </option>
           ))}
         </FilterSelect>
-        <FilterSelect name="mine" label={m.fPartners} defaultValue={mine ? "1" : ""} active={mine}>
-          <option value="">{c.all}</option>
+        <FilterSelect name="mine" label={m.fPartners} defaultValue={mine ? "1" : "0"} active={mine}>
           <option value="1">{m.fMine}</option>
+          <option value="0">{m.fAll}</option>
         </FilterSelect>
         {partnerId && <input type="hidden" name="partner" value={partnerId} />}
         <noscript>
@@ -200,13 +216,41 @@ export default async function ZayavkiPage({
       </form>
 
       {leads.length === 0 ? (
-        <EmptyState title={status ? m.emptyWithStatus(leadStatusLabel(status, locale)) : m.empty} />
+        <EmptyState
+          title={
+            status
+              ? m.emptyWithStatus(leadStatusLabel(status, locale))
+              : awaiting
+                ? m.emptyWithStatus(m.fWait)
+                : m.empty
+          }
+        />
       ) : (
-        <ul className={`${LIST_BLOCK} mb-6`}>
+        <ul className={`${LIST_BLOCK} mb-6 [&>li]:scroll-mt-28 [&>li:target]:bg-honey/10`}>
           {leads.map((l) => {
             const nextStatuses = LEAD_STATUS_FLOW[l.status];
             const freeHere = hasVolumeCheck(l) && l.stoneType ? free.get(l.stoneType.id) : undefined;
             const openReserve = l.kind === "RESERVE" && l.status !== "CLOSED" && !l.reservation;
+            // Правка 36 — ответ дизайнеру одним нажатием (только заявки партнёров).
+            const answerable = canAnswerLead(l);
+            // «Есть» на заявку объёма, бронь ещё не поставлена — ссылка на форму брони.
+            const reserveAfterYes =
+              l.kind === "REQUEST" &&
+              l.answer === "AVAILABLE" &&
+              l.status !== "CLOSED" &&
+              !l.reservation &&
+              !!l.stoneType &&
+              l.createdBy?.role === "PARTNER";
+            const answerNow = l.answer
+              ? leadAnswerText(
+                  {
+                    answer: l.answer,
+                    days: l.answer === "LEAD_TIME" ? l.answerDays : null,
+                    altName: l.answer === "ALTERNATIVE" ? (l.answerStoneType?.name ?? null) : null,
+                  },
+                  locale,
+                )
+              : null;
             const leadTimeAboutText =
               l.kind === "LEAD_TIME" ? leadTimeAbout(l.stoneType?.leadTimeDays, locale) : null;
             const freeShort =
@@ -221,6 +265,7 @@ export default async function ZayavkiPage({
             return (
               <RichRow
                 key={l.id}
+                id={`lead-${l.id}`}
                 header={
                   <span className="flex flex-wrap items-center gap-1.5 text-[13px]">
                     <span className="tnum">{formatTashkentDateTime(l.createdAt)}</span>
@@ -402,7 +447,40 @@ export default async function ZayavkiPage({
                       <span className="text-ink-2">{m.comment}</span> {l.note}
                     </p>
                   )}
+                  {answerNow && (
+                    <p>
+                      <span className="text-ink-2">{m.ans.answered}</span>{" "}
+                      <span className="font-semibold">{answerNow}</span>
+                      {l.answer === "ALTERNATIVE" && l.answerStoneType && (
+                        <>
+                          {" "}
+                          <Link
+                            href={"/k/" + l.answerStoneType.code}
+                            className="font-mono text-[13px] text-honey-ink hover:underline"
+                          >
+                            {l.answerStoneType.code}
+                          </Link>
+                        </>
+                      )}
+                    </p>
+                  )}
                 </div>
+
+                {answerable && (
+                  <LeadAnswer
+                    leadId={l.id}
+                    reservable={
+                      caps.canReserve &&
+                      (l.kind === "REQUEST" || l.kind === "RESERVE") &&
+                      !!l.stoneType &&
+                      !l.reservation
+                    }
+                    canSuggest={!!l.stoneType}
+                    answered={answerNow}
+                    defaultDays={l.stoneType?.leadTimeDays ?? null}
+                    t={m.ans}
+                  />
+                )}
 
                 {nextStatuses.length > 0 && (
                   <div className="mt-3 flex flex-wrap gap-2">
@@ -419,7 +497,7 @@ export default async function ZayavkiPage({
                           {m.makeSale}
                         </Link>
                       )}
-                    {openReserve && caps.canReserve && (
+                    {(openReserve || reserveAfterYes) && caps.canReserve && (!answerable || l.answer !== null) && (
                       <Link href={`/zayavki/bron/${l.id}`} className={buttonClass("primary", "md")}>
                         {m.putReserve}
                       </Link>

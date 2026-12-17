@@ -219,10 +219,19 @@ describe("менеджер: «Поставить бронь» по запрос�
     expect(M.auditCreate.mock.calls.map((c) => c[0].data.action)).toEqual(["RESERVE"]);
   });
 
-  it("закрытый / чужой / не-RESERVE запрос — отказ до склада", async () => {
+  it("правка 36: заявка на объём («Есть — забронировать») — та же бронь, заявка закрыта", async () => {
+    const res = await reserveFromLead(mkDb({ ...LEAD, kind: "REQUEST" }) as never, ARGS, FNS);
+    expect(res.reservationId).toBe("res1");
+    const upd = M.leadUpdateMany.mock.calls[0][0];
+    expect(upd.where).toEqual({ id: "L1", kind: "REQUEST", status: { not: "CLOSED" }, reservationId: null });
+    expect(upd.data).toMatchObject({ status: "CLOSED", reservationId: "res1" });
+  });
+
+  it("закрытый / чужой / не тот вид запроса — отказ до склада", async () => {
     const cases: Array<[unknown, string]> = [
       [null, "notfound"],
-      [{ ...LEAD, kind: "REQUEST" }, "notfound"],
+      [{ ...LEAD, kind: "VIEW" }, "notfound"],
+      [{ ...LEAD, kind: "LEAD_TIME" }, "notfound"],
       [{ ...LEAD, createdBy: { phone: null, role: "MANAGER" } }, "notfound"],
       [{ ...LEAD, status: "CLOSED" }, "handled"],
       [{ ...LEAD, reservationId: "r0" }, "handled"],

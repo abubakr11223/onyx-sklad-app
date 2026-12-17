@@ -227,6 +227,10 @@ const ru = {
   phone: (phone: string) => `Телефон: ${phone}`,
   partnerFree: (free: string) => `Свободно сейчас: ${free}`,
   partnerFreeShort: " — меньше запроса",
+  managerNoTelegram: (name: string) =>
+    `У менеджера ${name} не привязан Telegram — заявка у него в приложении.`,
+  leadAnswer: (stone: string, answer: string) => `Ответ по заявке — ${stone}: ${answer}`,
+  leadAnswerFooter: "Подробнее — в «Моих заявках».",
   partnerSite: (site: string) => `Объект: ${site}`,
   partnerDue: (due: string) => `Срок: ${due}`,
   partnerContact: (contact: string) => `Контакт: ${contact}`,
@@ -490,6 +494,10 @@ const uz: typeof ru = {
   phone: (phone: string) => `Telefon: ${phone}`,
   partnerFree: (free: string) => `Hozir bo‘sh: ${free}`,
   partnerFreeShort: " — so‘ralgandan kam",
+  managerNoTelegram: (name: string) =>
+    `${name} menejerida Telegram ulanmagan — ariza unga ilovada yuborildi.`,
+  leadAnswer: (stone: string, answer: string) => `Ariza bo‘yicha javob — ${stone}: ${answer}`,
+  leadAnswerFooter: "Batafsil — «Mening arizalarim»da.",
   partnerSite: (site: string) => `Obyekt: ${site}`,
   partnerDue: (due: string) => `Muddat: ${due}`,
   partnerContact: (contact: string) => `Aloqa: ${contact}`,

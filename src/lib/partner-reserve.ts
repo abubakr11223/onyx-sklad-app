@@ -16,7 +16,14 @@
 //   declineReserveLead     — менеджер отклоняет с короткой причиной;
 //   partnerLeadState       — что видит партнёр в «Моих заявках» (чисто).
 
-import { Prisma, type PrismaClient, type LeadKind, type LeadStatus, type ReservationStatus } from "@prisma/client";
+import {
+  Prisma,
+  type PrismaClient,
+  type LeadAnswer,
+  type LeadKind,
+  type LeadStatus,
+  type ReservationStatus,
+} from "@prisma/client";
 import { parsePositiveDecimal, parsePositiveInt } from "./validators/intake";
 // Только типы: сам модуль чистый (reservations.ts тянет подключение к БД),
 // доменные функции брони передаёт вызывающий (ReserveFns).
@@ -273,7 +280,14 @@ export async function reserveFromLead(
       createdBy: { select: { phone: true, role: true } },
     },
   });
-  if (!lead || lead.kind !== "RESERVE" || !lead.stoneTypeId || lead.createdBy?.role !== "PARTNER") {
+  // Запрос брони или (правка 36) заявка на объём, на которую ответили «Есть —
+  // забронировать».
+  if (
+    !lead ||
+    (lead.kind !== "RESERVE" && lead.kind !== "REQUEST") ||
+    !lead.stoneTypeId ||
+    lead.createdBy?.role !== "PARTNER"
+  ) {
     throw new LeadReserveError("notfound");
   }
   if (lead.status === "CLOSED" || lead.reservationId) throw new LeadReserveError("handled");
@@ -283,7 +297,7 @@ export async function reserveFromLead(
 
   const onReserved: ReservedHook = async (tx, r) => {
     const res = await tx.lead.updateMany({
-      where: { id: lead.id, kind: "RESERVE", status: { not: "CLOSED" }, reservationId: null },
+      where: { id: lead.id, kind: lead.kind, status: { not: "CLOSED" }, reservationId: null },
       data: {
         status: "CLOSED",
         reservationId: r.reservationId,
@@ -394,6 +408,8 @@ export type PartnerLeadState =
   | { kind: "reserved"; until: Date } // бронь до …
   | { kind: "reserveEnded"; how: "sold" | "cancelled" | "expired" }
   | { kind: "declined"; reason: string } // отклонена с причиной менеджера
+  // Правка 36 — ответ менеджера одним нажатием (только слова, без остатков).
+  | { kind: "answered"; answer: LeadAnswer; days: number | null }
   | { kind: "closed" };
 
 /**
@@ -407,27 +423,31 @@ export function partnerLeadState(l: {
   closeReason: string | null;
   reservation: { status: ReservationStatus; expiresAt: Date } | null;
   unitFree?: boolean | null;
+  answer?: LeadAnswer | null;
+  answerDays?: number | null;
 }): PartnerLeadState {
-  if (l.kind === "RESERVE") {
-    if (l.reservation) {
-      switch (l.reservation.status) {
-        case "ACTIVE":
-          return { kind: "reserved", until: l.reservation.expiresAt };
-        case "COMPLETED":
-          return { kind: "reserveEnded", how: "sold" };
-        case "CANCELLED":
-          return { kind: "reserveEnded", how: "cancelled" };
-        default:
-          return { kind: "reserveEnded", how: "expired" };
-      }
+  // Бронь по заявке (запрос брони или «Есть — забронировать» на заявку объёма).
+  if (l.reservation && (l.kind === "RESERVE" || l.kind === "REQUEST")) {
+    switch (l.reservation.status) {
+      case "ACTIVE":
+        return { kind: "reserved", until: l.reservation.expiresAt };
+      case "COMPLETED":
+        return { kind: "reserveEnded", how: "sold" };
+      case "CANCELLED":
+        return { kind: "reserveEnded", how: "cancelled" };
+      default:
+        return { kind: "reserveEnded", how: "expired" };
     }
+  }
+  if (l.kind === "RESERVE") {
     if (l.status === "CLOSED") {
       if (l.closeReason === DECLINE_OCCUPIED) return { kind: "occupied" };
       if (l.closeReason) return { kind: "declined", reason: l.closeReason };
-      return { kind: "closed" };
+      if (!l.answer) return { kind: "closed" };
     }
-    if (l.unitFree === false) return { kind: "occupied" };
+    if (l.status !== "CLOSED" && l.unitFree === false) return { kind: "occupied" };
   }
+  if (l.answer) return { kind: "answered", answer: l.answer, days: l.answer === "LEAD_TIME" ? (l.answerDays ?? null) : null };
   if (l.status === "CLOSED") return { kind: "closed" };
   return l.status === "CONTACTED" ? { kind: "contacted" } : { kind: "sent" };
 }
