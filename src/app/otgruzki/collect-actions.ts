@@ -5,7 +5,6 @@
 // Право — то же, что у подтверждения отгрузки (canConfirmShipment: склад,
 // зав. складом, владелец); склад видит все отгрузки.
 
-import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { currentActorId, getCapabilities } from "@/lib/session";
 import { getLocale } from "@/lib/i18n/server";
@@ -68,7 +67,8 @@ export async function scanCollectAction(shipmentIds: string[], raw: string): Pro
     console.error("[collect] scan failed", e);
     message = { ok: false, text: t.fail.failed };
   }
-  revalidatePath("/otgruzki");
+  // Страницу не перерисовываем: иначе каждый скан ждёт перерисовки всех
+  // отгрузок и кнопка «висит». Карточки перечитываются при закрытии листа.
   return { shipments: await loadCollectView(db, ids, locale), message };
 }
 
@@ -93,6 +93,7 @@ export async function tickCollectAction(
     console.error("[collect] tick failed", e);
     message = { ok: false, text: t.fail.failed };
   }
-  revalidatePath("/otgruzki");
+  // Страницу не перерисовываем: иначе каждый скан ждёт перерисовки всех
+  // отгрузок и кнопка «висит». Карточки перечитываются при закрытии листа.
   return { shipments: await loadCollectView(db, ids, locale), message };
 }
