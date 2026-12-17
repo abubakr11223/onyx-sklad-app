@@ -1211,6 +1211,12 @@ model ShipmentLine {
   qtyShippedAreaM2 Decimal    @default(0) @db.Decimal(12, 3)
   /// block/landmark snapshot at sale (warehouse speed).
   locationSnapshot String?
+  /// Правка №40 — «Собрать»: сколько единиц строки склад уже собрал (скан QR
+  /// или ручная галочка). Отгрузка вычитает отгруженное. Не трогает остатки.
+  collectedSlabs   Int        @default(0)
+  /// Коды плит, отсканированных в эту строку (повторный скан той же плиты не считается).
+  collectedCodes   String[]   @default([])
+  collectedAt      DateTime?
   createdAt        DateTime   @default(now())
   updatedAt        DateTime   @updatedAt
 
@@ -1819,6 +1825,11 @@ model RoleDefinition {
   /// Partial<Capabilities>: {canSell: false, …}. Права владельца не выдаются.
   overrides  Json     @default("{}")
   isArchived Boolean  @default(false)
+  /// Правка №41 — «Тонкая настройка» одного сотрудника: личная роль (не видна
+  /// в списке ролей). null — обычная роль-шаблон.
+  personalUserId String?  @unique
+  /// Из какого шаблона собрана личная роль (RoleDefinition.id; null — стандартная роль).
+  templateId     String?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 

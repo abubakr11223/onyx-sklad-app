@@ -32,6 +32,8 @@ import {
 import twoFactorDict from "@/i18n/two-factor";
 import AccountsTabs from "./roles/AccountsTabs";
 import NewAccountForm from "./NewAccountForm";
+import { capabilityGroups, loadAccessTemplates } from "@/lib/role-editor";
+import employeeAccess from "@/i18n/employee-access";
 import { setTwoFactorPolicyAction } from "./two-factor-actions";
 import { mapFlashCode, mapOkFlash } from "@/lib/form-errors";
 import {
@@ -111,9 +113,17 @@ export default async function AccountsPage({
       phone: true,
       telegramId: true,
       canSeePurchasePrice: true,
-      roleDefinition: { select: { name: true } }, // T-14 — своя роль
+      roleDefinition: { select: { name: true, personalUserId: true } }, // T-14 — своя роль
     },
   });
+
+  // Правка №41 — личная роль («Тонкая настройка»): базовая роль + «настроено».
+  const roleText = (u: (typeof users)[number]) =>
+    u.roleDefinition && !u.roleDefinition.personalUserId
+      ? u.roleDefinition.name
+      : u.roleDefinition
+        ? `${roleLabel(u.role as Role, locale)} · ${employeeAccess[locale].tuned}`
+        : roleLabel(u.role as Role, locale);
 
   // Поиск по списку (имя, логин, телефон, роль) — когда сотрудников много.
   const q = (sp.q ?? "").trim().slice(0, 60);
@@ -125,7 +135,7 @@ export default async function AccountsPage({
           u.name.toLowerCase().includes(needle) ||
           (u.email ?? "").toLowerCase().includes(needle) ||
           (digits.length >= 3 && (u.phone ?? "").replace(/\D/g, "").includes(digits)) ||
-          (u.roleDefinition?.name ?? roleLabel(u.role as Role, locale)).toLowerCase().includes(needle),
+          roleText(u).toLowerCase().includes(needle),
       )
     : users;
 
@@ -336,7 +346,7 @@ export default async function AccountsPage({
                 after={!u.isActive ? <Badge variant="warning">{m.deactivated}</Badge> : undefined}
                 subtitle={
                   <>
-                    {u.roleDefinition?.name ?? roleLabel(u.role as Role, locale)}
+                    {roleText(u)}
                     {u.isActive && <> · {m.active}</>}
                     {warn && <span className="block text-amber">{warn}</span>}
                   </>
@@ -389,7 +399,7 @@ export default async function AccountsPage({
           <span className="flex-1">{m.newAccount}</span>
           <ChevronDownIcon className="shrink-0 text-ink-2 transition-transform duration-150 group-open/new:rotate-180" />
         </summary>
-        <NewAccountForm />
+        <NewAccountForm templates={await loadAccessTemplates()} groups={capabilityGroups()} />
       </details>
     </main>
   );

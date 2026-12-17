@@ -1,0 +1,75 @@
+// Правка №40 — «Собрать» в «Отгрузках» (src/app/otgruzki/CollectSheet.tsx,
+// src/lib/shipment-collect.ts). Правила словаря — docs/i18n.md.
+
+import type { Locale } from "@/lib/i18n/locale";
+
+const ru = {
+  collect: "Собрать",
+  collectToday: "Собрать сегодня",
+  progress: (n: number, of: number) => `Собрано ${n} из ${of}`,
+  allCollected: "Всё собрано",
+  camera: "Сканировать QR",
+  cameraStop: "Выключить камеру",
+  noCamera: "Камера недоступна — введите код с этикетки.",
+  codeLabel: "Код с этикетки",
+  codeHint: "ONX-7K3QD",
+  mark: "Отметить",
+  tick: "Собрано",
+  untick: "Снять отметку",
+  readyToShip: "Можно отгружать",
+  empty: "Нечего собирать — всё отгружено.",
+  close: "Готово",
+  ok: (title: string, n: number, of: number) => `${title} — отмечено (${n} из ${of})`,
+  fail: {
+    bad_code: "Это не код Onyx. Код на этикетке: ONX-XXXXX.",
+    unknown_code: "Такого кода нет в базе.",
+    type_code: "Это код вида камня. Сканируйте этикетку плиты или боя.",
+    not_in_shipment: "Этой плиты нет в этой отгрузке — не грузите её.",
+    not_in_today: "Этой плиты нет в отгрузках на сегодня — не грузите её.",
+    already: "Эта плита уже отмечена.",
+    done: "По этой позиции уже всё собрано.",
+    denied: "Собирает склад.",
+    failed: "Не удалось отметить — попробуйте ещё раз.",
+  },
+  stone: "Камень",
+  broken: "бой",
+  remainder: "остаток",
+  showroom: "Шоу-рум",
+};
+
+const uz: typeof ru = {
+  collect: "Yig‘ish",
+  collectToday: "Bugungisini yig‘ish",
+  progress: (n: number, of: number) => `${of} tadan ${n} tasi yig‘ildi`,
+  allCollected: "Hammasi yig‘ildi",
+  camera: "QR skanerlash",
+  cameraStop: "Kamerani o‘chirish",
+  noCamera: "Kamera ishlamayapti — yorliqdagi kodni kiriting.",
+  codeLabel: "Yorliqdagi kod",
+  codeHint: "ONX-7K3QD",
+  mark: "Belgilash",
+  tick: "Yig‘ildi",
+  untick: "Belgini olib tashlash",
+  readyToShip: "Jo‘natsa bo‘ladi",
+  empty: "Yig‘adigan narsa yo‘q — hammasi jo‘natilgan.",
+  close: "Tayyor",
+  ok: (title: string, n: number, of: number) => `${title} — belgilandi (${of} tadan ${n})`,
+  fail: {
+    bad_code: "Bu Onyx kodi emas. Yorliqdagi kod: ONX-XXXXX.",
+    unknown_code: "Bunday kod bazada yo‘q.",
+    type_code: "Bu tosh turi kodi. Plita yoki bo‘lak yorlig‘ini skanerlang.",
+    not_in_shipment: "Bu plita ushbu jo‘natmada yo‘q — uni yuklamang.",
+    not_in_today: "Bu plita bugungi jo‘natmalarda yo‘q — uni yuklamang.",
+    already: "Bu plita allaqachon belgilangan.",
+    done: "Bu pozitsiya bo‘yicha hammasi yig‘ilgan.",
+    denied: "Omborchi yig‘adi.",
+    failed: "Belgilab bo‘lmadi — qayta urinib ko‘ring.",
+  },
+  stone: "Tosh",
+  broken: "bo‘lak",
+  remainder: "qoldiq",
+  showroom: "Shou-rum",
+};
+
+const otgruzkiCollect: Record<Locale, typeof ru> = { ru, uz };
+export default otgruzkiCollect;

@@ -11,6 +11,7 @@ const confirmShipment = vi.fn();
 const shipmentFindFirst = vi.fn();
 const shipmentUpdate = vi.fn();
 const auditCreate = vi.fn();
+const lineFindMany = vi.fn();
 
 class RedirectError extends Error {
   constructor(public url: string) {
@@ -40,6 +41,7 @@ vi.mock("@/lib/db", () => ({
       update: (...a: unknown[]) => shipmentUpdate(...a),
     },
     auditLog: { create: (...a: unknown[]) => auditCreate(...a) },
+    shipmentLine: { findMany: (...a: unknown[]) => lineFindMany(...a) },
     $transaction: async (ops: unknown[]) => ops,
   },
 }));
@@ -105,6 +107,31 @@ describe("confirmShipmentAction — «Отгрузить часть»", () => {
     expect(confirmShipment).toHaveBeenCalledWith(
       expect.objectContaining({ qtySlabs: 2, qtyAreaM2: 1.5 }),
     );
+  });
+});
+
+describe("confirmShipmentAction — «Собрать» → «Отгрузить» (allLines, правка №40)", () => {
+  const line = (id: string, shipped: number) => ({
+    id,
+    targetType: "BATCH_VOLUME",
+    qtyOrderedSlabs: 2,
+    qtyOrderedAreaM2: null,
+    qtyShippedSlabs: shipped,
+    qtyShippedAreaM2: 0,
+  });
+  it("отгружает весь остаток каждой неотгруженной строки", async () => {
+    lineFindMany.mockResolvedValue([line("l1", 0), line("l2", 2), line("l3", 1)]);
+    const url = await run(confirmShipmentAction, { shipmentId: "s1", allLines: "1", qtySlabs: "1" });
+    expect(url).toContain("ok=shipped");
+    expect(confirmShipment).toHaveBeenCalledTimes(2);
+    expect(confirmShipment).toHaveBeenNthCalledWith(1, expect.objectContaining({ lineId: "l1", qtySlabs: null, qtyAreaM2: null }));
+    expect(confirmShipment).toHaveBeenNthCalledWith(2, expect.objectContaining({ lineId: "l3", qtySlabs: null, qtyAreaM2: null }));
+  });
+  it("всё уже отгружено → ошибка, домен не вызывается", async () => {
+    lineFindMany.mockResolvedValue([line("l1", 2)]);
+    const url = await run(confirmShipmentAction, { shipmentId: "s1", allLines: "1" });
+    expect(url).toContain("err=");
+    expect(confirmShipment).not.toHaveBeenCalled();
   });
 });
 

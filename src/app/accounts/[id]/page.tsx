@@ -16,11 +16,11 @@ import accountsDict from "@/i18n/accounts";
 import { roleLabel } from "@/lib/role-labels";
 import { capabilitiesForUser, isWarehouseRole } from "@/lib/permissions";
 import type { Role } from "@/lib/permissions";
-import { MIN_PASSWORD_LENGTH, TOGGLEABLE_ROLES, isToggleableRole } from "@/lib/accounts";
+import { MIN_PASSWORD_LENGTH, isToggleableRole } from "@/lib/accounts";
 import {
   deleteAccount,
   reactivateAccount,
-  changeRole,
+  saveEmployeeAccess,
   resetPassword,
   changePhone,
   changeEmail,
@@ -33,8 +33,9 @@ import { policyRequiresTwoFactor, readTwoFactorPolicy } from "@/lib/two-factor";
 import twoFactorDict from "@/i18n/two-factor";
 import { setEmployeeTwoFactor } from "../two-factor-actions";
 import TwoFactorToggle from "@/components/TwoFactorToggle";
-import { listActiveRoles } from "@/lib/role-editor";
-import { assignRole } from "../roles/actions";
+import { capabilityGroups, currentAccess, loadAccessTemplates } from "@/lib/role-editor";
+import employeeAccess from "@/i18n/employee-access";
+import EmployeeAccessFields from "../EmployeeAccessFields";
 import customRoles from "@/i18n/custom-roles";
 import { mapFlashCode, mapOkFlash } from "@/lib/form-errors";
 import { isDemoWarehouseAccount, telegramIdMatchesOwner } from "@/lib/photo-requests";
@@ -50,11 +51,9 @@ import {
   FormRow,
   FormSection,
   RichRow,
-  SelectChevrons,
   Toggle,
   rowInputClass,
   rowInputWideClass,
-  rowSelectClass,
 } from "@/app/_ui-office/ios";
 
 export const dynamic = "force-dynamic";
@@ -89,6 +88,7 @@ export default async function AccountCardPage({
   const c = common[locale];
   const tf = twoFactorDict[locale];
   const cr = customRoles[locale];
+  const ea = employeeAccess[locale];
   const okMsg = mapOkFlash(sp.ok, { ...m.ok, twofa: tf.saved, customrole: cr.ok.assigned }, m.okFallback);
   const errMsg = mapFlashCode(
     sp.error,
@@ -116,14 +116,18 @@ export default async function AccountCardPage({
       canWriteOff: true,
       twoFactorEnabled: true,
       roleDefinitionId: true,
-      roleDefinition: { select: { name: true } },
+      roleDefinition: {
+        select: { name: true, baseRole: true, overrides: true, isArchived: true, personalUserId: true, templateId: true },
+      },
     },
   });
   if (!u) notFound();
-  const [twoFactorPolicy, customRoleList] = await Promise.all([
+  const [twoFactorPolicy, templates] = await Promise.all([
     readTwoFactorPolicy(),
-    isToggleableRole(u.role) ? listActiveRoles() : Promise.resolve([]),
+    isToggleableRole(u.role) ? loadAccessTemplates() : Promise.resolve([]),
   ]);
+  // Правка №41 — роль-шаблон + «Тонкая настройка» (одна форма).
+  const access = isToggleableRole(u.role) ? currentAccess(u, templates) : null;
 
   const isSelf = u.id === me.id;
   const isOwner = u.role === "OWNER";
@@ -174,7 +178,11 @@ export default async function AccountCardPage({
         subtitle={
           <span className="inline-flex flex-wrap items-center gap-1.5">
             <Badge variant="neutral">{roleLabel(u.role as Role, locale)}</Badge>
-            {u.roleDefinition && <Badge variant="info">{u.roleDefinition.name}</Badge>}
+            {u.roleDefinition && (
+              <Badge variant="info">
+                {u.roleDefinition.personalUserId ? ea.tuned : u.roleDefinition.name}
+              </Badge>
+            )}
             {u.isActive ? (
               <Badge variant="success">{m.active}</Badge>
             ) : (
@@ -340,46 +348,19 @@ export default async function AccountCardPage({
       {/* ── Действия над сотрудником (активный не-владелец) ── */}
       {u.isActive && isManageable && (
         <>
-          {isRoleToggleable && (
-            <form action={changeRole}>
+          {isRoleToggleable && access && (
+            <form action={saveEmployeeAccess}>
               {hidden}
-              <FormSection title={m.sectionRights}>
-                <FormRow label={m.roleLabel} htmlFor="role">
-                  <select id="role" name="role" defaultValue={u.role} className={rowSelectClass}>
-                    {TOGGLEABLE_ROLES.map((r) => (
-                      <option key={r} value={r}>
-                        {roleLabel(r as Role, locale)}
-                      </option>
-                    ))}
-                  </select>
-                  <SelectChevrons />
-                </FormRow>
-                <SaveRow>{m.changeRole}</SaveRow>
-              </FormSection>
-            </form>
-          )}
-          {/* T-14 — своя роль (базовая роль + переопределения). */}
-          {isRoleToggleable && (customRoleList.length > 0 || u.roleDefinitionId) && (
-            <form action={assignRole}>
-              {hidden}
-              <FormSection title={cr.assignTitle}>
-                <FormRow label={cr.assignTitle} htmlFor="custom-role">
-                  <select
-                    id="custom-role"
-                    name="roleDefinitionId"
-                    defaultValue={u.roleDefinitionId ?? ""}
-                    className={rowSelectClass}
-                  >
-                    <option value="">{cr.assignNone}</option>
-                    {customRoleList.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name} · {roleLabel(r.baseRole as Role, locale)}
-                      </option>
-                    ))}
-                  </select>
-                  <SelectChevrons />
-                </FormRow>
-                <SaveRow>{cr.assignSave}</SaveRow>
+              <h2 className="mb-2 px-4 text-[17px] font-semibold text-ink-2">{m.sectionRights}</h2>
+              <EmployeeAccessFields
+                templates={templates}
+                groups={capabilityGroups()}
+                initialTemplate={access.template}
+                initialCaps={access.caps}
+                selectId="role"
+              />
+              <FormSection>
+                <SaveRow>{ea.save}</SaveRow>
               </FormSection>
             </form>
           )}

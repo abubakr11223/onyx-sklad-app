@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { getCapabilities, currentActorId } from "@/lib/session";
 import {
   confirmShipment,
+  lineIsFullyShipped,
   parseShipQtyInput,
   shipQtyInputError,
   ShipmentError,
@@ -95,14 +96,45 @@ export async function confirmShipmentAction(formData: FormData): Promise<void> {
   }
 
   try {
-    await confirmShipment({
-      shipmentId,
-      actorId,
-      qtySlabs,
-      qtyAreaM2,
-      // ТЗ №19 C1 — строка задачи (узор · место), которую отмечает складчик.
-      lineId: str("lineId") || null,
-    });
+    if (str("allLines") === "1") {
+      // Правка №40 — «Собрать» → «Отгрузить»: весь остаток по всем строкам
+      // задачи разом (каждая строка — тот же доменный confirmShipment).
+      const lines = await db.shipmentLine.findMany({
+        where: { shipmentId },
+        select: {
+          id: true,
+          targetType: true,
+          qtyOrderedSlabs: true,
+          qtyOrderedAreaM2: true,
+          qtyShippedSlabs: true,
+          qtyShippedAreaM2: true,
+        },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      });
+      const open = lines.filter(
+        (l) =>
+          !lineIsFullyShipped({
+            targetType: l.targetType,
+            qtyOrderedSlabs: l.qtyOrderedSlabs,
+            qtyOrderedAreaM2: l.qtyOrderedAreaM2 == null ? null : Number(l.qtyOrderedAreaM2),
+            qtyShippedSlabs: l.qtyShippedSlabs,
+            qtyShippedAreaM2: Number(l.qtyShippedAreaM2),
+          }),
+      );
+      if (open.length === 0) throw new ShipmentError("ALREADY_DONE", "Уже отгружено полностью");
+      for (const l of open) {
+        await confirmShipment({ shipmentId, actorId, qtySlabs: null, qtyAreaM2: null, lineId: l.id });
+      }
+    } else {
+      await confirmShipment({
+        shipmentId,
+        actorId,
+        qtySlabs,
+        qtyAreaM2,
+        // ТЗ №19 C1 — строка задачи (узор · место), которую отмечает складчик.
+        lineId: str("lineId") || null,
+      });
+    }
   } catch (e) {
     if (mutationId) await releaseMutation(db, mutationId);
     const msg =

@@ -615,6 +615,8 @@ export interface RoleDefinitionLike {
   isArchived?: boolean | null;
   /** Название настраиваемой роли («Старший менеджер»). */
   name?: string | null;
+  /** Правка №41 — личная роль сотрудника («Тонкая настройка»): название не показываем. */
+  personalUserId?: string | null;
 }
 
 /**
@@ -627,6 +629,7 @@ export function customRoleName(
   definition?: RoleDefinitionLike | null,
 ): string | null {
   if (!definition || definition.isArchived || role === "OWNER") return null;
+  if (definition.personalUserId) return null;
   if (!isCustomBaseRole(definition.baseRole) || definition.baseRole !== role) return null;
   return definition.name?.trim() || null;
 }

@@ -38,7 +38,10 @@ export default function ShipForm({
   shipmentId,
   action,
   label,
+  allLines = false,
 }: {
+  /** Правка №40 — из листа «Собрать»: весь остаток по всем строкам задачи. */
+  allLines?: boolean;
   /** id формы — к нему привязаны поля «Отгрузить часть» в «Подробнее». */
   id: string;
   shipmentId: string;
@@ -139,6 +142,7 @@ export default function ShipForm({
     >
       <input type="hidden" name="shipmentId" value={shipmentId} />
       <input type="hidden" name="mutationId" value={mutationId} />
+      {allLines && <input type="hidden" name="allLines" value="1" />}
       {/* Отправляется только выбранный input (у другого нет name): иначе
           formData.get("factPhoto") взял бы пустой файл из соседнего. */}
       <input

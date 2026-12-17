@@ -306,10 +306,12 @@ export async function assignRoleDefinition(
     if (roleDefinitionId) {
       const def = await tx.roleDefinition.findUnique({
         where: { id: roleDefinitionId },
-        select: { baseRole: true, isArchived: true },
+        select: { baseRole: true, isArchived: true, personalUserId: true },
       });
       if (!def) throw new RoleEditError("notfound");
       if (def.isArchived) throw new RoleEditError("archived");
+      // Правка №41 — чужую личную роль не назначить.
+      if (def.personalUserId && def.personalUserId !== userId) throw new RoleEditError("target");
       if (!isCustomBaseRole(def.baseRole)) throw new RoleEditError("target");
       role = def.baseRole;
     }
@@ -341,7 +343,7 @@ export async function listActiveRoles(
 ): Promise<{ id: string; name: string; baseRole: string }[]> {
   try {
     return await database.roleDefinition.findMany({
-      where: { isArchived: false },
+      where: { isArchived: false, personalUserId: null },
       orderBy: { name: "asc" },
       select: { id: true, name: true, baseRole: true },
     });
@@ -349,4 +351,192 @@ export async function listActiveRoles(
     console.warn("[roles] список ролей не прочитан:", e);
     return [];
   }
+}
+
+// ───────── Правка №41 — роль-шаблон + «Тонкая настройка» сотрудника ─────────
+
+/** Значение поля «Роль» в форме сотрудника: базовая роль или «def:<id>». */
+export const TEMPLATE_DEF_PREFIX = "def:";
+
+export type AccessTemplate = {
+  value: string;
+  /** Название шаблона: «Менеджер» или «Старший менеджер». */
+  name: string | null;
+  baseRole: string;
+  /** Галочки шаблона (переопределяемые права, которые он даёт). */
+  caps: CapabilityKey[];
+  custom: boolean;
+};
+
+const STANDARD_TEMPLATES = ["MANAGER", "WAREHOUSE", "WAREHOUSE_LEAD"] as const;
+
+function checkedCaps(caps: Capabilities): CapabilityKey[] {
+  return overridableCapabilities().filter((k) => caps[k]);
+}
+
+/**
+ * Шаблоны для формы сотрудника: три стандартные роли + свои роли (не в
+ * архиве, не личные). Партнёра добавляет вызывающий (у него нет галочек).
+ */
+export async function loadAccessTemplates(
+  database: Pick<PrismaClient, "roleDefinition"> = db,
+): Promise<AccessTemplate[]> {
+  const std: AccessTemplate[] = STANDARD_TEMPLATES.map((r) => ({
+    value: r,
+    name: null,
+    baseRole: r,
+    caps: checkedCaps(capabilitiesFor(r, { canSeePurchasePrice: false })),
+    custom: false,
+  }));
+  let defs: { id: string; name: string; baseRole: string; overrides: unknown }[] = [];
+  try {
+    defs = await database.roleDefinition.findMany({
+      where: { isArchived: false, personalUserId: null },
+      orderBy: { name: "asc" },
+      select: { id: true, name: true, baseRole: true, overrides: true },
+    });
+  } catch (e) {
+    console.warn("[roles] шаблоны не прочитаны:", e);
+  }
+  const custom = defs
+    .filter((d) => isCustomBaseRole(d.baseRole))
+    .map((d) => ({
+      value: TEMPLATE_DEF_PREFIX + d.id,
+      name: d.name,
+      baseRole: d.baseRole,
+      caps: checkedCaps(roleCapabilities(d.baseRole as CustomBaseRole, d.overrides)),
+      custom: true,
+    }));
+  return [...std, ...custom];
+}
+
+/** Что сейчас выбрано у сотрудника: шаблон и его фактические галочки. */
+export function currentAccess(
+  user: {
+    role: string;
+    roleDefinitionId: string | null;
+    roleDefinition: {
+      baseRole: string;
+      overrides: unknown;
+      isArchived: boolean;
+      personalUserId: string | null;
+      templateId: string | null;
+    } | null;
+  },
+  templates: readonly AccessTemplate[],
+): { template: string; caps: CapabilityKey[] } {
+  const role = isCustomBaseRole(user.role) ? user.role : "MANAGER";
+  const def = user.roleDefinition;
+  if (!def || def.isArchived || def.baseRole !== role) {
+    return { template: role, caps: checkedCaps(capabilitiesFor(role, { canSeePurchasePrice: false })) };
+  }
+  const caps = checkedCaps(roleCapabilities(role, def.overrides));
+  if (def.personalUserId) {
+    const tpl = def.templateId ? TEMPLATE_DEF_PREFIX + def.templateId : null;
+    const known = tpl && templates.some((t) => t.value === tpl && t.baseRole === role);
+    return { template: known ? tpl : role, caps };
+  }
+  return { template: TEMPLATE_DEF_PREFIX + user.roleDefinitionId, caps };
+}
+
+export type AccessError = "role" | "notfound" | "archived" | "target";
+
+/**
+ * Назначить сотруднику роль-шаблон и галочки «Тонкой настройки» (в той же
+ * транзакции, что и создание/правка сотрудника).
+ *  • галочки совпали с шаблоном → сотрудник на шаблоне (стандартная роль —
+ *    roleDefinitionId = null; своя роль — её id), личная роль удаляется;
+ *  • отличаются → личная RoleDefinition сотрудника (personalUserId), права —
+ *    отличия от базовой роли (sanitizeRoleOverrides: права владельца не выдать).
+ * `caps === null` — галочки не прислали: ровно шаблон.
+ */
+export async function applyEmployeeAccess(
+  tx: Tx,
+  args: {
+    actorId: string;
+    userId: string;
+    userName: string;
+    template: string;
+    caps: readonly string[] | null;
+  },
+): Promise<{ ok: true; role: CustomBaseRole } | { ok: false; error: AccessError }> {
+  let base: CustomBaseRole;
+  let templateDefId: string | null = null;
+  let templateCaps: Capabilities;
+  if (args.template.startsWith(TEMPLATE_DEF_PREFIX)) {
+    templateDefId = args.template.slice(TEMPLATE_DEF_PREFIX.length);
+    const def = await tx.roleDefinition.findUnique({
+      where: { id: templateDefId },
+      select: { baseRole: true, overrides: true, isArchived: true, personalUserId: true },
+    });
+    if (!def || def.personalUserId) return { ok: false, error: "notfound" };
+    if (def.isArchived) return { ok: false, error: "archived" };
+    if (!isCustomBaseRole(def.baseRole)) return { ok: false, error: "target" };
+    base = def.baseRole;
+    templateCaps = roleCapabilities(base, def.overrides);
+  } else if (isCustomBaseRole(args.template)) {
+    base = args.template;
+    templateCaps = capabilitiesFor(base, { canSeePurchasePrice: false });
+  } else {
+    return { ok: false, error: "role" };
+  }
+
+  const target = await tx.user.findUnique({
+    where: { id: args.userId },
+    select: { id: true, role: true, roleDefinitionId: true },
+  });
+  if (!target) return { ok: false, error: "notfound" };
+  if (!isCustomBaseRole(target.role)) return { ok: false, error: "target" };
+
+  const want = args.caps === null ? null : new Set(args.caps);
+  const same =
+    want === null || overridableCapabilities().every((k) => want.has(k) === templateCaps[k]);
+  const personal = await tx.roleDefinition.findUnique({
+    where: { personalUserId: args.userId },
+    select: { id: true },
+  });
+
+  let roleDefinitionId: string | null = templateDefId;
+  if (!same && want) {
+    const overrides = overridesFromChecked(base, want);
+    const name = `${args.userName.slice(0, 40)} · ${args.userId.slice(-8)}`;
+    const data = {
+      baseRole: base,
+      overrides,
+      isArchived: false,
+      templateId: templateDefId,
+    } satisfies Prisma.RoleDefinitionUpdateInput;
+    roleDefinitionId = personal
+      ? (await tx.roleDefinition.update({ where: { id: personal.id }, data, select: { id: true } })).id
+      : (
+          await tx.roleDefinition.create({
+            data: { ...data, name, personalUserId: args.userId },
+            select: { id: true },
+          })
+        ).id;
+  }
+
+  await tx.user.update({
+    where: { id: args.userId },
+    data: { role: base, roleDefinitionId },
+  });
+  if (same && personal) {
+    await tx.roleDefinition.delete({ where: { id: personal.id } });
+  }
+  await tx.auditLog.create({
+    data: {
+      userId: args.actorId,
+      action: "ROLE_EDIT",
+      entityType: "User",
+      entityId: args.userId,
+      payload: {
+        kind: "role.access",
+        template: args.template,
+        tuned: !same,
+        from: { role: target.role, roleDefinitionId: target.roleDefinitionId },
+        to: { role: base, roleDefinitionId },
+      },
+    },
+  });
+  return { ok: true, role: base };
 }
