@@ -105,6 +105,8 @@ describe.skipIf(!DB_URL)("бот директора — изменения с п
     return { saleId: sale.id, debtId: debt.id, slabId: s.id };
   }
 
+  let createdBlockC: string | null = null;
+  let createdLandmark: string | null = null;
   beforeAll(async () => {
     vi.stubEnv("DIRECTOR_BOT_USERNAMES", `a10dir2${tag}`);
     vi.stubEnv("DIRECTOR_BOT_PHONES", "");
@@ -143,6 +145,13 @@ describe.skipIf(!DB_URL)("бот директора — изменения с п
     ids.batch = b.id;
     ids.loc1 = (await db.batchLocation.create({ data: { batchId: b.id, block: "A", landmark: "1", slabsHere: 9, areaHereM2: "40.500" }, select: { id: true } })).id;
     ids.loc2 = (await db.batchLocation.create({ data: { batchId: b.id, block: "B", landmark: "2", slabsHere: 0, areaHereM2: "0" }, select: { id: true } })).id;
+    // Блок «C» с ориентиром 3 на карте склада (в пустой БД CI их нет) — создаём, если нужно.
+    const blockC = await db.warehouseBlock.findUnique({ where: { letter: "C" }, select: { id: true } });
+    if (!blockC) {
+      createdBlockC = (await db.warehouseBlock.create({ data: { letter: "C", landmarks: { create: { number: "3" } } }, select: { id: true } })).id;
+    } else if (!(await db.warehouseLandmark.findUnique({ where: { blockId_number: { blockId: blockC.id, number: "3" } } }))) {
+      createdLandmark = (await db.warehouseLandmark.create({ data: { blockId: blockC.id, number: "3" }, select: { id: true } })).id;
+    }
     ids.slab = (
       await db.slab.create({
         data: { batchId: b.id, stoneTypeId: st.id, label: "Плита 1", lengthMm: 300, widthMm: 150, areaM2: "4.500", block: "A", landmark: "1", separatedById: owner.id },
@@ -167,6 +176,8 @@ describe.skipIf(!DB_URL)("бот директора — изменения с п
     await db.batch.deleteMany({ where: { id: ids.batch } });
     await db.stoneType.deleteMany({ where: { id: ids.stone } });
     await db.botChange.deleteMany({ where: { id: { in: ids.changes } } });
+    if (createdBlockC) await db.warehouseBlock.deleteMany({ where: { id: createdBlockC } });
+    if (createdLandmark) await db.warehouseLandmark.deleteMany({ where: { id: createdLandmark } });
     await db.appConfig.deleteMany({ where: { key: `director-bot:seen:${TG.dir2}` } });
     await db.user.deleteMany({ where: { id: { in: [ids.lead, ids.manager] } } });
   });
