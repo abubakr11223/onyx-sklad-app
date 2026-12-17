@@ -18,7 +18,6 @@ import {
   createVolumeRequest,
   notifyPartnerLeadSafe,
   parseVolumeRequest,
-  volumeAvailability,
   type FreeStock,
   type VolumeAvailability,
   type VolumeRequestError,
@@ -191,7 +190,8 @@ export async function submitVolumeRequest(
   return {
     status: "ok",
     error: null,
-    availability: free ? volumeAvailability(parsed.value, free) : null,
+    // Правка 48: партнёру не говорим, хватает ли камня, — только «заявка принята».
+    availability: null,
     values: EMPTY_VALUES,
   };
 }
