@@ -10,6 +10,7 @@ import Alert from "@/components/ui/Alert";
 import Button from "@/components/ui/Button";
 import BottomActionBar from "@/components/ui/BottomActionBar";
 import { FORM_ROW, ROW_INPUT, ROWS, Section } from "@/app/kamen/_ui/ios-blocks";
+import { editLinkedQty, relinkQty, type QtySource } from "@/lib/slab-qty";
 
 export interface ReserveOption {
   /** «BATCH:<id>» | «PATTERN:<id>» */
@@ -17,6 +18,8 @@ export interface ReserveOption {
   label: string;
   free: string;
   freeSlabs: number;
+  /** Правка №32 — м² одной плиты варианта (плиты ⇄ м²); null — неизвестно. */
+  unitAreaM2?: number | null;
 }
 
 export interface ReserveLeadTexts {
@@ -58,6 +61,23 @@ export default function ReserveLeadForm({
     setV((prev) => ({ ...prev, [k]: e.target.value }));
   const choose = unitTarget === null;
   const isVolume = choose && !bySlab;
+  // Правка №32 — плиты ⇄ м² по площади плиты выбранного варианта; заявка
+  // только в м² → плиты считаются сразу (вверх).
+  const unitOf = (target: string) => options.find((o) => o.value === target)?.unitAreaM2 ?? null;
+  const [qtySource, setQtySource] = useState<QtySource>(null);
+  const linked = { qtySlabs: v.qtySlabs, qtyAreaM2: v.qtyAreaM2, source: qtySource };
+  const applyQty = (next: typeof linked) => {
+    setV((prev) => ({ ...prev, qtySlabs: next.qtySlabs, qtyAreaM2: next.qtyAreaM2 }));
+    setQtySource(next.source);
+  };
+  const editQty = (field: "slabs" | "area") => (e: { target: { value: string } }) =>
+    applyQty(editLinkedQty(linked, field, e.target.value, unitOf(v.target)));
+  const [linkedFor, setLinkedFor] = useState<string | null>(null);
+  if (isVolume && linkedFor !== v.target) {
+    // Вариант выбран / сменился — во время рендера (без эффекта и лишнего кадра).
+    setLinkedFor(v.target);
+    applyQty(relinkQty(linked, unitOf(v.target)));
+  }
 
   // Не <form action>: React 19 после вызова сбрасывает форму в DOM (радио).
   const onSubmit = (ev: FormEvent<HTMLFormElement>) => {
@@ -111,18 +131,19 @@ export default function ReserveLeadForm({
                   inputMode="numeric"
                   autoComplete="off"
                   value={v.qtySlabs}
-                  onChange={set("qtySlabs")}
+                  onChange={editQty("slabs")}
                   className={ROW_INPUT + " tnum"}
                 />
               </label>
               <label className={FORM_ROW}>
                 <span className="shrink-0">{t.qtyArea}</span>
                 <input
-                  name="qtyAreaM2"
+                  // Вычисленные по плитам м² не отправляем — сервер считает сам.
+                  name={qtySource === "slabs" ? undefined : "qtyAreaM2"}
                   inputMode="decimal"
                   autoComplete="off"
                   value={v.qtyAreaM2}
-                  onChange={set("qtyAreaM2")}
+                  onChange={editQty("area")}
                   className={ROW_INPUT + " tnum"}
                 />
               </label>

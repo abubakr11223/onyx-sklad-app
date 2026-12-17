@@ -165,6 +165,7 @@ export default async function ReserveLeadPage({
           label: [r.label, r.format].filter(Boolean).join(" · "),
           free: `${km.slabsAbbr(Math.max(0, Math.floor(r.freeSlabs)))} · ${m2Fmt.format(Math.max(0, r.freeAreaM2))} ${c.m2}`,
           freeSlabs: Math.max(0, Math.floor(r.freeSlabs)),
+          unitAreaM2: r.unitAreaM2 ?? null,
         }));
   const bySlab = freeSlabs.length > 0;
   const canReserveNow = isUnit ? unitFree : options.length > 0;

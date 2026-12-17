@@ -35,6 +35,9 @@ import { showroomSellHref } from "./showroom-sell-link";
 import { knownLeadTimeDays } from "./lead-time";
 import type { Locale } from "./i18n/locale";
 import kamen from "@/i18n/kamen";
+import { homogeneousUnitAreaM2 } from "./sales";
+
+const positiveOrNull = (n: number): number | null => (Number.isFinite(n) && n > 0 ? n : null);
 
 export type CardViewer = "client" | "partner" | "staff";
 
@@ -64,6 +67,8 @@ export interface StaffStockRow {
   /** G2 — размер числом (для сводки «160–280 × 120–190 см»); как в format. */
   lengthCm?: number | null;
   widthCm?: number | null;
+  /** Правка №32 — м² одной плиты (плиты ⇄ м² в брони по заявке); null — неизвестно. */
+  unitAreaM2?: number | null;
 }
 
 export interface StaffReservationRow {
@@ -649,6 +654,8 @@ export async function loadCardFacts(
       lengthMm: true,
       widthMm: true,
       thicknessMm: true,
+      slabsTotal: true,
+      areaTotalM2: true,
       locations: { select: { block: true, landmark: true, slabsHere: true } },
       _count: { select: { patterns: true } },
     },
@@ -768,6 +775,7 @@ export async function loadCardFacts(
         location: rowLocation(b.locations, b.id, null),
         lengthCm: b.lengthMm,
         widthCm: b.widthMm,
+        unitAreaM2: positiveOrNull(homogeneousUnitAreaM2(b)),
       });
       continue;
     }
@@ -792,6 +800,7 @@ export async function loadCardFacts(
         location: rowLocation(p.locations, b.id, p.id),
         lengthCm: p.lengthMm ?? b.lengthMm,
         widthCm: p.widthMm ?? b.widthMm,
+        unitAreaM2: positiveOrNull(p.unitAreaM2),
       });
     }
   }

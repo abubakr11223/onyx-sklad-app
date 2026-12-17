@@ -27,6 +27,7 @@ import { materialWhere } from "./poisk-search";
 import { SLAB_NAME_SELECT, slabName } from "./slab-name";
 import { findByCode, normalizeStoneCode } from "./stone-code";
 import { computeBatchVolumeHolds } from "./volume-holds";
+import { homogeneousUnitAreaM2 } from "./sales";
 import dict from "@/i18n/stone-picker";
 
 // ───────────────────────────── Контексты ─────────────────────────────
@@ -149,6 +150,8 @@ export interface PickerUnit {
   /** Свободно под объём (партия / узор); null — измерение не ведётся. */
   freeSlabs?: number | null;
   freeAreaM2?: number | null;
+  /** Правка №32 — м² одной плиты партии / узора (плиты ⇄ м² в брони). */
+  unitAreaM2?: number | null;
 }
 
 export interface PickerTypesPage {
@@ -784,6 +787,7 @@ async function loadBatchUnits(
           disabledReason: checkOff ?? (hasFree ? null : t.stNoFree),
           freeSlabs: ps.availableSlabs,
           freeAreaM2: ps.availableAreaM2,
+          unitAreaM2: ps.unitAreaM2 > 0 ? ps.unitAreaM2 : null,
         });
       }
       continue;
@@ -822,6 +826,12 @@ async function loadBatchUnits(
         : (freeSlabs !== null && freeSlabs > 0) || (freeAreaM2 !== null && freeAreaM2 > 0);
     if (!hasFree && rule.emptyBatches === "hide") continue;
     const free = formatFree(freeSlabs, rule.value === "showroomBatch" ? null : freeAreaM2, locale);
+    const unitAreaM2 = homogeneousUnitAreaM2({
+      lengthMm: b.lengthMm,
+      widthMm: b.widthMm,
+      slabsTotal: b.slabsTotal,
+      areaTotalM2: b.areaTotalM2,
+    });
     const gabarit =
       b.lengthMm != null && b.widthMm != null
         ? formatGabarit(b.lengthMm, b.widthMm, toNum(b.thicknessMm), locale)
@@ -841,6 +851,7 @@ async function loadBatchUnits(
       disabledReason: checkOff,
       freeSlabs,
       freeAreaM2,
+      unitAreaM2: unitAreaM2 > 0 ? unitAreaM2 : null,
     });
   }
   return out;

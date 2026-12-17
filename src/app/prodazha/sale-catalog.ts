@@ -406,10 +406,11 @@ export async function loadSaleCatalog(args: {
         // §2 п.4 (QA D) — то же число плит, что охраняет продажа: проданное
         // «только м²» плиты физически унесло (однородная: floor(м²/S); смешанная:
         // минус потерянное узорами по площади). Раньше «~14 пл.» при 11 на месте.
+        const unitAreaM2 = homogeneousUnitAreaM2(b);
         const free = physicalBatchFree(
           rawFree,
           patternsOfBatch(patternStock, b.id),
-          homogeneousUnitAreaM2(b),
+          unitAreaM2,
         );
         // W1-T1: «свободно» = §3-остаток МИНУС активные брони и образцы
         // (единая формула volume-holds; та же, что в охране продажи/брони).
@@ -487,6 +488,7 @@ export async function loadSaleCatalog(args: {
           locations: ps.locations
             .filter((l) => l.slabsHere === null || l.slabsHere > 0)
             .map(locationOption),
+          unitAreaM2: ps.unitAreaM2 > 0 ? ps.unitAreaM2 : null,
         }));
         // Объём, ушедший МИМО узоров (legacy до ТЗ №19), — честная приписка.
         const patternsSoldSlabs = b.patterns.reduce((s, p) => s + p.slabsSold, 0);
@@ -518,6 +520,7 @@ export async function loadSaleCatalog(args: {
             .filter((l) => l.slabsHere === null || l.slabsHere > 0)
             .map(locationOption),
           myReservations,
+          unitAreaM2: unitAreaM2 > 0 ? unitAreaM2 : null,
         };
       });
 
