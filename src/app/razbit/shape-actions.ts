@@ -20,6 +20,8 @@ import { notifyWarehouseSafe } from "@/lib/shipment-notify-hook";
 import { checkMinStockSafe } from "@/lib/min-stock-hook";
 import { notifySaleSafe } from "@/lib/notify-events";
 import { strOf } from "@/lib/form";
+import { storePhotoBlob } from "@/lib/photo-blob";
+import { isPiecePhotoMime, PIECE_PHOTO_MAX_BYTES } from "@/lib/piece-outline";
 import { getLocale } from "@/lib/i18n/server";
 import shapeDict from "@/i18n/shape";
 import { claimBreak, completeBreak, releaseBreak } from "./break-receipt";
@@ -41,13 +43,42 @@ export async function saveShapeAction(_prev: ShapeFormState, formData: FormData)
   if (!resolved.ok) return { errors: { shape: t.dom.badShape } };
   const byUserId = await currentActorId();
   if (!byUserId) return { errors: { form: t.forma.errDenied } };
+  // Правка 44 — фото плиты с отмеченными углами (необязательно). Проверка до записи формы.
+  const photo = formData.get("slabPhoto");
+  const photoFile = ref.type === "SLAB" && photo instanceof File && photo.size > 0 ? photo : null;
+  const photoType = photoFile ? (photoFile.type === "image/jpg" ? "image/jpeg" : photoFile.type) : "";
+  if (photoFile && (!isPiecePhotoMime(photoType) || photoFile.size > PIECE_PHOTO_MAX_BYTES)) {
+    return { errors: { form: t.forma.errPhoto } };
+  }
   try {
     await saveUnitShape({ unit: ref, shape: resolved.shape, rect: resolved.rect, byUserId, locale });
   } catch (e) {
     if (e instanceof ShapeOpError) return { errors: { form: e.message } };
     throw e;
   }
-  redirect(`/razbit/forma?${unitQuery(ref)}&ok=1`);
+  // Фото — тем же хранилищем и записью Photo (SLAB), что у приёмки. Вне
+  // транзакции формы: сбой фото не откатывает размер, но виден на экране.
+  let photoWarn = false;
+  if (photoFile) {
+    try {
+      const slab = await db.slab.findUnique({ where: { id: ref.id }, select: { batchId: true, stoneTypeId: true } });
+      const now = new Date();
+      await storePhotoBlob({
+        pathPrefix: `slabs/${slab?.batchId ?? "x"}/${ref.id}-corners-${now.getTime()}`,
+        bytes: Buffer.from(await photoFile.arrayBuffer()),
+        mediaType: photoType,
+        kind: "SLAB",
+        takenAt: now,
+        takenById: byUserId,
+        stoneTypeId: slab?.stoneTypeId ?? null,
+        slabId: ref.id,
+      });
+    } catch (err) {
+      console.error("[razbit/forma] фото плиты не сохранилось:", err);
+      photoWarn = true;
+    }
+  }
+  redirect(`/razbit/forma?${unitQuery(ref)}&ok=1${photoWarn ? "&photoWarn=1" : ""}`);
 }
 
 export interface CutFormState {

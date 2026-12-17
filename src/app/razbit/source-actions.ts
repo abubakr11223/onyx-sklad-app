@@ -78,9 +78,13 @@ export async function loadBreakBatch(id: string): Promise<BatchOption | null> {
       areaSoldDirectM2: true,
       thicknessMm: true,
       stoneType: { select: { name: true } },
+      // Правка 42 — одно место у партии → кусок по умолчанию туда же.
+      locations: { select: { block: true, landmark: true } },
     },
   });
   if (!b) return null;
+  const places = new Set(b.locations.map((l) => `${l.block}\u0000${l.landmark}`));
+  const place = places.size === 1 ? b.locations[0]! : null;
   // ТЗ №19 B3 — СВОБОДНЫЙ остаток (не принятый) и узоры партии с их
   // «свободно» из единого расчёта.
   const [remainders, patternStock] = await Promise.all([
@@ -111,6 +115,7 @@ export async function loadBreakBatch(id: string): Promise<BatchOption | null> {
         .join(" / "),
     ),
     thicknessMm: thicknessToNumber(b.thicknessMm),
+    location: place ? { block: place.block, landmark: place.landmark } : null,
     patterns: patternsOfBatch(patternStock, b.id).map((ps) => ({
       id: ps.id,
       label: formatSourceLine({

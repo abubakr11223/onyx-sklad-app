@@ -99,6 +99,8 @@ export interface BatchOption {
   thicknessMm?: number | null;
   /** ТЗ №19 B3 — узоры партии; есть → узор обязателен. */
   patterns?: BatchPatternOption[];
+  /** Правка 42 — единственное место партии (иначе null): место куска по умолчанию. */
+  location?: { block: string; landmark: string } | null;
 }
 
 /** ТЗ №19 B3 — узор как источник боя. */
@@ -307,6 +309,33 @@ export default function BreakForm({
 
   const selectedSlab = slabInfo && slabInfo.id === slabId ? slabInfo : null;
 
+  // Правка 42 — кусок лежит там же, где была плита (или единственное место партии), и той же толщины:
+  // подставляем в пустые поля (менять можно как раньше).
+  const fillPlace = (s: { block: string; landmark: string; thicknessMm?: number | null } | null | undefined) => {
+    if (!s) return;
+    const b = blocks.find((x) => x.letter === s.block);
+    const lm = b && b.landmarks.includes(s.landmark) ? s.landmark : "";
+    setRows((m) =>
+      Object.fromEntries(
+        Object.entries(m).map(([k, v]) => [
+          k,
+          {
+            ...v,
+            thickness: v.thickness.trim() || s.thicknessMm == null ? v.thickness : thicknessText(s.thicknessMm),
+            ...(b && !v.block.trim() ? { block: b.letter, landmark: lm } : {}),
+          },
+        ]),
+      ),
+    );
+  };
+  // Предвыбранная плита (с карточки) — один раз при монтировании.
+  const [slabFilled, setSlabFilled] = useState(false);
+  if (!slabFilled && (initSlab?.info || initBatch?.info?.location)) {
+    setSlabFilled(true);
+    if (initSlab?.info) fillPlace(initSlab.info);
+    else fillPlace({ ...initBatch!.info!.location!, thicknessMm: null });
+  }
+
   // CRIT-01 (ТЗ №4): при ошибке ВЫХОДИМ из шага подтверждения, чтобы ошибки
   // полей стали видны. «Adjusting state when props change» — в рендере, не в effect.
   const [prevActionState, setPrevActionState] = useState(state);
@@ -451,6 +480,23 @@ export default function BreakForm({
       pieceRowCount: rowIds.length,
     }),
   );
+  // Правка 42 — «Разбить» по умолчанию: фото + длина + ширина (+ место и
+  // причина, без них бой не записать). Вид куска, толщина, площадь, ИИ-обрез,
+  // несколько кусков и распил — под «Подробнее»; раскрывается само, если там
+  // уже что-то есть или ошибка. Поля в DOM остаются (уходят на сервер как раньше).
+  const [more, setMore] = useState(false);
+  const hiddenError = Object.keys(e).some(
+    (k) => /^p-\d+-(kind|thicknessMm|areaM2|sidesMm|shape)$/.test(k) || k === "soldCustomerName" || k === "soldPrice",
+  );
+  const forced =
+    rowIds.length > 1 ||
+    rowIds.some((id) => rows[id]?.cut !== undefined || rows[id]?.isRect === false || rows[id]?.kind === "OFFCUT") ||
+    soldPart ||
+    cut.sides.some((v) => v.trim() !== "") ||
+    hiddenError;
+  const showAll = more || forced;
+  const adv = showAll ? "contents" : "hidden";
+
   const topMessages = [
     ...new Set([...(e.form ? [e.form] : []), ...leftovers]),
   ];
@@ -553,7 +599,11 @@ export default function BreakForm({
                 const id = p?.unit?.id ?? "";
                 setSlabPick(p);
                 setSlabId(id);
-                if (id) void cachedRead(`break:slab:${id}`, () => loadBreakSlab(id)).then(setSlabInfo, () => undefined);
+                if (id)
+                  void cachedRead(`break:slab:${id}`, () => loadBreakSlab(id)).then((s) => {
+                    setSlabInfo(s);
+                    fillPlace(s);
+                  }, () => undefined);
               }}
               invalid={Boolean(e.slabId)}
               describedBy={e.slabId ? "slabId-error" : undefined}
@@ -585,6 +635,7 @@ export default function BreakForm({
                   void cachedRead(`break:batch:${id}`, () => loadBreakBatch(id)).then(
                     (b) => {
                       setBatchInfo(b);
+                      if (b?.location) fillPlace({ ...b.location, thicknessMm: null });
                       // ТЗ №19 B3 — толщина куска из партии (редактируемая).
                       if (b && !b.patterns?.length) fillThickness(b.thicknessMm ?? null);
                     },
@@ -629,7 +680,7 @@ export default function BreakForm({
         <PiecePhoto index={0} value={photo} onChange={onPhoto} />
       </FormGroup>
 
-      {photo.outline && (
+      {showAll && photo.outline && (
         <FormGroup title={m.stepOutline}>
           <div className="flex justify-center">
             <CutDrawing
@@ -656,7 +707,7 @@ export default function BreakForm({
         </FormGroup>
       )}
 
-      {photo.outline && cut.sideIdx !== null && (
+      {showAll && photo.outline && cut.sideIdx !== null && (
         <FormGroup title={m.stepSide}>
           <Field
             id="cutSide-main"
@@ -705,7 +756,7 @@ export default function BreakForm({
         </FormGroup>
       )}
 
-      {derived.k != null && (
+      {showAll && derived.k != null && (
         <FormGroup
           title={m.stepPieces}
           blockClassName="py-1"
@@ -830,6 +881,7 @@ export default function BreakForm({
                 <p key={msg} className="text-xs font-medium text-carnelian">{msg}</p>
               ))}
 
+              <div className={adv}>
               <SegmentedControl
                 label={m.pieceKind(idx + 1)}
                 value={row.kind}
@@ -839,6 +891,7 @@ export default function BreakForm({
                   { value: "OFFCUT", label: m.kindOffcut },
                 ]}
               />
+              </div>
               {e[`p-${idx}-kind`] && (
                 <p className="text-xs font-medium text-carnelian">{e[`p-${idx}-kind`]}</p>
               )}
@@ -866,6 +919,7 @@ export default function BreakForm({
                   onChange={setPiece(id, "width")}
                   error={e[`p-${idx}-boundingWidthMm`]}
                 />
+                <div className={adv}>
                 <Field
                   id={`pThickness-${idx}`}
                   name="pThickness"
@@ -877,9 +931,11 @@ export default function BreakForm({
                   onChange={setPiece(id, "thickness")}
                   error={e[`p-${idx}-thicknessMm`]}
                 />
+                </div>
                 {/* U2 — прямоугольник: площадь только чтение, на экране 2 знака
                     («0,76»), на сервер — как посчитана (3 знака). */}
                 {row.isRect && <input type="hidden" name="pArea" value={row.area} />}
+                <div className={adv}>
                 <Field
                   id={`pArea-${idx}`}
                   name={row.isRect ? undefined : "pArea"}
@@ -892,6 +948,7 @@ export default function BreakForm({
                   error={e[`p-${idx}-areaM2`]}
                   readOnly={row.isRect}
                 />
+                </div>
                 {/* ТЗ №17 §6 — локация куска только из карты склада. */}
                 <WarehouseLocationSelect
                   blocks={blocks}
@@ -914,7 +971,7 @@ export default function BreakForm({
 
               {/* Без контура: непрямоугольный кусок — стороны вручную (тихая опция). */}
               {!isWhole && (
-                <>
+                <div className={showAll ? "flex flex-col gap-4" : "hidden"}>
                   <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-[17px] text-ink desk:text-[15px]">
                     {m.notRect}
                     <input
@@ -962,19 +1019,31 @@ export default function BreakForm({
                       onChange={(draft) => updateRow(id, (prev) => withShapeDraft(prev, draft))}
                     />
                   )}
-                </>
+                </div>
               )}
             </div>
           </FormGroup>
         );
       })}
-      <Button
-        variant="ghost"
-        onClick={addRow}
-        className="w-full justify-start rounded-card bg-marble px-4"
-      >
-        {m.addPiece}
-      </Button>
+      {showAll && (
+        <Button
+          variant="ghost"
+          onClick={addRow}
+          className="w-full justify-start rounded-card bg-marble px-4"
+        >
+          {m.addPiece}
+        </Button>
+      )}
+      {!forced && (
+        <Button
+          variant="ghost"
+          onClick={() => setMore(!more)}
+          aria-expanded={more}
+          className="w-full justify-start whitespace-normal rounded-card px-4 text-left"
+        >
+          {more ? m.less : m.more}
+        </Button>
+      )}
 
       {/* TZ §5.6 — причина (AuditLog + экран успеха). */}
       <FormGroup>
@@ -1012,7 +1081,7 @@ export default function BreakForm({
       </FormGroup>
 
       {/* ── Распил: часть ушла клиенту (только для плиты) ── */}
-      {mode === "slab" && (
+      {mode === "slab" && showAll && (
         <FormGroup blockClassName="py-2">
           <label className="flex min-h-11 cursor-pointer items-center justify-between gap-3 text-[17px] text-ink desk:text-[15px]">
             {m.soldPart}

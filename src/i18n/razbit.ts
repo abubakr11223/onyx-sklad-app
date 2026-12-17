@@ -81,6 +81,9 @@ const ru = {
   writing: "Запись…",
   write: "Записать",
   next: "Продолжить",
+  // Правка 42 — по умолчанию: фото + два размера; остальное — «Подробнее».
+  more: "Подробнее",
+  less: "Проще",
   summary: "Сводка",
   notChosen: "ещё не выбрано",
   piecesTitle: "Кусков",
@@ -260,6 +263,8 @@ const uz: typeof ru = {
   writing: "Yozilmoqda…",
   write: "Yozish",
   next: "Davom etish",
+  more: "Batafsil",
+  less: "Soddaroq",
   summary: "Xulosa",
   notChosen: "hali tanlanmagan",
   piecesTitle: "Bo‘laklar",
