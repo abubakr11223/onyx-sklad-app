@@ -155,6 +155,8 @@ export async function saveTexture(
     originalKey: string | null;
     actorId: string;
     now?: Date;
+    /** п.25 — текстура сделана ИИ из фото плиты (пометка в «Истории»). */
+    ai?: boolean;
   },
 ): Promise<SaveTextureResult> {
   const sharp = (await import("sharp")).default;
@@ -236,6 +238,7 @@ export async function saveTexture(
           widthPx: sized.widthPx,
           heightPx: sized.heightPx,
           aspectMismatch: mismatch,
+          ...(args.ai ? { ai: true } : {}),
         },
       },
     });

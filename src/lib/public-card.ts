@@ -100,6 +100,8 @@ export interface CardFacts {
   interiorPhotoIds: string[];
   /** ТЗ №20 J (§11.2) — текстуры для 3D в области кода (узор/партия). */
   textures: Array<{ code: string; detail: string | null }>;
+  /** п.26 — у вида есть ИИ-интерьеры (кнопка «Показать в интерьере»). */
+  hasAiInteriors?: boolean;
   /** Свободно в области кода (плиты и м²). */
   free: StockLevel;
   /** Свободные куски боя/остатка в области (входят в «В наличии»). */
@@ -165,7 +167,7 @@ interface CardBase {
   photoIds: string[];
   interiorPhotoIds: string[];
   availability: CardAvailability;
-  /** ТЗ №20 J (§11.3) — «Показать в интерьере»: есть текстура для 3D. */
+  /** п.26 — «Показать в интерьере» (/k/<код>/3d): есть ИИ-интерьеры вида. */
   has3d: boolean;
   /** Срок поставки под заказ, дней (null — неизвестен). */
   leadTimeDays: number | null;
@@ -316,7 +318,7 @@ export function buildCardView(
     photoIds: [...f.photoIds],
     interiorPhotoIds: [...f.interiorPhotoIds],
     availability: availabilityOf(f),
-    has3d: f.textures.length > 0,
+    has3d: f.hasAiInteriors === true,
     leadTimeDays: knownLeadTimeDays(f.leadTimeDays),
   };
   if (viewer === "client") return { viewer, ...base };
@@ -628,6 +630,7 @@ export async function loadCardFacts(
     photoIds,
     interiorPhotoIds,
     textures: textures.map((t) => ({ code: t.code, detail: t.detail })),
+    hasAiInteriors: interiors.some((p) => p.kind === "INTERIOR_AI"),
     free,
     freePieces,
     inShowroom,

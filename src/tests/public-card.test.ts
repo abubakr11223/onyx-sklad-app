@@ -56,6 +56,7 @@ function facts(over: Partial<CardFacts> = {}): CardFacts {
     photoIds: ["ph1"],
     interiorPhotoIds: ["int1"],
     textures: [{ code: "ONX-7K3QD", detail: "светлый" }],
+    hasAiInteriors: true,
     free: { slabs: 7, areaM2: 31.36 },
     freePieces: 2,
     inShowroom: false,
@@ -150,8 +151,10 @@ describe("buildCardView — клиент не видит цифр, локаци�
     }
   });
 
-  it("ТЗ №20 J — без текстуры кнопки 3D нет", () => {
-    expect(buildCardView(facts({ textures: [] }), "client", DENY_ALL).has3d).toBe(false);
+  it("п.26 — «Показать в интерьере» только при ИИ-интерьерах (текстура сама по себе не даёт)", () => {
+    expect(buildCardView(facts({ hasAiInteriors: false }), "client", DENY_ALL).has3d).toBe(false);
+    expect(buildCardView(facts({ hasAiInteriors: undefined }), "client", DENY_ALL).has3d).toBe(false);
+    expect(buildCardView(facts({ textures: [] }), "client", DENY_ALL).has3d).toBe(true);
   });
 
   it("в сериализованном виде нет остатка, места, цены, имён", () => {

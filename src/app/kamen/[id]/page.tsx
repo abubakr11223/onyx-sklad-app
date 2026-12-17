@@ -47,7 +47,6 @@ import { requestLead } from "./lead-actions";
 import {
   addLocation,
   editStoneType,
-  generateInteriors,
   setMinStock,
   setPriceHint,
   setShowInCatalog,
@@ -108,6 +107,7 @@ import ConfirmSubmitButton from "@/components/ConfirmSubmitButton";
 import { deleteInteriorPhoto } from "../texture-actions";
 import { resolveDriver } from "@/lib/storage/photo-storage";
 import { INTERIOR_MAX } from "@/lib/textures";
+import AiJobButton from "./AiJobButton";
 import { formatThickness, thicknessToNumber } from "@/lib/dimensions";
 import { formatPatternGabarit, slabSizesFromJson } from "@/lib/slab-sizes";
 import { formatLocation, isUnknownBlock, UNKNOWN_BLOCK } from "@/lib/locations";
@@ -1993,14 +1993,7 @@ export default async function KamenPage({
           ) : (
             <p className="text-[15px] text-ink-2">{m.noInteriors}</p>
           )}
-          {canGenAI && (
-            <form action={generateInteriors} className="mt-3">
-              <input type="hidden" name="stoneTypeId" value={st.id} />
-              <SubmitButton variant="secondary" className="w-full sm:w-auto">
-                {interiors.length > 0 ? m.regenerate : m.generate}
-              </SubmitButton>
-            </form>
-          )}
+          {canGenAI && <div className="mt-3"><AiJobButton kind="interiors" target={st.id} hasResult={interiors.length > 0} disabled={textures.length === 0} /></div>}
         </Section>
 
         {/* ТЗ №20 J (§11.1) — «В интерьере»: фото/рендеры готовых работ. */}
@@ -2117,6 +2110,7 @@ export default async function KamenPage({
                             {m.downloadZip}
                           </a>
                         )}
+                        {caps.canUploadTexture && <AiJobButton kind="texture" target={r.code} hasResult={!!r.tex} />}
                         {caps.canUploadTexture && <TextureUploader code={r.code} mode={mode} hasTexture={!!r.tex} />}
                       </div>
                     </li>

@@ -72,17 +72,15 @@ describe("generateInteriors — все сцены успешны (ТЗ №7 #15)
 describe("generateInteriors — partial fail (ТЗ №7 #15)", () => {
   it("одна сцена throws → успешные возвращаются, error string проставлен", async () => {
     // Первая сцена — throws (нет кредитов), остальные — ok.
-    M.generateText
-      .mockRejectedValueOnce(new Error("no credits"))
-      .mockResolvedValueOnce(mkOk())
-      .mockResolvedValueOnce(mkOk());
+    M.generateText.mockImplementation(async () => mkOk());
+    M.generateText.mockRejectedValueOnce(new Error("no credits"));
 
     const res = await generateInteriors(REF, "Оникс");
 
     // Агрегация: 3 − 1 = 2 успеха; error ставится, но НЕ throw.
     expect(res.images).toHaveLength(INTERIOR_SCENES.length - 1);
     expect(res.error).toBeDefined();
-    expect(res.error).toContain("no credits");
+    expect(res.error).toBe("nocredits"); // п.26 — причина для UI нормализована
     // Ключи выживших сцен — из INTERIOR_SCENES (не reception, потому что первая упала).
     const survivedKeys = res.images.map((i) => i.scene).sort();
     expect(survivedKeys).toEqual(
@@ -93,14 +91,12 @@ describe("generateInteriors — partial fail (ТЗ №7 #15)", () => {
   });
 
   it("одна сцена без image-файла (files:[text]) → тоже считается fail; остальные проходят", async () => {
-    M.generateText
-      .mockResolvedValueOnce(mkOk())
-      .mockResolvedValueOnce(mkNoImage())
-      .mockResolvedValueOnce(mkOk());
+    M.generateText.mockImplementation(async () => mkOk());
+    M.generateText.mockResolvedValueOnce(mkOk()).mockResolvedValueOnce(mkNoImage());
 
     const res = await generateInteriors(REF, "Оникс");
 
-    expect(res.images).toHaveLength(2);
+    expect(res.images).toHaveLength(INTERIOR_SCENES.length - 1);
     // Error сообщает о причине — «модель не вернула изображение».
     expect(res.error).toMatch(/изображени|модель/i);
   });
@@ -111,10 +107,10 @@ describe("generateInteriors — partial fail (ТЗ №7 #15)", () => {
 describe("generateInteriors — все сцены упали (ТЗ №7 #15)", () => {
   it("throws на всех → images=[], error = ПЕРВАЯ причина", async () => {
     // Первая — специфичная ошибка (для проверки, что мы берём именно первую).
+    M.generateText.mockRejectedValue(new Error("other: model down"));
     M.generateText
       .mockRejectedValueOnce(new Error("first: no api key"))
-      .mockRejectedValueOnce(new Error("second: rate limit"))
-      .mockRejectedValueOnce(new Error("third: model down"));
+      .mockRejectedValueOnce(new Error("second: rate limit"));
 
     const res = await generateInteriors(REF, "Оникс");
 
@@ -134,5 +130,41 @@ describe("generateInteriors — все сцены упали (ТЗ №7 #15)", (
 
     expect(res.images).toEqual([]);
     expect(res.error).toMatch(/изображени|модель/i);
+  });
+});
+
+// ═══════════════ п.26 — сцены, модель, промпт ═══════════════
+
+describe("п.26 — ИИ-интерьеры по очищенной текстуре", () => {
+  it("четыре сцены: кухня, ванная, гостиная, ресепшен", () => {
+    expect(INTERIOR_SCENES.map((s) => s.key)).toEqual(["kitchen", "bathroom", "living", "reception"]);
+  });
+
+  it("модель по умолчанию — Gemini 3 Pro Image; INTERIOR_AI_MODEL переопределяет", async () => {
+    M.generateText.mockImplementation(async () => mkOk());
+    const prev = process.env.INTERIOR_AI_MODEL;
+    delete process.env.INTERIOR_AI_MODEL;
+    try {
+      await generateInteriors(REF, "Оникс");
+      expect(M.generateText.mock.calls[0][0].model).toBe("google/gemini-3-pro-image");
+      process.env.INTERIOR_AI_MODEL = "google/gemini-3.1-flash-image";
+      M.generateText.mockClear();
+      await generateInteriors(REF, "Оникс");
+      expect(M.generateText.mock.calls[0][0].model).toBe("google/gemini-3.1-flash-image");
+    } finally {
+      if (prev === undefined) delete process.env.INTERIOR_AI_MODEL;
+      else process.env.INTERIOR_AI_MODEL = prev;
+    }
+  });
+
+  it("референс — картинка текстуры; размер плиты попадает в промпт; 4:3", async () => {
+    M.generateText.mockImplementation(async () => mkOk());
+    await generateInteriors(REF, "Emperador Dark, мрамор", { slabCm: { lengthCm: 300, widthCm: 180 } });
+    const arg = M.generateText.mock.calls[0][0];
+    const content = arg.messages[0].content;
+    expect(content[1]).toMatchObject({ type: "image", mediaType: "image/jpeg" });
+    expect(content[0].text).toContain("300 × 180 cm");
+    expect(content[0].text).toContain("Emperador Dark");
+    expect(arg.providerOptions.google.imageConfig).toEqual({ aspectRatio: "4:3", imageSize: "2K" });
   });
 });

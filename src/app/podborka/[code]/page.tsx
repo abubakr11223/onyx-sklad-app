@@ -13,7 +13,7 @@ import Link from "next/link";
 import { cookies, headers } from "next/headers";
 import { db } from "@/lib/db";
 import { collectionPath, loadPublicCollection } from "@/lib/collections";
-import { typesWithTexture } from "@/lib/texture-store";
+import { loadAiInteriors } from "@/lib/ai-interiors";
 
 import {
   PUBLIC_LOCALE_COOKIE,
@@ -118,9 +118,9 @@ export default async function PublicCollectionPage({
   }
 
   const path = collectionPath(data.code);
-  // ТЗ №20 J — «Показать в интерьере», если хоть у одного камня есть текстура.
+  // п.26 — «Показать в интерьере», если хоть у одного камня есть ИИ-интерьеры.
   const has3d =
-    (await typesWithTexture(db, await typeIdsByCodes(data.items.map((i) => i.stone.code)))).size > 0;
+    (await loadAiInteriors(db, await typeIdsByCodes(data.items.map((i) => i.stone.code)))).size > 0;
   return (
     <main lang={htmlLangOf(locale)} className="mx-auto w-full max-w-[1200px] px-4 pb-12 pt-4 md:p-6 xl:p-8">
       {top}
