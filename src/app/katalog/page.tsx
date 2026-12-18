@@ -140,7 +140,8 @@ export default async function CatalogPage({
   // F2-A — «В наличии» (чип): фильтр по наличию словом той же функцией, что у
   // плиток (catalogAvailability) — без новых формул; итоги — по отобранному.
   // Дизайнеру/партнёру наличие не показываем (правка 48) — и фильтра «В наличии» нет.
-  const stockOnly = viewer !== "partner" && isStockOnly(sp);
+  // Клиенту тоже: камня может не быть у нас, но его можно взять у партнёров.
+  const stockOnly = viewer === "staff" && isStockOnly(sp);
   const stock = stockChips(sp);
   const items = stockOnly ? result.items.filter((i) => i.availability !== "OUT_OF_STOCK") : result.items;
   // Сотни видов не рисуем одной простынёй: «Показать ещё» = тот же адрес с
@@ -266,7 +267,7 @@ export default async function CatalogPage({
           resetHref="/katalog"
           defaultOpen={halfSize}
         />
-        {viewer !== "partner" && (
+        {viewer === "staff" && (
           <>
             <Link
               href={stock.inStock.href}
@@ -370,7 +371,7 @@ export default async function CatalogPage({
         <span className="tnum">
           {t.stonesCount}: {stockOnly ? items.length : result.total}
         </span>
-        {viewer !== "partner" && !stockOnly && inStockCount > 0 && inStockCount < result.items.length && (
+        {viewer === "staff" && !stockOnly && inStockCount > 0 && inStockCount < result.items.length && (
           <span className="tnum">
             {" "}
             · {t.inStock.toLowerCase()}: {inStockCount}
@@ -408,8 +409,8 @@ export default async function CatalogPage({
                 {item.traitMatch !== undefined && item.traitMatch >= 2 && (
                   <p className="text-[13px] font-semibold text-honey-ink">{t.aiMatch}</p>
                 )}
-                {/* Нет в наличии → «Оставить заявку» (форма H на карточке). */}
-                {viewer !== "staff" && (viewer === "partner" || item.availability === "OUT_OF_STOCK") && (
+                {/* Клиенту и партнёру — всегда заявка (о наличии ни слова). */}
+                {viewer !== "staff" && (
                   <Link href={`/k/${item.code}#zayavka`} className={buttonClass("secondary", "md", "w-full")}>
                     {viewer === "partner" ? t.volumeRequest : t.leaveRequest}
                   </Link>

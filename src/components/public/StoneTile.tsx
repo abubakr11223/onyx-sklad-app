@@ -96,7 +96,9 @@ export default function StoneTile({
         </p>
       )}
       {/* Дизайнеру/партнёру наличие не показываем (правка 48). */}
-      {item.viewer !== "partner" && !hideAvailability && (
+      {/* Наличие — только сотруднику: клиенту и партнёру ни слова о складе
+          (камня может не быть у нас, но его можно взять у партнёров). */}
+      {item.viewer === "staff" && !hideAvailability && (
         <p
           className={
             "text-[15px] font-medium leading-snug " + (available ? "text-malachite" : "text-ink-2")

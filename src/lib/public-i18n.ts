@@ -123,7 +123,7 @@ const RU = {
   errFailed: "Не удалось отправить заявку. Попробуйте ещё раз.",
   // ── ТЗ №20 I — каталог, похожие камни, подборка ──
   catalogTitle: "Каталог камня",
-  catalogSubtitle: "Натуральный камень на складе Onyx.",
+  catalogSubtitle: "Натуральный камень от Onyx.",
   showMore: "Показать ещё",
   catalogLink: "Весь каталог",
   searchLabel: "Название или код",
@@ -275,7 +275,7 @@ const UZ: PublicDict = {
   errRate: "Bu qurilmadan arizalar juda ko‘p. Bir soatdan keyin urinib ko‘ring.",
   errFailed: "Arizani yuborib bo‘lmadi. Qaytadan urinib ko‘ring.",
   catalogTitle: "Tosh katalogi",
-  catalogSubtitle: "Onyx omboridagi tabiiy tosh.",
+  catalogSubtitle: "Onyx tabiiy toshlari.",
   showMore: "Yana ko‘rsatish",
   catalogLink: "Butun katalog",
   searchLabel: "Nomi yoki kodi",
