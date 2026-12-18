@@ -13,6 +13,7 @@ import shapeDict from "@/i18n/shape";
 import { saveShapeAction, type ShapeFormState } from "../shape-actions";
 import CornerEditor from "@/components/shape/CornerEditor";
 import type { CornerCuts } from "@/lib/broken-corners";
+import type { OPt } from "@/lib/broken-outline";
 
 const initial: ShapeFormState = { errors: {} };
 
@@ -26,7 +27,7 @@ export default function ShapeForm({
   unitId: string;
   initialDraft: ShapeDraft;
   /** Правка 44 — «Сломанные углы» (плита с известным размером L × W). */
-  corners?: { length: number; width: number; cuts: CornerCuts | null; open: boolean } | null;
+  corners?: { length: number; width: number; cuts: CornerCuts | null; outline?: OPt[] | null; open: boolean } | null;
 }) {
   const [state, action, pending] = useActionState(saveShapeAction, initial);
   const t = shapeDict[useLocale()];
@@ -81,6 +82,7 @@ export default function ShapeForm({
             length={corners!.length}
             width={corners!.width}
             initial={corners!.cuts}
+            initialOutline={corners!.outline ?? null}
             name="shape"
             onPhoto={setPhoto}
           />

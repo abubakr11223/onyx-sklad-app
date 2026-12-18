@@ -5,8 +5,9 @@
 //     точка там, где угол был бы (на продолжении краёв).
 //  2. «Сколы»: тап по сколу — ближайший угол получает dx × dy до этой точки;
 //     ручки на краях двигают каждую цифру отдельно (по горизонтали / вертикали).
-//  3. «Точки»: контур плиты точками, как на карте; неровный скол считается
-//     прямоугольником с запасом (lib/photo-corners → cutsFromOutline).
+//  3. «Линия»: линия слома точками (диагональ, рваный край) — тот же контур,
+//     что на чертеже «Линия слома» (lib/broken-outline): точки тянут, «+» на
+//     линии и тап по фото добавляют новую. Сохраняется ровно этот контур.
 // Перевод «фото → см» — перспектива по рамке и размеру L × W. Все цифры
 // уходят в те же поля CornerEditor, сохранение прежнее.
 
@@ -17,11 +18,11 @@ import SegmentedControl from "@/components/ui/SegmentedControl";
 import Button from "@/components/ui/Button";
 import { useLocale } from "@/lib/i18n/client";
 import { CORNER_KEYS, type CornerCut, type CornerCuts, type CornerKey } from "@/lib/broken-corners";
+import { insertMidpoint, insertPoint, movePoint, rectOutline, removePoint, type OPt } from "@/lib/broken-outline";
 import {
   cornerCm,
   cutAlong,
   cutFromPoint,
-  cutsFromOutline,
   defaultQuad,
   orderQuad,
   quadIsRotated,
@@ -34,7 +35,7 @@ const TEXT = {
     take: "Сфотографировать плиту",
     gallery: "Из галереи",
     busy: "Загружаю…",
-    steps: { frame: "Рамка", cuts: "Сколы", outline: "Точки" },
+    steps: { frame: "Рамка", cuts: "Сколы", outline: "Линия" },
     stepsLabel: "Разметка фото",
     rotate: "Длина ↔ ширина",
     undo: "Убрать точку",
@@ -49,7 +50,7 @@ const TEXT = {
     take: "Plitani suratga olish",
     gallery: "Galereyadan",
     busy: "Yuklanmoqda…",
-    steps: { frame: "Ramka", cuts: "Singanlar", outline: "Nuqtalar" },
+    steps: { frame: "Ramka", cuts: "Singanlar", outline: "Chiziq" },
     stepsLabel: "Foto belgilash",
     rotate: "Uzunlik ↔ eni",
     undo: "Nuqtani olib tashlash",
@@ -67,7 +68,8 @@ type Drag =
   | { kind: "quad"; i: number }
   | { kind: "edge"; key: CornerKey; axis: "dx" | "dy" }
   | { kind: "inner"; key: CornerKey }
-  | { kind: "outline"; i: number };
+  | { kind: "pt"; i: number }
+  | { kind: "mid"; i: number };
 
 interface Img {
   url: string;
@@ -111,8 +113,13 @@ export default function PhotoCornerMarker({
   selected,
   onSelect,
   onCut,
-  onCuts,
   onPhoto,
+  kind,
+  onKind,
+  outline,
+  onOutline,
+  selectedPoint,
+  onSelectPoint,
 }: {
   length: number;
   width: number;
@@ -120,10 +127,16 @@ export default function PhotoCornerMarker({
   selected: CornerKey;
   onSelect: (k: CornerKey) => void;
   onCut: (k: CornerKey, cut: CornerCut | null) => void;
-  /** Все углы разом (из контура точками). */
-  onCuts: (cuts: CornerCuts) => void;
   /** Снимок для сохранения у плиты (null — без фото). */
   onPhoto: (blob: Blob | null) => void;
+  /** «Прямой скол» (cuts) или «Линия слома» (контур точками). */
+  kind: "corners" | "contour";
+  onKind: (k: "corners" | "contour") => void;
+  /** Линия слома, см плиты (A = 0,0; y вниз). */
+  outline: OPt[];
+  onOutline: (o: OPt[]) => void;
+  selectedPoint: number | null;
+  onSelectPoint: (i: number | null) => void;
 }) {
   const t = TEXT[useLocale() === "uz" ? "uz" : "ru"];
   const cameraRef = useRef<HTMLInputElement>(null);
@@ -134,8 +147,12 @@ export default function PhotoCornerMarker({
   const [err, setErr] = useState("");
   const [quad, setQuad] = useState<Pt[]>([]);
   const [rotOverride, setRotOverride] = useState<boolean | null>(null);
-  const [step, setStep] = useState<Step>("frame");
-  const [outline, setOutline] = useState<Pt[]>([]); // в см плиты
+  const [marking, setMarking] = useState(false); // false — «Рамка»
+  const step: Step = !marking ? "frame" : kind === "contour" ? "outline" : "cuts";
+  const setStep = (s: Step) => {
+    setMarking(s !== "frame");
+    if (s !== "frame") onKind(s === "outline" ? "contour" : "corners");
+  };
   const [drag, setDrag] = useState<Drag | null>(null);
   const [cursor, setCursor] = useState<Pt | null>(null);
   // Сколько пикселей снимка в одном пикселе экрана — ручки одного размера на любом экране.
@@ -172,8 +189,7 @@ export default function PhotoCornerMarker({
       setImg({ url: URL.createObjectURL(blob), w: size.w, h: size.h });
       setQuad(defaultQuad(size.w, size.h));
       setRotOverride(null);
-      setOutline([]);
-      setStep("frame");
+      setMarking(false);
       onPhoto(blob);
     } catch {
       setErr(t.bad);
@@ -267,10 +283,6 @@ export default function PhotoCornerMarker({
     return { x, y };
   };
 
-  const applyOutline = (pts: Pt[]) => {
-    setOutline(pts);
-    onCuts(cutsFromOutline(pts, length, width, 0.5) ?? {});
-  };
 
   const moveTo = (d: Drag, p: Pt) => {
     if (d.kind === "quad") {
@@ -287,8 +299,7 @@ export default function PhotoCornerMarker({
       const dy = Math.round(Math.min(width, Math.abs(Math.min(width, Math.max(0, cm.y)) - c.y)) * 10) / 10;
       onCut(d.key, dx > 0 || dy > 0 ? { dx, dy } : null);
     } else {
-      const next = outline.map((v, i) => (i === d.i ? outlinePoint(p) : v));
-      applyOutline(next);
+      onOutline(movePoint(outline, d.i, outlinePoint(p), length, width));
     }
   };
 
@@ -313,11 +324,23 @@ export default function PhotoCornerMarker({
         d = { kind: "inner", key: c.key };
         moveTo(d, p);
       } else if (step === "outline" && frame) {
-        applyOutline([...outline, outlinePoint(p)]);
-        return;
+        // Тап по фото — новая точка в ближайшей стороне линии, сразу тянется.
+        const res = insertPoint(outline, outlinePoint(p), length, width);
+        if (!res) return;
+        onOutline(res.outline);
+        onSelectPoint(res.index);
+        d = { kind: "pt", i: res.index };
       }
     } else if (d.kind === "edge" || d.kind === "inner") {
       onSelect(d.key);
+    } else if (d.kind === "mid") {
+      const res = insertMidpoint(outline, d.i);
+      if (!res) return;
+      onOutline(res.outline);
+      onSelectPoint(res.index);
+      d = { kind: "pt", i: res.index };
+    } else if (d.kind === "pt") {
+      onSelectPoint(d.i);
     }
     if (!d) return;
     e.preventDefault();
@@ -397,14 +420,40 @@ export default function PhotoCornerMarker({
           {quad.length === 4 && (
             <polygon points={ptStr(quad)} fill="none" strokeWidth={stroke} strokeDasharray={step === "frame" ? `${6 * u} ${4 * u}` : undefined} className="stroke-honey" />
           )}
-          {CORNER_KEYS.map((k) => {
+          {kind === "corners" && CORNER_KEYS.map((k) => {
             const n = notch(k);
             return n ? <polygon key={k} points={ptStr(n)} strokeWidth={stroke} className="fill-carnelian/35 stroke-carnelian" /> : null;
           })}
-          {step === "outline" && frame && outline.length > 0 && (
+          {kind === "contour" && frame && outline.length > 2 && (
+            <polygon points={ptStr(outline.map(frame.toImg))} strokeWidth={stroke} className="fill-malachite/20 stroke-malachite" />
+          )}
+          {step === "outline" && frame && outline.length > 2 && (
             <>
-              <polygon points={ptStr(outline.map(frame.toImg))} strokeWidth={stroke} className="fill-malachite/20 stroke-malachite" />
-              {outline.map((p, i) => handle(frame.toImg(p), { kind: "outline", i }, "white", `o${i}`))}
+              {outline.map((a, i) => {
+                const b = outline[(i + 1) % outline.length]!;
+                const m = frame.toImg({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+                const pa = frame.toImg(a);
+                const pb = frame.toImg(b);
+                if (Math.hypot(pb.x - pa.x, pb.y - pa.y) < 44 * u) return null;
+                return (
+                  <g key={`m${i}`} data-drag={dragAttr({ kind: "mid", i })} className="cursor-copy">
+                    <circle cx={m.x} cy={m.y} r={hitR * 0.8} fill="transparent" />
+                    <circle cx={m.x} cy={m.y} r={handleR * 0.75} strokeWidth={stroke} className="fill-marble stroke-honey" />
+                    <path d={`M${m.x - 4 * u} ${m.y}H${m.x + 4 * u}M${m.x} ${m.y - 4 * u}V${m.y + 4 * u}`} strokeWidth={stroke} className="stroke-honey" />
+                  </g>
+                );
+              })}
+              {outline.map((p, i) => {
+                const ip = frame.toImg(p);
+                return (
+                  <g key={`o${i}`}>
+                    {handle(ip, { kind: "pt", i }, i === selectedPoint ? "honey" : "white", `oh${i}`)}
+                    <text x={ip.x} y={ip.y} dy={4 * u} textAnchor="middle" fontSize={10 * u} fontWeight={700} className="pointer-events-none fill-ink">
+                      {i + 1}
+                    </text>
+                  </g>
+                );
+              })}
             </>
           )}
           {step === "cuts" &&
@@ -425,7 +474,7 @@ export default function PhotoCornerMarker({
             })}
           {quad.map((q, i) => {
             const key = frame?.keys[i];
-            const broken = key ? !!cuts[key] : false;
+            const broken = key && kind === "corners" ? !!cuts[key] : false;
             const on = key === selected && step === "cuts";
             return (
               <g key={`q${i}`}>
@@ -485,18 +534,28 @@ export default function PhotoCornerMarker({
             {t.rotate}
           </Button>
         )}
-        {step === "outline" && outline.length > 0 && (
+        {step === "outline" && (
           <>
-            <Button variant="ghost" size="sm" className="px-0" onClick={() => applyOutline(outline.slice(0, -1))}>
-              {t.undo}
-            </Button>
+            {selectedPoint !== null && outline.length > 3 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="px-0"
+                onClick={() => {
+                  onOutline(removePoint(outline, selectedPoint));
+                  onSelectPoint(null);
+                }}
+              >
+                {t.undo}
+              </Button>
+            )}
             <Button
               variant="ghost"
               size="sm"
               className="px-0"
               onClick={() => {
-                setOutline([]);
-                onCuts({});
+                onOutline(rectOutline(length, width));
+                onSelectPoint(null);
               }}
             >
               {t.clear}
@@ -513,7 +572,7 @@ export default function PhotoCornerMarker({
           onClick={() => {
             setImg(null);
             setQuad([]);
-            setOutline([]);
+            setMarking(false);
             onPhoto(null);
           }}
         >

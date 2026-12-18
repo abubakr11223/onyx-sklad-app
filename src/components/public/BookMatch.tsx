@@ -46,9 +46,13 @@ const ALL = variants();
 
 function Layout({ src, v, big }: { src: string; v: Scheme; big?: boolean }) {
   return (
+    // Плиты стык в стык — без полосы между ними (камни соединяются напрямую).
+    // Каждая ячейка увеличена на 0,4 % и чуть заходит на соседнюю: при дробной
+    // ширине экрана между ними не просвечивает фон тонкой линией.
     <div
-      className={"grid overflow-hidden bg-stone-100 " + (big ? "rounded-2xl" : "rounded-xl")}
-      style={{ gridTemplateColumns: `repeat(${v.cols}, minmax(0, 1fr))`, gap: big ? 2 : 1 }}
+      className={"grid overflow-hidden bg-ink " + (big ? "rounded-2xl" : "rounded-xl")}
+      style={{ gridTemplateColumns: `repeat(${v.cols}, minmax(0, 1fr))`, gap: 0 }}
+      data-testid="bookmatch-layout"
     >
       {v.cells.map((f, i) => (
         <div
@@ -56,7 +60,7 @@ function Layout({ src, v, big }: { src: string; v: Scheme; big?: boolean }) {
           className="aspect-[3/2] bg-cover bg-center"
           style={{
             backgroundImage: `url("${src}")`,
-            transform: `scale(${f.x ? -1 : 1}, ${f.y ? -1 : 1})`,
+            transform: `scale(${f.x ? -1.004 : 1.004}, ${f.y ? -1.004 : 1.004})`,
           }}
         />
       ))}
@@ -72,7 +76,7 @@ export default function BookMatch({ images, t }: { images: string[]; t: BookMatc
   return (
     <div className="flex flex-col gap-4">
       <p className="text-[15px] text-ink-2">{t.hint}</p>
-      <figure className="mx-auto w-full max-w-[720px]">
+      <figure className="mx-auto w-full max-w-[960px]">
         <Layout src={src} v={cur} big />
         <figcaption className="mt-2 text-center text-[15px] font-medium text-ink">
           {t.schemes[cur.key]} · {t.variant} {(sel % 4) + 1}
