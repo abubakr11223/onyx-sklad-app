@@ -6,6 +6,7 @@ import Link from "next/link";
 import { cookies, headers } from "next/headers";
 import { db } from "@/lib/db";
 import { getCurrentUser } from "@/lib/session";
+import PublicShell from "@/components/public/PublicShell";
 import { getLocale } from "@/lib/i18n/server";
 import { findByCode } from "@/lib/stone-code";
 import { loadCardFacts, viewerForRole } from "@/lib/public-card";
@@ -83,14 +84,27 @@ export default async function BookMatchPage({ params }: { params: Promise<{ code
   }
   const unique = [...new Set(images)].slice(0, 12);
 
-  return (
-    <main lang={htmlLangOf(locale)} className="mx-auto w-full max-w-[1200px] px-4 pb-12 pt-4 md:p-6 xl:p-8">
-      <div className="mb-3">
-        <Link href={back} className="inline-flex min-h-11 items-center gap-1 text-[17px] text-honey-ink">
-          ‹ {t.back}
+  // Гость — витрина PublicShell (шапка с языком и «Вход»).
+  const guest = !user;
+  const page = (
+    <main
+      lang={htmlLangOf(locale)}
+      className={
+        guest
+          ? "mx-auto w-full max-w-[1360px] px-5 pb-8 pt-8 md:px-10 md:pt-12"
+          : "mx-auto w-full max-w-[1200px] px-4 pb-12 pt-4 md:p-6 xl:p-8"
+      }
+    >
+      <div className={guest ? "mb-8" : "mb-3"}>
+        <Link
+          href={back}
+          className={guest ? BACK_GUEST : "inline-flex min-h-11 items-center gap-1 text-[17px] text-honey-ink"}
+        >
+          {guest ? "←" : "‹"} {t.back}
         </Link>
       </div>
-      <h1 className="mb-4 text-display font-bold text-ink">{bt.title}</h1>
+      {guest && hit && <p className="pub-eyebrow mb-4">{hit.code}</p>}
+      <h1 className={guest ? GUEST_H1 + " mb-10" : "mb-4 text-display font-bold text-ink"}>{bt.title}</h1>
       {unique.length === 0 ? (
         <div className="rounded-card bg-marble px-6 py-10 text-center">
           <p className="text-[17px] text-ink-2">{hit ? bt.empty : t.notFoundBody}</p>
@@ -103,4 +117,16 @@ export default async function BookMatchPage({ params }: { params: Promise<{ code
       )}
     </main>
   );
+  return guest ? (
+    <PublicShell locale={locale} back={`/k/${encodeURIComponent(code)}/bookmatch`} t={t}>
+      {page}
+    </PublicShell>
+  ) : (
+    page
+  );
 }
+
+const GUEST_H1 =
+  "font-display text-[44px] font-medium leading-[1.02] text-ink [overflow-wrap:anywhere] md:text-[64px]";
+const BACK_GUEST =
+  "inline-flex min-h-11 items-center gap-2 text-[12px] font-medium uppercase tracking-[0.22em] text-honey-ink transition-colors hover:text-ink";

@@ -106,6 +106,8 @@
      блоков/партий и габариты. «serif» — тот же системный. */
   --font-sans: var(--font-ios);
   --font-serif: var(--font-ios);
+  /* Витрина для гостей — заголовки антиквой (layout.tsx, Cormorant). */
+  --font-display: var(--font-cormorant), "Cormorant Garamond", Georgia, "Times New Roman", serif;
   --font-mono: var(--font-plex-mono), ui-monospace, "SF Mono", Menlo, Consolas,
     monospace;
 
@@ -161,6 +163,48 @@
      планшете, 300px на десктопе. Контент сдвинут на неё (AppShell). */
   --onyx-sidebar-w: 0px;
 }
+/* ── Витрина для гостей (PublicShell, /login) ───────────────────────────
+   Тёмный оникс, слоновая кость, мёд тонкой линией; углы фото и блоков почти
+   острые — как в каталогах камня. Класс ставится ВМЕСТЕ с .dark (после неё
+   в файле — те же имена, свои значения). Вошедшие сотрудники этого не видят. */
+.pub {
+  --color-travertine: #0e0c09;
+  --color-paper: #0e0c09;
+  --color-marble: #17140f;
+  --color-paper-2: #17140f;
+  --color-panel: #17140f;
+  --color-stone-100: #1f1b16;
+  --color-line: #2a251e;
+  --color-line-strong: #3f382e;
+  --color-row-hover: #1d1914;
+  --color-ink: #f3eee6;
+  --color-ink-2: #aaa194;
+  --color-ink-3: #6f675c;
+  --color-honey-ink: #dcb066;
+  --radius-card: 0.25rem;
+  --radius-2xl: 0.25rem;
+  --radius-field: 0.25rem;
+  --k-hairline-color: #2a251e;
+  background-color: #0e0c09;
+  color: var(--color-ink);
+  color-scheme: dark;
+}
+/* Надпись-«рубрика» над заголовком: капитель с разрядкой. */
+.pub-eyebrow {
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--color-honey-ink);
+}
+/* Тонкая линия-разделитель с мёдом в центре. */
+.pub-rule {
+  height: 1px;
+  border: 0;
+  background: linear-gradient(90deg, transparent, rgba(212, 162, 76, 0.45), transparent);
+}
+
 /* Волосок-разделитель Konsta в тёмной теме (после :root — иначе :root
    с той же специфичностью перебивает). */
 :root.dark {
@@ -608,4 +652,14 @@ html[data-soft-pending] .onyx-soft-progress {
   .onyx-shell-content .xl\:sticky.xl\:top-6 {
     top: calc(var(--onyx-navbar-h) + 0.75rem);
   }
+}
+
+/* Витрина: ссылка на Android-приложение не нужна внутри самого приложения. */
+html.onyx-app .pub-app-link {
+  display: none;
+}
+
+/* Витрина: «оттяжка» страницы на телефоне — тот же тёмный фон, не светлый. */
+body:has(.pub) {
+  background-color: #0e0c09;
 }

@@ -13,11 +13,44 @@ export default function LocaleSwitch({
   locale,
   back,
   t,
+  compact = false,
 }: {
   locale: PublicLocale;
   back: string;
   t: Pick<PublicDict, "language">;
+  /** Шапка витрины: «RU · UZ» строчными капителями, без трека. */
+  compact?: boolean;
 }) {
+  if (compact) {
+    return (
+      <form action={setPublicLocale} className="flex items-center" aria-label={t.language}>
+        <input type="hidden" name="back" value={back} />
+        {PUBLIC_LOCALES.map((l, i) => (
+          <span key={l} className="flex items-center">
+            {i > 0 && (
+              <span aria-hidden className="text-[12px] text-ink-3">
+                /
+              </span>
+            )}
+            <button
+              type="submit"
+              name="locale"
+              value={l}
+              aria-pressed={l === locale}
+              aria-label={PUBLIC_LOCALE_LABEL[l]}
+              className={
+                "min-h-11 min-w-9 px-1.5 text-[12px] font-medium uppercase tracking-[0.22em] transition-colors duration-200 " +
+                "focus-visible:outline-none focus-visible:text-ink " +
+                (l === locale ? "text-ink" : "text-ink-3 hover:text-ink-2")
+              }
+            >
+              {l}
+            </button>
+          </span>
+        ))}
+      </form>
+    );
+  }
   return (
     // F2-A — iOS-сегменты (серый трек, белая выбранная «таблетка»).
     <form

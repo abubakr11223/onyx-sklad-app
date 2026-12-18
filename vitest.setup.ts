@@ -12,6 +12,7 @@ vi.mock("next/font/google", () => ({
   IBM_Plex_Mono: () => ({ variable: "--font-plex-mono", className: "" }),
   Montserrat: () => ({ variable: "--font-montserrat", className: "" }),
   Lora: () => ({ variable: "--font-lora", className: "" }),
+  Cormorant_Garamond: () => ({ variable: "--font-cormorant", className: "" }),
 }));
 
 // revalidatePath/revalidateTag faqat Next so'rovi ichida ishlaydi; testlar server

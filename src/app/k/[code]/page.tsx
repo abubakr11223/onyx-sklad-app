@@ -52,6 +52,7 @@ import { formatTashkentDate } from "@/lib/datetime";
 import { formatPriceHint } from "@/lib/price-hint";
 import { loadTypeFormats, slabSizeSpan, type SlabSizeSpan } from "@/lib/catalog";
 import LocaleSwitch from "@/components/public/LocaleSwitch";
+import PublicShell from "@/components/public/PublicShell";
 import CardLeadForm from "./CardLeadForm";
 import PartnerReserveForm from "./PartnerReserveForm";
 import AskLeadTimeButton from "./AskLeadTimeButton";
@@ -610,9 +611,9 @@ export default async function StoneByCodePage({
     : null;
 
   if (!hit || !facts) {
-    return (
+    const missing = (
       <main lang={htmlLangOf(locale)} className="mx-auto w-full max-w-[760px] px-4 pb-12 pt-4 md:p-6 xl:p-8">
-        {viewer !== "staff" && (
+        {viewer !== "staff" && user && (
           <div className="mb-4 flex justify-end">
             <LocaleSwitch locale={locale} back={`/k/${encodeURIComponent(code)}`} t={t} />
           </div>
@@ -630,6 +631,13 @@ export default async function StoneByCodePage({
           {t.notFoundBody}
         </EmptyState>
       </main>
+    );
+    return user ? (
+      missing
+    ) : (
+      <PublicShell locale={locale} back={`/k/${encodeURIComponent(code)}`} t={t}>
+        {missing}
+      </PublicShell>
     );
   }
 
@@ -798,14 +806,18 @@ export default async function StoneByCodePage({
   // G2 — почему продать нельзя (продано, чужая бронь…) — одной строкой.
   const note = view.viewer === "staff" ? unitNote(view, locale) : null;
 
-  return (
+  // Гость (QR в шоу-руме, ссылка) — премиальная витрина PublicShell.
+  const guest = !user;
+  const page = (
     <main
       lang={htmlLangOf(locale)}
       className={
-        "mx-auto w-full max-w-[1200px] px-4 pb-12 md:p-6 xl:p-8 " + (viewer === "staff" ? "pt-0" : "pt-4")
+        guest
+          ? "mx-auto w-full max-w-[1360px] px-0 pb-8 md:px-10 md:pt-10"
+          : "mx-auto w-full max-w-[1200px] px-4 pb-12 md:p-6 xl:p-8 " + (viewer === "staff" ? "pt-0" : "pt-4")
       }
     >
-      {viewer !== "staff" && (
+      {viewer !== "staff" && !guest && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <p className="text-[15px] font-medium text-ink-2">{t.brand}</p>
           <LocaleSwitch locale={locale} back={back} t={t} />
@@ -814,20 +826,36 @@ export default async function StoneByCodePage({
 
       {/* Правка 3/5 — от 1024px: фото слева (держится при прокрутке), справа
           название, кнопки и все сведения; ничего не накладывается. */}
-      <div className="lg:grid lg:grid-cols-2 lg:items-start lg:gap-8">
-        <div className={"lg:sticky " + (user ? "lg:top-24" : "lg:top-6")}>
+      <div
+        className={
+          guest
+            ? "lg:grid lg:grid-cols-[1.25fr_1fr] lg:items-start lg:gap-14 xl:gap-20"
+            : "lg:grid lg:grid-cols-2 lg:items-start lg:gap-8"
+        }
+      >
+        <div className={"lg:sticky " + (user ? "lg:top-24" : "lg:top-28")}>
           <Photos ids={view.photoIds} code={view.code} request={photoRequest} />
         </div>
 
-        <div className="min-w-0">
+        <div className={"min-w-0" + (guest ? " px-5 md:px-0" : "")}>
         <div>
-          <header className="mb-5 mt-3 lg:mt-0">
+          <header className={guest ? "mb-8 mt-8 lg:mt-2" : "mb-5 mt-3 lg:mt-0"}>
+            {guest && <p className="pub-eyebrow mb-4">{view.rockType || t.cardEyebrowStone}</p>}
             {viewer === "staff" && (
               <p className="text-[13px] font-medium text-ink-2">{kamen[locale].byCode.eyebrow}</p>
             )}
-            <h1 className="text-display font-bold text-ink [overflow-wrap:anywhere]">{view.name}</h1>
+            <h1
+              className={
+                guest
+                  ? "font-display text-[44px] font-medium leading-[1.02] tracking-[-0.005em] text-ink [overflow-wrap:anywhere] md:text-[64px]"
+                  : "text-display font-bold text-ink [overflow-wrap:anywhere]"
+              }
+            >
+              {view.name}
+            </h1>
+            {guest && <span aria-hidden className="mt-6 block h-px w-16 bg-honey/60" />}
             {(staffKind || kLabel || view.detail) && (
-              <p className="mt-1 text-[15px] text-ink-2">
+              <p className={guest ? "mt-4 text-[15px] text-ink-2" : "mt-1 text-[15px] text-ink-2"}>
                 {[staffKind ?? kLabel, view.detail].filter(Boolean).join(" · ")}
               </p>
             )}
@@ -1100,10 +1128,31 @@ export default async function StoneByCodePage({
       </div>
 
       {/* ТЗ №20 I (§10.2) — до 6 похожих в наличии (во всех трёх видах). */}
-      <SimilarStones stoneTypeId={facts.stoneTypeId} viewer={viewer} locale={locale} />
-      <ListSection>
-        <ListRow href="/katalog" title={t.catalogLink} tone="honey" />
-      </ListSection>
+      <div className={guest ? "px-5 md:px-0" : ""}>
+        <SimilarStones stoneTypeId={facts.stoneTypeId} viewer={viewer} locale={locale} />
+        {guest ? (
+          <Link
+            href="/katalog"
+            className="group/all mt-4 inline-flex min-h-11 items-center gap-3 text-[12px] font-medium uppercase tracking-[0.22em] text-honey-ink transition-colors hover:text-ink"
+          >
+            {t.catalogLink}
+            <span aria-hidden className="transition-transform duration-300 group-hover/all:translate-x-1">
+              →
+            </span>
+          </Link>
+        ) : (
+          <ListSection>
+            <ListRow href="/katalog" title={t.catalogLink} tone="honey" />
+          </ListSection>
+        )}
+      </div>
     </main>
+  );
+
+  if (!guest) return page;
+  return (
+    <PublicShell locale={locale} back={back} t={t}>
+      {page}
+    </PublicShell>
   );
 }

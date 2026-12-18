@@ -75,9 +75,13 @@ export function LoginPageClient({
   const codeFieldError = codeStep && twoFactorError === "code" ? tf.errors.code : null;
 
   return (
-    <main className="login-root">
+    // Витрина: тёмный оникс гостя (globals.css .dark.pub) — как каталог.
+    <main className="login-root dark pub">
       <div className="login-top">
-        <LanguageSwitch tone="light" className="w-28" />
+        <a href="/katalog" className="login-showroom-link">
+          <span aria-hidden>←</span> {m.showroomLink}
+        </a>
+        <LanguageSwitch tone="dark" className="w-28" />
       </div>
 
       <div className="login-column">
@@ -94,6 +98,7 @@ export function LoginPageClient({
             data-testid="login-logo"
           />
           <h1 className="login-wordmark">ONYX</h1>
+          <span className="login-rule" aria-hidden="true" />
         </header>
 
         {errorText && (
@@ -234,7 +239,29 @@ export function LoginPageClient({
           width: 100%;
           max-width: 400px;
           display: flex;
-          justify-content: flex-end;
+          align-items: center;
+          justify-content: space-between;
+          gap: 12px;
+        }
+        .login-showroom-link {
+          display: inline-flex;
+          align-items: center;
+          gap: 8px;
+          min-height: 44px;
+          font-size: 12px;
+          font-weight: 500;
+          letter-spacing: 0.2em;
+          text-transform: uppercase;
+          color: var(--color-ink-2);
+          text-decoration: none;
+          transition: color 0.2s ease-out;
+        }
+        .login-showroom-link:hover { color: var(--color-ink); }
+        .login-rule {
+          display: block;
+          width: 56px;
+          height: 1px;
+          background: rgba(212, 162, 76, 0.6);
         }
         .login-column {
           width: 100%;
@@ -247,7 +274,7 @@ export function LoginPageClient({
         /* Планшет и компьютер: колонка по центру экрана. */
         @media (min-height: 700px) and (min-width: 600px) {
           .login-root { justify-content: center; }
-          .login-top { position: absolute; top: 16px; right: 16px; width: auto; }
+          .login-top { position: absolute; top: 20px; left: 32px; right: 32px; width: auto; max-width: none; }
           .login-column { margin-top: 0; }
         }
 
@@ -265,11 +292,13 @@ export function LoginPageClient({
           display: block;
         }
         .login-wordmark {
-          margin: 0;
-          font-size: 28px;
-          line-height: 34px;
-          font-weight: 700;
-          letter-spacing: 0.14em;
+          margin: 4px 0 0;
+          padding-left: 0.34em; /* разрядка не сдвигает слово от центра */
+          font-family: var(--font-display);
+          font-size: 40px;
+          line-height: 44px;
+          font-weight: 500;
+          letter-spacing: 0.34em;
           color: var(--color-ink);
         }
 
@@ -391,7 +420,7 @@ export function LoginPageClient({
           font-weight: 600;
           color: var(--color-honey-ink);
         }
-        .onyx-app .login-android-link {
+        html.onyx-app .login-android-link {
           display: none;
         }
         .login-button-secondary {

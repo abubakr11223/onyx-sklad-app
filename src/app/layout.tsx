@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import Script from "next/script";
-import { IBM_Plex_Mono, Inter } from "next/font/google";
+import { Cormorant_Garamond, IBM_Plex_Mono, Inter } from "next/font/google";
 import "./globals.css";
 import KonstaRoot from "@/components/shell/KonstaRoot";
 import AppShell from "@/components/shell/AppShell";
@@ -43,6 +43,15 @@ const plexMono = IBM_Plex_Mono({
   variable: "--font-plex-mono",
   display: "swap",
   weight: ["400", "500"],
+});
+// Витрина для гостей (каталог, карточка камня, вход) — заголовки антиквой.
+// Без preload: файл грузится, только когда на странице есть font-display.
+const display = Cormorant_Garamond({
+  subsets: ["latin", "latin-ext", "cyrillic"],
+  variable: "--font-cormorant",
+  display: "swap",
+  weight: ["400", "500", "600"],
+  preload: false,
 });
 
 // Экран телефона: ширина устройства, без запрета масштабирования (масштаб
@@ -125,7 +134,7 @@ export default async function RootLayout({
   return (
     <html
       lang={htmlLang(locale)}
-      className={`${inter.variable} ${plexMono.variable}`}
+      className={`${inter.variable} ${plexMono.variable} ${display.variable}`}
       suppressHydrationWarning
     >
       <head>

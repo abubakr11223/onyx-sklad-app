@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isEmbeddedWebView, legacyRedirectTarget, LEGACY_HOST } from "@/lib/legacy-domain";
+import { guestRootTarget, isEmbeddedWebView, legacyRedirectTarget, LEGACY_HOST } from "@/lib/legacy-domain";
 import { primaryWebhookUrl, webhookNeedsMove } from "@/lib/telegram-bot-setup";
 import { DEFAULT_SERVER_URL } from "../../capacitor.config";
 import { DEFAULT_PUBLIC_BASE_URL } from "@/lib/domains";
@@ -75,5 +75,33 @@ describe("переезд на свой домен", () => {
     expect(webhookNeedsMove(`${BASE}/api/telegram/webhook`, BASE, hosts)).toBe(false);
     expect(webhookNeedsMove("https://evil.example/api/telegram/webhook", BASE, hosts)).toBe(false);
     expect(webhookNeedsMove("", BASE, hosts)).toBe(false);
+  });
+});
+
+describe("гость на главной — витрина", () => {
+  const at = (ua: string, over: Partial<{ method: string; pathname: string; extra: Record<string, string> }> = {}) =>
+    guestRootTarget({
+      method: over.method ?? "GET",
+      pathname: over.pathname ?? "/",
+      headers: new Headers({ "user-agent": ua, ...(over.extra ?? {}) }),
+    });
+
+  it("браузер (телефон и компьютер) → /katalog", () => {
+    expect(at(SAFARI)).toBe("/katalog");
+    expect(at(CHROME_ANDROID)).toBe("/katalog");
+    expect(at(DESKTOP, { extra: { "sec-fetch-dest": "document" } })).toBe("/katalog");
+  });
+
+  it("приложение, Telegram, пустой UA → как раньше (вход)", () => {
+    expect(at(IOS_APP)).toBeNull();
+    expect(at(ANDROID_APP)).toBeNull();
+    expect(at("")).toBeNull();
+  });
+
+  it("только главная и только переход страницы", () => {
+    expect(at(SAFARI, { pathname: "/sklad" })).toBeNull();
+    expect(at(SAFARI, { method: "POST" })).toBeNull();
+    expect(at(SAFARI, { extra: { "sec-fetch-dest": "empty" } })).toBeNull();
+    expect(at(SAFARI, { extra: { rsc: "1" } })).toBeNull();
   });
 });

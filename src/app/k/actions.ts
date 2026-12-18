@@ -115,7 +115,8 @@ export async function submitCardLead(
  */
 function safePublicBack(raw: unknown): string {
   const s = String(raw ?? "").trim();
-  if (/^\/k\/[A-Za-z0-9-]{1,20}$/.test(s)) return s;
+  if (/^\/k\/[A-Za-z0-9-]{1,20}(\/(3d|bookmatch))?$/.test(s)) return s;
+  if (s === "/showroom-3d") return s;
   if (/^\/podborka\/[A-Za-z0-9]{1,20}$/.test(s)) return s;
   if (/^\/katalog(\?[A-Za-z0-9_=&%.+\-]{0,400})?$/.test(s)) return s;
   return "/";

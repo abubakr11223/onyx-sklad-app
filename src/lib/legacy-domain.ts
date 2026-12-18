@@ -47,3 +47,18 @@ export function legacyRedirectTarget(req: LegacyRequest, primaryBase: string): s
   if (isEmbeddedWebView(h.get("user-agent") ?? "")) return null;
   return `${primary.origin}${req.pathname}${req.search}`;
 }
+
+/**
+ * Гость открыл главную (onyxstone.uz) в обычном браузере — сразу витрина
+ * /katalog, а не экран входа. Приложение и Telegram (встроенный WebView) и
+ * не-страничные запросы (fetch, RSC) — как раньше: на /login.
+ */
+export function guestRootTarget(req: { method: string; pathname: string; headers: Headers }): string | null {
+  if (req.pathname !== "/") return null;
+  if (req.method !== "GET" && req.method !== "HEAD") return null;
+  const dest = req.headers.get("sec-fetch-dest");
+  if (dest && dest !== "document") return null;
+  if (req.headers.get("rsc")) return null;
+  if (isEmbeddedWebView(req.headers.get("user-agent") ?? "")) return null;
+  return "/katalog";
+}
