@@ -45,6 +45,7 @@ export default function StoneTile({
   children,
   compact = false,
   locale = "ru",
+  hideAvailability = false,
 }: {
   item: CatalogItem;
   t: StoneTileTexts;
@@ -55,6 +56,8 @@ export default function StoneTile({
   compact?: boolean;
   /** Язык формулировки «Под заказ · около N дней». */
   locale?: PublicLocale;
+  /** Карточка по QR в шоу-руме — клиенту о складе ни слова. */
+  hideAvailability?: boolean;
 }) {
   const to = href ?? `/k/${item.code}`;
   const availability =
@@ -93,7 +96,7 @@ export default function StoneTile({
         </p>
       )}
       {/* Дизайнеру/партнёру наличие не показываем (правка 48). */}
-      {item.viewer !== "partner" && (
+      {item.viewer !== "partner" && !hideAvailability && (
         <p
           className={
             "text-[15px] font-medium leading-snug " + (available ? "text-malachite" : "text-ink-2")

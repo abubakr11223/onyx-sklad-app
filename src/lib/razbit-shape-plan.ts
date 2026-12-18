@@ -18,6 +18,10 @@ import {
   shapeGabarit,
   splitPolygonByLine,
   ensureCCW,
+  cleanPolygon,
+  isSimplePolygon,
+  MAX_SIDES,
+  MAX_SIDE_CM,
   type CutLine,
   type Polygon,
   type ShapeData,
@@ -28,7 +32,9 @@ import {
 /** Что шлёт ShapeEditor: прямоугольник L × W или стороны + углы (см / °). */
 export type ShapeInput =
   | { mode: "rect"; length: number; width: number }
-  | { mode: "poly"; sides: number[]; angles: number[] };
+  | { mode: "poly"; sides: number[]; angles: number[] }
+  /** Линия слома точками (см, контур по порядку обхода) — «Сломанные углы». */
+  | { mode: "points"; points: { x: number; y: number }[] };
 
 /** Предел длины сырого JSON из формы. */
 const MAX_RAW = 4000;
@@ -58,6 +64,18 @@ export function parseShapeInput(raw: unknown): ShapeInput | null {
     if (sides.some((s) => s === null) || angles.some((a) => a === null)) return null;
     return { mode: "poly", sides: sides as number[], angles: angles as number[] };
   }
+  if (o.mode === "points") {
+    if (!Array.isArray(o.points) || o.points.length < 3 || o.points.length > MAX_SIDES * 2) return null;
+    const points: { x: number; y: number }[] = [];
+    for (const p of o.points) {
+      if (!p || typeof p !== "object") return null;
+      const x = num((p as Record<string, unknown>).x);
+      const y = num((p as Record<string, unknown>).y);
+      if (x === null || y === null || Math.abs(x) > MAX_SIDE_CM || Math.abs(y) > MAX_SIDE_CM) return null;
+      points.push({ x, y });
+    }
+    return { mode: "points", points };
+  }
   return null;
 }
 
@@ -73,6 +91,14 @@ export type ResolvedShape =
 export function resolveShapeInput(input: ShapeInput | null): ResolvedShape {
   if (!input) return { ok: false };
   if (input.mode === "rect") return { ok: true, rect: { length: input.length, width: input.width }, shape: null };
+  if (input.mode === "points") {
+    // Сервер сам чистит контур (точки на прямой, повторы) и проверяет, что он
+    // простой (без самопересечений) и не пустой.
+    const clean = cleanPolygon(input.points);
+    if (clean.length < 3 || clean.length > MAX_SIDES || !isSimplePolygon(clean, 1e-6)) return { ok: false };
+    if (polygonArea(clean) < 1) return { ok: false };
+    return { ok: true, rect: null, shape: shapeFromPoints(clean) };
+  }
   const shape = shapeFromInput(input.sides, input.angles);
   return shape ? { ok: true, rect: null, shape } : { ok: false };
 }

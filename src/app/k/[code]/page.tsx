@@ -829,7 +829,8 @@ export default async function StoneByCodePage({
                 {[staffKind ?? kLabel, view.detail].filter(Boolean).join(" · ")}
               </p>
             )}
-            {(viewer !== "partner" || myReserve?.reservation) && (
+            {/* Клиенту (QR в шоу-руме) — чистая витрина: о складе ни слова. */}
+            {(viewer === "staff" || myReserve?.reservation) && (
             <p
               className={
                 "mt-1 text-[17px] font-semibold " +
@@ -867,9 +868,6 @@ export default async function StoneByCodePage({
                   }}
                 />
               </div>
-            )}
-            {view.viewer === "client" && view.availability === "IN_SHOWROOM" && (
-              <p className="mt-1 text-[15px] text-ink-2">{t.showroomHint}</p>
             )}
             {/* Правка 6 — дизайнеру размер плит «от–до» (без количества). */}
             {sizeSpan && (
