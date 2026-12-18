@@ -640,8 +640,10 @@ export default async function StoneByCodePage({
   // «Под заказ», срок не указан → «Узнать срок» (клиенту — форма заявки с этим
   // вопросом, партнёру — один тап).
   // Правка 48: партнёру наличие и сроки не показываем — только заявка.
+  // Клиенту «Узнать срок» вместо «Оставить заявку» выдало бы, что камня нет, —
+  // ему всегда обычная заявка.
   const askTime =
-    viewer !== "partner" && view.availability === "OUT_OF_STOCK" && !isUnitCode && view.leadTimeDays === null;
+    viewer === "staff" && view.availability === "OUT_OF_STOCK" && !isUnitCode && view.leadTimeDays === null;
   // Партнёр: открытые запрос брони на этот код и вопрос о сроке по виду.
   const [openReserve, openAsk] =
     viewer === "partner" && user
