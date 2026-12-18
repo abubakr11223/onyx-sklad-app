@@ -68,24 +68,49 @@ export default function StoneTile({
         : leadTimeLabel(item.leadTimeDays, locale);
   const available = item.availability !== "OUT_OF_STOCK";
   const sub = [item.rockType, item.color].filter(Boolean).join(" · ");
+  // Гость (витрина, PublicShell): фото 4:5, название антиквой, порода капителью.
+  const pub = item.viewer === "client";
   return (
     <article className="flex h-full min-w-0 flex-col">
       <Link
         href={to}
         className="group block rounded-2xl active:opacity-70 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-honey/40"
       >
-        <span className="block aspect-square overflow-hidden rounded-2xl bg-stone-100">
+        <span
+          className={
+            "block overflow-hidden rounded-2xl bg-stone-100 " +
+            (pub
+              ? "aspect-[4/5] [&_img]:transition-transform [&_img]:duration-[900ms] [&_img]:ease-out group-hover:[&_img]:scale-[1.04]"
+              : "aspect-square")
+          }
+        >
           <PhotoImg
             src={item.photoId ? `/api/photo/${item.photoId}` : null}
             alt={`${item.name} — ${t.photoAlt}`}
             code={item.code}
           />
         </span>
-        <span className="mt-2 block text-[17px] font-semibold leading-snug text-ink [overflow-wrap:anywhere]">
+        <span
+          className={
+            pub
+              ? "mt-4 block font-display text-[22px] font-medium leading-[1.15] text-ink [overflow-wrap:anywhere] md:text-[26px]"
+              : "mt-2 block text-[17px] font-semibold leading-snug text-ink [overflow-wrap:anywhere]"
+          }
+        >
           {item.name}
         </span>
       </Link>
-      {sub && <p className="text-[15px] leading-snug text-ink-2">{sub}</p>}
+      {sub && (
+        <p
+          className={
+            pub
+              ? "mt-1.5 text-[11px] font-medium uppercase leading-4 tracking-[0.22em] text-ink-3"
+              : "text-[15px] leading-snug text-ink-2"
+          }
+        >
+          {sub}
+        </p>
+      )}
       {item.viewer === "staff" && item.availability === "IN_STOCK" && (
         <p className="tnum text-[15px] leading-snug text-ink">
           <span className="sr-only">{t.freeNow}: </span>
@@ -108,7 +133,7 @@ export default function StoneTile({
         </p>
       )}
       {!compact && item.sizes.length > 0 && (
-        <p className="tnum text-[13px] leading-snug text-ink-2">
+        <p className={"tnum text-[13px] leading-snug text-ink-2" + (pub ? " mt-2" : "")}>
           <span>{t.slabSizes}: </span>
           {/* Много форматов — диапазон и число (полный список — в карточке). */}
           {item.sizes.length > 3 && item.sizeRange
@@ -136,7 +161,7 @@ export default function StoneTile({
           </Badge>
         </p>
       )}
-      {children && <div className="mt-auto flex flex-col gap-2 pt-2">{children}</div>}
+      {children && <div className={"mt-auto flex flex-col gap-2 " + (pub ? "pt-4" : "pt-2")}>{children}</div>}
     </article>
   );
 }

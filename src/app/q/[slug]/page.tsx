@@ -10,6 +10,7 @@
 // ⚠️ Маршрут ВНЕ login-gate (middleware matcher исключает /q).
 import type { Metadata } from "next";
 import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
 import { getCapabilities } from "@/lib/session";
 import { getBatchRemainders } from "@/lib/batch-remainders";
@@ -59,9 +60,18 @@ function propertyRows(properties: unknown): Array<[string, string]> {
   ]);
 }
 
+/** Slug из адреса может прийти в %-кодировке (кириллица) — сравниваем с базой раскодированным. */
+function decodeSlug(slug: string): string {
+  try {
+    return decodeURIComponent(slug);
+  } catch {
+    return slug;
+  }
+}
+
 async function loadStone(slug: string) {
   const st = await db.stoneType.findFirst({
-    where: { qrSlug: slug, isArchived: false },
+    where: { qrSlug: decodeSlug(slug), isArchived: false },
     select: {
       id: true,
       // F2-A — код вида для нейтральной плашки без фото.
@@ -146,6 +156,10 @@ export default async function QrStonePage({
       </main>
     );
   }
+
+  // Клиенту по QR — та же витрина, что /k/<код> (фото, интерьеры, букматч,
+  // заявка) и без слова о складе: камень можно взять и у партнёров.
+  if (!caps.canSeeExactRemainder && st.code) redirect(`/k/${st.code}`);
 
   // Нейтральное «в наличии» — по ОФИЦИАЛЬНОЙ формуле §3 (те же helpers, что
   // /poisk и /kamen): свободный остаток учитывает отделённые плиты, прямые бои
@@ -247,10 +261,12 @@ export default async function QrStonePage({
               {view.rockType}
               {view.color && <> · {view.color}</>}
             </p>
+            {isStaff && (
             <p className={"mt-1 text-[17px] font-semibold " + (hasStock ? "text-malachite" : "text-ink-2")}>
               {stockLabel}
             </p>
-            {askTime && (
+            )}
+            {isStaff && askTime && (
               <a href={`/k/${st.code}#zayavka`} className={buttonClass("secondary", "md", "mt-2")}>
                 {partnerCard[locale].askLeadTime}
               </a>
@@ -262,7 +278,7 @@ export default async function QrStonePage({
             <div className={ROWS}>
               <KeyRow label={t.rockType} value={view.rockType} />
               {view.color && <KeyRow label={t.color} value={view.color} />}
-              <KeyRow label={t.availability} value={stockLabel} />
+              {isStaff && <KeyRow label={t.availability} value={stockLabel} />}
               {view.properties.map(([k, v]) => (
                 <KeyRow key={k} label={k} value={v} />
               ))}

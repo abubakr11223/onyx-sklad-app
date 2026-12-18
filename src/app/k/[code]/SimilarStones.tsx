@@ -35,11 +35,18 @@ export default async function SimilarStones({
   if (items.length === 0) return null;
   const t = publicDict(locale);
   return (
-    <section className="mb-6" aria-labelledby="similar-title">
-      <h2 id="similar-title" className="mb-3 px-1 text-[17px] font-semibold text-ink-2">
+    <section className={viewer === "client" ? "mb-6 mt-24" : "mb-6"} aria-labelledby="similar-title">
+      <h2
+        id="similar-title"
+        className={
+          viewer === "client"
+            ? "mb-8 border-b border-line pb-5 font-display text-[34px] font-medium leading-tight text-ink md:text-[44px]"
+            : "mb-3 px-1 text-[17px] font-semibold text-ink-2"
+        }
+      >
         {t.similarTitle}
       </h2>
-      <PhotoGrid className="gap-x-4 gap-y-6">
+      <PhotoGrid className={viewer === "client" ? "gap-x-4 gap-y-10 md:gap-x-8" : "gap-x-4 gap-y-6"}>
         {items.map((item) => (
           <li key={item.code} className="min-w-0">
             <StoneTile item={item} t={t} locale={locale} compact hideAvailability={viewer === "client"} />

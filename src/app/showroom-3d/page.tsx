@@ -17,6 +17,7 @@ import {
 import { interiorSceneLabels } from "@/lib/viewer-labels";
 import AiInteriorGallery, { type InteriorGroup } from "@/components/public/AiInteriorGallery";
 import Link from "next/link";
+import PublicShell from "@/components/public/PublicShell";
 import { buttonClass } from "@/components/ui/Button";
 import { getCurrentUser } from "@/lib/session";
 import { capabilitiesForUser } from "@/lib/permissions";
@@ -80,6 +81,33 @@ export default async function ShowroomInteriorsPage() {
   // Q1 — выход назад: сотрудник — в «Шоу-рум» (оттуда открывают этот режим),
   // гость на планшете — в публичный каталог.
   const back = { href: user && capabilitiesForUser(user).canSeeShowroom ? "/shourum" : "/katalog", label: t.back };
+
+  // Гость — витрина PublicShell; сотрудник (режим планшета) — как было.
+  if (!user) {
+    return (
+      <PublicShell locale={locale} back="/showroom-3d" t={t} current="showroom">
+        <main lang={htmlLangOf(locale)} className="mx-auto w-full max-w-[1360px] px-5 pb-8 pt-10 md:px-10 md:pt-16">
+          <p className="pub-eyebrow">{t.navShowroom3d}</p>
+          <h1 className="mb-10 mt-3 font-display text-[44px] font-medium leading-[1.02] text-ink md:mb-14 md:text-[64px]">
+            {t.showroom3dTitle}
+          </h1>
+          {groups.length === 0 ? (
+            <div className="border-y border-line py-16 text-center">
+              <p className="font-display text-[24px] text-ink-2">{t.interiorsEmpty}</p>
+              <Link
+                href="/katalog"
+                className="mt-6 inline-flex min-h-11 items-center gap-2 text-[12px] font-medium uppercase tracking-[0.22em] text-honey-ink transition-colors hover:text-ink"
+              >
+                {t.catalogLink} <span aria-hidden>→</span>
+              </Link>
+            </div>
+          ) : (
+            <AiInteriorGallery groups={groups} sceneLabels={interiorSceneLabels(t)} alt={t.interiorTitle} />
+          )}
+        </main>
+      </PublicShell>
+    );
+  }
 
   return (
     <main lang={htmlLangOf(locale)} className="min-h-[100dvh] bg-travertine">

@@ -18,7 +18,7 @@ import {
   stripClientGatedHeader,
 } from "@/lib/gated-request";
 import { publicBaseUrl } from "@/lib/domains";
-import { legacyRedirectTarget } from "@/lib/legacy-domain";
+import { guestRootTarget, legacyRedirectTarget } from "@/lib/legacy-domain";
 
 export async function proxy(req: NextRequest) {
   const pathname = req.nextUrl.pathname;
@@ -58,6 +58,15 @@ export async function proxy(req: NextRequest) {
       req.nextUrl.pathname + req.nextUrl.search,
     );
     return NextResponse.next({ request: { headers } });
+  }
+
+  // Гость в браузере на главной — витрина (каталог), не экран входа.
+  const showroom = guestRootTarget({ method: req.method, pathname, headers: req.headers });
+  if (showroom) {
+    const url = req.nextUrl.clone();
+    url.pathname = showroom;
+    url.search = "";
+    return NextResponse.redirect(url, 307);
   }
 
   // No/invalid session → /login. Keep ?next for return path (local only).
