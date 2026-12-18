@@ -14,6 +14,7 @@ const ru = {
   tgHow: "Откройте бота и отправьте /login — придёт ссылка для входа.",
   tgButton: "Открыть бота",
   appLink: "Приложение для Android",
+  showroomLink: "Коллекция камня",
 };
 
 const uz: typeof ru = {
@@ -28,6 +29,7 @@ const uz: typeof ru = {
   tgHow: "Botni oching va /login yuboring — kirish havolasi keladi.",
   tgButton: "Botni ochish",
   appLink: "Android uchun ilova",
+  showroomLink: "Tosh kolleksiyasi",
 };
 
 const auth: Record<Locale, typeof ru> = { ru, uz };

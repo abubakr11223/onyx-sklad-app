@@ -78,6 +78,8 @@ export default async function IlovaPage({ searchParams }: Props) {
   const qr = await qrSvg(`${publicBaseUrl()}/ilova`);
 
   return (
+    // Витрина: тёмная тема гостя (globals.css .pub), как каталог и вход.
+    <div className="dark pub min-h-[100dvh]">
     <main
       lang={htmlLangOf(locale)}
       className="mx-auto flex min-h-[100dvh] w-full max-w-[560px] flex-col gap-6 bg-travertine px-4 pt-[max(24px,env(safe-area-inset-top))] pb-[max(32px,env(safe-area-inset-bottom))]"
@@ -87,7 +89,7 @@ export default async function IlovaPage({ searchParams }: Props) {
           {/* eslint-disable-next-line @next/next/no-img-element -- статичная иконка из public */}
           <img src="/icon-192.png" alt="" width={56} height={56} className="size-14 rounded-[14px]" />
           <div>
-            <h1 className="text-[28px] font-bold leading-8 text-ink">{t.title}</h1>
+            <h1 className="font-display text-[34px] font-medium leading-9 text-ink">{t.title}</h1>
             <p className="mt-1 text-[17px] text-ink-2">{t.lead}</p>
           </div>
         </div>
@@ -126,8 +128,9 @@ export default async function IlovaPage({ searchParams }: Props) {
 
       <section className="flex flex-col items-center gap-3 rounded-[20px] bg-marble p-5">
         <p className="text-[17px] font-medium text-ink">{t.qrTitle}</p>
-        <div className="size-48 [&_svg]:size-full" dangerouslySetInnerHTML={{ __html: qr }} />
+        <div className="size-52 rounded bg-white p-2 [&_svg]:size-full" dangerouslySetInnerHTML={{ __html: qr }} />
       </section>
     </main>
+    </div>
   );
 }

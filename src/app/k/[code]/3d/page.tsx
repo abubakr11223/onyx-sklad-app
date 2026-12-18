@@ -21,6 +21,7 @@ import {
 } from "@/lib/public-i18n";
 import { interiorSceneLabels } from "@/lib/viewer-labels";
 import LocaleSwitch from "@/components/public/LocaleSwitch";
+import PublicShell from "@/components/public/PublicShell";
 import AiInteriorGallery from "@/components/public/AiInteriorGallery";
 import { ListRow, ListSection } from "@/components/ui/List";
 import { buttonClass } from "@/components/ui/Button";
@@ -77,16 +78,32 @@ export default async function StoneInteriorsPage({ params }: { params: Promise<{
       .map((x) => ({ code: x.code, name: x.name }));
   }
 
-  return (
-    <main lang={htmlLangOf(locale)} className="mx-auto w-full max-w-[1200px] px-4 pb-12 pt-4 md:p-6 xl:p-8">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <Link href={back} className="inline-flex min-h-11 items-center gap-1 text-[17px] text-honey-ink">
-          ‹ {t.back}
+  // Гость — витрина PublicShell (шапка с языком и «Вход»).
+  const guest = !user;
+  const page = (
+    <main
+      lang={htmlLangOf(locale)}
+      className={
+        guest
+          ? "mx-auto w-full max-w-[1360px] px-5 pb-8 pt-8 md:px-10 md:pt-12"
+          : "mx-auto w-full max-w-[1200px] px-4 pb-12 pt-4 md:p-6 xl:p-8"
+      }
+    >
+      <div className={guest ? "mb-8" : "mb-3 flex flex-wrap items-center justify-between gap-2"}>
+        <Link
+          href={back}
+          className={guest ? BACK_GUEST : "inline-flex min-h-11 items-center gap-1 text-[17px] text-honey-ink"}
+        >
+          {guest ? "←" : "‹"} {t.back}
         </Link>
-        {viewer !== "staff" && <LocaleSwitch locale={locale} back={`/k/${encodeURIComponent(code)}/3d`} t={t} />}
+        {viewer !== "staff" && !guest && (
+          <LocaleSwitch locale={locale} back={`/k/${encodeURIComponent(code)}/3d`} t={t} />
+        )}
       </div>
-      <h1 className="text-display font-bold text-ink [overflow-wrap:anywhere]">{t.show3d}</h1>
-      {visible && <p className="mb-4 mt-1 text-[17px] text-ink-2">{visible.name}</p>}
+      {guest && visible && <p className="pub-eyebrow mb-4">{visible.name}</p>}
+      <h1 className={guest ? GUEST_H1 : "text-display font-bold text-ink [overflow-wrap:anywhere]"}>{t.show3d}</h1>
+      {visible && !guest && <p className="mb-4 mt-1 text-[17px] text-ink-2">{visible.name}</p>}
+      {guest && <div className="mb-10" />}
       {own.length === 0 ? (
         <div className="mt-4 rounded-card bg-marble px-6 py-10 text-center">
           <p className="text-[17px] text-ink-2">{visible ? t.interiorsEmpty : t.notFoundBody}</p>
@@ -110,4 +127,16 @@ export default async function StoneInteriorsPage({ params }: { params: Promise<{
       )}
     </main>
   );
+  return guest ? (
+    <PublicShell locale={locale} back={`/k/${encodeURIComponent(code)}/3d`} t={t}>
+      {page}
+    </PublicShell>
+  ) : (
+    page
+  );
 }
+
+const GUEST_H1 =
+  "font-display text-[44px] font-medium leading-[1.02] text-ink [overflow-wrap:anywhere] md:text-[64px]";
+const BACK_GUEST =
+  "inline-flex min-h-11 items-center gap-2 text-[12px] font-medium uppercase tracking-[0.22em] text-honey-ink transition-colors hover:text-ink";

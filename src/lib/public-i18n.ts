@@ -225,6 +225,20 @@ const RU = {
   searchShort: "Камень, код или цвет",
   aiOpen: "Найти по описанию или фото",
   stonesCount: "Камней",
+  // Премиальная витрина (шапка, герой каталога, подвал) — только для гостей.
+  navCollection: "Коллекция",
+  navShowroom3d: "3D-шоурум",
+  staffLogin: "Вход",
+  heroEyebrow: "Натуральный камень",
+  heroTitle: "Камень, который остаётся навсегда",
+  heroLead: "Оникс, мрамор, травертин и гранит — отобранные плиты для интерьеров, где важна каждая деталь.",
+  heroCta: "Смотреть коллекцию",
+  collectionTitle: "Коллекция",
+  footerTagline: "Натуральный камень для архитектуры и интерьера.",
+  footerApp: "Приложение",
+  footerPrivacy: "Конфиденциальность",
+  cardEyebrowStone: "Натуральный камень",
+  detailsTitle: "Характеристики",
 } as const;
 
 export type PublicDict = { [K in keyof typeof RU]: string };
@@ -366,6 +380,19 @@ const UZ: PublicDict = {
   searchShort: "Tosh, kod yoki rang",
   aiOpen: "Tavsif yoki surat bo‘yicha topish",
   stonesCount: "Toshlar",
+  navCollection: "Kolleksiya",
+  navShowroom3d: "3D-shourum",
+  staffLogin: "Kirish",
+  heroEyebrow: "Tabiiy tosh",
+  heroTitle: "Abadiy qoladigan tosh",
+  heroLead: "Oniks, marmar, travertin va granit — har bir detal muhim bo‘lgan interyerlar uchun tanlangan plitalar.",
+  heroCta: "Kolleksiyani ko‘rish",
+  collectionTitle: "Kolleksiya",
+  footerTagline: "Arxitektura va interyer uchun tabiiy tosh.",
+  footerApp: "Ilova",
+  footerPrivacy: "Maxfiylik",
+  cardEyebrowStone: "Tabiiy tosh",
+  detailsTitle: "Xususiyatlari",
 };
 
 const DICTS: Record<PublicLocale, PublicDict> = { ru: RU, uz: UZ };
